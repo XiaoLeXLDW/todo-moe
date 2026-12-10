@@ -1,12 +1,13 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
-import { Text, TouchableOpacity } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity } from 'react-native';
 import { useTaskStore, type Project } from '@mindwtr/core';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ProjectAreaModals } from './ProjectAreaModals';
 
-vi.mock('../../lib/use-android-keyboard-inset', () => ({ useAndroidKeyboardInset: () => 0 }));
+const keyboardInset = vi.hoisted(() => vi.fn(() => 0));
+vi.mock('../../lib/use-android-keyboard-inset', () => ({ useAndroidKeyboardInset: keyboardInset }));
 vi.mock('@/moe/glass/MoeGlassPanel', () => ({
   MoeGlassPanel: ({ children, ...props }: any) => React.createElement('MoeGlassPanel', props, children),
 }));
@@ -28,7 +29,6 @@ const createProps = (overrides: Partial<ProjectAreaModalsProps> = {}): ProjectAr
   standalone: false,
   addArea: vi.fn(),
   areaListMaxHeight: 280,
-  areaManagerListMaxHeight: 320,
   areaUsage: new Map(),
   colors: ['#234'],
   expandedAreaColorId: null,
@@ -59,6 +59,47 @@ const createProps = (overrides: Partial<ProjectAreaModalsProps> = {}): ProjectAr
 });
 
 describe('folder management from the lists screen', () => {
+  it('keeps long folder names, editor and Save in one scroll viewport above a landscape keyboard', async () => {
+    keyboardInset.mockReturnValue(180);
+    const longName = '跨城市旅行的票据与路线备忘'.repeat(8);
+    const addArea = vi.fn().mockResolvedValue({ id: 'new-folder' });
+    const props = createProps({
+      showAreaManager: true,
+      standalone: true,
+      pickerCardMaxHeight: 288, // 360dp landscape window
+      newAreaName: longName,
+      colors: ['#135', '#246', '#357', '#468', '#579', '#68A', '#79B', '#8AC'],
+      sortedAreas: Array.from({ length: 8 }, (_, order) => ({
+        id: String(order), name: longName + order, order,
+        createdAt: '2026-09-15T00:00:00.000Z', updatedAt: '2026-09-15T00:00:00.000Z',
+      })),
+      addArea,
+    });
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<ProjectAreaModals {...props} />); });
+    try {
+      const panel = tree.root.findByProps({ active: true, cornerRadius: 14 });
+      expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ maxHeight: 288, flexShrink: 1 });
+      const scroll = panel.findByType(ScrollView);
+      expect(scroll.findByType(TextInput).props.value).toBe(longName);
+      expect(scroll.findAllByType(Text).some((node) => node.props.children === longName + '7')).toBe(true);
+      expect(scroll.props.keyboardShouldPersistTaps).toBe('handled');
+      const overlay = tree.root.findAllByType(Pressable).find((node) =>
+        StyleSheet.flatten(node.props.style)?.paddingBottom === 180);
+      expect(overlay).toBeDefined();
+      const frame = overlay!.findAllByType(Pressable).find((node) => StyleSheet.flatten(node.props.style)?.flexShrink === 1);
+      expect(StyleSheet.flatten(frame!.props.style).maxHeight).toBe('100%');
+      const save = scroll.findAllByType(TouchableOpacity).find((button) =>
+        button.findAllByType(Text).some((text) => text.props.children === 'common.save'));
+      expect(save?.props.disabled).toBe(false);
+      await act(async () => { await save!.props.onPress(); });
+      expect(addArea).toHaveBeenCalledExactlyOnceWith(longName, { color: '#234' });
+    } finally {
+      act(() => tree.unmount());
+      keyboardInset.mockReturnValue(0);
+    }
+  });
+
   it('does not crowd inactive sort controls into an empty folder manager header', () => {
     let tree!: ReturnType<typeof create>;
     act(() => {

@@ -249,7 +249,6 @@ export default function ProjectsScreen() {
   const [tagDraft, setTagDraft] = useState('');
   const pickerCardMaxHeight = Math.min(windowHeight * 0.8, 560);
   const areaListMaxHeight = Math.min(windowHeight * 0.4, 280);
-  const areaManagerListMaxHeight = Math.min(windowHeight * 0.45, 320);
   const overlayModalPresentation = 'overFullScreen' as const;
 
   const colors = AREA_PRESET_COLORS;
@@ -1237,7 +1236,6 @@ export default function ProjectsScreen() {
         standalone={standaloneAreaManager}
         addArea={addArea}
         areaListMaxHeight={areaListMaxHeight}
-        areaManagerListMaxHeight={areaManagerListMaxHeight}
         areaUsage={areaUsage}
         colors={colors}
         expandedAreaColorId={expandedAreaColorId}

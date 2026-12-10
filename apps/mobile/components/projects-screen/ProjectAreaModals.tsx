@@ -24,7 +24,6 @@ type ProjectAreaModalsProps = {
     standalone?: boolean;
     addArea: (name: string, options: { color: string }) => void | Promise<unknown>;
     areaListMaxHeight: number;
-    areaManagerListMaxHeight: number;
     areaUsage: Map<string, number>;
     colors: readonly string[];
     expandedAreaColorId: string | null;
@@ -57,7 +56,6 @@ export function ProjectAreaModals({
     standalone = false,
     addArea,
     areaListMaxHeight,
-    areaManagerListMaxHeight,
     areaUsage,
     colors,
     expandedAreaColorId,
@@ -251,11 +249,15 @@ export function ProjectAreaModals({
                     onPress={saving ? undefined : onCloseAreaManager}
                 >
                     <Pressable
-                        style={styles.pickerFrame}
+                        style={[styles.pickerFrame, styles.areaManagerFrame]}
                         onPress={(event) => event.stopPropagation()}
                     >
                         <MoeGlassPanel active={showAreaManager} cornerRadius={14}
-                            style={[styles.pickerCard, { borderColor: tc.border, maxHeight: pickerCardMaxHeight }]}>
+                            style={[styles.pickerCard, styles.areaManagerCard, { borderColor: tc.border, maxHeight: pickerCardMaxHeight }]}>
+                        <ScrollView
+                            keyboardShouldPersistTaps="handled"
+                            contentContainerStyle={styles.areaManagerForm}
+                        >
                         <View style={styles.areaManagerHeader}>
                             <Text style={[styles.linkModalTitle, styles.areaManagerTitle, { color: tc.text }]}>{t('projects.areaLabel')}</Text>
                             {sortedAreas.length > 0 ? <View style={styles.areaSortButtons}>
@@ -270,12 +272,7 @@ export function ProjectAreaModals({
                         {sortedAreas.length === 0 ? (
                             <Text style={[styles.helperText, { color: tc.secondaryText }]}>{t('projects.noArea')}</Text>
                         ) : (
-                            <ScrollView
-                                style={{ maxHeight: areaManagerListMaxHeight, minHeight: 120 }}
-                                contentContainerStyle={[styles.areaManagerList, { flexGrow: 1 }]}
-                                showsVerticalScrollIndicator
-                                nestedScrollEnabled
-                            >
+                            <View style={styles.areaManagerList}>
                                 {sortedAreas.map((area) => {
                                     const inUse = (areaUsage.get(area.id) || 0) > 0;
                                     const isExpanded = expandedAreaColorId === area.id;
@@ -368,7 +365,7 @@ export function ProjectAreaModals({
                                         </View>
                                     );
                                 })}
-                            </ScrollView>
+                            </View>
                         )}
                         <View style={[styles.areaEditorSection, { borderColor: tc.border }]}>
                             <View style={styles.areaEditorHeading}>
@@ -419,6 +416,7 @@ export function ProjectAreaModals({
                                 </TouchableOpacity>
                             </View>
                         </View>
+                        </ScrollView>
                         </MoeGlassPanel>
                     </Pressable>
                 </Pressable>
