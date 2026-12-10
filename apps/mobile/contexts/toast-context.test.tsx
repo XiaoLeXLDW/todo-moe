@@ -155,10 +155,10 @@ describe('ToastProvider', () => {
             act(() => controls.showToast({ message: '写入失败', tone: 'error' }));
             act(() => controls.dismissToast());
             await act(async () => { vi.advanceTimersByTime(QUEUE_GAP_MS); });
-            act(() => vi.advanceTimersByTime(14_999));
+            act(() => { vi.advanceTimersByTime(14_999); });
             expect(getRenderedText(tree)).toContain('撤销');
             expect(announce.mock.calls.filter(([message]) => message.includes('撤销'))).toHaveLength(1);
-            act(() => vi.advanceTimersByTime(1));
+            act(() => { vi.advanceTimersByTime(1); });
             expect(getRenderedText(tree)).not.toContain('撤销');
         } finally {
             act(() => tree?.unmount());
