@@ -53,7 +53,6 @@ import {
     type ChecklistItems,
 } from './swipeable-task-item/useSwipeableChecklist';
 import { settleStoreAction } from './store-action-result';
-import { useMoeInteractiveListLayout } from '../moe/MoeCompletionFeedback';
 
 /**
  * Everything a row can mutate, on one object whose identity never changes
@@ -511,11 +510,6 @@ function SwipeableTaskItemInner({
         toggleChecklist,
         toggleChecklistItem,
     } = useSwipeableChecklist(task, commitChecklistMutation, checklistWriteDisabled);
-    const beginInteractiveListLayout = useMoeInteractiveListLayout();
-    const toggleChecklistWithFastLayout = useCallback(() => {
-        beginInteractiveListLayout();
-        toggleChecklist();
-    }, [beginInteractiveListLayout, toggleChecklist]);
 
     const handleStatusChange = useCallback((status: TaskStatus) => {
         if (mutationBlockedRef.current) return;
@@ -826,13 +820,13 @@ function SwipeableTaskItemInner({
         }
         const executesChecklist = canExecuteTaskChecklist(task, checklistProgress);
         if (interactionDisabled) {
-            if (executesChecklist) toggleChecklistWithFastLayout();
+            if (executesChecklist) toggleChecklist();
             else if (allowInspectionWhenDisabled) onPress();
             return;
         }
         if (executesChecklist) {
             swipeableRef.current?.close();
-            toggleChecklistWithFastLayout();
+            toggleChecklist();
             return;
         }
         onPress();
@@ -846,7 +840,6 @@ function SwipeableTaskItemInner({
         deletePendingRef.current = true;
         const deleteOccurredAt = Date.now();
         cancelRowExit();
-        beginInteractiveListLayout();
         void settleStoreAction(() => onDelete())
             .then((outcome) => {
                 if (!outcome.ok) {
@@ -865,7 +858,6 @@ function SwipeableTaskItemInner({
                     actionLabel: tFallback(t, 'common.undo', 'Undo'),
                     onAction: () => {
                         const undoOccurredAt = Date.now();
-                        beginInteractiveListLayout();
                         return settleStoreAction(() => restoreTask(task.id))
                             .then((restoreOutcome) => {
                                 if (!restoreOutcome.ok) {
@@ -1000,7 +992,7 @@ function SwipeableTaskItemInner({
             projectDeadlineLabel={projectDeadlineLabel}
             footerContent={footerContent}
             recurrenceLabel={recurrenceLabel}
-            onToggleChecklist={toggleChecklistWithFastLayout}
+            onToggleChecklist={toggleChecklist}
             onToggleChecklistItem={toggleChecklistItem}
             onToggleFocus={toggleFocus}
             focusToggleDisabledLabel={task.isFocusedToday ? undefined : focusToggleDisabledLabel}

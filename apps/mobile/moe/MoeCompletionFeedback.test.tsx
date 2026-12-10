@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AppState, StyleSheet, Text } from 'react-native';
 import { measure, useAnimatedStyle } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
-import { MoeCompletionFeedbackHost, useMoeCompletionFeedback, useMoeCompletionFeedbackActive, useMoeInteractiveListLayout } from './MoeCompletionFeedback';
+import { MoeCompletionFeedbackHost, useMoeCompletionFeedback, useMoeCompletionFeedbackActive } from './MoeCompletionFeedback';
 import { MoeCompletionRow, useMoeCompletionRow } from './MoeCompletionRow';
 import { settleStoreAction } from '../components/store-action-result';
 import { MoeCompletionCell } from './MoeCompletionCell';
@@ -29,15 +29,13 @@ const appearance: FeedbackAppearance = { backgroundColor: '#fff', borderColor: '
 const details = { title: 'Only the visible task title', appearance };
 type Transition = ReturnType<typeof useMoeCompletionRow>;
 let transition: Transition; let feedbackActive = false; let tree: ReactTestRenderer | undefined;
-let beginInteractiveListLayout: () => void = () => {};
 function Row({ done = false, focused = true }: { done?: boolean; focused?: boolean }) {
     transition = useMoeCompletionRow('task-a', done);
     return <MoeCompletionCell style={undefined} item={{ type: 'task', task: { id: 'task-a' } }}><MoeCompletionRow transition={transition}><Text testID="restore-star-state">{focused ? 'filled' : 'hollow'}</Text></MoeCompletionRow></MoeCompletionCell>;
 }
 function Active() { feedbackActive = useMoeCompletionFeedbackActive(); return null; }
-function InteractiveLayoutControl() { beginInteractiveListLayout = useMoeInteractiveListLayout(); return null; }
 function layout({ row = true, done = false, focused = true, scope = '/focus', active = true } = {}) {
-    return <MoeCompletionFeedbackHost scopeKey={scope} active={active}><Active /><InteractiveLayoutControl />{row ? <Row key={focused ? 'focus' : 'next'} done={done} focused={focused} /> : null}</MoeCompletionFeedbackHost>;
+    return <MoeCompletionFeedbackHost scopeKey={scope} active={active}><Active />{row ? <Row key={focused ? 'focus' : 'next'} done={done} focused={focused} /> : null}</MoeCompletionFeedbackHost>;
 }
 function mount() {
     act(() => { tree = create(layout()); });
@@ -191,6 +189,7 @@ it('measurement failure and absence of a host leave the original immediate fallb
 it('reduced motion never captures a completion snapshot', () => {
     state.reduced = true; mount(); act(() => transition.arm(10, details));
     expect(measure).not.toHaveBeenCalled(); expect(feedbackActive).toBe(false); expect(vi.getTimerCount()).toBe(0);
+    expect(cellPaint().props.layout).toBeUndefined();
 });
 
 it('a failed native hide gate cancels the snapshot before falling back to the original exit', () => {
@@ -215,12 +214,11 @@ it('clips expanding row content to the animated cell height so it cannot cover i
 
 it('uses a short immediate layout transition for checklist expansion', () => {
     mount();
-    act(() => beginInteractiveListLayout());
     const animation = cellPaint().props.layout({
         ...layoutValues,
         targetHeight: 300,
     }).animations.height;
-    expect(animation.config.duration).toBeLessThanOrEqual(220);
+    expect(animation.config.duration).toBe(180);
     expect(animation.config.easing(0.1)).toBeGreaterThan(0);
 });
 
@@ -275,19 +273,23 @@ it('failed Undo clears its gate and exposes the actual partial result without in
     expect(feedbackActive).toBe(false); expect(vi.getTimerCount()).toBe(0);
 });
 
-it('one Host gate snaps waiting row/header/neighbor layouts together and later permits fresh animations', () => {
+it.each(['lively', 'maximal'])('%s completion moves neighbors immediately and quick Undo snaps in-flight cells', (motion) => {
+    state.motion = motion;
     act(() => { tree = create(<MoeCompletionFeedbackHost scopeKey="group"><Row />
         <MoeCompletionCell style={undefined} item={{ type: 'section' }}><Text>Today header</Text></MoeCompletionCell>
         <MoeCompletionCell style={undefined} item={{ type: 'task', task: { id: 'neighbor' } }}><Text>Neighbor</Text></MoeCompletionCell>
     </MoeCompletionFeedbackHost>); });
     act(() => { tree!.root.findAllByProps({ testID: 'moe-completion-feedback-host' }).at(-1)!.props.onLayout(); });
+    act(() => transition.arm(45));
     const cells = tree!.root.findAllByType(MoeCompletionCell).map((cell) => cell.findAllByType('View' as unknown as React.ElementType)[0]);
     const oldAnimations = cells.map((cell) => cell.props.layout(layoutValues).animations.originY);
     expect(oldAnimations).toHaveLength(3);
-    oldAnimations.forEach((animation) => expect(animation.config.easing(0.1)).toBe(0));
-    act(() => { transition.arm(45); transition.cancel(45, true); transition.beginUndo(45); });
-    // Already-created timing curves observe the gate inside their hold period;
-    // newly requested layouts use the same immediate final coordinates.
+    oldAnimations.forEach((animation) => {
+        expect(animation.config.duration).toBe(180);
+        expect(animation.config.easing(0.1)).toBeGreaterThan(0);
+    });
+    act(() => { transition.cancel(45, true); transition.beginUndo(45); });
+    // An already-moving neighbor snaps to its final coordinates as soon as Undo starts.
     oldAnimations.forEach((animation) => expect(animation.config.easing(0.1)).toBe(1));
     cells.forEach((cell) => {
         expect(cell.props.layout(layoutValues).animations.originY).toBe(180);
@@ -299,8 +301,8 @@ it('one Host gate snaps waiting row/header/neighbor layouts together and later p
     act(() => { vi.advanceTimersByTime(341); });
     cells.forEach((cell) => {
         const fresh = cell.props.layout(layoutValues).animations.originY;
-        expect(fresh.config.duration).toBe(460);
-        expect(fresh.config.easing(0.1)).toBe(0);
+        expect(fresh.config.duration).toBe(180);
+        expect(fresh.config.easing(0.1)).toBeGreaterThan(0);
         expect(fresh.config.easing(0.8)).toBeGreaterThan(0);
         expect(fresh.config.easing(0.8)).toBeLessThan(1);
     });
