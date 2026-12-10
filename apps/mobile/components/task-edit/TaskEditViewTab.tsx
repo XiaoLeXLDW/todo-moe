@@ -231,7 +231,7 @@ function TaskEditViewTabComponent({
       {!isReference && hasReminderHandoffSchedule && mergedTask.suppressMindwtrReminders === true
         ? renderViewRow(
             tFallback(t, 'taskEdit.suppressMindwtrReminders', 'Skip reminders'),
-            tFallback(t, 'taskEdit.suppressMindwtrRemindersViewValue', 'Mindwtr reminders off')
+            tFallback(t, 'taskEdit.suppressMindwtrRemindersViewValue', 'App reminders off')
           )
         : null}
       {!isReference ? renderViewRow(t('taskEdit.reviewDateLabel'), mergedTask.reviewAt ? formatDate(mergedTask.reviewAt) : undefined) : null}

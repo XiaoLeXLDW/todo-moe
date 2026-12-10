@@ -1,8 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { getReviewLabels } from './review-modal.labels';
+import { brandMobileText } from '@/moe/brand-text';
+import { zhHans } from '../../../packages/core/src/i18n/locales/zh-Hans';
+
+vi.mock('expo-constants', () => ({ default: { expoConfig: { name: 'Todo Moe Dev' } } }));
 
 describe('review modal labels', () => {
+    it.each(['Todo Moe', 'Todo Moe Dev'])('uses the installed %s name in the upcoming task column', (appName) => {
+        const labels = getReviewLabels((key) => brandMobileText(key, zhHans[key] ?? key, appName));
+        expect(labels.calendarTasks).toBe(`${appName} 任务（未来 7 天）`);
+    });
     it('uses typed i18n keys instead of the old Chinese-only table', () => {
         const translations: Record<string, string> = {
             'nav.calendar': '日曆',
@@ -42,7 +50,7 @@ describe('review modal labels', () => {
     it('falls back to English defaults when a typed translation is missing', () => {
         const labels = getReviewLabels((key) => key);
 
-        expect(labels.calendarTasks).toBe('Mindwtr tasks (next 7 days)');
+        expect(labels.calendarTasks).toBe('App tasks (next 7 days)');
         expect(labels.moreItems).toBe('more items');
     });
 });

@@ -225,7 +225,7 @@ export function CalendarSettingsScreen() {
             title: tFallback(t, 'settings.calendarMobile.calendarColorUpdated', 'Calendar color updated'),
             message: updated
                 ? tFallback(t, 'settings.calendarMobile.calendarColorUpdatedMessage', 'Mindwtr calendar color was updated.')
-                : tFallback(t, 'settings.calendarMobile.calendarColorSavedMessage', 'Mindwtr will use this color when it creates the calendar.'),
+                : tFallback(t, 'settings.calendarMobile.calendarColorSavedMessage', 'The app will use this color when it creates the calendar.'),
             tone: 'success',
             durationMs: 3000,
         });
@@ -681,7 +681,7 @@ export function CalendarSettingsScreen() {
                                         {tFallback(t, 'settings.calendarMobile.mindwtrCalendarColor', 'Mindwtr calendar color')}
                                     </Text>
                                     <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>
-                                        {tFallback(t, 'settings.calendarMobile.mindwtrCalendarColorDesc', 'Applies to the Mindwtr-created calendar; shared account calendars keep their own color.')}
+                                        {tFallback(t, 'settings.calendarMobile.mindwtrCalendarColorDesc', 'Applies to the calendar created by the app. Shared account calendars keep their own color.')}
                                     </Text>
                                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 12 }}>
                                         {CALENDAR_PUSH_COLOR_OPTIONS.map((color) => {

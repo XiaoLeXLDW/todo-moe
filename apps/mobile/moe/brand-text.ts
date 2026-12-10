@@ -18,6 +18,8 @@ export const MOBILE_APP_NAME_KEYS = new Set([
   'appLock.title', 'appLock.description', 'appLock.prompt', 'appLock.enablePrompt', 'appLock.cancelled',
   'settings.mobile.appLockDesc',
   'quickAdd.audioQueued', 'obsidian.bringIntoMindwtrSuccess',
+  'taskEdit.suppressMindwtrRemindersViewValue', 'review.calendarTasks',
+  'settings.calendarMobile.mindwtrCalendarColorDesc', 'settings.calendarMobile.calendarColorSavedMessage',
   'digest.morningBody', 'digest.eveningBody', 'digest.weeklyReviewBody',
   'share.readFailed', 'shortcuts.missingTitle', 'persistence.failureMessage',
   'settings.notificationsDisabledMessage', 'settings.exactAlarmsDesc', 'settings.automationCaptureDesc',

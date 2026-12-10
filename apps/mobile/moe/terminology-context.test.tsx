@@ -50,6 +50,9 @@ describe('mobile language provider entity labels', () => {
     expect(language.t('settings.syncMobile.importMindwtrCsvFileIntoMindwtrAreasProjectsAndTasks'))
       .toBe('将通用的 Mindwtr CSV 文件导入为 Todo Moe Dev 的文件夹、清单、分组和任务。');
     expect(language.t('share.readFailed')).toContain('文件');
+    expect(language.t('settings.calendarMobile.mindwtrCalendarColorDesc')).toBe('适用于 Todo Moe Dev 创建的日历；共享账户日历仍保留自己的颜色。');
+    expect(language.t('settings.calendarMobile.calendarColorSavedMessage')).toBe('Todo Moe Dev 创建日历时将使用此颜色。');
+    expect(language.t('settings.calendarMobile.mindwtrCalendarColor')).toBe(zhHans['settings.calendarMobile.mindwtrCalendarColor']);
     const literal = 'Mindwtr 收集箱项目';
     expect(language.t('task.aria.openProject').replace('{{name}}', literal)).toBe(`打开清单${literal}`);
     expect(language.t(literal)).toBe(literal);
