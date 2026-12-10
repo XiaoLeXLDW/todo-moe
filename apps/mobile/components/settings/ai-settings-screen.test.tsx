@@ -1,9 +1,14 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
+import { Text, TouchableOpacity } from 'react-native';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getModelOptions, type AppData } from '@mindwtr/core';
 
 import { AISettingsScreen } from './ai-settings-screen';
+import { findSettingsMenuMatch } from './settings.constants';
+import { zhHans } from '../../../../packages/core/src/i18n/locales/zh-Hans';
+
+const chinese = (key: string) => zhHans[key] ?? key;
 
 const constantsState = vi.hoisted(() => ({ isFossBuild: false }));
 const storeState = vi.hoisted(() => ({
@@ -73,10 +78,10 @@ vi.mock('react-native-safe-area-context', () => ({
 
 vi.mock('./settings.hooks', () => ({
     useSettingsLocalization: () => ({
-        isChineseLanguage: false,
-        language: 'en',
-        t: (key: string) => key,
-        tr: (key: string) => key,
+        isChineseLanguage: true,
+        language: 'zh',
+        t: chinese,
+        tr: chinese,
     }),
     useSettingsScrollContent: () => ({}),
 }));
@@ -85,17 +90,15 @@ vi.mock('./settings.shell', () => ({
     SettingsTopBar: () => React.createElement('SettingsTopBar'),
 }));
 
-// The cards only need to expose the option arrays the pickers render.
-vi.mock('./ai-settings-assistant-card', () => ({
-    AiSettingsAssistantCard: (props: Record<string, any>) => {
-        captured.assistant.push(props);
-        return null;
-    },
-}));
-
-vi.mock('./ai-settings-speech-card', () => ({
-    AiSettingsSpeechCard: () => null,
-}));
+vi.mock('./ai-settings-assistant-card', async (importOriginal) => {
+    const { AiSettingsAssistantCard: Card } = await importOriginal<typeof import('./ai-settings-assistant-card')>();
+    return {
+        AiSettingsAssistantCard: (props: React.ComponentProps<typeof Card>) => {
+            captured.assistant.push(props);
+            return <Card {...props} />;
+        },
+    };
+});
 
 // The fetch effects debounce, and a key that arrives asynchronously only
 // schedules its timer on the render after it lands — hence two passes.
@@ -207,6 +210,36 @@ describe('AISettingsScreen live model lists', () => {
 
         expect(coreMocks.fetchProviderModelsCached).not.toHaveBeenCalled();
         expect(latest().aiModelOptions).toEqual(['llama3.2', 'qwen2.5', 'mistral', 'phi-4-mini']);
+    });
+
+    it('searches only providers and options rendered by the FOSS assistant and speech settings', async () => {
+        constantsState.isFossBuild = true;
+        storeState.settings = { ai: { enabled: true, speechToText: { ...localWhisperSpeech, enabled: true } } };
+        let tree!: renderer.ReactTestRenderer;
+        await act(async () => { tree = renderer.create(<AISettingsScreen />); });
+        try {
+            for (const key of ['settings.ai', 'settings.speechTitle', 'settings.aiAdvanced']) {
+                const button = tree.root.findAllByType(TouchableOpacity).find((node) =>
+                    node.findAllByType(Text).some((label) => label.props.children === chinese(key)));
+                await act(async () => { button!.props.onPress(); });
+            }
+            const labels = tree.root.findAllByType(Text).map((node) => node.props.children);
+            for (const key of ['settings.aiMobile.localCustomOpenaiCompatible', 'settings.aiMobile.localWhisper',
+                'settings.aiBaseUrl', 'settings.aiApiKey', 'settings.aiExtraBodyParams', 'settings.aiReasoning',
+                'settings.aiAdvanced', 'settings.aiRequestTimeout', 'settings.speechEnable', 'settings.speechOfflineModel', 'settings.speechModel']) {
+                const title = chinese(key);
+                expect(labels, key).toContain(title);
+                expect.soft(findSettingsMenuMatch('general', '通用与隐私', chinese, title, 'zh')?.title, key).toBe(title);
+            }
+            for (const key of ['settings.aiProviderGemini', 'settings.aiProviderAnthropic', 'settings.aiThinkingEnable',
+                'settings.aiThinkingBudget', 'settings.speechBaseUrl']) {
+                const title = chinese(key);
+                expect(labels, key).not.toContain(title);
+                expect.soft(findSettingsMenuMatch('general', '通用与隐私', chinese, title, 'zh'), key).toBeNull();
+            }
+        } finally {
+            await act(async () => tree.unmount());
+        }
     });
 
     it('lists a FOSS build local server models from its base URL', async () => {

@@ -28,7 +28,7 @@ describe('mobile settings menu search', () => {
 
     it.each([
         ['pomodoro', 'tasks'], ['todoist', 'data'], ['ticktick', 'data'], ['omnifocus', 'data'],
-        ['areas', 'tasks'], ['anthropic', 'general'], ['clean up quick add', 'tasks'],
+        ['areas', 'tasks'], ['openai-compatible', 'general'], ['local whisper', 'general'], ['clean up quick add', 'tasks'],
         ['editor typing help', 'tasks'], ['background sync', 'sync'], ['expose to system search', 'general'],
         ['report a problem', 'about'], ['crystal', 'appearance'],
     ])('keeps the mobile destination searchable for %s', (query, row) => {
