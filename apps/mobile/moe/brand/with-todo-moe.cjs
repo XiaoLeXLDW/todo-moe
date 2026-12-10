@@ -32,6 +32,9 @@ module.exports = (config, { scheme }) => {
     // registration order. Finalized is required for generated identity changes.
     return withFinalizedMod(config, ['android', async (mod) => {
         rewriteTree(path.join(mod.modRequest.platformProjectRoot, 'app', 'src'), scheme, packageName);
+        const chineseResources = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res/values-b+zh+Hans');
+        await fs.promises.mkdir(chineseResources, { recursive: true });
+        await fs.promises.copyFile(path.join(__dirname, 'launcher-zh-Hans.xml'), path.join(chineseResources, 'moe_launcher.xml'));
         // Upstream plugins append share filters or look for the pre-brand
         // identity. Repeated prebuilds therefore recreate equivalent entries.
         // Normalize only exact duplicates after all identity rewrites finished.

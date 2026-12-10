@@ -154,12 +154,12 @@ const buildShortcutsXml = (packageName) => `<?xml version="1.0" encoding="utf-8"
 
 const SHORTCUTS_STRINGS_XML = `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="shortcut_add_task_long" translatable="false">Add task to Inbox</string>
-  <string name="shortcut_add_task_short" translatable="false">Add task</string>
-  <string name="shortcut_open_focus_long" translatable="false">Open Focus view</string>
-  <string name="shortcut_open_focus_short" translatable="false">Focus</string>
-  <string name="shortcut_open_calendar_long" translatable="false">Open Calendar view</string>
-  <string name="shortcut_open_calendar_short" translatable="false">Calendar</string>
+  <string name="shortcut_add_task_long">Add task to Inbox</string>
+  <string name="shortcut_add_task_short">Add task</string>
+  <string name="shortcut_open_focus_long">Open Focus view</string>
+  <string name="shortcut_open_focus_short">Focus</string>
+  <string name="shortcut_open_calendar_long">Open Calendar view</string>
+  <string name="shortcut_open_calendar_short">Calendar</string>
 
   <string-array name="app_action_feature_capture_names" translatable="false">
     <item>Capture</item>

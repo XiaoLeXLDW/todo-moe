@@ -1,10 +1,21 @@
 import { describe, expect, it, vi } from 'vitest';
 import { brandMobileText, brandMobileTranslations, getMobileAppName, resolveMobileAppName } from './brand-text';
 import brand from './brand/config.json';
+import { zhHans } from '../../../packages/core/src/i18n/locales/zh-Hans';
+import { en } from '../../../packages/core/src/i18n/locales/en';
 
 vi.mock('expo-constants', () => ({ default: { expoConfig: { name: 'Todo Moe Dev', android: { package: 'io.github.xiaolexldw.todomoe.dev' } } } }));
 
 describe('mobile application name boundary', () => {
+  it.each(['Todo Moe', 'Todo Moe Dev'])('names the installed %s in real recovery and permission messages', (name) => {
+    for (const catalog of [zhHans, en]) {
+      for (const key of ['share.readFailed', 'settings.notificationsDisabledMessage', 'settings.automationCaptureDesc',
+        'settings.syncServerUnreachable', 'settings.calendarMobile.localIcsFilesAreReadOnly', 'settings.exactAlarmsDesc'] as const) {
+        expect(brandMobileText(key, catalog[key], name), key).toContain(name);
+        expect(brandMobileText(key, catalog[key], name), key).not.toContain('Mindwtr');
+      }
+    }
+  });
   it('uses the installed Dev name and a configurable stable fallback', () => {
     expect(getMobileAppName()).toBe(`${brand.name} Dev`);
     expect(resolveMobileAppName(null)).toBe(brand.name);

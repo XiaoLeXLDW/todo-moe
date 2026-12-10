@@ -86,6 +86,7 @@ const buildWidgetKinds = (props) => [
     receiver: `${MODULE_PACKAGE}.QuickCaptureWidgetProvider`,
     infoResource: 'mindwtr_quick_capture_widget_info',
     label: `${props.label} quick capture`,
+    labelResource: 'mindwtr_quick_capture_widget_label',
     description: 'Add a task to the Inbox without opening the app',
     descriptionResource: 'mindwtr_quick_capture_widget_description',
     layout: 'mindwtr_quick_capture_widget',
@@ -138,7 +139,9 @@ const buildWidgetInfoXml = (kind) => `<?xml version="1.0" encoding="utf-8"?>
 
 const buildWidgetStringsXml = (kinds) => `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-${kinds.filter((kind) => kind.kind !== 'Compact').map((kind) => `  <string name="${kind.descriptionResource}" translatable="false">${escapeXml(kind.description)}</string>`).join('\n')}
+${kinds.filter((kind) => kind.kind !== 'Compact').map((kind) => kind.kind === 'QuickCapture'
+  ? `  <string name="${kind.labelResource}">${escapeXml(kind.label)}</string>\n  <string name="${kind.descriptionResource}">${escapeXml(kind.description)}</string>`
+  : `  <string name="${kind.descriptionResource}" translatable="false">${escapeXml(kind.description)}</string>`).join('\n')}
 </resources>
 `;
 

@@ -41,6 +41,19 @@ describe('mobile language provider entity labels', () => {
     expect(language.t('settings.syncMobile.importFromMindwtrCsv')).toBe(zhHans['settings.syncMobile.importFromMindwtrCsv']);
     expect(language.t('settings.importDataDesc')).toBe(zhHans['settings.importDataDesc']);
 
+    for (const key of ['agenda.emptyStart', 'inbox.emptyAddHintVoice', 'trash.restoreToInbox', 'review.inboxStepDesc']) {
+      expect(language.t(key), key).toContain('收件箱');
+    }
+    expect(language.t('settings.backupMobile.backupPreviewCounts')).toBe('包含 {{taskCount}} 个任务和 {{projectCount}} 个清单。');
+    expect(language.t('settings.syncMobile.importTicktickCsvOrZipBackupsIntoMindwtrAreas'))
+      .toBe('将 TickTick 的 CSV 或 ZIP 备份导入为 Todo Moe Dev 的文件夹、清单和任务。');
+    expect(language.t('settings.syncMobile.importMindwtrCsvFileIntoMindwtrAreasProjectsAndTasks'))
+      .toBe('将通用的 Mindwtr CSV 文件导入为 Todo Moe Dev 的文件夹、清单、分组和任务。');
+    expect(language.t('share.readFailed')).toContain('文件');
+    const literal = 'Mindwtr 收集箱项目';
+    expect(language.t('task.aria.openProject').replace('{{name}}', literal)).toBe(`打开清单${literal}`);
+    expect(language.t(literal)).toBe(literal);
+
     const userTitle = '项目预算、领域研究与分区方案';
     expect(language.t('task.aria.openProject').replace('{{name}}', userTitle)).toBe(`打开清单${userTitle}`);
     expect(language.t(userTitle)).toBe(userTitle);

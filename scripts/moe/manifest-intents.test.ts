@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 
 const { AndroidConfig } = require('@expo/config-plugins');
@@ -7,6 +7,7 @@ const brand = require('../../apps/mobile/moe/brand/with-todo-moe.cjs');
 const shortcuts = require('../../apps/mobile/plugins/android-app-shortcuts');
 const context = require('../../apps/mobile/plugins/android-manifest-fixes');
 const widget = require('../../apps/mobile/plugins/android-widget');
+const tile = require('../../apps/mobile/plugins/android-quick-settings-tile');
 const { removeOtherChannelLegacyWidgetReceiver } = require('../../apps/mobile/moe/brand/manifest-intents.cjs');
 const share = require('../../node_modules/expo-share-intent/plugin/build/android/withAndroidIntentFilters').withAndroidIntentFilters;
 const generatedScheme = require('../../node_modules/expo-dev-client/plugin/build/withGeneratedAndroidScheme').setGeneratedAndroidScheme;
@@ -68,6 +69,40 @@ async function cycle(f: Awaited<ReturnType<typeof fixture>>, development = true,
 }
 function filters(manifest: any) { return manifest.manifest.application[0].activity.find((entry: any) => entry.$['android:name'] === '.MainActivity')['intent-filter']; }
 function contextFilters(manifest: any) { return manifest.manifest.application[0].receiver.find((entry: any) => entry.$['android:name'].endsWith('.ContextAutomationReceiver'))['intent-filter']; }
+
+test('launcher shortcuts, notification shade tile and 1x1 picker use Simplified Chinese resources', async () => {
+    const f = await fixture();
+    const config = { android: { package: 'io.github.xiaolexldw.todomoe.dev' } };
+    const request = { projectRoot: resolve(import.meta.dir, '../../apps/mobile'), platformProjectRoot: f.platform, platform: 'android' };
+    let manifest = await AndroidConfig.Manifest.readAndroidManifestAsync(f.file);
+    for (const plugin of [shortcuts, tile, widget]) {
+        const configured = plugin(structuredClone(config), { label: 'Todo Moe Dev' });
+        manifest = (await configured.mods.android.manifest({ ...configured, modResults: manifest,
+            modRequest: { ...request, modName: 'manifest' } })).modResults;
+        await configured.mods.android.dangerous({ ...configured, modRequest: { ...request, modName: 'dangerous' } });
+    }
+    await AndroidConfig.Manifest.writeAndroidManifestAsync(f.file, manifest);
+    const branded = await finalize(f);
+    const res = join(f.platform, 'app/src/main/res');
+    const values = (dir: string) => readdirSync(join(res, dir)).filter(file => file.endsWith('.xml'))
+        .map(file => readFileSync(join(res, dir, file), 'utf8')).join('\n');
+    const chinese = values('values-b+zh+Hans');
+    const defaults = values('values');
+    const labels = {
+        shortcut_open_focus_short: '今天', shortcut_add_task_short: '新增', shortcut_open_calendar_short: '日历',
+        quick_settings_capture_tile_label: '快速记录', mindwtr_quick_capture_widget_label: '快速记录',
+        mindwtr_quick_capture_widget_description: '快速记录任务到收件箱',
+    };
+    const shortcutsXml = readFileSync(join(res, 'xml/mindwtr_shortcuts.xml'), 'utf8');
+    const pickerXml = readFileSync(join(res, 'xml/mindwtr_quick_capture_widget_info.xml'), 'utf8');
+    const app = branded.manifest.application[0];
+    for (const [key, label] of Object.entries(labels)) {
+        expect(chinese).toContain(`name="${key}">${label}</string>`);
+        expect(defaults).toContain(`name="${key}">`);
+        const consumer = key.startsWith('shortcut_') ? shortcutsXml : key.endsWith('_description') ? pickerXml : JSON.stringify(app);
+        expect(consumer).toContain(`@string/${key}`);
+    }
+});
 
 test('real shortcut/context/share plugins plus final brand transform remain idempotent over repeated Dev prebuild cycles', async () => {
     const f = await fixture();

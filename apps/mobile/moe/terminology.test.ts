@@ -48,7 +48,10 @@ describe('Chinese mobile entity terminology', () => {
     const label = adaptMobileEntityTerminology('task.aria.openProject', zhHans['task.aria.openProject'], 'zh-Hans');
     expect(label.replace('{{name}}', userTitle)).toBe(`打开清单${userTitle}`);
     expect(adaptMobileEntityTerminology('projects.title', '项目 {{项目}} {{name}}', 'zh-Hans')).toBe('清单 {{项目}} {{name}}');
-    for (const key of ['settings.syncBackendGroupAdvancedDesc', 'settings.importMindwtrCsvDesc', 'settings.backupMobile.importedTaskProjectSectionAreaCounts', 'starter.projectNotes', 'markdown.toolbar.bulletList', 'taskEdit.addItem', 'review.summaryInboxCount']) {
+    expect(adaptMobileEntityTerminology('settings.backupMobile.importedTaskProjectSectionAreaCounts',
+      zhHans['settings.backupMobile.importedTaskProjectSectionAreaCounts'], 'zh-Hans'))
+      .toBe('已导入 {{taskCount}} 个任务、{{projectCount}} 个清单、{{sectionCount}} 个分组和 {{areaCount}} 个文件夹。');
+    for (const key of ['settings.syncBackendGroupAdvancedDesc', 'settings.importMindwtrCsvDesc', 'starter.projectNotes', 'markdown.toolbar.bulletList', 'taskEdit.addItem', 'review.summaryInboxCount']) {
       expect(adaptMobileEntityTerminology(key, zhHans[key], 'zh-Hans'), key).toBe(zhHans[key]);
     }
     expect(adaptMobileEntityTerminology('about.source', 'Mindwtr 项目 https://github.com/dongdongbh/Mindwtr', 'zh-Hans')).toBe('Mindwtr 项目 https://github.com/dongdongbh/Mindwtr');

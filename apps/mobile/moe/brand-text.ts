@@ -19,11 +19,30 @@ export const MOBILE_APP_NAME_KEYS = new Set([
   'settings.mobile.appLockDesc',
   'quickAdd.audioQueued', 'obsidian.bringIntoMindwtrSuccess',
   'digest.morningBody', 'digest.eveningBody', 'digest.weeklyReviewBody',
+  'share.readFailed', 'shortcuts.missingTitle', 'persistence.failureMessage',
+  'settings.notificationsDisabledMessage', 'settings.exactAlarmsDesc', 'settings.automationCaptureDesc',
+  'settings.syncServerUnreachable', 'settings.calendarMobile.localIcsFilesAreReadOnly', 'settings.calendarSystemDeniedHint',
+  'settings.syncEncryptionErrorBackendIncompatible', 'settings.syncEncryptionErrorTransitionIncomplete',
+  'settings.syncEncryptionStateUnavailable', 'settings.syncActivationRequeuedBody',
+  'settings.sync.folderPermissionDenied', 'settings.sync.incompleteAfterSwitch', 'settings.sync.remoteWriteDeferred',
+  'settings.syncRemoteCleanupDeferred', 'settings.syncFileAttachmentTooLarge', 'settings.syncFileGenerationCorrupt',
+  'settings.syncFileLockBusy', 'settings.syncFileLockActivationBusy', 'settings.syncFileLockCleanupDeferred',
+  'settings.syncFileLockUnavailable', 'settings.syncEncryptionCleanupDeferred', 'settings.syncEncryptionFileCleanupDeferred',
+  'settings.backupDiagnostics.unknownSize', 'settings.importDiagnostics.cannotRead',
+  'settings.backupMobile.importedTasksStayInInboxSoYouCanProcessThem', 'settings.backupMobile.tasksWillStayOutsideProjects',
+  'settings.syncMobile.importDgtGtdJsonOrZipExportsIntoMindwtrAreas', 'settings.syncMobile.importTicktickCsvOrZipBackupsIntoMindwtrAreas',
+  'settings.syncMobile.importOmnifocusCsvJsonOrZipExportsIntoMindwtrProjects', 'settings.syncMobile.importTodoistCsvOrZipExportsIntoMindwtrProjects',
+  'settings.syncMobile.importMindwtrCsvFileIntoMindwtrAreasProjectsAndTasks',
 ]);
 
 export function brandMobileText(key: string, text: string, appName = getMobileAppName()): string {
   if (!MOBILE_APP_NAME_KEYS.has(key)) return text;
   if (key === 'app.name') return appName;
+  if (key === 'settings.syncMobile.importMindwtrCsvFileIntoMindwtrAreasProjectsAndTasks') {
+    // Keep the format name intact, including in locales that word it differently.
+    if (!text.includes('Mindwtr CSV')) return text;
+    return text.replace(/Mindwtr CSV|Mindwtr/g, name => name === 'Mindwtr CSV' ? name : appName);
+  }
   return text.split('Mindwtr').join(appName);
 }
 
