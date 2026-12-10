@@ -202,19 +202,19 @@ function PersonalSettingsPage() {
         [{ id: 'about', title: label('帮助与关于', 'Help & about'), description: label('使用帮助、更新、隐私与开源许可', 'Help, updates, privacy & open-source licenses'), icon: Info, onPress: () => pushSettingsScreen('about'), showIndicator: hasUpdateBadge, indicatorAccessibilityLabel: hasUpdateBadge ? t('settings.updateAvailable') : undefined }],
     ];
 
-    const filteredGroups = menuGroups
+    const filteredGroups = !search.trim() ? menuGroups : menuGroups
         .map((group) =>
             group
                 .filter((row) =>
                     settingsMenuMatchesQuery(
-                        buildSettingsMenuSearchText(row.id, row.title, row.description, t),
+                        buildSettingsMenuSearchText(row.id, row.title, row.description, t, language),
                         search,
                     ),
                 )
                 // While searching, the row's second line says which setting
                 // matched and where it lives, instead of the generic blurb.
                 .map((row) => {
-                    const match = findSettingsMenuMatch(row.id, row.title, t, search);
+                    const match = findSettingsMenuMatch(row.id, row.title, t, search, language);
                     return match ? { ...row, description: `${match.title} · ${match.path}` } : row;
                 }),
         )

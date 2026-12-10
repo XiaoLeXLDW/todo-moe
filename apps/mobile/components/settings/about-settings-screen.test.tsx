@@ -2,8 +2,12 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const controls = vi.hoisted(() => ({ language: 'en' }));
+const controls = vi.hoisted(() => ({ language: 'en', openURL: vi.fn().mockResolvedValue(undefined) }));
 
+vi.mock('react-native', async (original) => ({
+    ...await original<typeof import('react-native')>(),
+    Linking: { openURL: controls.openURL },
+}));
 vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ language: controls.language }) }));
 vi.mock('@/contexts/toast-context', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => true }));
@@ -25,6 +29,7 @@ vi.mock('./settings.shell', () => ({ SettingsTopBar: ({ title }: { title: string
 vi.mock('../../moe/brand/icon.png', () => ({ default: 1 }));
 
 import { AboutSettingsScreen } from './about-settings-screen';
+import { findSettingsMenuMatch } from './settings.constants';
 
 let tree: ReactTestRenderer | undefined;
 afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; });
@@ -58,6 +63,10 @@ describe('Todo Moe about localization', () => {
         act(() => { tree = create(<AboutSettingsScreen onUpdateBadgeChange={vi.fn()} />); });
         expect(rendered()).toContain('下载与更新');
         expect(rendered()).toContain('反馈问题');
+        const match = findSettingsMenuMatch('about', '帮助与关于', key => key, '反馈问题', 'zh');
+        expect(match?.title).toBe('反馈问题');
+        act(() => pressRow(match!.title));
+        expect(controls.openURL).toHaveBeenCalledWith('https://example.test/issues/new');
         act(() => pressRow('使用帮助'));
         expect(rendered()).toContain('快速开始');
     });
