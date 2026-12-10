@@ -75,6 +75,13 @@ vi.mock('react-native-gesture-handler', () => ({
 }));
 
 const mockRouterPush = vi.hoisted(() => vi.fn());
+const backHandlers = vi.hoisted(() => new Set<() => boolean>());
+vi.mock('@/lib/hardware-back', () => ({
+  addHardwareBackPressListener: (handler: () => boolean) => {
+    backHandlers.add(handler);
+    return { remove: () => backHandlers.delete(handler) };
+  },
+}));
 const mockRouteQuickCapture = vi.hoisted(() => vi.fn());
 const tabProviderValue = vi.hoisted(() => ({
   current: null as null | { openQuickCapture: (options?: Record<string, unknown>) => void },
@@ -153,6 +160,7 @@ vi.mock('expo-router', () => {
     Link: LinkMock,
     Redirect: RedirectMock,
     Tabs,
+    useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]),
     useRouter: () => ({ push: mockRouterPush }),
   };
 });
@@ -401,6 +409,7 @@ describe('mobile tab quick capture', () => {
     sharedRuntime.state.deferJSWrites = false;
     sharedRuntime.state.pending.length = 0;
     mockRouterPush.mockClear();
+    backHandlers.clear();
     mockRouteQuickCapture.mockClear();
     tabProviderValue.current = null;
     mockUseTaskStore.mockImplementation((selector?: (state: { settings: typeof mockTaskSettings }) => unknown) => {
@@ -883,5 +892,31 @@ describe('mobile tab quick capture', () => {
       getMoreSheetMenu(tree).props.onResponderRelease?.({}, { dx: 4, dy: 240, vy: 0.2 });
     });
     expect(getVisibleMoreDestinationLabels(tree)).toHaveLength(0);
+  });
+
+  it('consumes Android back only while the advanced menu is open and keeps the active tab mounted', () => {
+    const navigateBack = vi.fn();
+    const pressBack = () => {
+      if (!Array.from(backHandlers).reverse().some(handler => handler())) navigateBack();
+    };
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<TabLayout />); });
+    const tabs = tree.root.find(node => String(node.type) === 'Tabs');
+    expect(backHandlers.size).toBe(0);
+    act(() => getMenuButton(tree).props.onPress());
+    expect(getMenuButton(tree).props.accessibilityState.expanded).toBe(true);
+    act(pressBack);
+    expect(navigateBack).not.toHaveBeenCalled();
+    expect(getMenuButton(tree).props.accessibilityState.expanded).toBe(false);
+    expect(getVisibleMoreDestinationLabels(tree)).toHaveLength(0);
+    expect(tree.root.find(node => String(node.type) === 'Tabs')).toBe(tabs);
+    expect(getTabButton(tree, 'Today').props.accessibilityState.selected).toBe(true);
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    act(pressBack);
+    expect(navigateBack).toHaveBeenCalledOnce();
+
+    act(() => getMenuButton(tree).props.onPress());
+    act(() => tree.unmount());
+    expect(backHandlers.size).toBe(0);
   });
 });
