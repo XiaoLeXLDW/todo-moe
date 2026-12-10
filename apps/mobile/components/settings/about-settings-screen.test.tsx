@@ -2,6 +2,9 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { AboutSettingsScreen } from './about-settings-screen';
+import { findSettingsMenuMatch } from './settings.constants';
+
 const controls = vi.hoisted(() => ({ language: 'en', openURL: vi.fn().mockResolvedValue(undefined) }));
 
 vi.mock('react-native', async (original) => ({
@@ -27,9 +30,6 @@ vi.mock('@/lib/app-identity', () => ({
 vi.mock('./settings.hooks', () => ({ useSettingsScrollContent: () => ({}) }));
 vi.mock('./settings.shell', () => ({ SettingsTopBar: ({ title }: { title: string }) => <>{title}</> }));
 vi.mock('../../moe/brand/icon.png', () => ({ default: 1 }));
-
-import { AboutSettingsScreen } from './about-settings-screen';
-import { findSettingsMenuMatch } from './settings.constants';
 
 let tree: ReactTestRenderer | undefined;
 afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; });
