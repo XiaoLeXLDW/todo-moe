@@ -1,13 +1,33 @@
 package tech.dongdongbh.mindwtr.contextautomation
 
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.SystemClock
 import com.facebook.react.HeadlessJsTaskService
+
+internal fun contextBroadcastPermission(context: Context): ContextBroadcastPermission {
+  val manager = context.packageManager
+  val receiver = ComponentName(context, ContextAutomationReceiver::class.java)
+  return ContextBroadcastPermission(
+    { manager.getComponentEnabledSetting(receiver) },
+    { state -> manager.setComponentEnabledSetting(receiver, state, PackageManager.DONT_KILL_APP) },
+  )
+}
 
 class ContextAutomationReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent?) {
-    val payload = ContextAutomationPayload.fromIntent(intent, context.packageName) ?: return
+    if (intent == null) return
+    val action = contextBroadcastPermission(context).acceptedAction(context.packageName, intent.action) ?: return
+    val payload = try {
+      ContextAutomationPayload.fromIntent(intent, action)
+    } catch (_: RuntimeException) {
+      // Android can throw while unparcelling extras or reading an opaque URI.
+      null
+    } ?: return
+    if (!reserveWakeup(context, payload)) return
     val serviceIntent = Intent(context, ContextAutomationHeadlessService::class.java).apply {
       putExtra("action", payload.action)
       putExtra("context", payload.context)
@@ -17,6 +37,16 @@ class ContextAutomationReceiver : BroadcastReceiver() {
     context.startService(serviceIntent)
     HeadlessJsTaskService.acquireWakeLockNow(context)
   }
+
+  private fun reserveWakeup(context: Context, payload: ContextAutomationPayload): Boolean {
+    val preferences = context.getSharedPreferences("context_broadcasts", Context.MODE_PRIVATE)
+    val previous = preferences.getStringSet("starts", emptySet()).orEmpty()
+    val next = reserveContextBroadcast(previous, payload.action, payload.context, SystemClock.elapsedRealtime()) ?: return false
+    // onReceive runs on the application's main thread; apply publishes the new
+    // state in memory before another delivery and writes it to disk asynchronously.
+    preferences.edit().putStringSet("starts", next).apply()
+    return true
+  }
 }
 
 private data class ContextAutomationPayload(
@@ -24,13 +54,7 @@ private data class ContextAutomationPayload(
   val context: String
 ) {
   companion object {
-    fun fromIntent(intent: Intent?, packageName: String): ContextAutomationPayload? {
-      val contextAction = when (intent?.action) {
-        "$packageName.action.ACTIVATE_CONTEXT" -> "activate"
-        "$packageName.action.DEACTIVATE_CONTEXT" -> "deactivate"
-        else -> return null
-      }
-
+    fun fromIntent(intent: Intent, contextAction: String): ContextAutomationPayload? {
       fun clean(value: String?): String? {
         val trimmed = value?.trim().orEmpty()
         return if (trimmed.isBlank()) null else trimmed

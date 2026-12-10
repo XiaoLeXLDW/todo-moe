@@ -97,13 +97,13 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
         run: node scripts/moe/build-android.mjs --variant "$CHANNEL" --version-code "$VERSION_CODE"
-      - name: Android widget unit tests on POSIX host
+      - name: Android widget and context automation unit tests on POSIX host
         working-directory: apps/mobile/android
         env:
           APP_VARIANT: ${{ inputs.channel }}
           MOE_VERSION_CODE: ${{ steps.version.outputs.version_code }}
           FOSS_BUILD: '1'
-        run: ./gradlew :android-widget:testReleaseUnitTest --no-daemon
+        run: ./gradlew :android-widget:testReleaseUnitTest :context-automation:testReleaseUnitTest --no-daemon
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: ${{ steps.identity.outputs.artifact }}

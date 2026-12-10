@@ -41,10 +41,8 @@ describe('android-startup-trace', () => {
     expect(receiver).toContain('class ContextAutomationReceiver : BroadcastReceiver()');
     // The code namespace remains upstream; broadcast actions belong to the
     // actual Stable/Dev installation and must be derived from its package.
-    expect(receiver).toContain('ContextAutomationPayload.fromIntent(intent, context.packageName)');
-    expect(receiver).toContain('fun fromIntent(intent: Intent?, packageName: String)');
-    expect(receiver).toContain('"$packageName.action.ACTIVATE_CONTEXT" -> "activate"');
-    expect(receiver).toContain('"$packageName.action.DEACTIVATE_CONTEXT" -> "deactivate"');
+    expect(receiver).toContain('acceptedAction(context.packageName, intent.action)');
+    expect(receiver).toContain('ContextAutomationPayload.fromIntent(intent, action)');
     expect(receiver).not.toContain('tech.dongdongbh.mindwtr.action.');
     expect(receiver).toContain('ContextAutomationHeadlessService::class.java');
     expect(receiver).toContain('HeadlessJsTaskService.acquireWakeLockNow(context)');
@@ -75,12 +73,28 @@ describe('android-startup-trace', () => {
     expect(service).toContain('MindwtrContextAutomation');
     expect(service).toContain('CONTEXT_AUTOMATION_HEADLESS_TIMEOUT_MS = 15_000L');
     expect(service).toContain('HeadlessJsTaskConfig(');
+    expect(service).toContain('if (contextBroadcastPermission(this).enabled) return super.onStartCommand(intent, flags, startId)');
+    expect(service).toContain('stopSelf(startId)');
   });
 
   it('no longer writes the context automation classes into the app package', () => {
     const source = fs.readFileSync(path.join(__dirname, 'android-startup-trace.js'), 'utf8');
     expect(source).not.toContain('buildContextAutomationReceiverSource');
     expect(source).not.toContain('buildContextAutomationHeadlessServiceSource');
+  });
+
+  it('checks local consent and reserves a native broadcast slot before starting the headless service', () => {
+    const receiver = readModuleFile('ContextAutomationReceiver.kt');
+    const consent = receiver.indexOf('contextBroadcastPermission(context).acceptedAction(context.packageName, intent.action) ?: return');
+    const parse = receiver.indexOf('ContextAutomationPayload.fromIntent(');
+    const limit = receiver.indexOf('if (!reserveWakeup(context, payload)) return');
+    const start = receiver.indexOf('context.startService(serviceIntent)');
+    const wake = receiver.indexOf('HeadlessJsTaskService.acquireWakeLockNow(context)');
+    expect(consent).toBeGreaterThanOrEqual(0);
+    expect(parse).toBeGreaterThan(consent);
+    expect(limit).toBeGreaterThan(parse);
+    expect(start).toBeGreaterThan(limit);
+    expect(wake).toBeGreaterThan(start);
   });
 
   it('adds notification intent replay support to MainActivity', () => {

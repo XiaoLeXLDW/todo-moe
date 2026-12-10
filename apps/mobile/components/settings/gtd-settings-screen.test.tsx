@@ -12,6 +12,11 @@ const alarmPermission = vi.hoisted(() => ({
   refresh: vi.fn(async () => true),
   open: vi.fn(async () => undefined),
 }));
+const contextBroadcasts = vi.hoisted(() => ({
+  getEnabled: vi.fn(async () => false),
+  setEnabled: vi.fn(async (enabled: boolean) => enabled),
+}));
+vi.mock('@/modules/context-automation', () => ({ default: contextBroadcasts }));
 vi.mock('@/lib/exact-alarm-permission', () => ({
   isExactAlarmPermissionRelevant: alarmPermission.relevant,
   refreshExactAlarmPermission: alarmPermission.refresh,
@@ -197,6 +202,25 @@ describe('GtdSettingsScreen task editor layout', () => {
       },
     };
     storeState.areas = [];
+  });
+
+  it('opts this installation into context broadcasts, keeps native state on errors, and revokes access', async () => {
+    let tree!: renderer.ReactTestRenderer;
+    await renderer.act(async () => {
+      tree = renderer.create(<GtdSettingsScreen onNavigate={vi.fn()} screen="gtd-capture" />);
+    });
+    const toggle = () => tree.root.findByProps({ testID: 'android-context-broadcast-switch' });
+    expect(toggle().props.value).toBe(false);
+    await renderer.act(async () => { toggle().props.onValueChange(true); });
+    expect(toggle().props.value).toBe(true);
+    contextBroadcasts.setEnabled.mockRejectedValueOnce(new Error('unavailable'));
+    await renderer.act(async () => { toggle().props.onValueChange(false); });
+    expect(toggle().props.value).toBe(true);
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' }));
+    await renderer.act(async () => { toggle().props.onValueChange(false); });
+    expect(toggle().props.value).toBe(false);
+    expect(updateSettings).not.toHaveBeenCalled();
+    await renderer.act(async () => tree.unmount());
   });
 
   it('quick-toggles the eye icon without opening the field sheet', () => {

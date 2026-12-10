@@ -94,6 +94,7 @@ describe('android-manifest-fixes', () => {
     expect(application.receiver[0].$).toEqual({
       'android:name': 'tech.dongdongbh.mindwtr.contextautomation.ContextAutomationReceiver',
       'android:exported': 'true',
+      'android:enabled': 'false',
     });
     expect(application.receiver[0]['intent-filter']).toHaveLength(2);
 
