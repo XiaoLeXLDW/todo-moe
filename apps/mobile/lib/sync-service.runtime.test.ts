@@ -75,6 +75,8 @@ const networkMocks = vi.hoisted(() => ({
 const storageMocks = vi.hoisted(() => ({
   getData: vi.fn(),
   saveData: vi.fn(),
+  isReadOnlySnapshot: vi.fn(),
+  isReloadRequired: vi.fn(),
 }));
 
 const attachmentSyncMocks = vi.hoisted(() => ({
@@ -206,9 +208,11 @@ vi.mock('expo-file-system/legacy', () => ({
 }));
 
 vi.mock('./storage-adapter', () => ({
+  isMobileStorageReloadRequired: storageMocks.isReloadRequired,
   mobileStorage: {
     getData: storageMocks.getData,
     saveData: storageMocks.saveData,
+    isReadOnlySnapshot: storageMocks.isReadOnlySnapshot,
   },
 }));
 
@@ -349,6 +353,8 @@ describe('mobile sync-service runtime', () => {
 
     storageMocks.getData.mockResolvedValue(emptyData);
     storageMocks.saveData.mockResolvedValue(undefined);
+    storageMocks.isReadOnlySnapshot.mockReturnValue(false);
+    storageMocks.isReloadRequired.mockReturnValue(false);
     storageFileMocks.readSyncFile.mockResolvedValue(null);
     storageFileMocks.readSyncFileVersioned.mockResolvedValue({
       data: emptyData,
@@ -461,6 +467,54 @@ describe('mobile sync-service runtime', () => {
     } finally {
       config.android = original;
     }
+  });
+
+  it('keeps a read-only recovery copy out of background sync and retries with the recovered library', async () => {
+    const recoveryCopy = { ...emptyData, tasks: [{
+      id: 'old', title: 'From backup', status: 'inbox' as const, tags: [], contexts: [],
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    }] };
+    const recovered = { ...recoveryCopy, tasks: [{ ...recoveryCopy.tasks[0], id: 'current' }] };
+    const getItem = asyncStorageMocks.getItem.getMockImplementation()!;
+    asyncStorageMocks.getItem.mockImplementation((key: string) => key === '@mindwtr_local_sync_status_v1'
+      ? Promise.resolve(JSON.stringify({ lastSyncAt: '2026-02-01T00:00:00.000Z' }))
+      : getItem(key));
+    storageMocks.getData.mockResolvedValue(recoveryCopy);
+    storageMocks.isReadOnlySnapshot.mockImplementation((data) => data === recoveryCopy);
+    const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    coreMocks.performSyncCycle.mockImplementation(core.performSyncCycle);
+
+    const blocked = await syncServiceModule.performMobileSync();
+    expect(coreMocks.webdavPutJson).not.toHaveBeenCalled();
+    expect(storageMocks.saveData).not.toHaveBeenCalled();
+    expect(blocked.success).toBe(false);
+
+    storageMocks.getData.mockResolvedValue(recovered);
+    await expect(syncServiceModule.performMobileSync()).resolves.toMatchObject({ success: true });
+    expect(coreMocks.webdavPutJson).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      tasks: [expect.objectContaining({ id: 'current' })],
+    }), expect.anything());
+  });
+
+  it('holds background sync before a cached cycle when storage is awaiting a canonical reload', async () => {
+    await expect(syncServiceModule.performMobileSync()).resolves.toMatchObject({ success: true, skipped: 'unchanged' });
+    coreMocks.webdavGetJson.mockClear();
+    storageMocks.isReloadRequired.mockReturnValue(true);
+    await expect(syncServiceModule.performMobileSync()).resolves.toMatchObject({ success: false });
+    expect(coreMocks.webdavGetJson).not.toHaveBeenCalled();
+    expect(coreMocks.webdavPutJson).not.toHaveBeenCalled();
+    expect(storageMocks.saveData).not.toHaveBeenCalled();
+  });
+
+  it('stops a sync write if another read quarantines storage during the cycle', async () => {
+    coreMocks.webdavGetJson.mockImplementation(async () => {
+      storageMocks.isReloadRequired.mockReturnValue(true);
+      return remoteChangedData;
+    });
+    const result = await syncServiceModule.performMobileSync();
+    expect(storageMocks.saveData).not.toHaveBeenCalled();
+    expect(coreMocks.webdavPutJson).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
   });
 
   it('does not read personal sync configuration in sandbox', async () => {

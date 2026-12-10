@@ -4,7 +4,7 @@ import Constants from 'expo-constants';
 import { isDevelopmentBuild } from './app-identity';
 import { assertDevelopmentSyncTarget, readStoredDevSyncTarget } from './dev-sync-guard';
 import { AppData, SYNC_ENCRYPTION_LOG_EVENTS, buildSyncEncryptionActivationExtra, buildSyncEncryptionErrorExtra, buildSyncEncryptionRemoteReadExtra, buildSyncEncryptionStateExtra, type SyncEncryptionState, type SyncEncryptionStateDecision, acquireSyncRemoteMutationFence, clearIdleSyncCycleSnapshot, createDropboxSyncRemoteMutationFencePort, createSyncOrchestrator, createWebdavSyncRemoteMutationFencePort, webdavMutationFenceUrl, probeWebdavSyncCompatibility, runSerializedSyncDocumentOperation, runSharedSyncCycle, useTaskStore, isSandboxMode, isWorkspaceTransitionActive, webdavGetSyncDocument, webdavHeadFile, webdavPutSyncDocument, syncEncryptedArtifactName, markRemoteEncryptionDiscovered, markRemotePlaintextDiscovered, SyncEncryptionRemoteConflictError, SyncEncryptionRemotePlaintextError, SyncEncryptionRemoteVersionUnavailableError, SyncEncryptionTerminalError, SyncEncryptionTransitionIncompleteError, SyncFileLockUnavailableError, SyncRemoteWriteConflict, type SyncKeyMaterial, cloudGetJson, cloudHeadJson, cloudPutJson, flushPendingSave, performSyncCycle, withRetry, isRetryableError, isRetryableWebdavReadError, isWebdavInvalidJsonError, normalizeStrongWebdavEtag, normalizeWebdavUrl, normalizeCloudUrl, createSyncBackendIO, buildFastSyncScope, hasPendingSyncSideEffects, injectExternalCalendars as injectExternalCalendarsForSync, persistExternalCalendars as persistExternalCalendarsForSync, getInMemoryAppDataSnapshot, createAbortableFetch, normalizeCloudProvider as normalizeCoreCloudProvider, isDropboxUnauthorizedError, parseFastSyncState, serializeFastSyncState, summarizeTaskLifecycleCounts, decodeUriSafe, buildSyncPayloadTraceExtra, isSyncPayloadTraceEnabled, SYNC_TRACE_EVENT_MESSAGES, SYNC_FILE_NAME, SYNC_REMOTE_MUTATION_REQUEST_HORIZON_MS, CLOUD_PROVIDER_DROPBOX, CLOUD_PROVIDER_SELF_HOSTED, type Attachment, type CloudProvider, type FastSyncState, type SyncBackendContext, type SyncBackendIO, type SyncRunDiagnosticEvent, type SyncRunNotifier, type SyncRunPlatformHooks, type SyncRunResult, type SyncRunStorage, type SyncTransport } from '@mindwtr/core';
-import { mobileStorage } from './storage-adapter';
+import { isMobileStorageReloadRequired, mobileStorage } from './storage-adapter';
 import { logInfo, logSyncError, logWarn, sanitizeLogMessage } from './app-log';
 import { readSyncFileVersioned, resolveSyncFileUri, writeSyncFile } from './storage-file';
 import { isSyncPathBookmarksAvailable, resolveSyncPathBookmark } from './sync-path-bookmarks';
@@ -100,6 +100,13 @@ const DROPBOX_RETRY_OPTIONS = { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 8
 const SYNC_CONFIG_CACHE_TTL_MS = 30_000;
 const FAST_SYNC_STATE_KEY = '@mindwtr_fast_sync_state_v1';
 const LOCAL_SYNC_STATUS_KEY = '@mindwtr_local_sync_status_v1';
+const STORAGE_RECOVERY_SYNC_ERROR = 'Sync is paused until the local library finishes recovering.';
+
+const assertLocalDataReadyForSync = (snapshot?: AppData): void => {
+  if (isMobileStorageReloadRequired() || (snapshot && mobileStorage.isReadOnlySnapshot?.(snapshot))) {
+    throw new Error(STORAGE_RECOVERY_SYNC_ERROR);
+  }
+};
 const syncConfigCache = new Map<string, { value: string | null; readAt: number }>();
 
 type LocalSyncStatus = Pick<AppData['settings'], 'lastSyncAt' | 'lastSyncStatus' | 'lastSyncError' | 'lastSyncStats' | 'lastSyncHistory'>;
@@ -673,6 +680,12 @@ class MobileSyncRun {
     let result: MobileSyncResult;
     let fileSyncLockCleanupDeferred = false;
     try {
+      // Headless jobs share no foreground boot gate. A known recovery also
+      // invalidates any idle-cycle snapshot that could otherwise skip the read.
+      if (isMobileStorageReloadRequired()) {
+        clearIdleSyncCycleSnapshot();
+        return { success: false, error: STORAGE_RECOVERY_SYNC_ERROR };
+      }
       this.subscribeNetworkListener();
       const cycleResult = await runSharedSyncCycle({
         options: {
@@ -1025,9 +1038,16 @@ class MobileSyncRun {
 
   private createStorage(): SyncRunStorage {
     return {
-      readPersistedLocal: async () => mergeLocalSyncStatus(await mobileStorage.getData()),
+      readPersistedLocal: async () => {
+        const snapshot = await mobileStorage.getData();
+        // Merging the cached sync status can clone the object, losing the
+        // adapter's identity-based read-only marker.
+        assertLocalDataReadyForSync(snapshot);
+        return mergeLocalSyncStatus(snapshot);
+      },
       persistLocal: async (data) => {
         await this.assertFileSyncLeaseHeld();
+        assertLocalDataReadyForSync();
         await mobileStorage.saveData(data);
         await this.assertFileSyncLeaseHeld();
       },
@@ -2057,6 +2077,10 @@ class MobileSyncRun {
     const io = createSyncBackendIO(ctx, this.createBackendTransport(ctx));
     return {
       ...io,
+      writeRemote: (...args) => {
+        assertLocalDataReadyForSync();
+        return io.writeRemote(...args);
+      },
       // `this.syncUrl` is set during `resolveWebdavBackendConfig`/
       // `resolveCloudBackendConfig` (setup, before this IO exists) and by the
       // ladder itself thereafter via `ctx.syncUrl` — `getSyncUrl` must reflect

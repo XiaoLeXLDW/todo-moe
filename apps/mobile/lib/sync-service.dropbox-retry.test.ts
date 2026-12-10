@@ -152,6 +152,7 @@ vi.mock('expo-file-system/legacy', () => ({
 }));
 
 vi.mock('./storage-adapter', () => ({
+  isMobileStorageReloadRequired: () => false,
   mobileStorage: {
     getData: storageMocks.getData,
     saveData: storageMocks.saveData,
