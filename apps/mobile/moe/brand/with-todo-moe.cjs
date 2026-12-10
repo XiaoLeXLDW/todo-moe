@@ -34,7 +34,7 @@ module.exports = (config, { scheme }) => {
         rewriteTree(path.join(mod.modRequest.platformProjectRoot, 'app', 'src'), scheme, packageName);
         const chineseResources = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res/values-b+zh+Hans');
         await fs.promises.mkdir(chineseResources, { recursive: true });
-        await fs.promises.copyFile(path.join(__dirname, 'launcher-zh-Hans.xml'), path.join(chineseResources, 'moe_launcher.xml'));
+        await fs.promises.copyFile(require.resolve('./launcher-zh-Hans.xml'), path.join(chineseResources, 'moe_launcher.xml'));
         // Upstream plugins append share filters or look for the pre-brand
         // identity. Repeated prebuilds therefore recreate equivalent entries.
         // Normalize only exact duplicates after all identity rewrites finished.
