@@ -8,14 +8,16 @@ export const MOE_SWIPE_DRAG_OFFSET = 28;
 type SwipeActionsTrackProps = {
     progress: NativeAnimated.AnimatedInterpolation<number>;
     dragX: NativeAnimated.AnimatedInterpolation<number>;
+    rowMarginBottom?: number;
     children: React.ReactNode;
 };
 
-export function MoeSwipeActionsTrack({ progress, dragX, children }: SwipeActionsTrackProps) {
+export function MoeSwipeActionsTrack({ progress, dragX, rowMarginBottom, children }: SwipeActionsTrackProps) {
     return (
         <NativeAnimated.View
             style={[
                 moeSwipeActionStyles.track,
+                rowMarginBottom !== undefined && { marginBottom: rowMarginBottom },
                 {
                     opacity: progress.interpolate({
                         inputRange: [0, 0.35, 1],

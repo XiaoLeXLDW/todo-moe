@@ -5,16 +5,13 @@ import { AREA_FILTER_NONE, projectMatchesAreaFilterSelection } from '@mindwtr/co
 import type { Area, AreaFilterSelection, Project } from '@mindwtr/core';
 
 import { DeferredProjectsSection, selectDeferredProjects } from './deferred-projects-section';
+import { swipeButton } from '@/tests/status-swipe-host';
 
-vi.mock('lucide-react-native', () => ({
-  Folder: () => null,
-}));
+vi.mock('react-native-gesture-handler', () => import('@/tests/status-swipe-host'));
+vi.mock('@/components/app-pressable', () => ({ AppPressable: 'Pressable' }));
 
-vi.mock('react-native-gesture-handler', () => ({
-  Swipeable: ({ children, ...props }: any) => React.createElement('Swipeable', props, children),
-}));
-
-vi.mock('react-native', () => ({
+vi.mock('react-native', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-native')>(),
   StyleSheet: { create: (styles: unknown) => styles },
   Text: ({ children, ...props }: any) => React.createElement('Text', props, children),
   TouchableOpacity: ({ children, ...props }: any) => React.createElement('TouchableOpacity', props, children),
@@ -125,21 +122,27 @@ describe('DeferredProjectsSection', () => {
     expect(render([]).toJSON()).toBeNull();
   });
 
-  it('opens a project on press and reactivates it on left swipe', () => {
+  it.each(['someday', 'waiting'] as const)('opens a %s project on press and reactivates only after a swipe action tap', (status) => {
     const onOpenProject = vi.fn();
     const onActivateProject = vi.fn();
-    const project = makeProject('someday-1', { areaId: homeArea.id });
+    const project = makeProject('deferred-1', { areaId: homeArea.id, status });
 
     const tree = render([project], { onOpenProject, onActivateProject });
 
     act(() => {
       tree.root.findByType('TouchableOpacity' as never).props.onPress();
     });
-    expect(onOpenProject).toHaveBeenCalledWith('someday-1');
+    expect(onOpenProject).toHaveBeenCalledWith(project.id);
 
+    const row = tree.root.findByType('Swipeable' as never);
+    expect(row.props.renderLeftActions).toBeUndefined();
+    expect(row.props).toMatchObject({ friction: 1.25, rightThreshold: 72, dragOffsetFromRightEdge: 28, overshootRight: false });
     act(() => {
-      tree.root.findByType('Swipeable' as never).props.onSwipeableLeftOpen();
+      row.props.onSwipeableOpen?.('right');
+      row.props.onSwipeableRightOpen?.();
     });
-    expect(onActivateProject).toHaveBeenCalledWith('someday-1');
+    expect(onActivateProject).not.toHaveBeenCalled();
+    act(() => { swipeButton(row, 'projects.reactivate').props.onPress(); });
+    expect(onActivateProject).toHaveBeenCalledExactlyOnceWith(project.id);
   });
 });

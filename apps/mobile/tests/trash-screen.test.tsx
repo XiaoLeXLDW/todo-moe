@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreActionResult } from '@mindwtr/core';
 
 import TrashScreen from '../app/(drawer)/trash';
+import { swipeButton } from './status-swipe-host';
 
 const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
@@ -108,11 +109,12 @@ vi.mock('@/hooks/use-theme-colors', () => ({
   }),
 }));
 
-vi.mock('react-native-gesture-handler', () => ({
+vi.mock('@/components/app-pressable', () => ({ AppPressable: 'Pressable' }));
+vi.mock('react-native-gesture-handler', async () => ({
   GestureHandlerRootView: ({ children, ...props }: any) => (
     React.createElement('GestureHandlerRootView', props, children)
   ),
-  Swipeable: ({ children }: any) => React.createElement('Swipeable', {}, children),
+  Swipeable: (await import('./status-swipe-host')).Swipeable,
 }));
 
 describe('TrashScreen', () => {
@@ -156,6 +158,26 @@ describe('TrashScreen', () => {
     ));
 
     expect(itemIds).toEqual(['recent-task', 'older-project']);
+  });
+
+  it.each(['task', 'project'] as const)('only purges a %s after tapping Delete on the right rail and confirming', (kind) => {
+    const alert = vi.spyOn(Alert, 'alert');
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    const rows = tree.root.findAllByType('Swipeable' as never);
+    const row = rows[kind === 'task' ? 0 : 1];
+    const purge = kind === 'task' ? mocks.storeState.purgeTask : mocks.storeState.purgeProject;
+    const id = kind === 'task' ? 'recent-task' : 'older-project';
+
+    expect(row.props.renderLeftActions).toBeUndefined();
+    expect(swipeButton(row, 'Restore')).toBeDefined();
+    expect(alert).not.toHaveBeenCalled();
+    renderer.act(() => { swipeButton(row, 'Delete').props.onPress(); });
+    expect(purge).not.toHaveBeenCalled();
+    const buttons = alert.mock.calls[0][2]!;
+    expect(buttons.some((button) => button.style === 'cancel')).toBe(true);
+    renderer.act(() => { buttons.find((button) => button.style === 'destructive')!.onPress!(); });
+    expect(purge).toHaveBeenCalledExactlyOnceWith(id);
   });
 
   const timelineIds = (tree: renderer.ReactTestRenderer) => tree.root

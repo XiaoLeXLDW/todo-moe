@@ -11,62 +11,9 @@ import { useLanguage } from '../../contexts/language-context';
 
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
 import { useThemeColors, ThemeColors } from '@/hooks/use-theme-colors';
-import { Swipeable, GestureHandlerRootView } from 'react-native-gesture-handler';
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-
-function TrashSwipeRow({
-  children,
-  onRestore,
-  onDelete,
-  restoreLabel,
-  deleteLabel,
-  swipeDisabled,
-}: {
-  children: ReactNode;
-  onRestore: () => void;
-  onDelete: () => void;
-  restoreLabel: string;
-  deleteLabel: string;
-  swipeDisabled?: boolean;
-}) {
-  const swipeableRef = useRef<Swipeable>(null);
-
-  const renderLeftActions = () => (
-    <Pressable
-      style={styles.swipeActionRestore}
-      onPress={() => {
-        swipeableRef.current?.close();
-        onRestore();
-      }}
-    >
-      <Text style={styles.swipeActionText}>↩️ {restoreLabel}</Text>
-    </Pressable>
-  );
-
-  const renderRightActions = () => (
-    <Pressable
-      style={styles.swipeActionDelete}
-      onPress={() => {
-        swipeableRef.current?.close();
-        onDelete();
-      }}
-    >
-      <Text style={styles.swipeActionText}>🗑️ {deleteLabel}</Text>
-    </Pressable>
-  );
-
-  return (
-    <Swipeable
-      ref={swipeableRef}
-      renderLeftActions={swipeDisabled ? undefined : renderLeftActions}
-      renderRightActions={swipeDisabled ? undefined : renderRightActions}
-      overshootLeft={false}
-      overshootRight={false}
-    >
-      {children}
-    </Swipeable>
-  );
-}
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { MoeStatusSwipeRow } from '@/moe/MoeStatusSwipeRow';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 function TrashSelectionIndicator({ isSelected, tc }: { isSelected: boolean; tc: ThemeColors }) {
   return (
@@ -111,7 +58,13 @@ function TrashTaskItem({
   deleteLabel: string;
 }) {
   return (
-    <TrashSwipeRow onRestore={onRestore} onDelete={onDelete} restoreLabel={restoreLabel} deleteLabel={deleteLabel} swipeDisabled={selectionMode}>
+    <MoeStatusSwipeRow
+      tc={tc}
+      rowMarginBottom={styles.taskItem.marginBottom}
+      disabled={selectionMode}
+      restore={{ label: restoreLabel, onPress: onRestore }}
+      remove={{ label: deleteLabel, onPress: onDelete }}
+    >
       <Pressable
         disabled={!selectionMode}
         onPress={onToggleSelect}
@@ -143,7 +96,7 @@ function TrashTaskItem({
         </View>
         <View style={[styles.statusIndicator, { backgroundColor: '#6B7280' }]} />
       </Pressable>
-    </TrashSwipeRow>
+    </MoeStatusSwipeRow>
   );
 }
 
@@ -175,7 +128,13 @@ function TrashProjectItem({
   deleteLabel: string;
 }) {
   return (
-    <TrashSwipeRow onRestore={onRestore} onDelete={onDelete} restoreLabel={restoreLabel} deleteLabel={deleteLabel} swipeDisabled={selectionMode}>
+    <MoeStatusSwipeRow
+      tc={tc}
+      rowMarginBottom={styles.taskItem.marginBottom}
+      disabled={selectionMode}
+      restore={{ label: restoreLabel, onPress: onRestore }}
+      remove={{ label: deleteLabel, onPress: onDelete }}
+    >
       <Pressable
         disabled={!selectionMode}
         onPress={onToggleSelect}
@@ -198,7 +157,7 @@ function TrashProjectItem({
         </View>
         <View style={[styles.statusIndicator, { backgroundColor: project.color || '#6B7280' }]} />
       </Pressable>
-    </TrashSwipeRow>
+    </MoeStatusSwipeRow>
   );
 }
 
@@ -699,25 +658,5 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
-  },
-  swipeActionRestore: {
-    backgroundColor: '#22c55e',
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: 120,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  swipeActionDelete: {
-    backgroundColor: '#ef4444',
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: 120,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  swipeActionText: {
-    color: 'white',
-    fontWeight: '600',
   },
 });

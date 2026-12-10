@@ -1,4 +1,5 @@
 import React from 'react';
+import { swipeButton } from './status-swipe-host';
 import renderer from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -170,19 +171,12 @@ vi.mock('@/components/task-edit-modal', () => ({
   TaskEditModal: (props: any) => React.createElement('TaskEditModal', props),
 }));
 
-vi.mock('react-native-gesture-handler', () => ({
+vi.mock('@/components/app-pressable', () => ({ AppPressable: 'Pressable' }));
+vi.mock('react-native-gesture-handler', async () => ({
   GestureHandlerRootView: ({ children, ...props }: any) => (
     React.createElement('GestureHandlerRootView', props, children)
   ),
-  Swipeable: ({ children, renderLeftActions, renderRightActions }: any) => (
-    React.createElement(
-      'Swipeable',
-      { renderLeftActions, renderRightActions },
-      renderLeftActions?.(),
-      renderRightActions?.(),
-      children,
-    )
-  ),
+  Swipeable: (await import('./status-swipe-host')).Swipeable,
 }));
 
 vi.mock('lucide-react-native', () => ({
@@ -190,6 +184,8 @@ vi.mock('lucide-react-native', () => ({
   ChevronDown: (props: any) => React.createElement('ChevronDown', props),
   ChevronRight: (props: any) => React.createElement('ChevronRight', props),
   SlidersHorizontal: (props: any) => React.createElement('SlidersHorizontal', props),
+  RotateCcw: (props: any) => React.createElement('RotateCcw', props),
+  Trash2: (props: any) => React.createElement('Trash2', props),
 }));
 
 // The sheet's own rendering is covered by task-filter-sheet.test.tsx; here it is
@@ -316,10 +312,12 @@ describe('ArchivedScreen', () => {
     });
 
     const swipeable = tree.root.findByType('Swipeable' as unknown as React.ElementType);
-    const deleteAction = swipeable.props.renderRightActions();
+    expect(swipeable.props.renderLeftActions).toBeUndefined();
+    expect(swipeButton(swipeable, 'Restore')).toBeDefined();
+    expect(mocks.deleteTask).not.toHaveBeenCalled();
 
     renderer.act(() => {
-      deleteAction.props.onPress();
+      swipeButton(swipeable, 'Delete').props.onPress();
     });
 
     const alertButtons = mocks.alert.mock.calls[0]?.[2] as { style?: string; onPress?: () => void }[];
@@ -634,9 +632,10 @@ describe('ArchivedScreen', () => {
     switchToProjects(tree);
 
     const swipeable = tree.root.findByType('Swipeable' as unknown as React.ElementType);
-    const restoreAction = swipeable.props.renderLeftActions();
+    expect(swipeable.props.renderLeftActions).toBeUndefined();
+    expect(mocks.updateProject).not.toHaveBeenCalled();
     renderer.act(() => {
-      restoreAction.props.onPress();
+      swipeButton(swipeable, 'Restore').props.onPress();
     });
 
     expect(mocks.updateProject).toHaveBeenCalledWith('project-1', { status: 'active' });
@@ -652,9 +651,8 @@ describe('ArchivedScreen', () => {
     switchToProjects(tree);
 
     const swipeable = tree.root.findByType('Swipeable' as unknown as React.ElementType);
-    const deleteAction = swipeable.props.renderRightActions();
     renderer.act(() => {
-      deleteAction.props.onPress();
+      swipeButton(swipeable, 'Delete').props.onPress();
     });
 
     expect(mocks.deleteProject).not.toHaveBeenCalled();

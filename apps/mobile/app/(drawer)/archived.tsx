@@ -46,7 +46,8 @@ import { TaskEditModal } from '@/components/task-edit-modal';
 import { CompletedAtPicker } from '@/components/completed-at-picker';
 import { assertBulkActionSucceeded, usePruneSelectionToVisible, useTaskListSelection } from '@/components/use-task-list-selection';
 import { TASK_LIST_WINDOWING_PROPS } from '@/components/task-list-windowing';
-import { Swipeable, GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { MoeStatusSwipeRow } from '@/moe/MoeStatusSwipeRow';
 import { Archive, ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
 
 function ArchivedTaskItem({
@@ -84,7 +85,6 @@ function ArchivedTaskItem({
     isSelected: boolean;
     isHighlighted?: boolean;
 }) {
-    const swipeableRef = useRef<Swipeable>(null);
     const cancelled = isTaskCancelled(task);
     const completionTimestamp = cancelled
         ? task.cancelledAt || task.updatedAt
@@ -93,37 +93,13 @@ function ArchivedTaskItem({
         ? safeFormatDate(completionTimestamp, 'Pp', completionTimestamp)
         : 'Unknown';
 
-    const renderLeftActions = () => (
-        <Pressable
-            style={styles.swipeActionRestore}
-            onPress={() => {
-                swipeableRef.current?.close();
-                onRestore();
-            }}
-        >
-            <Text style={styles.swipeActionText}>↩️ {restoreLabel}</Text>
-        </Pressable>
-    );
-
-    const renderRightActions = () => (
-        <Pressable
-            style={styles.swipeActionDelete}
-            onPress={() => {
-                swipeableRef.current?.close();
-                onDelete();
-            }}
-        >
-            <Text style={styles.swipeActionText}>🗑️ {deleteLabel}</Text>
-        </Pressable>
-    );
-
     return (
-        <Swipeable
-            ref={swipeableRef}
-            renderLeftActions={selectionMode ? undefined : renderLeftActions}
-            renderRightActions={selectionMode ? undefined : renderRightActions}
-            overshootLeft={false}
-            overshootRight={false}
+        <MoeStatusSwipeRow
+            tc={tc}
+            rowMarginBottom={styles.taskItem.marginBottom}
+            disabled={selectionMode}
+            restore={{ label: restoreLabel, onPress: onRestore }}
+            remove={{ label: deleteLabel, onPress: onDelete }}
         >
             <Pressable
                 accessibilityRole="button"
@@ -187,7 +163,7 @@ function ArchivedTaskItem({
                 </View>
                 <View style={[styles.statusIndicator, { backgroundColor: '#6B7280' }]} />
             </Pressable>
-        </Swipeable>
+        </MoeStatusSwipeRow>
     );
 }
 
@@ -216,43 +192,17 @@ function ArchivedProjectItem({
     restoreLabel: string;
     deleteLabel: string;
 }) {
-    const swipeableRef = useRef<Swipeable>(null);
     const outcomeTimestamp = project.cancelledAt || project.updatedAt;
     const archivedDateLabel = outcomeTimestamp
         ? safeFormatDate(outcomeTimestamp, 'Pp', outcomeTimestamp)
         : 'Unknown';
 
-    const renderLeftActions = () => (
-        <Pressable
-            style={styles.swipeActionRestore}
-            onPress={() => {
-                swipeableRef.current?.close();
-                onRestore();
-            }}
-        >
-            <Text style={styles.swipeActionText}>↩️ {restoreLabel}</Text>
-        </Pressable>
-    );
-
-    const renderRightActions = () => (
-        <Pressable
-            style={styles.swipeActionDelete}
-            onPress={() => {
-                swipeableRef.current?.close();
-                onDelete();
-            }}
-        >
-            <Text style={styles.swipeActionText}>🗑️ {deleteLabel}</Text>
-        </Pressable>
-    );
-
     return (
-        <Swipeable
-            ref={swipeableRef}
-            renderLeftActions={renderLeftActions}
-            renderRightActions={renderRightActions}
-            overshootLeft={false}
-            overshootRight={false}
+        <MoeStatusSwipeRow
+            tc={tc}
+            rowMarginBottom={styles.taskItem.marginBottom}
+            restore={{ label: restoreLabel, onPress: onRestore }}
+            remove={{ label: deleteLabel, onPress: onDelete }}
         >
             <Pressable
                 accessibilityRole="button"
@@ -280,7 +230,7 @@ function ArchivedProjectItem({
                 </View>
                 <View style={[styles.statusIndicator, { backgroundColor: project.color || '#6B7280' }]} />
             </Pressable>
-        </Swipeable>
+        </MoeStatusSwipeRow>
     );
 }
 
@@ -1147,28 +1097,5 @@ const styles = StyleSheet.create({
     emptyText: {
         fontSize: 14,
         textAlign: 'center',
-    },
-    swipeActionRestore: {
-        backgroundColor: '#3B82F6',
-        justifyContent: 'center',
-        alignItems: 'center',
-        width: 100,
-        borderRadius: 12,
-        marginBottom: 12,
-        marginRight: 8,
-    },
-    swipeActionDelete: {
-        backgroundColor: '#EF4444',
-        justifyContent: 'center',
-        alignItems: 'center',
-        width: 100,
-        borderRadius: 12,
-        marginBottom: 12,
-        marginLeft: 8,
-    },
-    swipeActionText: {
-        color: '#FFFFFF',
-        fontWeight: '600',
-        fontSize: 14,
     },
 });
