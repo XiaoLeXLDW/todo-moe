@@ -1,0 +1,129 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NotificationsSettingsScreen } from './notifications-settings-screen';
+import { SettingRow, SettingToggleRow } from './setting-row';
+
+const native = vi.hoisted(() => ({
+    permission: vi.fn(async () => ({ granted: false, canAskAgain: true })),
+    request: vi.fn(async () => ({ granted: false, canAskAgain: false })),
+    intent: vi.fn(async () => undefined),
+    appSettings: vi.fn(async () => undefined),
+    exact: vi.fn(async (): Promise<boolean | null> => false),
+    openExact: vi.fn(async () => undefined),
+    start: vi.fn(async () => undefined),
+    send: vi.fn(async () => undefined),
+    update: vi.fn(async () => undefined),
+    listeners: new Set<(state: string) => void>(),
+}));
+vi.mock('react-native', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('react-native')>();
+    return {
+        ...actual,
+        Platform: { ...actual.Platform, OS: 'android', Version: 34 },
+        Linking: { openSettings: native.appSettings, sendIntent: native.intent },
+        AppState: { addEventListener: (_: string, listener: (state: string) => void) => {
+            native.listeners.add(listener);
+            return { remove: () => native.listeners.delete(listener) };
+        } },
+    };
+});
+vi.mock('expo-application', () => ({ applicationId: 'com.example.dev' }));
+vi.mock('@mindwtr/core', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@mindwtr/core')>(),
+    useTaskStore: () => ({ settings: { notificationsEnabled: false }, updateSettings: native.update }),
+}));
+vi.mock('@react-native-community/datetimepicker', () => ({ default: () => null }));
+vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: React.PropsWithChildren) => children }));
+vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ language: 'zh', t: (key: string) => key }) }));
+vi.mock('@/hooks/use-theme-colors', () => ({ useThemeColors: () => ({}) }));
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
+vi.mock('./settings.shell', () => ({ SettingsTopBar: () => null }));
+vi.mock('./settings.hooks', async () => {
+    const { zhHans } = await import('../../../../packages/core/src/i18n/locales/zh-Hans');
+    return {
+        useSettingsScrollContent: () => ({}),
+        useSettingsLocalization: () => ({ language: 'zh', t: (key: string) => zhHans[key] ?? key }),
+    };
+});
+vi.mock('@/lib/notification-service', () => ({
+    getNotificationPermissionStatus: native.permission,
+    requestNotificationPermission: native.request,
+    startMobileNotifications: native.start,
+    sendMobileImmediateNotification: native.send,
+}));
+vi.mock('@/lib/persistent-capture-notification', () => ({ isPersistentCaptureSupported: () => false }));
+vi.mock('@/lib/exact-alarm-permission', () => ({
+    isExactAlarmPermissionRelevant: () => true,
+    refreshExactAlarmPermission: native.exact,
+    openExactAlarmSettings: native.openExact,
+}));
+
+describe('Android reminder permission recovery', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        native.listeners.clear();
+        native.permission.mockResolvedValue({ granted: false, canAskAgain: true });
+        native.request.mockResolvedValue({ granted: false, canAskAgain: false });
+        native.exact.mockResolvedValue(false);
+    });
+
+    it('opens app-specific notification settings after permanent denial, then refreshes both independent permissions on return', async () => {
+        let tree!: ReactTestRenderer;
+        await act(async () => { tree = create(<NotificationsSettingsScreen />); });
+        try {
+            expect(native.request).not.toHaveBeenCalled();
+            const ordinary = () => tree.root.findAllByType(SettingRow).find(row => row.props.label === '系统通知权限');
+            expect(ordinary()?.props.description).toBe('未授权');
+            const taskReminders = tree.root.findAllByType(SettingToggleRow).find(row => row.props.label === '任务提醒')!;
+            await act(async () => { taskReminders.props.onChange(true); });
+            expect(native.update).not.toHaveBeenCalled();
+            expect(ordinary()?.props.description).toBe('已拒绝');
+            const buttons = (label: string) => tree.root.findAll(node => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function');
+            expect(buttons('打开系统通知设置').length).toBeGreaterThan(0);
+            await act(async () => { await buttons('打开系统通知设置')[0].props.onPress(); });
+            expect(native.intent).toHaveBeenCalledWith('android.settings.APP_NOTIFICATION_SETTINGS', [
+                { key: 'android.provider.extra.APP_PACKAGE', value: 'com.example.dev' },
+            ]);
+            expect(native.openExact).not.toHaveBeenCalled();
+            native.permission.mockResolvedValue({ granted: true, canAskAgain: true });
+            await act(async () => { native.listeners.forEach(listener => listener('active')); });
+            expect(buttons('打开系统通知设置')).toHaveLength(0);
+            expect(ordinary()?.props.description).toBe('已授权');
+            const testNotification = tree.root.findAllByType(SettingRow).find(row => row.props.label === '发送测试通知')!;
+            expect(testNotification.props.description).toBe('仅测试即时通知。');
+            await act(async () => { await testNotification.props.onPress(); });
+            expect(native.send).toHaveBeenCalledWith('测试通知', '仅测试即时通知。');
+            expect(buttons('允许').length).toBeGreaterThan(0);
+            await act(async () => { await buttons('允许')[0].props.onPress(); });
+            expect(native.openExact).toHaveBeenCalledOnce();
+            native.exact.mockResolvedValue(true);
+            await act(async () => { native.listeners.forEach(listener => listener('active')); });
+            const exact = tree.root.findAllByType(SettingRow).find(row => row.props.label === '精确闹钟权限');
+            expect(exact?.props.description).toBe('已授权');
+            expect(native.update).not.toHaveBeenCalled();
+        } finally {
+            act(() => tree.unmount());
+        }
+        expect(native.listeners.size).toBe(0);
+    });
+
+    it('falls back to app details on a device without the notification settings intent', async () => {
+        native.permission.mockResolvedValue({ granted: false, canAskAgain: false });
+        native.intent.mockRejectedValueOnce(new Error('Activity not found'));
+        native.exact.mockResolvedValue(null);
+        let tree!: ReactTestRenderer;
+        await act(async () => { tree = create(<NotificationsSettingsScreen />); });
+        try {
+            const exact = tree.root.findAllByType(SettingRow).find(row => row.props.label === '精确闹钟权限');
+            expect(exact?.props.description).toBe('无法读取权限状态');
+            const reminders = tree.root.findAllByType(SettingToggleRow).find(row => row.props.label === '任务提醒')!;
+            await act(async () => { reminders.props.onChange(true); });
+            expect(native.appSettings).toHaveBeenCalledOnce();
+            expect(native.request).not.toHaveBeenCalled();
+            expect(native.update).not.toHaveBeenCalled();
+        } finally {
+            act(() => tree.unmount());
+        }
+    });
+});

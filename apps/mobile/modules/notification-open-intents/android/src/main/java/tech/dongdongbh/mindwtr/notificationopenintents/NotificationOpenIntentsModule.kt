@@ -31,6 +31,12 @@ class NotificationOpenIntentsModule : Module() {
       appContext.reactContext?.let { PersistentCaptureNotifier.restoreOnProcessStart(it) }
     }
 
+    Function("areSystemNotificationsEnabled") {
+      val context = appContext.reactContext ?: return@Function null
+      val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+      manager?.areNotificationsEnabled()
+    }
+
     Function("ensureReminderChannel") { channelId: String, channelName: String ->
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
         return@Function

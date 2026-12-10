@@ -21,6 +21,7 @@ describe('mobile settings menu search', () => {
 
     it.each([
         ['反馈问题', 'about'], ['晶体', 'appearance'], ['主色', 'appearance'], ['莫奈', 'appearance'], ['夸张', 'motion'],
+        ['系统通知权限', 'tasks'], ['打开系统通知设置', 'tasks'], ['精确闹钟权限', 'tasks'], ['发送测试通知', 'tasks'],
     ])('finds the Chinese control %s in its own row', (query, row) => {
         expect(visibleRows(query, 'zh')).toEqual([row]);
     });

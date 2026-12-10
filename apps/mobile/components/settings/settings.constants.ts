@@ -101,7 +101,8 @@ const mobileSettings: Record<SettingsMenuRowId, SearchSection[]> = {
         { section: ['文件夹、标签与情境', 'Folders, tags & contexts'], labels: ['areas.manage', 'contexts.title', 'tags.title',
             'people.title', 'viewSections.somedaySections', 'settings.unassignedAreaColor'] },
         { section: ['提醒与通知', 'Reminders & notifications'], labels: ['settings.notificationsEnable', 'settings.startDateNotifications',
-            'settings.dueDateNotifications', 'settings.exactAlarmsLabel', 'settings.persistentCaptureLabel', 'settings.weeklyReview',
+            'settings.dueDateNotifications', 'settings.systemNotificationPermission', 'settings.openSystemNotificationSettings',
+            'settings.exactAlarmPermission', 'settings.sendTestNotification', 'settings.persistentCaptureLabel', 'settings.weeklyReview',
             'settings.weeklyReviewDay', 'settings.weeklyReviewTime', 'settings.dailyDigest', 'settings.dailyDigestMorning', 'settings.dailyDigestEvening'] },
     ],
     general: [

@@ -19,7 +19,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 
 import { isLoggingEnabled, logInfo, logWarn } from './app-log';
-import { ensureReminderNotificationChannel, restorePersistentCaptureNotification } from '@/modules/notification-open-intents';
+import { areSystemNotificationsEnabled, ensureReminderNotificationChannel, restorePersistentCaptureNotification } from '@/modules/notification-open-intents';
 import { getDuplicateAlarmRetryFireAt } from './notification-service-local-utils';
 import { brandMobileTranslations, getMobileAppName } from '../moe/brand-text';
 
@@ -112,6 +112,9 @@ const TASK_REMINDER_SNOOZE_MINUTES = 10;
 const POMODORO_ALERT_DELIVERY_RELEASE_CHECK = 'v1.3.0/pomodoro-alert-delivery';
 
 let started = false;
+// Android's passive check reports only the grant. Keep the runtime prompt's
+// stronger refusal until a later check observes a grant in system settings.
+let androidPromptBlocked = false;
 let alarmApi: AlarmNotificationsApi | null = null;
 let notificationOpenHandler: NotificationOpenHandler | null = null;
 let storeSubscription: (() => void) | null = null;
@@ -242,12 +245,13 @@ function getMaxPendingOneShotReminderAlarms(): number {
 
 async function getAndroidNotificationPermissionStatus(): Promise<NotificationPermissionResult> {
   if (Number(Platform.Version) < 33) {
-    return { granted: true, canAskAgain: true };
+    return { granted: areSystemNotificationsEnabled() ?? true, canAskAgain: false };
   }
 
   try {
     const granted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
-    return { granted, canAskAgain: !granted };
+    if (granted) androidPromptBlocked = false;
+    return { granted, canAskAgain: !androidPromptBlocked };
   } catch (error) {
     logNotificationError('Failed to read Android notification permission', error);
     return { granted: false, canAskAgain: false };
@@ -851,6 +855,7 @@ export async function requestLocalNotificationPermission(): Promise<Notification
       await ensureLocalReminderNotificationChannel();
       return currentStatus;
     }
+    if (!currentStatus.canAskAgain) return currentStatus;
 
     try {
       const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
@@ -860,6 +865,7 @@ export async function requestLocalNotificationPermission(): Promise<Notification
         return { granted: true, canAskAgain: true };
       }
       if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+        androidPromptBlocked = true;
         return { granted: false, canAskAgain: false };
       }
       return { granted: false, canAskAgain: true };
@@ -1355,6 +1361,7 @@ export const __localNotificationTestUtils = {
   getNotificationOpenHandler: () => notificationOpenHandler,
   isAlarmMapLoaded: () => loadedAlarmMap,
   resetForTests: () => {
+    androidPromptBlocked = false;
     clearRescheduleTimer();
     storeSubscription?.();
     storeSubscription = null;

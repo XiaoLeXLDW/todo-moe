@@ -92,6 +92,14 @@ describe('canScheduleExactAlarms', () => {
 });
 
 describe('refreshExactAlarmPermission', () => {
+  it('keeps an unreadable Android status unknown and does not treat a bridge error as a grant', async () => {
+    setNativeAnswer(false);
+    await refreshExactAlarmPermission();
+    setNativeAnswer(async () => { throw new Error('Alarm service unavailable'); });
+    await expect(refreshExactAlarmPermission()).resolves.toBeNull();
+    expect(mockReschedule).not.toHaveBeenCalled();
+  });
+
   it('rebuilds the scheduled alarms once when the state flips from denied to allowed', async () => {
     setNativeAnswer(false);
     await expect(refreshExactAlarmPermission()).resolves.toBe(false);

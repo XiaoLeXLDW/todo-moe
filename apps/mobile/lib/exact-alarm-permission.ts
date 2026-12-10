@@ -20,21 +20,20 @@ export function isExactAlarmPermissionRelevant(): boolean {
   return Platform.OS === 'android' && Number(Platform.Version) >= EXACT_ALARM_MIN_API;
 }
 
-/**
- * Whether AlarmManager will honour an exact alarm right now. Anything we
- * cannot read (older native build, bridge error) resolves to `true`: the
- * notice exists to explain a real limitation, and showing it on a guess would
- * send users to a system screen that has nothing to fix.
- */
-export async function canScheduleExactAlarms(): Promise<boolean> {
+async function readExactAlarmPermission(): Promise<boolean | null> {
   if (!isExactAlarmPermissionRelevant()) return true;
   const native = NativeModules.RNAlarmNotification as ExactAlarmNativeModule | undefined;
-  if (typeof native?.canScheduleExactAlarms !== 'function') return true;
+  if (typeof native?.canScheduleExactAlarms !== 'function') return null;
   try {
     return (await native.canScheduleExactAlarms()) === true;
   } catch {
-    return true;
+    return null;
   }
+}
+
+/** A missing native answer alone should never block scheduling a reminder. */
+export async function canScheduleExactAlarms(): Promise<boolean> {
+  return (await readExactAlarmPermission()) ?? true;
 }
 
 /**
@@ -43,8 +42,9 @@ export async function canScheduleExactAlarms(): Promise<boolean> {
  * may run this concurrently from several screens: the transition is latched
  * here, so the rebuild happens once per real grant.
  */
-export async function refreshExactAlarmPermission(): Promise<boolean> {
-  const allowed = await canScheduleExactAlarms();
+export async function refreshExactAlarmPermission(): Promise<boolean | null> {
+  const allowed = await readExactAlarmPermission();
+  if (allowed === null) return null;
   const wasDenied = lastKnownAllowed === false;
   lastKnownAllowed = allowed;
   if (allowed && wasDenied) {

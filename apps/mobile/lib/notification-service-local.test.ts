@@ -28,6 +28,7 @@ const {
   mockAlarmScheduleAlarm,
   mockAlarmGetScheduledAlarms,
   mockEnsureReminderNotificationChannel,
+  mockNotificationsEnabled,
   mockRestorePersistentCaptureNotification,
   mockIsLoggingEnabled,
   mockLogInfo,
@@ -63,6 +64,7 @@ const {
   mockAlarmScheduleAlarm: vi.fn(async () => ({ id: 99 })),
   mockAlarmGetScheduledAlarms: vi.fn(async () => [] as Record<string, unknown>[]),
   mockEnsureReminderNotificationChannel: vi.fn(async () => undefined),
+  mockNotificationsEnabled: vi.fn(() => true),
   mockRestorePersistentCaptureNotification: vi.fn(),
   mockIsLoggingEnabled: vi.fn(() => true),
   mockLogInfo: vi.fn(async () => undefined),
@@ -161,6 +163,7 @@ vi.mock('./app-log', () => ({
 }));
 
 vi.mock('@/modules/notification-open-intents', () => ({
+  areSystemNotificationsEnabled: mockNotificationsEnabled,
   ensureReminderNotificationChannel: mockEnsureReminderNotificationChannel,
   restorePersistentCaptureNotification: mockRestorePersistentCaptureNotification,
 }));
@@ -168,6 +171,8 @@ vi.mock('@/modules/notification-open-intents', () => ({
 import {
   __localNotificationTestUtils,
   cancelLocalPomodoroCompletionNotification,
+  getLocalNotificationPermissionStatus,
+  requestLocalNotificationPermission,
   rescheduleLocalAlarmsAsExact,
   scheduleLocalPomodoroCompletionNotification,
   sendLocalMobileNotification,
@@ -274,6 +279,25 @@ describe('notification-service-local', () => {
       'mindwtr_reminders_v2',
       'Todo Moe reminders'
     );
+  });
+
+  it('keeps a permanent refusal on a passive Android check and observes a later system grant', async () => {
+    mockPermissionsAndroidCheck.mockResolvedValue(false);
+    mockPermissionsAndroidRequest.mockResolvedValue('never_ask_again');
+    expect(await requestLocalNotificationPermission()).toEqual({ granted: false, canAskAgain: false });
+    expect(await getLocalNotificationPermissionStatus()).toEqual({ granted: false, canAskAgain: false });
+    expect(await requestLocalNotificationPermission()).toEqual({ granted: false, canAskAgain: false });
+    expect(mockPermissionsAndroidRequest).toHaveBeenCalledOnce();
+    mockPermissionsAndroidCheck.mockResolvedValue(true);
+    expect((await getLocalNotificationPermissionStatus()).granted).toBe(true);
+  });
+
+  it('reads disabled system notifications on Android 12 without requesting the Android 13 permission', async () => {
+    mockPlatform.Version = 32;
+    mockNotificationsEnabled.mockReturnValueOnce(false).mockReturnValueOnce(false);
+    expect(await getLocalNotificationPermissionStatus()).toEqual({ granted: false, canAskAgain: false });
+    expect(await requestLocalNotificationPermission()).toEqual({ granted: false, canAskAgain: false });
+    expect(mockPermissionsAndroidRequest).not.toHaveBeenCalled();
   });
 
   it('ensures the Android reminder notification channel after permission is granted from the runtime prompt', async () => {

@@ -1,17 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { areDueDateRemindersEnabled,
     areStartDateRemindersEnabled,
     areTaskRemindersEnabled,
+    isSandboxMode,
     isWeeklyReviewReminderEnabled,
     normalizeDateFormatSetting,
     resolveDateLocaleTag,
     useTaskStore, tFallback, } from '@mindwtr/core';
 
-import { requestNotificationPermission, startMobileNotifications } from '@/lib/notification-service';
+import { getNotificationPermissionStatus, requestNotificationPermission, sendMobileImmediateNotification, startMobileNotifications } from '@/lib/notification-service';
 import {
     applyPersistentCaptureNotification,
     isPersistentCaptureSupported,
@@ -26,6 +27,25 @@ import { useSettingsLocalization, useSettingsScrollContent } from './settings.ho
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
 
+const ANDROID_NOTIFICATION_SETTINGS_ACTION = 'android.settings.APP_NOTIFICATION_SETTINGS';
+
+async function openSystemNotificationSettings() {
+    if (Number(Platform.Version) >= 26) {
+        try {
+            const { applicationId } = await import('expo-application');
+            if (applicationId) {
+                await Linking.sendIntent(ANDROID_NOTIFICATION_SETTINGS_ACTION, [
+                    { key: 'android.provider.extra.APP_PACKAGE', value: applicationId },
+                ]);
+                return;
+            }
+        } catch {
+            // Some Android variants expose notification settings only through app details.
+        }
+    }
+    await Linking.openSettings();
+}
+
 export function NotificationsSettingsScreen() {
     const tc = useThemeColors();
     const { language, t } = useSettingsLocalization();
@@ -38,7 +58,29 @@ export function NotificationsSettingsScreen() {
     const [weeklyReviewDayPickerOpen, setWeeklyReviewDayPickerOpen] = useState(false);
 
     const notificationsEnabled = areTaskRemindersEnabled(settings);
-    const { showNotice: showExactAlarmNotice } = useExactAlarmPermission(notificationsEnabled);
+    const showSystemPermissions = Platform.OS === 'android' && !isSandboxMode();
+    const { allowed: exactAlarmAllowed, showNotice: showExactAlarmNotice } = useExactAlarmPermission(showSystemPermissions);
+    const [permission, setPermission] = useState<Awaited<ReturnType<typeof getNotificationPermissionStatus>> | null>(null);
+    const permissionRead = useRef(0);
+    const permissionDescription = permission?.granted
+        ? t('settings.calendarSystemPermissionGranted')
+        : permission?.canAskAgain ? t('settings.permissionNotGranted') : t('settings.calendarSystemPermissionDenied');
+    useEffect(() => {
+        if (!showSystemPermissions) return;
+        const refresh = async () => {
+            const read = ++permissionRead.current;
+            const result = await getNotificationPermissionStatus();
+            if (read === permissionRead.current) setPermission(result);
+        };
+        void refresh().catch(console.error);
+        const subscription = AppState.addEventListener('change', state => {
+            if (state === 'active') void refresh().catch(console.error);
+        });
+        return () => {
+            permissionRead.current++;
+            subscription.remove();
+        };
+    }, [showSystemPermissions]);
     const startDateNotificationsEnabled = areStartDateRemindersEnabled(settings);
     const dueDateNotificationsEnabled = areDueDateRemindersEnabled(settings);
     const dailyDigestMorningEnabled = settings.dailyDigestMorningEnabled === true;
@@ -77,13 +119,19 @@ export function NotificationsSettingsScreen() {
     }, [locale]);
 
     const ensureNotificationsPermission = useCallback(async () => {
+        if (showSystemPermissions && permission && !permission.granted && !permission.canAskAgain) {
+            await openSystemNotificationSettings();
+            return false;
+        }
+        const read = ++permissionRead.current;
         const result = await requestNotificationPermission();
+        if (read === permissionRead.current) setPermission(result);
         if (result.granted) {
             startMobileNotifications().catch(console.error);
             return true;
         }
         return false;
-    }, []);
+    }, [permission, showSystemPermissions]);
 
     const [persistentCaptureEnabled, setPersistentCaptureEnabled] = useState(false);
     useEffect(() => {
@@ -180,7 +228,25 @@ export function NotificationsSettingsScreen() {
             <SettingsTopBar title={t('settings.notifications')} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                 <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                    {showSystemPermissions && permission && (
+                        <SettingRow
+                            label={t('settings.systemNotificationPermission')}
+                            description={permissionDescription}
+                        >
+                            {!permission.granted && (
+                                <TouchableOpacity
+                                    style={[styles.manageEditorButton, styles.manageEditorButtonPrimary]}
+                                    onPress={() => openSystemNotificationSettings().catch(console.error)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={t('settings.openSystemNotificationSettings')}
+                                >
+                                    <Text style={[styles.manageEditorButtonText, styles.manageEditorButtonPrimaryText]}>{t('settings.openSystemNotificationSettings')}</Text>
+                                </TouchableOpacity>
+                            )}
+                        </SettingRow>
+                    )}
                     <SettingToggleRow
+                        divider={showSystemPermissions && permission !== null}
                         label={t('settings.notificationsEnable')}
                         description={t('settings.notificationsDesc')}
                         value={notificationsEnabled}
@@ -243,9 +309,19 @@ export function NotificationsSettingsScreen() {
                     {showExactAlarmNotice && (
                         <ExactAlarmNoticeRow
                             divider
-                            label={t('settings.exactAlarmsLabel')}
+                            label={t('settings.exactAlarmPermission')}
                             description={t('settings.exactAlarmsDesc')}
                             actionLabel={t('settings.exactAlarmsAllow')}
+                        />
+                    )}
+                    {exactAlarmAllowed !== undefined && !showExactAlarmNotice && (
+                        <SettingRow divider label={t('settings.exactAlarmPermission')}
+                            description={exactAlarmAllowed ? t('settings.calendarSystemPermissionGranted') : t('settings.permissionStatusUnavailable')}
+                        />
+                    )}
+                    {showSystemPermissions && permission?.granted && (
+                        <SettingRow divider label={t('settings.sendTestNotification')} description={t('settings.testImmediateNotificationOnly')}
+                            onPress={() => sendMobileImmediateNotification(t('settings.testNotification'), t('settings.testImmediateNotificationOnly')).catch(console.error)}
                         />
                     )}
 

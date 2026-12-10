@@ -13,6 +13,7 @@ type NotificationOpenPayload = {
 type NotificationOpenIntentsModule = {
   consumePendingOpenPayload(): Record<string, string> | null;
   ensureReminderChannel?: (channelId: string, channelName: string) => void;
+  areSystemNotificationsEnabled?: () => boolean | null;
   showPersistentCaptureNotification?: (title: string, text: string, channelName: string) => void;
   hidePersistentCaptureNotification?: () => void;
   restorePersistentCaptureNotification?: () => void;
@@ -81,6 +82,10 @@ export async function consumePendingNotificationOpenPayload(): Promise<Notificat
 
   const payload = await alarmNotificationModule?.consumePendingNotificationOpenPayload?.();
   return payload ? normalizePayload(payload) : null;
+}
+
+export function areSystemNotificationsEnabled(): boolean | null {
+  return nativeModule?.areSystemNotificationsEnabled?.() ?? null;
 }
 
 export async function ensureReminderNotificationChannel(channelId: string, channelName: string): Promise<void> {

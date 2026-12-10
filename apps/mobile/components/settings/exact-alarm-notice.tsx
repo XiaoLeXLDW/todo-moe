@@ -15,36 +15,35 @@ import { styles } from './settings.styles';
  * Tracks whether the OS will let this app set exact alarms, for the settings
  * screens that own a feature which depends on them.
  *
- * Only runs while `enabled` is true — the user has the reminder or pomodoro
- * alert switched on and is looking at the screen that offers the fix. No
- * polling and no background work: the state can only change on the system
- * screen we send them to, so re-reading it when the app comes back to the
- * foreground is enough.
+ * The notifications screen requests the status, and the Pomodoro screen
+ * enables it for an active alert. Re-read on return from system settings.
  */
-export function useExactAlarmPermission(enabled: boolean): { showNotice: boolean } {
-    const [allowed, setAllowed] = useState(true);
+export function useExactAlarmPermission(enabled: boolean) {
+    const [allowed, setAllowed] = useState<boolean | null>();
 
     useEffect(() => {
         if (!enabled || !isExactAlarmPermissionRelevant()) return;
-        let cancelled = false;
+        let version = 0;
         const check = () => {
+            const read = ++version;
             refreshExactAlarmPermission()
                 .then((next) => {
-                    if (!cancelled) setAllowed(next);
+                    if (read === version) setAllowed(next);
                 })
-                .catch(() => undefined);
+                .catch(() => { if (read === version) setAllowed(null); });
         };
         check();
         const subscription = AppState.addEventListener('change', (state) => {
             if (state === 'active') check();
         });
         return () => {
-            cancelled = true;
+            version++;
             subscription.remove();
         };
     }, [enabled]);
 
-    return { showNotice: enabled && isExactAlarmPermissionRelevant() && !allowed };
+    const relevant = enabled && isExactAlarmPermissionRelevant();
+    return { allowed: relevant ? allowed : undefined, showNotice: relevant && allowed === false };
 }
 
 export interface ExactAlarmNoticeRowProps {
