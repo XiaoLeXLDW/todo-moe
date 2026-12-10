@@ -16,7 +16,7 @@ const focusLayoutKeyIdentity = (key: string): string => key.split(FOCUS_LAYOUT_R
 type FocusLayoutRevision = string | number | null | undefined;
 
 export type FocusLayoutListItem =
-  | { type: 'task'; task: { id: string; rev?: FocusLayoutRevision; updatedAt?: string | null } }
+  | { type: 'task'; groupId?: string; task: { id: string; rev?: FocusLayoutRevision; updatedAt?: string | null } }
   | { type: 'project'; project: { id: string; rev?: FocusLayoutRevision; updatedAt?: string | null } }
   | { type: 'groupHeader'; id: string; count: number };
 
@@ -41,14 +41,20 @@ export function focusSectionHeaderLayoutKey(
   return `section-header:${section.type}${FOCUS_LAYOUT_REVISION_SEPARATOR}${variant}`;
 }
 
-export function focusItemLayoutKey(sectionType: string, item: FocusLayoutListItem): string {
+export function focusItemKey(item: FocusLayoutListItem): string {
   if (item.type === 'task') {
-    return `${sectionType}:task:${item.task.id}${FOCUS_LAYOUT_REVISION_SEPARATOR}${item.task.rev ?? item.task.updatedAt ?? ''}`;
+    const group = item.groupId ? `${encodeURIComponent(item.groupId)}:` : '';
+    return `task:${group}${encodeURIComponent(item.task.id)}`;
   }
-  if (item.type === 'project') {
-    return `${sectionType}:project:${item.project.id}${FOCUS_LAYOUT_REVISION_SEPARATOR}${item.project.rev ?? item.project.updatedAt ?? ''}`;
-  }
-  return `${sectionType}:group:${item.id}${FOCUS_LAYOUT_REVISION_SEPARATOR}${item.count}`;
+  if (item.type === 'project') return `project:${encodeURIComponent(item.project.id)}`;
+  return `group:${encodeURIComponent(item.id)}`;
+}
+
+export function focusItemLayoutKey(sectionType: string, item: FocusLayoutListItem): string {
+  const prefix = `${sectionType}:${focusItemKey(item)}${FOCUS_LAYOUT_REVISION_SEPARATOR}`;
+  if (item.type === 'groupHeader') return `${prefix}${item.count}`;
+  const entity = item.type === 'task' ? item.task : item.project;
+  return `${prefix}${entity.rev ?? entity.updatedAt ?? ''}`;
 }
 
 function estimateFocusItemHeight(item: FocusLayoutListItem): number {

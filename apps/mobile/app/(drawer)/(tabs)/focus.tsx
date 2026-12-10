@@ -96,6 +96,7 @@ import { projectMatchesAreaFilterSelection } from '@mindwtr/core';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import {
   buildFocusListLayoutFrames,
+  focusItemKey,
   focusItemLayoutKey,
   focusSectionHeaderLayoutKey,
   reconcileFocusListMeasuredHeights,
@@ -149,7 +150,7 @@ type FocusFilterChip = {
 type FocusSectionType = 'focus' | 'schedule' | 'next' | 'upcoming' | 'reviewDue' | 'reviewProjects';
 
 type FocusListItem =
-  | { type: 'task'; task: Task; grouped?: boolean }
+  | { type: 'task'; task: Task; groupId?: string }
   | { type: 'project'; project: Project }
   | { type: 'groupHeader'; id: string; title: string; count: number; muted?: boolean; dotColor?: string };
 
@@ -1025,8 +1026,8 @@ export default function FocusScreen() {
   const sections = useMemo<FocusSection[]>(() => {
     if (!focusViewStateHydrated) return [];
 
-    const buildTaskItems = (items: Task[], grouped = false): FocusListItem[] => (
-      items.map((task) => ({ type: 'task' as const, task, grouped }))
+    const buildTaskItems = (items: Task[], groupId?: string): FocusListItem[] => (
+      items.map((task) => ({ type: 'task' as const, task, groupId }))
     );
     const buildProjectItems = (items: Project[]): FocusListItem[] => (
       items.map((project) => ({ type: 'project' as const, project }))
@@ -1044,7 +1045,7 @@ export default function FocusScreen() {
               count: scheduleByStartTime.laterToday.length,
               muted: true,
             },
-            ...buildTaskItems(scheduleByStartTime.laterToday, true),
+            ...buildTaskItems(scheduleByStartTime.laterToday, 'focus:schedule:later-today'),
           ]
           : []),
       ];
@@ -1072,7 +1073,7 @@ export default function FocusScreen() {
             muted: group.muted,
             dotColor: group.dotColor,
           },
-          ...buildTaskItems(group.tasks, true),
+          ...buildTaskItems(group.tasks, group.key),
         ]);
     };
     // Same buckets, order and titles as the widget (lib/focus-sections.ts).
@@ -1431,7 +1432,7 @@ export default function FocusScreen() {
         collapsable={false}
         style={[
           styles.itemWrapper,
-          item.grouped ? [styles.contextGroupTaskWrapper, { borderLeftColor: tc.border }] : null,
+          item.groupId ? [styles.contextGroupTaskWrapper, { borderLeftColor: tc.border }] : null,
         ]}
       >
         <SwipeableTaskItem
@@ -1612,7 +1613,7 @@ export default function FocusScreen() {
         CellRendererComponent={MoeCompletionCell}
         sections={hasTasks ? sections : []}
         extraData={focusListVersion}
-        keyExtractor={(item) => item.type === 'task' ? item.task.id : item.type === 'project' ? `project:${item.project.id}` : item.id}
+        keyExtractor={focusItemKey}
         stickySectionHeadersEnabled={false}
         getItemLayout={getFocusItemLayout}
         initialNumToRender={FOCUS_LIST_INITIAL_RENDER_COUNT}

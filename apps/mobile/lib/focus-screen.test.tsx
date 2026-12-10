@@ -1171,6 +1171,45 @@ describe('FocusScreen', () => {
     ).toEqual(['no-context-next', 'home-next', 'work-next']);
   });
 
+  it.each(['tag', 'context'] as const)('keeps both %s copies of 500 tasks independent when measuring an expanded checklist', async (focusGroupBy) => {
+    storeState.settings = { gtd: { focusGroupBy } };
+    storeState.tasks = Array.from({ length: 500 }, (_, index) => makeTask(`checklist-${index}`, {
+      contexts: ['@home', '@work'],
+      tags: ['#first', '#second'],
+      checklist: [{ id: 'step', title: 'One step', isCompleted: false }],
+    }));
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<FocusScreen />); });
+    const list = tree.root.findByType(SectionList);
+    const sections = list.props.sections as { type: string; data: { type: string; task?: Task }[] }[];
+    const nextIndex = sections.findIndex((section) => section.type === 'next');
+    const next = sections[nextIndex];
+    const tasks = next.data.filter((item) => item.type === 'task');
+    expect(tasks).toHaveLength(1000);
+    expect.soft(new Set(tasks.map(list.props.keyExtractor)).size).toBe(1000);
+
+    const copies = next.data.flatMap((item, index) => item.task?.id === 'checklist-0' ? [index] : []);
+    expect(copies).toHaveLength(2);
+    // SectionList reserves a header and footer slot for each preceding section.
+    const start = 1 + sections.slice(0, nextIndex).reduce((sum, section) => sum + section.data.length + 2, 0);
+    const frame = (copy: number) => list.props.getItemLayout(null, start + copies[copy]);
+    const initialOffset = frame(1).offset;
+    act(() => {
+      copies.forEach((index, copy) => {
+        const wrapper = list.props.renderItem({ section: next, item: next.data[index], index });
+        wrapper.props.onLayout({ nativeEvent: { layout: { height: copy === 0 ? 300 : 94 } } });
+      });
+    });
+    expect.soft(frame(0).length).toBe(300);
+    expect(frame(1).length).toBe(94);
+    expect(frame(1).offset).toBe(initialOffset + 206);
+    const displayed = tree.root.findAllByType(SwipeableTaskItem).filter((row) => row.props.task.id === 'checklist-0');
+    expect(displayed).toHaveLength(2);
+    await act(async () => { await displayed[1].props.actions.changeStatus(displayed[1].props.task, 'done'); });
+    expect(storeState.updateTask).toHaveBeenCalledWith('checklist-0', { status: 'done' });
+    act(() => tree.unmount());
+  });
+
   it('updates the mobile Focus list identity when grouping changes to a single context group', () => {
     storeState.tasks = [
       makeTask('work-first', { title: 'Work first', contexts: ['@work'] }),
