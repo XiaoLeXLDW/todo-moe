@@ -7,7 +7,7 @@ import type { AppData } from './types';
 import type { StorageAdapter } from './storage';
 import { noopStorage } from './storage';
 import { logError, logWarn } from './logger';
-import type { TaskStore } from './store-types';
+import type { StoreActionResult, TaskStore } from './store-types';
 import {
     buildEntityMap,
     sanitizeAppDataForStorage,
@@ -24,8 +24,11 @@ import { createTaskActions } from './store-tasks';
 import { sleep } from './async-utils';
 import { instrumentStoreSubscribe } from './store-notify-profiler';
 import { runAfterStoreWriteLock } from './data-transfer-transaction';
+import { configureInitialStoreLoad, getPendingInitialStoreLoad } from './store-initial-load';
+import { replayStartupEntityEdit, replayStartupSettingsEdit, StartupEditConflict } from './store-startup-edits';
 
 export { applyTaskUpdates } from './store-helpers';
+export { getPendingInitialStoreLoad } from './store-initial-load';
 
 let storage: StorageAdapter = noopStorage;
 
@@ -33,7 +36,8 @@ let storage: StorageAdapter = noopStorage;
  * Configure the storage adapter to use for persistence.
  * Must be called before using the store.
  */
-export const setStorageAdapter = (adapter: StorageAdapter) => {
+export const setStorageAdapter = (adapter: StorageAdapter, options?: { waitForInitialLoad?: boolean }) => {
+    configureInitialStoreLoad(adapter, options?.waitForInitialLoad === true);
     storage = adapter;
 };
 
@@ -613,9 +617,10 @@ const retryPendingPersistence = (): Promise<void> => {
 
 const STORE_WRITE_ACTION_KEYS = [
     'seedGettingStarted',
+    'retryPersistence',
     'addTask',
     'addTasks',
-    'updateTask',
+    'cancelTask',
     'deleteTask',
     'restoreTask',
     'restoreTasks',
@@ -623,15 +628,15 @@ const STORE_WRITE_ACTION_KEYS = [
     'purgeTasks',
     'purgeDeletedTasks',
     'duplicateTask',
+    'convertTaskToSection',
     'promoteTaskToProject',
     'resetTaskChecklist',
     'moveTask',
-    'batchUpdateTasks',
     'batchMoveTasks',
     'batchDeleteTasks',
     'reorderFocusedTasks',
     'addProject',
-    'updateProject',
+    'cancelProject',
     'deleteProject',
     'restoreProject',
     'purgeProject',
@@ -659,17 +664,58 @@ const STORE_WRITE_ACTION_KEYS = [
     'renameTag',
     'deleteContext',
     'renameContext',
-    'updateSettings',
     'persistSnapshot',
 ] as const satisfies readonly (keyof TaskStore)[];
 
-const wrapStoreWriteActions = (actions: TaskStore): TaskStore => {
+const wrapStoreWriteActions = (get: () => TaskStore, actions: TaskStore): TaskStore => {
     const wrapped = { ...actions };
     for (const key of STORE_WRITE_ACTION_KEYS) {
         const action = actions[key] as (...args: unknown[]) => Promise<unknown>;
         (wrapped as unknown as Record<string, unknown>)[key] = (...args: unknown[]) =>
             runAfterStoreWriteLock(() => action(...args));
     }
+    const runStartupEdit = (edit: () => Promise<StoreActionResult>) => runAfterStoreWriteLock(async () => {
+        try {
+            return edit();
+        } catch (error) {
+            if (!(error instanceof StartupEditConflict)) throw error;
+            get().setError(error.message);
+            return { success: false, error: error.message };
+        }
+    });
+    wrapped.updateTask = (id, updates, editingBase) => {
+        if (!getPendingInitialStoreLoad()) return runAfterStoreWriteLock(() => actions.updateTask(id, updates));
+        const before = get()._tasksById.get(id);
+        const base = before && editingBase ? { ...before, ...editingBase } : before;
+        return runStartupEdit(() => actions.updateTask(id, replayStartupEntityEdit(base, get()._tasksById.get(id), updates)));
+    };
+    wrapped.batchUpdateTasks = (updates) => {
+        if (!getPendingInitialStoreLoad()) return runAfterStoreWriteLock(() => actions.batchUpdateTasks(updates));
+        const before = get()._tasksById;
+        return runStartupEdit(() => {
+            const current = get()._tasksById;
+            return actions.batchUpdateTasks(updates.map((entry) => ({
+                id: entry.id, updates: replayStartupEntityEdit(before.get(entry.id), current.get(entry.id), entry.updates),
+            })));
+        });
+    };
+    wrapped.updateProject = (id, updates) => {
+        if (!getPendingInitialStoreLoad()) return runAfterStoreWriteLock(() => actions.updateProject(id, updates));
+        const before = get()._projectsById.get(id);
+        return runStartupEdit(() => actions.updateProject(id, replayStartupEntityEdit(before, get()._projectsById.get(id), updates)));
+    };
+    wrapped.updateSettings = (updates) => {
+        const before = getPendingInitialStoreLoad() && get().settings;
+        return runAfterStoreWriteLock(() => {
+            if (!before) return actions.updateSettings(updates);
+            try {
+                return actions.updateSettings(replayStartupSettingsEdit(before, get().settings, updates));
+            } catch (error) {
+                if (error instanceof StartupEditConflict) get().setError(error.message);
+                return Promise.reject(error);
+            }
+        });
+    };
     return wrapped;
 };
 
@@ -680,7 +726,7 @@ export const useTaskStore = createWithEqualityFn<TaskStore>()(subscribeWithSelec
         return prepareStoreStateUpdate(state, nextState) as Partial<TaskStore> | TaskStore;
     });
 
-    return wrapStoreWriteActions({
+    return wrapStoreWriteActions(get, {
         tasks: [],
         projects: [],
         sections: [],

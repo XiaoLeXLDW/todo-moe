@@ -2,6 +2,7 @@ import { ensureFreshLocalSyncSnapshot } from './sync-client-helpers';
 import { cloneAppData } from './sync-runtime-utils';
 import { createSerializedAsyncQueue } from './async-queue';
 import { markNextLoadAsDocumentReplacement } from './store-settings';
+import { getPendingInitialStoreLoad } from './store-initial-load';
 import { isWorkspaceTransitionActive } from './sandbox';
 import type { AppData } from './types';
 
@@ -29,13 +30,18 @@ export const createSyncDocumentWriteAdmission = (): SyncDocumentWriteAdmission =
  */
 export const runSerializedSyncDocumentOperation = <T>(
     operation: () => Promise<T> | T
-): Promise<T> => syncDocumentOperationQueue.run(operation);
+): Promise<T> => syncDocumentOperationQueue.run(() => {
+    const initialLoad = getPendingInitialStoreLoad();
+    return initialLoad ? initialLoad.then(operation) : operation();
+});
 
 /** Drain already-admitted sync/import/restore work before leaving this runtime. */
 export const waitForSyncDocumentOperationsIdle = (): Promise<void> =>
     syncDocumentOperationQueue.run(() => undefined);
 
 export const runAfterStoreWriteLock = <T>(operation: () => Promise<T>): Promise<T> => {
+    const initialLoad = getPendingInitialStoreLoad();
+    if (initialLoad) return initialLoad.then(() => runAfterStoreWriteLock(operation));
     const barrier = activeDataTransferBarrier;
     return barrier ? barrier.then(operation) : operation();
 };
@@ -82,7 +88,7 @@ export const runSerializedSyncDocumentWriteOperation = <T>(
     } catch (error) {
         return Promise.reject(error);
     }
-    return syncDocumentOperationQueue.run(() => runWithStoreWriteLock(operation));
+    return runSerializedSyncDocumentOperation(() => runWithStoreWriteLock(operation));
 };
 
 export type DataTransferStaleDetails = {

@@ -15,7 +15,6 @@ const {
   logInfo,
   markStartupPhase,
   measureStartupPhase,
-  requestSync,
   setStateSpy,
   startMobileNotifications,
   storeHolder,
@@ -25,14 +24,13 @@ const {
   alert: vi.fn(),
   asyncStorageGetItem: vi.fn<() => Promise<string | null>>(async () => null),
   asyncStorageSetItem: vi.fn<() => Promise<void>>(async () => undefined),
-  fetchData: vi.fn<() => Promise<void>>(async () => undefined),
+  fetchData: vi.fn<(options?: { onApplied?: () => void }) => Promise<void>>(),
   getInstallReferrerAsync: vi.fn(async () => ''),
   getMobileStartupSnapshotFromBackup: vi.fn<() => Promise<any>>(async () => null),
   logError: vi.fn(async () => undefined),
   logInfo: vi.fn(async () => undefined),
   markStartupPhase: vi.fn(),
   measureStartupPhase: vi.fn(async (_name: string, fn: () => unknown | Promise<unknown>) => await fn()),
-  requestSync: vi.fn(),
   setStateSpy: vi.fn(),
   startMobileNotifications: vi.fn(async () => undefined),
   storeHolder: { state: null as any },
@@ -73,8 +71,10 @@ vi.mock('@mindwtr/core', async () => {
   // hasActiveMobileNotificationFeature is a pure predicate (packages/core/src/schedule-utils.ts):
   // passthrough the real implementation rather than re-stub it here.
   const { hasActiveMobileNotificationFeature } = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+  const initialLoad = Promise.resolve();
   return {
     generateUUID: () => 'generated-id',
+    getPendingInitialStoreLoad: () => initialLoad,
     hasActiveMobileNotificationFeature,
     resetHeartbeatOptOutMarker: vi.fn(async () => undefined),
     sendDailyHeartbeat: vi.fn(async () => undefined),
@@ -163,7 +163,6 @@ function TestHarness({ onReadyChange, onCanonicalChange, sandboxMode = false }: 
     appVersion: '0.8.3',
     isExpoGo: false,
     isFossBuild: false,
-    requestSync,
     sandboxMode,
     storageInitError: null,
   });
@@ -198,7 +197,7 @@ describe('useRootLayoutStartup', () => {
     asyncStorageGetItem.mockResolvedValue(null);
     asyncStorageSetItem.mockResolvedValue(undefined);
     fetchData.mockReset();
-    fetchData.mockResolvedValue(undefined);
+    fetchData.mockImplementation(async (options) => { options?.onApplied?.(); });
     getInstallReferrerAsync.mockReset();
     getInstallReferrerAsync.mockResolvedValue('');
     getMobileStartupSnapshotFromBackup.mockReset();
@@ -207,7 +206,6 @@ describe('useRootLayoutStartup', () => {
     logInfo.mockReset();
     markStartupPhase.mockReset();
     measureStartupPhase.mockClear();
-    requestSync.mockReset();
     setStateSpy.mockReset();
     startMobileNotifications.mockReset();
     updateMobileWidgetFromStore.mockReset();
@@ -239,7 +237,6 @@ describe('useRootLayoutStartup', () => {
     expect(asyncStorageGetItem).not.toHaveBeenCalled();
     expect(startMobileNotifications).not.toHaveBeenCalled();
     expect(updateMobileWidgetFromStore).not.toHaveBeenCalled();
-    expect(requestSync).not.toHaveBeenCalled();
     expect(logInfo).toHaveBeenCalledWith('Sandbox workspace bootstrapped', expect.objectContaining({
       scope: 'sandbox',
       extra: {
@@ -257,8 +254,9 @@ describe('useRootLayoutStartup', () => {
     const canonicalStates: boolean[] = [];
     let tree!: ReactTestRenderer;
 
-    fetchData.mockImplementation(async () => {
+    fetchData.mockImplementation(async (options) => {
       await fetchDeferred.promise;
+      options?.onApplied?.();
     });
     getMobileStartupSnapshotFromBackup.mockResolvedValue({
       tasks: [
@@ -281,21 +279,21 @@ describe('useRootLayoutStartup', () => {
       await flushMicrotasks();
     });
 
-    expect(fetchData).toHaveBeenCalledWith({ silent: true });
+    expect(fetchData).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
     expect(setStateSpy).toHaveBeenCalledTimes(1);
     expect(storeHolder.state.tasks).toHaveLength(1);
     expect(storeHolder.state._allTasks).toHaveLength(1);
     expect(readyStates.at(-1)).toBe(true);
     expect(canonicalStates.at(-1)).toBe(false);
     expect(markStartupPhase).not.toHaveBeenCalledWith('js.local_data_ready');
-    expect(requestSync).not.toHaveBeenCalled();
+    expect(updateMobileWidgetFromStore).not.toHaveBeenCalled();
 
     await act(async () => {
       fetchDeferred.resolve();
       await flushMicrotasks();
     });
 
-    expect(requestSync).toHaveBeenCalledWith(0);
+    expect(updateMobileWidgetFromStore).toHaveBeenCalledOnce();
     expect(canonicalStates.at(-1)).toBe(true);
     expect(markStartupPhase).toHaveBeenCalledWith('js.local_data_ready');
 
@@ -316,8 +314,8 @@ describe('useRootLayoutStartup', () => {
       await flushMicrotasks();
     });
 
-    expect(fetchData).toHaveBeenCalledWith({ silent: true });
-    expect(requestSync).toHaveBeenCalledWith(0);
+    expect(fetchData).toHaveBeenCalledWith(expect.objectContaining({ silent: true }));
+    expect(updateMobileWidgetFromStore).toHaveBeenCalledOnce();
     expect(setStateSpy).not.toHaveBeenCalled();
     expect(readyStates.at(-1)).toBe(true);
 
@@ -359,5 +357,44 @@ describe('useRootLayoutStartup', () => {
     expect(canonicalStates).not.toContain(true);
     expect(markStartupPhase).not.toHaveBeenCalledWith('js.local_data_ready');
     act(() => tree.unmount());
+  });
+
+  it('keeps a skipped load read-only even when the store reports no error', async () => {
+    fetchData.mockImplementation(async () => { storeHolder.state.error = null; });
+    const canonicalStates: boolean[] = [];
+    let tree!: ReactTestRenderer;
+    await act(async () => {
+      tree = create(<TestHarness onReadyChange={() => {}} onCanonicalChange={(ready) => canonicalStates.push(ready)} />);
+    });
+    expect(canonicalStates).not.toContain(true);
+    expect(updateMobileWidgetFromStore).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it('retries through a long recovery cooldown and shows the recovery alert only once', async () => {
+    vi.useFakeTimers();
+    let tree: ReactTestRenderer | undefined;
+    const canonical = vi.fn();
+    let canRead = false;
+    fetchData.mockImplementation(async (options) => { if (canRead) options?.onApplied?.(); });
+    try {
+      await act(async () => { tree = create(<TestHarness onReadyChange={() => {}} onCanonicalChange={canonical} />); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+      expect(fetchData).toHaveBeenCalledTimes(3);
+      expect(alert).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(fetchData).toHaveBeenCalledTimes(4);
+      expect(alert).toHaveBeenCalledTimes(1);
+      canRead = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(canonical).toHaveBeenLastCalledWith(true);
+      act(() => tree!.unmount());
+      tree = undefined;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(fetchData).toHaveBeenCalledTimes(5);
+    } finally {
+      if (tree) act(() => tree!.unmount());
+      vi.useRealTimers();
+    }
   });
 });

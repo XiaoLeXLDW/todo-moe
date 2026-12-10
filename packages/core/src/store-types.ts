@@ -74,6 +74,8 @@ export interface TaskStore {
         preloadedData?: AppData;
         /** Re-throw storage failures after updating store error state. */
         throwOnError?: boolean;
+        /** Called only after this direct read actually applied a writable snapshot. */
+        onApplied?: () => void;
         /** Skip applying or acknowledging the read when its owning lifecycle has ended. */
         isResultStillRelevant?: () => boolean;
     }) => Promise<void>;
@@ -92,7 +94,8 @@ export interface TaskStore {
         captureId?: string;
     }>) => Promise<StoreActionResult>;
     /** Update an existing task */
-    updateTask: (id: string, updates: Partial<Task>) => Promise<StoreActionResult>;
+    /** An optimistic checklist editor can supply the list its previous gesture left on screen. */
+    updateTask: (id: string, updates: Partial<Task>, editingBase?: Pick<Task, 'checklist'>) => Promise<StoreActionResult>;
     /** Archive a task as cancelled without completing it */
     cancelTask: (id: string) => Promise<StoreActionResult>;
     /** Soft-delete a task */

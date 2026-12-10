@@ -1,6 +1,7 @@
 import { Swipeable } from 'react-native-gesture-handler';
 import {
     formatTaskMarkedDoneMessage,
+    getPendingInitialStoreLoad,
     getFocusStarBlockedText,
     formatRecurrenceLabel,
     getProjectNextActionPromptData,
@@ -370,6 +371,17 @@ function SwipeableTaskItemInner({
     }, [showToast, t]);
 
     const commitChecklistMutation = useCallback(async (mutation: ChecklistItemMutation) => {
+        // The backup may omit items or an entire task. Wait before deriving the
+        // replacement checklist and deciding whether this tap completes its parent.
+        const initialLoad = getPendingInitialStoreLoad();
+        if (initialLoad) {
+            try {
+                await initialLoad;
+            } catch {
+                showActionFailure();
+                return false;
+            }
+        }
         const snapshot = moeCompletionSnapshot();
         const latest = snapshot.tasks.find((candidate) => candidate.id === mutation.taskId);
         if (!latest || latest.deletedAt || !isTaskActionable(latest)
@@ -519,18 +531,32 @@ function SwipeableTaskItemInner({
         toggleChecklist();
     }, [beginInteractiveListLayout, toggleChecklist]);
 
-    const handleStatusChange = useCallback((status: TaskStatus) => {
+    const handleStatusChange = useCallback(async (status: TaskStatus) => {
         if (mutationBlockedRef.current) return;
+        const initialLoad = getPendingInitialStoreLoad();
+        if (initialLoad) {
+            try {
+                await initialLoad;
+            } catch {
+                showActionFailure();
+                return;
+            }
+        }
         const snapshot = moeCompletionSnapshot();
         const latest = snapshot.tasks.find((item) => item.id === task.id);
+        if (initialLoad && (!latest || latest.deletedAt || !isTaskProjectWritable(latest, snapshot.projects))) {
+            showActionFailure();
+            return;
+        }
         if (latest?.status === status) return;
         const operation = beginMoeCompletion(task.id, snapshot, status === 'done');
         if (!operation) return;
         if (status !== 'done') moeHaptic();
         setCompletionPending(status === 'done');
-        const previousStatus = task.status;
-        const wasFocusedToday = task.isFocusedToday === true;
-        if (status === 'done') armRowExit(operation.id, completionAppearance.current ? { title: task.title, appearance: completionAppearance.current } : undefined);
+        const previous = latest ?? task;
+        const previousStatus = previous.status;
+        const wasFocusedToday = previous.isFocusedToday === true;
+        if (status === 'done') armRowExit(operation.id, completionAppearance.current ? { title: previous.title, appearance: completionAppearance.current } : undefined);
         else cancelRowExit();
         void settleStoreAction(() => onStatusChange(status))
             .then((outcome) => {
@@ -544,7 +570,7 @@ function SwipeableTaskItemInner({
                     return;
                 }
                 if (status === 'done' && previousStatus !== 'done') {
-                    const recurringCompletion = task.recurrence ? getTaskRecurringCompletion(task.id) : undefined;
+                    const recurringCompletion = previous.recurrence ? getTaskRecurringCompletion(task.id) : undefined;
                     void emitMoeHaptic({
                         event: celebration ? 'listCompleted' : 'taskConfirmed',
                         interactionId: operation.id,
@@ -557,7 +583,7 @@ function SwipeableTaskItemInner({
                     // No title: the one-line message plus Undo is the whole point,
                     // and a "Notice" header just makes the toast taller (#1044).
                     showToast({
-                        message: formatTaskMarkedDoneMessage(t, task.title),
+                        message: formatTaskMarkedDoneMessage(t, previous.title),
                         tone: 'info',
                         actionLabel: tFallback(t, 'common.undo', 'Undo'),
                         onAction: async () => {
@@ -591,7 +617,7 @@ function SwipeableTaskItemInner({
                     openProjectNextActionPromptIfNeeded(task.id);
                 }
             });
-    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, language, navigation, onStatusChange, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, showToast, t, task.id, task.isFocusedToday, task.recurrence, task.status, task.title]);
+    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, language, navigation, onStatusChange, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, showToast, t, task]);
 
     const [completedAtPicker, setCompletedAtPicker] = useState<null | 'complete' | 'edit'>(null);
 

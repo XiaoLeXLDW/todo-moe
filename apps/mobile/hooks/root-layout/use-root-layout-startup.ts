@@ -5,6 +5,7 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 
 import {
     type AppData,
+    getPendingInitialStoreLoad,
     hasActiveMobileNotificationFeature,
     SQLITE_SCHEMA_VERSION,
     useTaskStore,
@@ -30,7 +31,7 @@ type UseRootLayoutStartupParams = {
     appVersion: string;
     isExpoGo: boolean;
     isFossBuild: boolean;
-    requestSync: (minIntervalMs?: number) => void;
+    language?: string;
     sandboxMode?: boolean;
     storageInitError: Error | null;
 };
@@ -43,10 +44,8 @@ const getStartupLoggingReason = (loggingEnabled: boolean): string =>
 
 const hasRenderableStartupSnapshot = (data: AppData | null): data is AppData => {
     if (!data) return false;
-    return data.tasks.length > 0
-        || data.projects.length > 0
-        || data.sections.length > 0
-        || data.areas.length > 0;
+    return [data.tasks, data.projects, data.sections, data.areas, data.people]
+        .some((entities) => Array.isArray(entities) && entities.length > 0);
 };
 
 const applyStartupSnapshotToStore = (data: AppData): void => {
@@ -63,6 +62,7 @@ const applyStartupSnapshotToStore = (data: AppData): void => {
         _allProjects: allProjects,
         _allSections: allSections,
         _allAreas: allAreas,
+        _allPeople: Array.isArray(data.people) ? data.people : [],
         isLoading: false,
         error: null,
     });
@@ -74,17 +74,23 @@ export function useRootLayoutStartup({
     appVersion,
     isExpoGo,
     isFossBuild,
-    requestSync,
+    language = 'en',
     sandboxMode = false,
     storageInitError,
 }: UseRootLayoutStartupParams) {
     const [dataReady, setDataReady] = useState(false);
     const [canonicalDataReady, setCanonicalDataReady] = useState(false);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [retry, setRetry] = useState(0);
     const retryLoadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const widgetRefreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const storageWarningShown = useRef(false);
+    const recoveryAlertShown = useRef(false);
     const loadAttempts = useRef(0);
     const startupContextLogged = useRef(false);
+    const previewShown = useRef(false);
+    const languageRef = useRef(language);
+    languageRef.current = language;
 
     useEffect(() => {
         if (storageInitError && !storageWarningShown.current) {
@@ -97,7 +103,10 @@ export function useRootLayoutStartup({
         }
 
         let cancelled = false;
+        loadAttempts.current = 0;
+        setLoadFailed(false);
         const loadData = async () => {
+            let applied = false;
             try {
                 loadAttempts.current += 1;
                 markStartupPhase('js.data_load.attempt_start', { attempt: loadAttempts.current });
@@ -113,21 +122,29 @@ export function useRootLayoutStartup({
                 }
 
                 const store = useTaskStore.getState();
+                const initialLoad = getPendingInitialStoreLoad();
+                // Both the optional backup and SQLite can take time. Once the
+                // write barrier is installed it is safe to start typing now.
+                if (initialLoad && !sandboxMode) setDataReady(true);
                 let canonicalFetchCompleted = false;
                 const fetchPromise = measureStartupPhase('js.store.fetch_data', async () => {
-                    await store.fetchData({ silent: true });
+                    await store.fetchData({
+                        silent: true,
+                        isResultStillRelevant: () => !cancelled,
+                        onApplied: () => { applied = true; },
+                    });
                     canonicalFetchCompleted = true;
                 });
-                if (!sandboxMode) {
+                if (!sandboxMode && !previewShown.current && initialLoad && loadAttempts.current === 1) {
                     void measureStartupPhase('js.store.backup_snapshot.read', async () =>
                         getMobileStartupSnapshotFromBackup()
                     ).then((startupSnapshot) => {
-                        if (cancelled || canonicalFetchCompleted || !hasRenderableStartupSnapshot(startupSnapshot)) {
-                            return;
+                        if (cancelled || canonicalFetchCompleted || getPendingInitialStoreLoad() !== initialLoad) return;
+                        if (hasRenderableStartupSnapshot(startupSnapshot)) {
+                            previewShown.current = true;
+                            applyStartupSnapshotToStore(startupSnapshot);
+                            markStartupPhase('js.store.backup_snapshot.applied');
                         }
-                        applyStartupSnapshotToStore(startupSnapshot);
-                        setDataReady(true);
-                        markStartupPhase('js.store.backup_snapshot.applied');
                     }).catch((error) => {
                         void logError(error, { scope: 'app', extra: { message: 'Failed to read startup backup snapshot' } });
                     });
@@ -136,9 +153,19 @@ export function useRootLayoutStartup({
                 if (cancelled) return;
                 const loadedStore = useTaskStore.getState();
                 setDataReady(true);
-                // A backup snapshot/error screen is not successful canonical hydration.
-                setCanonicalDataReady(!loadedStore.error);
-                if (!loadedStore.error) markStartupPhase('js.local_data_ready');
+                // A second foreground reader can finish the same protected
+                // load first. Only a fulfilled barrier proves it was applied.
+                if (!applied && initialLoad && !getPendingInitialStoreLoad()) {
+                    await initialLoad;
+                    applied = true;
+                }
+                if (!applied) {
+                    throw new Error(loadedStore.error ?? 'The authoritative local snapshot is not ready.');
+                }
+                setCanonicalDataReady(true);
+                setLoadFailed(false);
+                recoveryAlertShown.current = false;
+                markStartupPhase('js.local_data_ready');
                 markStartupPhase('js.store.fetch_data.applied');
                 if (!startupContextLogged.current) {
                     startupContextLogged.current = true;
@@ -226,29 +253,30 @@ export function useRootLayoutStartup({
                         });
                     }, 800);
                 }
-                if (!cancelled && !sandboxMode) {
-                    requestSync(0);
-                }
                 markStartupPhase('js.data_load.attempt_success', { attempt: loadAttempts.current });
             } catch (error) {
                 markStartupPhase('js.data_load.attempt_error', { attempt: loadAttempts.current });
                 void logError(error, { scope: 'app', extra: { message: 'Failed to load data' } });
-                if (cancelled) return;
-                if (loadAttempts.current < 3) {
-                    if (retryLoadTimer.current) {
-                        clearTimeout(retryLoadTimer.current);
-                    }
-                    retryLoadTimer.current = setTimeout(() => {
-                        loadData();
-                    }, 2000);
-                    markStartupPhase('js.data_load.retry_scheduled', { attempt: loadAttempts.current, delayMs: 2000 });
-                    return;
-                }
+                if (cancelled || applied) return;
                 setDataReady(true);
+                setLoadFailed(true);
+                // SQLite can quarantine writes for a minute. Keep the same
+                // waiting commands alive until a later direct read succeeds.
+                const quickRetry = loadAttempts.current < 3;
+                const delayMs = quickRetry ? 2000 : 60_000;
+                retryLoadTimer.current = setTimeout(() => { void loadData(); }, delayMs);
+                markStartupPhase('js.data_load.retry_scheduled', { attempt: loadAttempts.current, delayMs });
+                if (quickRetry || recoveryAlertShown.current) return;
+                recoveryAlertShown.current = true;
+                // Android can present a capture sheet over the root retry button.
+                const chinese = languageRef.current.startsWith('zh');
                 Alert.alert(
-                    '⚠️ Data Load Error',
-                    'Failed to load your data. Some tasks may be missing.\n\nError: ' + (error as Error).message,
-                    [{ text: 'OK' }]
+                    chinese ? '本地数据尚未就绪' : 'Local data is not ready',
+                    chinese ? '重新读取成功后，将保存等待中的操作。' : 'Pending changes will be saved once your library loads.',
+                    [
+                        { text: chinese ? '稍后' : 'Later', style: 'cancel' },
+                        { text: chinese ? '重试' : 'Retry', onPress: () => { if (!cancelled) setRetry((attempt) => attempt + 1); } },
+                    ],
                 );
             } finally {
                 if (!cancelled) {
@@ -272,7 +300,7 @@ export function useRootLayoutStartup({
                 widgetRefreshTimer.current = null;
             }
         };
-    }, [analyticsHeartbeatUrl, analyticsHeartbeatChannel, appVersion, isExpoGo, isFossBuild, requestSync, sandboxMode, storageInitError]);
+    }, [analyticsHeartbeatUrl, analyticsHeartbeatChannel, appVersion, isExpoGo, isFossBuild, retry, sandboxMode, storageInitError]);
 
-    return { dataReady, canonicalDataReady };
+    return { dataReady, canonicalDataReady, loadFailed, retryLoad: () => setRetry((attempt) => attempt + 1) };
 }

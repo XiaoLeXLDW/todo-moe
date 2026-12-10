@@ -38,6 +38,9 @@ export type MobileWorkspaceBootstrap = {
 };
 
 let mobileWorkspaceBootstrapPromise: Promise<MobileWorkspaceBootstrap> | null = null;
+// Headless deliveries may share an RN runtime with a foreground root that is
+// still choosing its workspace. They must not consume a sandbox boot request.
+export const getMobileWorkspaceBootstrap = () => mobileWorkspaceBootstrapPromise;
 let workspaceSwitching = false;
 const workspaceSwitchListeners = new Set<() => void>();
 
@@ -80,17 +83,17 @@ async function initializeMobileWorkspaceFromStorage(
         try {
             const sandboxStorage = createSandboxStorage(createSandboxData({ settings: request.settings }));
             seedSandboxSessionStorage(request.settings);
-            setStorageAdapter(sandboxStorage);
+            setStorageAdapter(sandboxStorage, { waitForInitialLoad: true });
             initializeSandboxRuntime(true);
             return { mode: 'sandbox' };
         } catch (error) {
-            setStorageAdapter(mobileStorage);
+            setStorageAdapter(mobileStorage, { waitForInitialLoad: true });
             initializeSandboxRuntime(false);
             return { mode: 'personal', requestError: asError(error) };
         }
     }
 
-    setStorageAdapter(mobileStorage);
+    setStorageAdapter(mobileStorage, { waitForInitialLoad: true });
     initializeSandboxRuntime(false);
     return {
         mode: 'personal',

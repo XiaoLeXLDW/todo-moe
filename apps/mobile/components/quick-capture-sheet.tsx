@@ -44,6 +44,7 @@ import {
   type CaptureAssemblyInput,
   type CaptureSessionId,
   type CaptureTransactionOptions,
+  type Project,
   type Task,
   type TaskPriority,
   useTaskStore,
@@ -59,6 +60,7 @@ import { useKeyboardInset } from '../lib/use-android-keyboard-inset';
 import { logError, logWarn } from '../lib/app-log';
 import { showInvalidDateCommandToast } from '@/lib/quick-add-toast';
 import { createMobileRecoverySnapshot } from '../lib/recovery-snapshot';
+import { getPendingCaptureContext, type StartupCaptureContext } from '../lib/startup-capture-context';
 import { openTaskScreen } from '@/lib/task-meta-navigation';
 import {
   buildCaptureExtra,
@@ -208,6 +210,10 @@ export function QuickCaptureSheet({
   const defaultAreaId = defaultAreaMode === 'active'
     ? selectedAreaIdForNewTasks ?? null
     : resolveDefaultNewTaskAreaId(settings, areas) ?? null;
+  // Hydration can change the default while this sheet is open. Sample it on
+  // the next draft reset without treating a settings read as a new capture.
+  const defaultAreaIdRef = useRef(defaultAreaId);
+  defaultAreaIdRef.current = defaultAreaId;
 
   const updateSpeechSettings = useCallback(
     (next: Partial<NonNullable<NonNullable<typeof settings.ai>['speechToText']>>) => {
@@ -464,7 +470,7 @@ export function QuickCaptureSheet({
       ? initialProps.projectId
       : null;
     setProjectId(initialProjectId);
-    const initialAreaId = initialProjectId ? null : (initialProps?.areaId ?? defaultAreaId);
+    const initialAreaId = initialProjectId ? null : (initialProps?.areaId ?? defaultAreaIdRef.current);
     setSelectedAreaId(initialAreaId);
     draftBaselineRef.current = captureDraftFingerprint({
       dueDate: initialProps?.dueDate ? safeParseDate(initialProps.dueDate) : null,
@@ -487,7 +493,7 @@ export function QuickCaptureSheet({
     setPendingStartDate(null);
     setFocusNewTask(Boolean(initialProps?.isFocusedToday));
     setAddAnother(Boolean(options?.keepAddAnother));
-  }, [clearAndroidOptionsExpand, clearContextOptionsLoad, defaultAreaId, initialProps, initialValue]);
+  }, [clearAndroidOptionsExpand, clearContextOptionsLoad, initialProps, initialValue]);
 
   useEffect(() => () => {
     const session = activeSubmissionSessionRef.current;
@@ -507,7 +513,13 @@ export function QuickCaptureSheet({
       setSaving(false);
       return;
     }
-    activeSubmissionSessionRef.current = submissionCoordinatorRef.current.beginSession();
+    const session = submissionCoordinatorRef.current.beginSession();
+    activeSubmissionSessionRef.current = session;
+    // Keep the input intact while updating the names/tags recognized by a
+    // sheet that stays open across the initial storage read.
+    void getPendingCaptureContext()?.then((context) => {
+      if (activeSubmissionSessionRef.current === session) setQuickAddParseOptions(context.parseOptions);
+    }, () => {});
     setSaving(false);
   }, [openRequestId, visible]);
 
@@ -563,15 +575,19 @@ export function QuickCaptureSheet({
     );
   }, [areas, previewOverrides, projects, quickAddParseOptions, t, value]);
 
-  const buildCaptureRequestForInput = useCallback((
+  const buildCaptureRequestForInput = useCallback(async (
     inputValue: string,
     fallbackTitle: string,
     extraProps?: Partial<Task>,
-    currentProjects = projects,
-  ): { input: CaptureAssemblyInput; options: CaptureTransactionOptions } => {
+    projectList?: Project[],
+    context?: StartupCaptureContext,
+  ): Promise<{ input: CaptureAssemblyInput; options: CaptureTransactionOptions }> => {
+    const pending = !context && getPendingCaptureContext();
+    if (pending) context = await pending;
+    const currentProjects = projectList ?? context?.projects ?? projects;
     const trimmed = inputValue.trim();
     const parsed = trimmed
-      ? parseQuickAdd(trimmed, currentProjects, new Date(), areas, quickAddParseOptions)
+      ? parseQuickAdd(trimmed, currentProjects, new Date(), context?.areas ?? areas, context?.parseOptions ?? quickAddParseOptions)
       : { title: '', props: {}, projectTitle: undefined, detectedDate: undefined, invalidDateCommands: undefined };
 
     const input: CaptureAssemblyInput = {
@@ -610,7 +626,7 @@ export function QuickCaptureSheet({
   }, [areas, canFocusNewTask, contextTags, focusNewTask, initialProps, noteValue, pickedDueDate, prioritiesEnabled, priority, projectId, projects, quickAddParseOptions, selectedAreaId, startTime, suppressDetectedDate]);
 
   const buildTaskPropsForInput = useCallback(async (inputValue: string, fallbackTitle: string, extraProps?: Partial<Task>) => {
-    const request = buildCaptureRequestForInput(inputValue, fallbackTitle, extraProps);
+    const request = await buildCaptureRequestForInput(inputValue, fallbackTitle, extraProps);
     const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
     if (!prepared.success) {
       return {
@@ -768,7 +784,7 @@ export function QuickCaptureSheet({
   }, [t]);
 
   const createTaskFromInput = useCallback(async (inputValue: string) => {
-    const request = buildCaptureRequestForInput(inputValue, inputValue.trim());
+    const request = await buildCaptureRequestForInput(inputValue, inputValue.trim());
     const result = await executeCaptureTransaction(
       request.input,
       { addProject, addTask: (title, props) => { animateMoeListMutation(reducedMotion); return addTask(title, props); } },
@@ -791,6 +807,8 @@ export function QuickCaptureSheet({
     if (session === null || !submissionCoordinatorRef.current.tryBeginSubmission(session)) return;
     setSaving(true);
     try {
+      const pending = getPendingCaptureContext();
+      const context = pending ? await pending : undefined;
       try {
         if (!isSandboxMode()) await createMobileRecoverySnapshot();
       } catch (error) {
@@ -805,9 +823,9 @@ export function QuickCaptureSheet({
       }
       if (!submissionCoordinatorRef.current.isCurrent(session)) return;
       const taskInputs: Array<{ title: string; initialProps: Partial<Task> }> = [];
-      let currentProjects = projects;
+      let currentProjects = context?.projects ?? projects;
       for (const line of lines) {
-        const request = buildCaptureRequestForInput(line, line.trim(), undefined, currentProjects);
+        const request = await buildCaptureRequestForInput(line, line.trim(), undefined, currentProjects, context);
         const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
         if (!submissionCoordinatorRef.current.isCurrent(session)) return;
         if (!prepared.success && prepared.reason === 'invalid-date-command') {

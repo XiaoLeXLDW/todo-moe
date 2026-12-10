@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QuickCaptureSheet } from './quick-capture-sheet';
 
 const selectedAreaIdForNewTasksMock = vi.hoisted(() => ({ current: undefined as string | null | undefined }));
+const pendingInitialRead = vi.hoisted(() => vi.fn<() => Promise<void> | undefined>());
 const audioHookMock = vi.hoisted(() => ({ params: null as Record<string, any> | null }));
 
 const {
@@ -90,6 +91,7 @@ vi.mock('@mindwtr/core', async () => {
   );
   return {
   CaptureSessionCoordinator: sessionActual.CaptureSessionCoordinator,
+  getPendingInitialStoreLoad: pendingInitialRead,
   executeCaptureTransaction: actual.executeCaptureTransaction,
   prepareCaptureTask: actual.prepareCaptureTask,
   buildQuickAddParseOptions: actual.buildQuickAddParseOptions,
@@ -307,8 +309,10 @@ describe('QuickCaptureSheet save handling', () => {
     selectStore.getState().areas = [];
     selectStore.getState().projects = [];
     selectStore.getState().tasks = [];
+    selectStore.getState().people = [];
     selectStore.getState().settings = {};
     selectedAreaIdForNewTasksMock.current = undefined;
+    pendingInitialRead.mockReset();
     audioHookMock.params = null;
     getDerivedState.mockClear();
     getDerivedState.mockReturnValue({ focusedCount: 0 });
@@ -327,6 +331,26 @@ describe('QuickCaptureSheet save handling', () => {
       invalidDateCommands: [],
     }));
     mockThemeTokens.value = { isMaterial: false, roles: null, shape: { large: 16 } };
+  });
+
+  it('keeps a typed draft when hydration changes the default area for new tasks', async () => {
+    let finishRead!: () => void;
+    pendingInitialRead.mockReturnValue(new Promise<void>((resolve) => { finishRead = resolve; }));
+    selectStore.getState().settings = { gtd: { defaultAreaMode: 'active' } };
+    const onClose = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    const sheet = () => <QuickCaptureSheet visible openRequestId={1} onClose={onClose} />;
+    await act(async () => { tree = create(sheet()); });
+    const body = () => tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
+    act(() => { body().props.onValueChange('Still typing'); });
+    selectedAreaIdForNewTasksMock.current = 'area-from-sql';
+    selectStore.getState().people = [{ id: 'person', name: 'From SQLite' }];
+    pendingInitialRead.mockReturnValue(undefined);
+    await act(async () => { finishRead(); tree.update(sheet()); });
+    expect(body().props.value).toBe('Still typing');
+    expect(parseQuickAdd).toHaveBeenLastCalledWith('Still typing', expect.anything(), expect.any(Date), expect.anything(),
+      expect.objectContaining({ knownPeople: ['From SQLite'] }));
+    act(() => tree.unmount());
   });
 
   it('uses primaryContainer for the save button under Material, below the high-emphasis capture FAB', async () => {

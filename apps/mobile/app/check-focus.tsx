@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { generateUUID, tFallback, useTaskStore } from '@mindwtr/core';
+import { generateUUID, getPendingInitialStoreLoad, tFallback, useTaskStore } from '@mindwtr/core';
 import type { Task } from '@mindwtr/core';
 import { Check, Trash2, Plus } from 'lucide-react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,6 +27,8 @@ export default function FocusChecklistPage() {
 
     // Local state for immediate feedback
     const [checklist, setChecklist] = useState(task?.checklist || []);
+    const retainedDraftTaskId = useRef<string | null>(null);
+    const latestEdit = useRef(0);
     const addItemLabel = tFallback(t, 'taskEdit.addItem', 'Add Item');
     const deleteLabel = tFallback(t, 'common.delete', 'Delete');
     const itemNameLabel = tFallback(t, 'taskEdit.itemNamePlaceholder', 'Item name');
@@ -43,22 +45,30 @@ export default function FocusChecklistPage() {
     useEffect(() => {
         if (storeTask) {
             setTask(storeTask);
-            setChecklist(storeTask.checklist || []);
+            if (retainedDraftTaskId.current !== storeTask.id) setChecklist(storeTask.checklist || []);
         }
     }, [storeTask]);
 
-    // The list renders local state for immediate feedback, and the store→local
-    // effect only fires when the store actually changes. So a rejected write
-    // (which resolves `{ success: false }` rather than throwing) would otherwise
-    // leave the edit on screen forever as if it had saved: roll it back instead.
+    // Ordinary failed writes roll back. A startup conflict retains the user's
+    // typed draft so a missing or changed row can be reviewed after recovery.
     const commitChecklist = (newList: NonNullable<Task['checklist']>) => {
         if (!task) return;
         const previous = checklist;
+        const startup = getPendingInitialStoreLoad();
+        const edit = ++latestEdit.current;
         setChecklist(newList);
-        void settleStoreAction(() => updateTask(task.id, { checklist: newList }))
+        // A second gesture can be based on the unsaved, optimistic first one.
+        void settleStoreAction(() => startup
+            ? updateTask(task.id, { checklist: newList }, { checklist: previous })
+            : updateTask(task.id, { checklist: newList }))
             .then((outcome) => {
-                if (outcome.ok) return;
-                setChecklist(previous);
+                if (edit !== latestEdit.current) return;
+                if (outcome.ok) {
+                    retainedDraftTaskId.current = null;
+                    return;
+                }
+                if (startup) retainedDraftTaskId.current = task.id;
+                setChecklist(startup ? newList : previous);
                 showChecklistError(outcome.message);
             });
     };

@@ -51,29 +51,44 @@ export async function runContextAutomationHeadlessTask(data: ContextAutomationHe
   if (!payload) return;
 
   const [
-    { setStorageAdapter, useTaskStore },
+    { getPendingInitialStoreLoad, getStorageAdapter, isSandboxMode, isWorkspaceTransitionActive, noopStorage, setStorageAdapter, useTaskStore },
     {
       defaultContextAutomationText,
       handleContextAutomationPayload,
       wasContextAutomationRecentlyHandled,
     },
     { mobileStorage, quiesceMobileStorage },
+    { getMobileWorkspaceBootstrap },
   ] = await Promise.all([
     import('@mindwtr/core'),
     import('./context-automation-handler'),
     import('./storage-adapter'),
+    import('./sandbox-workspace'),
   ]);
 
   if (wasContextAutomationRecentlyHandled(payload)) return;
-
-  setStorageAdapter(mobileStorage);
+  const bootstrap = getMobileWorkspaceBootstrap();
+  if (bootstrap) await bootstrap;
+  if (isSandboxMode() || isWorkspaceTransitionActive()) return;
+  // Only a new headless JS runtime owns an unconfigured store. In particular,
+  // an Android delivery is also allowed while the foreground root is running.
+  if (getStorageAdapter() === noopStorage) setStorageAdapter(mobileStorage);
+  const personal = () => getStorageAdapter() === mobileStorage && !isSandboxMode() && !isWorkspaceTransitionActive();
+  if (!personal()) return;
   try {
-    await useTaskStore.getState().fetchData({ silent: true });
-    await handleContextAutomationPayload(payload, defaultContextAutomationText);
+    const initialLoad = getPendingInitialStoreLoad();
+    if (initialLoad) {
+      await initialLoad;
+    } else {
+      let applied = false;
+      await useTaskStore.getState().fetchData({ silent: true, isResultStillRelevant: personal, onApplied: () => { applied = true; } });
+      if (!applied) return;
+    }
+    if (personal()) await handleContextAutomationPayload(payload, defaultContextAutomationText);
   } finally {
     // Headless task: the RN instance (and its Hermes runtime) is torn down as soon
     // as this resolves, so nothing may still be resolving inside op-sqlite.
-    await quiesceMobileStorage();
+    if (!getMobileWorkspaceBootstrap() && personal()) await quiesceMobileStorage();
   }
 }
 

@@ -16,7 +16,7 @@ export function useRootLayoutPendingCaptures({ dataReady, disabled = false }: { 
     const pendingRef = useRef(false);
 
     const drainQueue = useCallback(async () => {
-        if (disabled) return;
+        if (!dataReady || disabled) return;
         pendingRef.current = true;
         if (runningRef.current) return;
         runningRef.current = true;
@@ -53,7 +53,7 @@ export function useRootLayoutPendingCaptures({ dataReady, disabled = false }: { 
             runningRef.current = false;
             if (pendingRef.current) void drainQueue();
         }
-    }, [disabled]);
+    }, [dataReady, disabled]);
 
     useEffect(() => {
         if (!dataReady || disabled) return;

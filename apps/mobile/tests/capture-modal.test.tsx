@@ -56,6 +56,7 @@ vi.mock('@mindwtr/core', async () => {
   const actual = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
   return {
   executeCaptureTransaction: actual.executeCaptureTransaction,
+  getPendingInitialStoreLoad: actual.getPendingInitialStoreLoad,
   prepareCaptureTask: actual.prepareCaptureTask,
   buildQuickAddParseOptions: actual.buildQuickAddParseOptions,
   buildQuickAddPreviewEntries: actual.buildQuickAddPreviewEntries,
@@ -306,6 +307,14 @@ describe('CaptureScreen', () => {
     });
 
     expect(dismissSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('submits a capture only once when Save is tapped twice before storage is ready', async () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    const save = findTouchableByText(tree, 'Save');
+    await act(async () => { await Promise.all([save.props.onPress(), save.props.onPress()]); });
+    expect(storeState.addTask).toHaveBeenCalledTimes(1);
   });
 
   it('saves App Action capture details from initial props after confirmation', async () => {

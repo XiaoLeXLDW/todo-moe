@@ -39,6 +39,7 @@ import {
   useTaskStore,
 } from '@mindwtr/core';
 import { getAttachmentsDir } from '@/lib/attachment-sync-utils';
+import { getPendingCaptureContext, type StartupCaptureContext } from '@/lib/startup-capture-context';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useToast } from '@/contexts/toast-context';
 import { useLanguage } from '../contexts/language-context';
@@ -238,6 +239,7 @@ export default function CaptureScreen() {
   const initialProjectTitle = decodeSearchParam(params.project).trim();
   const [value, setValue] = useState(initialText);
   const [pendingBulkLines, setPendingBulkLines] = useState<string[] | null>(null);
+  const submitting = useRef(false);
   const [descriptionValue, setDescriptionValue] = useState(initialDescription);
   const [copilotSuggestion, setCopilotSuggestion] = useState<{ context?: string; timeEstimate?: TimeEstimate; tags?: string[] } | null>(null);
   const [aiKey, setAiKey] = useState('');
@@ -465,18 +467,24 @@ export default function CaptureScreen() {
 
   const buildCaptureRequestFromInput = async (
     inputValue: string,
-    currentProjects = projects,
+    projectList?: Project[],
+    context?: StartupCaptureContext,
   ): Promise<{ input: CaptureAssemblyInput; options: CaptureTransactionOptions } | null> => {
     if (!inputValue.trim()) return null;
+    const pending = !context && getPendingCaptureContext();
+    if (pending) context = await pending;
+    const currentProjects = projectList ?? context?.projects ?? projects;
     // Invalid date commands are not checked here: prepareCaptureTask rejects
     // them with a typed reason, so the warning is raised once, where the write
     // actually fails.
-    const parsed = parseQuickAdd(inputValue, currentProjects, new Date(), areas, quickAddParseOptions);
+    const parsed = parseQuickAdd(inputValue, currentProjects, new Date(), context?.areas ?? areas, context?.parseOptions ?? quickAddParseOptions);
 
     // The deep-link `project` param is contextual (an id or a title). It is a
     // best-effort fallback, not a typed +Project token: resolve a selectable
     // match up front, and simply skip it when it names an archived project.
-    const surfaceProps: Partial<Task> = { ...initialProps };
+    const surfaceProps: Partial<Task> = context
+      ? sanitizeInitialPropsParam(params.initialProps, currentProjects, context.areas)
+      : { ...initialProps };
     if (surfaceProps.attachments?.length) {
       const managed = await filterManagedAttachments(surfaceProps.attachments);
       if (managed.length > 0) {
@@ -505,7 +513,7 @@ export default function CaptureScreen() {
       rawInput: inputValue,
       projects: currentProjects,
       initialProps: surfaceProps,
-      selectedAreaId: defaultNewTaskAreaId,
+      selectedAreaId: context ? resolveDefaultNewTaskAreaId(context.settings, context.areas) : defaultNewTaskAreaId,
       starNewTask: false,
     };
     const options: CaptureTransactionOptions = {
@@ -573,10 +581,12 @@ export default function CaptureScreen() {
   };
 
   const createBulkTasks = async (lines: string[]) => {
+    const pending = getPendingCaptureContext();
+    const context = pending ? await pending : undefined;
     const taskInputs: Array<{ title: string; initialProps: Partial<Task> }> = [];
-    let currentProjects = projects;
+    let currentProjects = context?.projects ?? projects;
     for (const line of lines) {
-      const request = await buildCaptureRequestFromInput(line, currentProjects);
+      const request = await buildCaptureRequestFromInput(line, currentProjects, context);
       if (!request) return;
       const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
       if (!prepared.success) {
@@ -609,8 +619,14 @@ export default function CaptureScreen() {
       setPendingBulkLines(bulkLines);
       return;
     }
-    const shouldClose = await createTaskFromInput(value, { openAfterSave });
-    if (shouldClose) finishCapture();
+    if (submitting.current) return;
+    submitting.current = true;
+    try {
+      const shouldClose = await createTaskFromInput(value, { openAfterSave });
+      if (shouldClose) finishCapture();
+    } finally {
+      submitting.current = false;
+    }
   };
 
   useEffect(() => {
@@ -800,8 +816,10 @@ export default function CaptureScreen() {
               <TouchableOpacity
                 onPress={() => {
                   const lines = pendingBulkLines;
+                  if (submitting.current) return;
+                  submitting.current = true;
                   setPendingBulkLines(null);
-                  void createBulkTasks(lines);
+                  void createBulkTasks(lines).finally(() => { submitting.current = false; });
                 }}
                 style={styles.bulkConfirmButton}
                 accessibilityRole="button"

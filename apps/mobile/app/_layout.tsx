@@ -435,29 +435,32 @@ function RootLayoutContentInner() {
     }
   }, []);
 
-  const { requestSync } = useRootLayoutSyncEffects({
-    disabled: sandboxMode,
-    resolveText,
-    openNotificationsSettings,
-    openSyncSettings,
-    showToast,
-  });
-  const { dataReady, canonicalDataReady } = useRootLayoutStartup({
+  const { dataReady, canonicalDataReady, loadFailed, retryLoad } = useRootLayoutStartup({
     analyticsHeartbeatUrl,
     analyticsHeartbeatChannel,
     appVersion: analyticsAppVersion,
     isExpoGo,
     isFossBuild,
-    requestSync,
+    language,
     sandboxMode,
     storageInitError: null,
   });
+  const { requestSync } = useRootLayoutSyncEffects({
+    disabled: sandboxMode || !canonicalDataReady,
+    resolveText,
+    openNotificationsSettings,
+    openSyncSettings,
+    showToast,
+  });
+  useEffect(() => {
+    if (!sandboxMode && canonicalDataReady) requestSync(0);
+  }, [canonicalDataReady, requestSync, sandboxMode]);
   const isShellReady = themeReady && languageReady;
   const isFirstPaintReady = isShellReady && dataReady;
   const startupReadiness = useMemo(() => ({ canonicalDataReady, pathname }), [canonicalDataReady, pathname]);
 
   useRootLayoutNotificationOpenHandler({
-    appReady: isFirstPaintReady,
+    appReady: isShellReady && canonicalDataReady,
     disabled: sandboxMode,
     pathname,
     router,
@@ -466,15 +469,15 @@ function RootLayoutContentInner() {
   // the app process; re-arm the persistent quick-capture notification (when
   // enabled) on start and on every return to the foreground (#819).
   useEffect(() => {
-    if (sandboxMode || !languageReady || Platform.OS !== 'android') return;
+    if (sandboxMode || !canonicalDataReady || !languageReady || Platform.OS !== 'android') return;
     return keepPersistentCaptureNotificationArmed(() => ({
       title: resolveText('captureNotification.title', 'Quick capture'),
       text: resolveText('captureNotification.text', 'Tap to capture to your Inbox'),
       channelName: resolveText('captureNotification.channelName', 'Quick capture'),
     }));
-  }, [languageReady, resolveText, sandboxMode]);
+  }, [canonicalDataReady, languageReady, resolveText, sandboxMode]);
   useRootLayoutContextAutomation({
-    dataReady,
+    dataReady: canonicalDataReady,
     disabled: sandboxMode,
     incomingUrl,
     incomingUrlKey,
@@ -483,6 +486,7 @@ function RootLayoutContentInner() {
   });
   useRootLayoutExternalCapture({
     dataReady,
+    canonicalDataReady,
     disabled: sandboxMode,
     hasShareIntent,
     incomingUrl,
@@ -497,9 +501,9 @@ function RootLayoutContentInner() {
     shareWebUrl: shareIntent?.webUrl,
     showToast,
   });
-  useRootLayoutPomodoro({ dataReady, disabled: sandboxMode, resolveText });
-  const drainPendingCaptures = useRootLayoutPendingCaptures({ dataReady, disabled: sandboxMode });
-  useRootLayoutWatch({ dataReady, disabled: sandboxMode, language, onPendingCapture: drainPendingCaptures });
+  useRootLayoutPomodoro({ dataReady: canonicalDataReady, disabled: sandboxMode, resolveText });
+  const drainPendingCaptures = useRootLayoutPendingCaptures({ dataReady: canonicalDataReady, disabled: sandboxMode });
+  useRootLayoutWatch({ dataReady: canonicalDataReady, disabled: sandboxMode, language, onPendingCapture: drainPendingCaptures });
 
   if (!firstRenderLogged.current) {
     firstRenderLogged.current = true;
@@ -625,7 +629,7 @@ function RootLayoutContentInner() {
   // precedence (onboarding > announcement > update > donation), the startup
   // delays, and session dismissal. See packages/core/src/startup-prompts.ts.
   const startupPromptsEnabled = !sandboxMode && process.env.NODE_ENV !== 'test';
-  const startupPromptGateOpen = isFirstPaintReady && mobileOnboardingDismissalLoaded;
+  const startupPromptGateOpen = isFirstPaintReady && canonicalDataReady && mobileOnboardingDismissalLoaded;
   const startupPromptDescriptors = useMemo<StartupPromptDescriptor[]>(() => [
     {
       // First-run onboarding outranks everything: a brand-new user must not meet
@@ -1093,7 +1097,7 @@ function RootLayoutContentInner() {
     };
   }, [androidInstallerSource, isExpoGo, isFossBuild, sandboxMode]);
 
-  // Avoid mounting task screens against the empty default store before local hydration finishes.
+  // The shell can accept input as soon as the preview lookup settles.
   if (!isFirstPaintReady) {
     return null;
   }
@@ -1121,6 +1125,16 @@ function RootLayoutContentInner() {
       <NavigationThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
           <MobileAppLockGate enabled={mobileAppLockEnabled}>
           <StartupReadinessContext.Provider value={startupReadiness}>
+            {loadFailed && (
+              <SafeAreaView style={{ backgroundColor: tc.cardBg }}>
+                <Text accessibilityRole="button" accessibilityLiveRegion="polite" onPress={retryLoad}
+                  style={{ color: tc.text, padding: 12, minHeight: 44 }}>
+                  {language.startsWith('zh')
+                    ? '本地数据尚未就绪，操作正在等待。点此重试'
+                    : 'Local data is not ready. Changes are waiting. Tap to retry.'}
+                </Text>
+              </SafeAreaView>
+            )}
             <PersistenceFailureBanner />
           <SandboxWorkspaceBanner />
           <MobileWorkspaceSwitchOverlay />

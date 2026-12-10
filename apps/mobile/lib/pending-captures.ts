@@ -794,14 +794,19 @@ export async function ingestPendingCaptures({
             continue;
         }
 
-        const assembled = await assembleCaptureTask(capture, { addProject, projects, areas, tasks, people, settings });
-        const result = assembled
-            ? await addTask(assembled.title, assembled.props)
-            : await addTask(capture.title, buildPendingCaptureTaskProps(capture, projects));
+        const captureId = UUID_PATTERN.test(capture.id) ? capture.id.toLowerCase() : undefined;
+        const existing = captureId && (getTasks?.() ?? tasks).find((task) => task.id === captureId);
+        // A retained queue file can outlive its task, including a later deletion.
+        // Replay its UUID without re-parsing tokens or creating another project.
+        const assembled = existing ? { title: existing.title || capture.title, props: undefined }
+            : await assembleCaptureTask(capture, { addProject, projects, areas, tasks, people, settings })
+                ?? { title: capture.title, props: buildPendingCaptureTaskProps(capture, projects) };
+        const result = captureId
+            ? await addTask(assembled.title, assembled.props, { captureId })
+            : await addTask(assembled.title, assembled.props);
         if (isFailedResult(result)) continue;
 
-        // Delete only after the store write resolved; a crash in between at
-        // worst re-ingests one capture.
+        // Delete only after the store write has landed.
         try {
             await flushPendingSave?.();
             await deleteAsync(fileUri, { idempotent: true });
