@@ -55,6 +55,8 @@ function remote(useDigest = false) {
         publishDuringFinalListing: false,
         downloads: 0,
         hideDraftFromTagLookup: false,
+        hiddenDraftLists: 0,
+        waits: [] as number[],
     };
     const publicAsset = (asset: Asset) => ({ id: asset.id, name: asset.name, state: asset.state, size: asset.content.length,
         ...(useDigest || asset.wrongDigest ? { digest: `sha256:${asset.wrongDigest ? '0'.repeat(64) : digest(asset.content)}` } : {}) });
@@ -82,6 +84,10 @@ function remote(useDigest = false) {
             }
             if (/^releases\/\d+\/assets\?/.test(endpoint)) return JSON.stringify(state.assets.map(publicAsset));
             if (endpoint.startsWith('releases?')) {
+                if (state.release && state.hiddenDraftLists > 0) {
+                    state.hiddenDraftLists--;
+                    return JSON.stringify(state.olderReleases);
+                }
                 if (state.publishDuringFinalListing && state.release && state.assets.length === 4) state.release.draft = false;
                 return JSON.stringify([...state.olderReleases, ...(state.release ? [state.release] : [])]);
             }
@@ -126,8 +132,107 @@ function remote(useDigest = false) {
         }
         throw new Error(`Unexpected mock gh call: ${JSON.stringify(args)}`);
     };
-    return { state, dependencies: { gh, inspectSource } };
+    return { state, dependencies: { gh, inspectSource, sleep: async (ms: number) => { state.waits.push(ms); } } };
 }
+
+test('waits for a newly created draft missing from both GETs without creating it twice', async () => {
+    const f = fixture(); const server = remote(true);
+    server.state.hideDraftFromTagLookup = true;
+    server.state.hiddenDraftLists = 2;
+    expect((await publishRelease(f.options, server.dependencies)).status).toBe('draft-ready');
+    expect(server.state.waits).toHaveLength(2);
+    expect(server.state.writes.map(({ kind }) => kind)).toEqual(['tag', 'draft', 'upload', 'upload', 'upload', 'upload']);
+});
+
+const unavailable = () => Object.assign(new Error('HTTP 502: Bad Gateway'), { httpStatus: 502 });
+
+test('retries a failed initial GET and waits for an in-progress upload before publishing', async () => {
+    const f = fixture(); const server = remote(true);
+    await publishRelease(f.options, server.dependencies);
+    server.state.assets[0].state = 'starter';
+    let firstGet = true;
+    const dependencies = {
+        ...server.dependencies,
+        gh: async (...args: Parameters<typeof server.dependencies.gh>) => {
+            if (firstGet && args[0][2] === 'GET') { firstGet = false; throw unavailable(); }
+            return server.dependencies.gh(...args);
+        },
+        sleep: async (ms: number) => {
+            server.state.waits.push(ms);
+            expect(server.state.release?.draft).toBe(true);
+            if (server.state.waits.length === 2) server.state.assets[0].state = 'uploaded';
+        },
+    };
+    expect((await publishRelease({ ...f.options, publish: true }, dependencies)).status).toBe('published');
+    expect(server.state.waits).toHaveLength(2);
+    expect(server.state.writes.filter(({ kind }) => kind === 'upload')).toHaveLength(4);
+});
+
+test.each(['create', 'upload', 'edit'])('reconciles HTTP 502 after %s by reading the same signed set', async (command) => {
+    const f = fixture(); const server = remote(true);
+    let lost = false;
+    const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
+        const result = await server.dependencies.gh(...args);
+        if (!lost && args[0][0] === 'release' && args[0][1] === command) { lost = true; throw unavailable(); }
+        return result;
+    };
+    expect((await publishRelease({ ...f.options, publish: true }, { ...server.dependencies, gh })).status).toBe('published');
+    expect(lost).toBe(true);
+    expect(server.state.writes.map(({ kind }) => kind)).toEqual(['tag', 'draft', 'upload', 'upload', 'upload', 'upload', 'publish']);
+});
+
+test('a 502 without a visible upload stops after bounded GETs and identifies the missing file', async () => {
+    const f = fixture(); const server = remote(true);
+    let uploads = 0;
+    const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
+        if (args[0][0] === 'release' && args[0][1] === 'upload') { uploads++; throw unavailable(); }
+        return server.dependencies.gh(...args);
+    };
+    await expect(publishRelease(f.options, { ...server.dependencies, gh })).rejects.toThrow(/502.*release-manifest\.json/);
+    expect(uploads).toBe(1);
+    expect(server.state.waits.length).toBeGreaterThan(0);
+    expect(server.state.waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(60_000);
+    expect(server.state.assets).toHaveLength(0);
+});
+
+test('rechecks an asset list or binary which is not visible yet, without a second upload', async () => {
+    const f = fixture(); const server = remote();
+    const hidden = new Set(['list', 'binary']);
+    const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
+        if (args[0][2] === 'GET' && /\/assets/.test(args[0][3])) {
+            const kind = args[1].binary ? 'binary' : 'list';
+            if (hidden.delete(kind)) throw missing();
+        }
+        return server.dependencies.gh(...args);
+    };
+    expect((await publishRelease(f.options, { ...server.dependencies, gh })).status).toBe('draft-ready');
+    expect(server.state.waits).toHaveLength(2);
+    expect(server.state.writes.filter(({ kind }) => kind === 'upload')).toHaveLength(4);
+});
+
+test('an ambiguous ref creation alone cannot authorize creating a release', async () => {
+    const f = fixture(); const server = remote(true);
+    const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
+        const result = await server.dependencies.gh(...args);
+        if (args[0][2] === 'POST') throw unavailable();
+        return result;
+    };
+    await expect(publishRelease(f.options, { ...server.dependencies, gh })).rejects.toThrow(/HTTP 502.*not visible/);
+    expect(server.state.writes.map(({ kind }) => kind)).toEqual(['tag']);
+});
+
+test.each(['tag_name', 'body', 'digest'])('reports conflicting %s immediately, even during upload', async (field) => {
+    const f = fixture(); const server = remote(true);
+    await publishRelease(f.options, server.dependencies);
+    if (field === 'digest') {
+        server.state.assets[0].state = 'starter';
+        server.state.assets[1].wrongDigest = true;
+    } else { server.state.release![field as 'body' | 'tag_name'] += 'changed'; }
+    const writes = server.state.writes.length;
+    await expect(publishRelease({ ...f.options, publish: true }, server.dependencies)).rejects.toThrow(field);
+    expect(server.state.waits).toHaveLength(0);
+    expect(server.state.writes).toHaveLength(writes);
+});
 
 test('finds a draft through the release list when the tag endpoint returns 404', async () => {
     const f = fixture(); const server = remote();
