@@ -2345,13 +2345,14 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Add Item')).toHaveLength(0);
   });
 
-  it('completes the parent when the final historical task-mode checklist item is completed', async () => {
+  it.each([false, true])('completes and offers undo for a historical task-mode final item (recurring: %s)', async (recurring) => {
     const onPress = vi.fn();
     const task = {
       id: 'historical-checklist-task',
       title: 'Restock bathroom',
       status: 'next',
       taskMode: 'task',
+      recurrence: recurring ? 'weekly' : undefined,
       checklist: [
         { id: 'item-1', title: 'Buy face wash', isCompleted: true },
         { id: 'item-2', title: 'Buy toothpaste', isCompleted: true },
@@ -2360,11 +2361,15 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     } as any;
+    const receipt = {
+      taskId: task.id, completedAt: '2026-09-17T12:00:00Z',
+      successor: { id: 'restock-next', status: 'next', rev: 1, revBy: 'local', updatedAt: '2026-09-17T12:00:00Z' },
+    };
     storeState._allTasks = [task];
     getChecklistProgress.mockReturnValue({ completed: 2, total: 3, percent: 2 / 3 });
     updateTask.mockImplementation(async (_taskId: string, updates: any) => {
       storeState._allTasks = [{ ...task, ...updates }];
-      return { success: true };
+      return { success: true, recurringCompletion: recurring ? receipt : undefined };
     });
 
     let tree!: renderer.ReactTestRenderer;
@@ -2410,6 +2415,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(completionToast).toBeTruthy();
     await completionToast.onAction();
     expect(undoTaskCompletion).toHaveBeenCalledWith('historical-checklist-task', 'next', false, {
+      ...(recurring ? { recurringCompletion: receipt, onSuccessorPreserved: expect.any(Function) } : {}),
       restoreUpdates: {
         checklist: [
           { id: 'item-1', title: 'Buy face wash', isCompleted: true },
@@ -2426,6 +2432,10 @@ it('can keep the focus star without adding a redundant focus outline', () => {
         ],
       },
     });
+    if (recurring) {
+      undoTaskCompletion.mock.lastCall![3].onSuccessorPreserved();
+      expect(showToast).toHaveBeenLastCalledWith({ tone: 'info', message: 'Completion undone. The changed next occurrence was kept.' });
+    }
   });
 
   it('keeps list progress visible in compact rows while multi-select owns the body press', () => {

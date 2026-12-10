@@ -7,7 +7,7 @@ import {
 import type { AppData, PendingRemoteAttachmentDelete, Section, Task, TaskStatus } from './types';
 import type { StorageAdapter, TaskQueryOptions } from './storage';
 import { taskMatchesQuery } from './task-query';
-import type { StoreActionResult, TaskStore } from './store-types';
+import type { RecurringCompletionReceipt, StoreActionResult, TaskStore } from './store-types';
 import {
     applyTaskProjectReactivationTransition,
     applyTaskUpdates,
@@ -56,6 +56,33 @@ import {
 } from './tombstone-compaction';
 
 const SLOW_TASK_UPDATE_LOG_THRESHOLD_MS = 500;
+
+// Some completion callbacks only forward success. Keep their undo evidence with
+// the completed task object, without adding fields to AppData or retaining old tasks.
+const recurringCompletions = new WeakMap<Task, RecurringCompletionReceipt>();
+export const getRecurringCompletionReceipt = (task: Task | undefined) => task && recurringCompletions.get(task);
+
+const recordRecurringCompletion = (previous: Task, task: Task, successor: Task | null) => {
+    if (task.status !== 'done' || !task.completedAt) return;
+    if (previous.status === 'done') {
+        const receipt = recurringCompletions.get(previous);
+        if (receipt && previous.completedAt === task.completedAt) recurringCompletions.set(task, receipt);
+        return;
+    }
+    if (!task.recurrence) return;
+    const receipt: RecurringCompletionReceipt = {
+        taskId: task.id,
+        completedAt: task.completedAt,
+        rev: task.rev,
+        revBy: task.revBy,
+    };
+    if (successor) {
+        const { id, status, rev, revBy, updatedAt } = successor;
+        receipt.successor = { id, status, rev, revBy, updatedAt };
+    }
+    recurringCompletions.set(task, receipt);
+    return receipt;
+};
 
 const collectAttachmentCloudKeysForTasks = (tasks: readonly Task[]): Set<string> => {
     const cloudKeys = new Set<string>();
@@ -706,6 +733,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
         let snapshot: AppData | null = null;
         const incrementalPersistence: {
             task?: Task;
+            recurringCompletion?: RecurringCompletionReceipt;
             hasRecurringFollowUp: boolean;
             mintedDeviceId: boolean;
             reactivatedProjectIds: string[];
@@ -750,6 +778,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                 const recurringFollowUpTask = findExistingRecurringFollowUp(state._allTasks, stampedNextRecurringTask, oldTask.id)
                     ? null
                     : stampedNextRecurringTask;
+                incrementalPersistence.recurringCompletion = recordRecurringCompletion(oldTask, updatedTask, recurringFollowUpTask);
                 incrementalPersistence.task = updatedTask;
                 incrementalPersistence.hasRecurringFollowUp = recurringFollowUpTask !== null;
                 incrementalPersistence.mintedDeviceId = deviceState.updated;
@@ -864,7 +893,8 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             }
             logTaskProjectReactivationSaved(incrementalPersistence.reactivatedProjectIds.length);
         }
-        return actionOk();
+        const { recurringCompletion } = incrementalPersistence;
+        return actionOk(recurringCompletion ? { recurringCompletion } : undefined);
     },
 
     /** Archive a task as cancelled without completing or advancing recurrence. */
@@ -1527,6 +1557,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                 // Guard before the call: its arguments copy the whole collection,
                 // and evaluating them once per updated task made "select all ->
                 // move" quadratic even though almost nothing recurs.
+                let createdSuccessor: Task | null = null;
                 if (stampedNextRecurringTask) {
                     const duplicateFollowUp = findExistingRecurringFollowUp(
                         [...newAllTasksBase, ...nextRecurringTasks],
@@ -1534,9 +1565,11 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                         task.id
                     );
                     if (!duplicateFollowUp) {
+                        createdSuccessor = stampedNextRecurringTask;
                         nextRecurringTasks.push(stampedNextRecurringTask);
                     }
                 }
+                recordRecurringCompletion(task, updatedTask, createdSuccessor);
                 newAllTasksBase[index] = updatedTask;
             }
 

@@ -41,6 +41,7 @@ import {
   type AIProviderId,
   type ProcessInboxDecision,
   type ProcessInboxSession,
+  type RecurringCompletionReceipt,
   type Task,
   type TaskPriority,
   type TimeEstimate,
@@ -56,6 +57,7 @@ import { MOBILE_TIME_ESTIMATE_OPTIONS } from '../time-estimate-filter-utils';
 import { useLanguage } from '../../contexts/language-context';
 import { useTheme } from '../../contexts/theme-context';
 import { useToast } from '../../contexts/toast-context';
+import { recurringUndoOptions } from '../../moe/completion';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { getAssignedToSuggestions, rankTokenSuggestions } from '../task-metadata-suggestions';
@@ -786,14 +788,14 @@ export function useInboxProcessingController({
     };
   }, [currentTask]);
 
-  const undoDecision = useCallback(async (receipt: InboxDecisionUndoReceipt) => {
+  const undoDecision = useCallback(async (receipt: InboxDecisionUndoReceipt, recurringCompletion?: RecurringCompletionReceipt) => {
     try {
       if (receipt.kind === 'completed') {
         await undoTaskCompletion(
           receipt.taskId,
           receipt.previousStatus,
           receipt.wasFocusedToday,
-          { restoreUpdates: receipt.restoreUpdates },
+          { restoreUpdates: receipt.restoreUpdates, ...recurringUndoOptions(recurringCompletion, language, showToast) },
         );
         return;
       }
@@ -806,7 +808,7 @@ export function useInboxProcessingController({
     } catch (error) {
       showProcessingError(getUnknownErrorMessage(error));
     }
-  }, [restoreTask, showProcessingError, updateTask]);
+  }, [language, restoreTask, showProcessingError, showToast, updateTask]);
 
   const buildSomedayFields = useCallback((): ProcessInboxWorkflowFields => ({
     viewSectionIds: setTaskViewSectionId(
