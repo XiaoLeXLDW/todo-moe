@@ -5,6 +5,8 @@ import { Alert } from 'react-native';
 
 import { SwipeableTaskItem, readTaskRowRenderCount, type TaskRowActions } from './swipeable-task-item';
 import { MoeSwipeActionsTrack } from '@/moe/MoeSwipeActionsTrack';
+import { customTheme } from '@/moe/themes';
+import { expectSwipeButtonContrast } from '@/tests/swipe-button-contrast';
 import { MoeCheckButton } from '../moe/MoeCheckButton';
 import { subscribeListCompleted } from '../moe/completion';
 import { ToastProvider } from '../contexts/toast-context';
@@ -1965,14 +1967,15 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     }));
   });
 
-  it('does not expose a task status mutation as a right-swipe action', () => {
+  it.each(['#FFFFFF', '#6750A4'])('reveals legible task actions for dark accent %s without a right-swipe mutation', (accent) => {
     let tree!: renderer.ReactTestRenderer;
+    const theme = customTheme(accent, true);
     renderer.act(() => {
       tree = renderer.create(
         <SwipeableTaskItem
           task={{ id: 'task-1', title: 'Plan release', status: 'next', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as any}
-          isDark={false}
-          tc={{ taskItemBg: '#fff', border: '#ddd', text: '#111', secondaryText: '#666', tint: '#2563eb', warning: '#f59e0b' } as any}
+          isDark
+          tc={theme}
           onPress={vi.fn()}
           onStatusChange={vi.fn()}
           onDelete={vi.fn()}
@@ -1983,6 +1986,9 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(tree.root.findAll((node) => node.props.accessibilityLabel === 'Done action')).toHaveLength(0);
     expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(1);
     const moreAction = tree.root.find((node) => node.props.accessibilityLabel === 'More' && typeof node.props.onPress === 'function');
+    const deleteAction = tree.root.find((node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function');
+    expectSwipeButtonContrast(moreAction, 'MoreHorizontal', theme.onTint);
+    expectSwipeButtonContrast(deleteAction, 'Trash2');
     expect(flattenStyle(moreAction.props.style)).toEqual(expect.objectContaining({
       alignSelf: 'stretch',
       width: 78,

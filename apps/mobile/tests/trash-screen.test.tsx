@@ -6,6 +6,8 @@ import type { StoreActionResult } from '@mindwtr/core';
 
 import TrashScreen from '../app/(drawer)/trash';
 import { swipeButton } from './status-swipe-host';
+import { customTheme } from '@/moe/themes';
+import { expectSwipeButtonContrast } from './swipe-button-contrast';
 
 const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
@@ -98,15 +100,7 @@ vi.mock('@/hooks/use-mobile-area-filter', () => ({
 }));
 
 vi.mock('@/hooks/use-theme-colors', () => ({
-  useThemeColors: () => ({
-    bg: '#000000',
-    border: '#222222',
-    cardBg: '#111111',
-    taskItemBg: '#111111',
-    text: '#ffffff',
-    secondaryText: '#999999',
-    tint: '#3b82f6',
-  }),
+  useThemeColors: () => customTheme('#FFFFFF', true),
 }));
 
 vi.mock('@/components/app-pressable', () => ({ AppPressable: 'Pressable' }));
@@ -158,6 +152,14 @@ describe('TrashScreen', () => {
     ));
 
     expect(itemIds).toEqual(['recent-task', 'older-project']);
+  });
+
+  it('keeps the restore and delete icons and labels legible with a white accent', () => {
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    const row = tree.root.findAllByType('Swipeable' as never)[0];
+    expectSwipeButtonContrast(swipeButton(row, 'Restore'), 'Icon', customTheme('#FFFFFF', true).onTint);
+    expectSwipeButtonContrast(swipeButton(row, 'Delete'), 'Icon');
   });
 
   it.each(['task', 'project'] as const)('only purges a %s after tapping Delete on the right rail and confirming', (kind) => {

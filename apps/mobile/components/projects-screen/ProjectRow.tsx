@@ -23,6 +23,7 @@ type ThemeColors = {
     secondaryText: string;
     text: string;
     tint: string;
+    onTint: string;
 };
 
 type StatusPalette = Record<Project['status'], { text: string; bg: string; border: string }>;
@@ -107,8 +108,8 @@ export function ProjectRow({
                 accessibilityRole="button"
                 accessibilityLabel={t('projects.duplicate')}
             >
-                <Copy size={20} color="#FFFFFF" />
-                <CompactText style={moeSwipeActionStyles.label} numberOfLines={1}>
+                <Copy size={20} color={tc.onTint} />
+                <CompactText style={[moeSwipeActionStyles.label, { color: tc.onTint }]} numberOfLines={1}>
                     {t('projects.duplicate')}
                 </CompactText>
             </AppPressable>

@@ -65,7 +65,7 @@ export const moeSwipeActionStyles = StyleSheet.create({
         gap: 4,
     },
     destructive: {
-        backgroundColor: '#EF4444',
+        backgroundColor: '#B91C1C',
         justifyContent: 'center',
         alignItems: 'center',
         alignSelf: 'stretch',

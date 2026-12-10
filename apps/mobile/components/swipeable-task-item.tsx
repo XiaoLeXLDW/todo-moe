@@ -785,8 +785,8 @@ function SwipeableTaskItemInner({
             accessibilityLabel={tFallback(t, 'common.more', 'More')}
             accessibilityRole="button"
         >
-            <MoreHorizontal size={20} color="#FFFFFF" />
-            <CompactText style={moeSwipeActionStyles.label} numberOfLines={1}>
+            <MoreHorizontal size={20} color={tc.onTint} />
+            <CompactText style={[moeSwipeActionStyles.label, { color: tc.onTint }]} numberOfLines={1}>
                 {tFallback(t, 'common.more', 'More')}
             </CompactText>
         </AppPressable>

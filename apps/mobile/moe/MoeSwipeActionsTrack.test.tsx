@@ -61,7 +61,7 @@ describe('MoeSwipeActionsTrack', () => {
       alignSelf: 'stretch',
       width: 78,
       borderRadius: 14,
-      backgroundColor: '#EF4444',
+      backgroundColor: '#B91C1C',
     }));
   });
 });
