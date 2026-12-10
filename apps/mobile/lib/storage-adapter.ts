@@ -402,7 +402,23 @@ const parseStoredAppDataJson = (jsonValue: string): AppData => (
 // row limit, and the JSON backup is iOS's only fallback when SQLite fails
 // (e.g. a missing native module), so capping it there would turn a SQLite
 // failure into total, unrecoverable save loss (#979).
-const JSON_BACKUP_MAX_CHARS = Platform.OS === 'android' ? 1_500_000 : Number.POSITIVE_INFINITY;
+const JSON_BACKUP_MAX_BYTES = Platform.OS === 'android' ? 1_500_000 : Number.POSITIVE_INFINITY;
+
+const exceedsJsonBackupByteBudget = (value: string): boolean => {
+    // UTF-8 needs at most three bytes per UTF-16 code unit. Most snapshots
+    // fit by this bound alone. Count the rest without allocating a second buffer.
+    if (value.length * 3 <= JSON_BACKUP_MAX_BYTES) return false;
+    let bytes = value.length;
+    for (let i = 0; i < value.length && bytes <= JSON_BACKUP_MAX_BYTES; i += 1) {
+        const point = value.codePointAt(i)!;
+        if (point < 0x80) continue;
+        bytes += point < 0x800 ? 1 : 2;
+        // A surrogate pair already contributed two code units toward its four bytes.
+        if (point > 0xffff) i += 1;
+    }
+    return bytes > JSON_BACKUP_MAX_BYTES;
+};
+
 let jsonBackupSkippedOversize = false;
 // Set alongside the flag above so an oversized library re-measures on the
 // backup's own cadence instead of on every flush (see saveStartupJsonBackup).
@@ -421,7 +437,7 @@ const jsonIsReadAuthority = (): boolean =>
 // read back, so recovery must give up) from a transient AsyncStorage error
 // (worth retrying on the next launch) when reading the JSON-ahead backup.
 const isPermanentJsonBackupReadError = (error: unknown): boolean => (
-    /cursor\s*window|row too big/i.test(formatError(error))
+    Platform.OS === 'android' && /\brow too big\b/i.test(formatError(error))
 );
 
 const saveStartupJsonBackup = async (
@@ -440,13 +456,13 @@ const saveStartupJsonBackup = async (
         return { sizeChars: jsonBackupOversizeChars, skipped: true };
     }
     const jsonValue = await measureStartupPhase(`${phasePrefix}.json_backup_stringify`, async () => JSON.stringify(data));
-    if (jsonValue.length > JSON_BACKUP_MAX_CHARS) {
+    if (exceedsJsonBackupByteBudget(jsonValue)) {
         jsonBackupSkippedOversize = true;
         jsonBackupOversizeAtMs = Date.now();
         jsonBackupOversizeChars = jsonValue.length;
         logStorageWarn('[Storage] Skipped JSON backup; library exceeds the readable AsyncStorage size', undefined, {
             sizeChars: String(jsonValue.length),
-            maxChars: String(JSON_BACKUP_MAX_CHARS),
+            maxBytes: String(JSON_BACKUP_MAX_BYTES),
         });
         return { sizeChars: jsonValue.length, skipped: true };
     }

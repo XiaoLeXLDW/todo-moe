@@ -1727,6 +1727,29 @@ describe('mobile storage adapter', () => {
       return { mobileStorage, __mobileStorageTestUtils, stored, dataKeyError };
     };
 
+    it.each([
+      ['accented Latin', 'é', 2],
+      ['Chinese', '汉', 3],
+      ['emoji', '🍉', 4],
+    ] as const)('preserves the last readable Android fallback at the UTF-8 byte limit (%s)', async (_label, char, width) => {
+      const { mobileStorage, stored } = await primeJsonAheadMarker();
+      const empty = makeWidgetSnapshot({ ...backupTask, description: '' });
+      const remaining = 1_500_000 - JSON.stringify(empty).length;
+      const description = char.repeat(Math.floor(remaining / width)) + 'a'.repeat(remaining % width);
+      const readable = makeWidgetSnapshot({ ...backupTask, description });
+      const tooLarge = makeWidgetSnapshot({ ...backupTask, description: description + 'a' });
+      const serialized = JSON.stringify(readable);
+      expect(new TextEncoder().encode(serialized).byteLength).toBe(1_500_000);
+
+      await mobileStorage.saveData(readable);
+      expect(stored.get('mindwtr-data')).toBe(serialized);
+      const updatedAt = stored.get('mindwtr-data:startup-backup-updated-at');
+
+      await expect(mobileStorage.saveData(tooLarge)).rejects.toThrow('too large for the JSON backup');
+      expect(stored.get('mindwtr-data')).toBe(serialized);
+      expect(stored.get('mindwtr-data:startup-backup-updated-at')).toBe(updatedAt);
+    }, 10_000);
+
     it('marks the JSON backup as ahead when it takes a write SQLite rejected', async () => {
       const { mobileStorage, __mobileStorageTestUtils } = await import('./storage-adapter');
       __mobileStorageTestUtils.setSqliteInitializerForTests(() => Promise.reject(new Error('disk I/O error')));
@@ -2021,7 +2044,11 @@ describe('mobile storage adapter', () => {
       }
     }, 10_000);
 
-    it('serves stale SQLite read-only while a transient JSON-ahead recovery read failure is quarantined (#975)', async () => {
+    it.each([
+      'AsyncStorage getItem failed: I/O error',
+      'Cursor window allocation of 2048 kb failed',
+      'Could not allocate CursorWindow of size 2097152',
+    ])('serves stale SQLite read-only and retries JSON-ahead recovery after a transient read error: %s (#975)', async (message) => {
       vi.useFakeTimers();
       try {
         const { mobileStorage, __mobileStorageTestUtils, stored, dataKeyError } = await primeJsonAheadMarker();
@@ -2050,7 +2077,7 @@ describe('mobile storage adapter', () => {
         // Keep the test focused on JSON-ahead recovery, not the older one-time
         // rc.1 reconciliation pass that follows ordinary SQLite initialization.
         stored.set('mindwtr-data:sqlite-json-reconcile-v1', '1');
-        dataKeyError.current = new Error('AsyncStorage getItem failed: I/O error');
+        dataKeyError.current = new Error(message);
         asyncStorageMock.setItem.mockClear();
         asyncStorageMock.removeItem.mockClear();
         __mobileStorageTestUtils.setSqliteInitializerForTests(() => (
@@ -2106,13 +2133,10 @@ describe('mobile storage adapter', () => {
       }
     }, 10_000);
 
-    it.each([
-      ['Row too big to fit into CursorWindow'],
-      ['Cursor window allocation of 2048 kb failed'],
-    ])('recoverJsonAheadWrites clears the marker on a permanent read error: %s (#975)', async (message) => {
+    it('recoverJsonAheadWrites clears the marker when the row is too big to fit into CursorWindow (#975)', async () => {
       const { __mobileStorageTestUtils, stored, dataKeyError } = await primeJsonAheadMarker();
       const adapter = { getData: vi.fn(), saveData: vi.fn() } as any;
-      dataKeyError.current = new Error(message);
+      dataKeyError.current = new Error('Row too big to fit into CursorWindow');
 
       await __mobileStorageTestUtils.recoverJsonAheadWritesForTests(adapter);
 
