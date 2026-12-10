@@ -476,7 +476,7 @@ describe('FocusScreen', () => {
       focusedRow?.props.onLongPressAction(focusedRow.props.task);
     });
 
-    const buttons = alertSpy.mock.calls[0]?.[2] as Array<{ text?: string; onPress?: () => void }>;
+    const buttons = alertSpy.mock.calls[0]?.[2] as { text?: string; onPress?: () => void }[];
     const tomorrow = buttons.find((button) => button.text === 'Tomorrow');
     expect(tomorrow?.onPress).toBeTypeOf('function');
 
@@ -528,7 +528,7 @@ describe('FocusScreen', () => {
       row?.props.onLongPressAction(row.props.task);
     });
 
-    const buttons = alertSpy.mock.calls[0]?.[2] as Array<{ text?: string; onPress?: () => void }>;
+    const buttons = alertSpy.mock.calls[0]?.[2] as { text?: string; onPress?: () => void }[];
     const nextWeek = buttons.find((button) => button.text === 'Next week');
     expect(nextWeek?.onPress).toBeTypeOf('function');
 

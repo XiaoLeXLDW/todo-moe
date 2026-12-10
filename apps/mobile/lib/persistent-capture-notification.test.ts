@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    applyPersistentCaptureNotification,
+    keepPersistentCaptureNotificationArmed,
+    readPersistentCaptureEnabled,
+    restorePersistentCaptureNotificationOnStartup,
+    writePersistentCaptureEnabled,
+} from './persistent-capture-notification';
+
 const mockGetItem = vi.hoisted(() => vi.fn());
 const mockSetItem = vi.hoisted(() => vi.fn());
 const mockRemoveItem = vi.hoisted(() => vi.fn());
@@ -16,7 +24,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     },
 }));
 
-const appStateListeners = vi.hoisted(() => [] as Array<(state: string) => void>);
+const appStateListeners = vi.hoisted(() => [] as ((state: string) => void)[]);
 const mockAppStateRemove = vi.hoisted(() => vi.fn());
 
 vi.mock('react-native', () => ({
@@ -37,14 +45,6 @@ vi.mock('@/modules/notification-open-intents', () => ({
     showPersistentCaptureNotification: mockShow,
     hidePersistentCaptureNotification: mockHide,
 }));
-
-import {
-    applyPersistentCaptureNotification,
-    keepPersistentCaptureNotificationArmed,
-    readPersistentCaptureEnabled,
-    restorePersistentCaptureNotificationOnStartup,
-    writePersistentCaptureEnabled,
-} from './persistent-capture-notification';
 
 const flushAsync = async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));

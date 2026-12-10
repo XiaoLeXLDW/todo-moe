@@ -1,5 +1,9 @@
-import { beforeEach, describe, expect, it } from 'vitest';
-import { vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+    isAppSearchSupported,
+    readAppSearchIndexingEnabled,
+    writeAppSearchIndexingEnabled,
+} from './app-search-preference';
 
 const mockGetItem = vi.hoisted(() => vi.fn());
 const mockSetItem = vi.hoisted(() => vi.fn());
@@ -17,12 +21,6 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 vi.mock('react-native', () => ({
     Platform: platformState,
 }));
-
-import {
-    isAppSearchSupported,
-    readAppSearchIndexingEnabled,
-    writeAppSearchIndexingEnabled,
-} from './app-search-preference';
 
 describe('app-search-preference', () => {
     beforeEach(() => {

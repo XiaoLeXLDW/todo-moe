@@ -14,7 +14,7 @@
     "web": "expo start --web",
     "generate:android-monochrome-icon": "node scripts/generate_android_monochrome_icon.js",
     "startup:bench": "bash scripts/android_startup_benchmark.sh",
-    "lint": "expo lint",
+    "lint": "expo lint moe lib hooks contexts --max-warnings 0 && expo lint app components --max-warnings 78",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage"
   },

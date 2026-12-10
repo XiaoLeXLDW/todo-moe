@@ -1,5 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    MOBILE_SANDBOX_BOOT_REQUEST_KEY,
+    consumeMobileSandboxBootRequest,
+    getWorkspaceSwitching,
+    initializeMobileWorkspace,
+    reloadIntoMobileSandbox,
+    reloadIntoPersonalWorkspace,
+    type WorkspaceSwitchDependencies,
+} from './sandbox-workspace';
+
 const asyncStorage = vi.hoisted(() => ({
     getItem: vi.fn(),
     removeItem: vi.fn(),
@@ -43,16 +53,6 @@ vi.mock('./storage-adapter', () => ({
     quiesceMobileStorageForWorkspaceSwitch: vi.fn(),
 }));
 vi.mock('./app-log', () => appLog);
-
-import {
-    MOBILE_SANDBOX_BOOT_REQUEST_KEY,
-    consumeMobileSandboxBootRequest,
-    getWorkspaceSwitching,
-    initializeMobileWorkspace,
-    reloadIntoMobileSandbox,
-    reloadIntoPersonalWorkspace,
-    type WorkspaceSwitchDependencies,
-} from './sandbox-workspace';
 
 const switchDependencies = (overrides: Partial<WorkspaceSwitchDependencies> = {}): WorkspaceSwitchDependencies => ({
     acquireTransitionLock: vi.fn(() => vi.fn()),

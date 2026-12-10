@@ -2,6 +2,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_IMPORT_SOURCE_LIMITS, getBackupSourceFileDiagnostic, MAX_BACKUP_SOURCE_BYTES, type AppData } from '@mindwtr/core';
 import type { ParsedTodoistProject } from '@mindwtr/core/todoist-import';
 
+import {
+  createMobileRecoverySnapshot,
+  importTodoistData,
+  inspectBackupDocument,
+  inspectMindwtrCsvDocument,
+  listLocalDataSnapshots,
+  restoreLocalDataSnapshot,
+} from './data-transfer';
+
 const emptyData: AppData = {
   tasks: [],
   projects: [],
@@ -126,15 +135,6 @@ vi.mock('./app-log', () => ({
   logError: logMocks.logError,
   logInfo: logMocks.logInfo,
 }));
-
-import {
-  createMobileRecoverySnapshot,
-  importTodoistData,
-  inspectBackupDocument,
-  inspectMindwtrCsvDocument,
-  listLocalDataSnapshots,
-  restoreLocalDataSnapshot,
-} from './data-transfer';
 
 const parsedProjects: ParsedTodoistProject[] = [{
   name: 'Todoist',

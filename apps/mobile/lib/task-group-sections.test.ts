@@ -37,7 +37,7 @@ const area = (id: string, name: string, order: number): Area => ({
 
 /** Section titles in order, each with the ids that follow it. */
 const layout = (items: TaskGroupItem[]) => {
-  const out: Array<{ section: string; count: number; ids: string[] }> = [];
+  const out: { section: string; count: number; ids: string[] }[] = [];
   items.forEach((item) => {
     if (item.type === 'section') {
       out.push({ section: item.title, count: item.count, ids: [] });

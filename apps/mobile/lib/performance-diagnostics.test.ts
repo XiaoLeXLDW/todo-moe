@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PERFORMANCE_LOG_MESSAGE, PERFORMANCE_LOG_SCOPE } from '@mindwtr/core';
+import { logInfo } from './app-log';
+import {
+  beginMobilePerformanceDiagnostic,
+  finishMobilePerformanceDiagnostic,
+  logMobilePerformanceDiagnostic,
+  resolveMobilePerformanceRoute,
+} from './performance-diagnostics';
+
 const storeState = {
   settings: {
     diagnostics: {
@@ -29,15 +38,6 @@ vi.mock('@mindwtr/core', async () => {
 vi.mock('./app-log', () => ({
   logInfo: vi.fn(async () => 'file://test.log'),
 }));
-
-import { PERFORMANCE_LOG_MESSAGE, PERFORMANCE_LOG_SCOPE } from '@mindwtr/core';
-import { logInfo } from './app-log';
-import {
-  beginMobilePerformanceDiagnostic,
-  finishMobilePerformanceDiagnostic,
-  logMobilePerformanceDiagnostic,
-  resolveMobilePerformanceRoute,
-} from './performance-diagnostics';
 
 describe('mobile performance diagnostics', () => {
   beforeEach(() => {

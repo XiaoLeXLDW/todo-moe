@@ -62,9 +62,7 @@ import {
   syncEncryptionLocalState,
 } from './sync-encryption-state';
 
-// Phase 3 imports the sync-encryption surface from the sync-service layer (pinned API
-// location); the implementation lives next door in sync-encryption-service.ts.
-export {
+import {
   changeSyncEncryptionPassphrase,
   declineSyncEncryptionPassphrase,
   disableSyncEncryption,
@@ -73,6 +71,26 @@ export {
   provideSyncEncryptionPassphrase,
   type SyncEncryptionTransitionOptions,
 } from './sync-encryption-service';
+import { getMobileCloudRequestOptions, getMobileWebDavRequestOptions } from './webdav-request-options';
+import { ensureWebdavCapabilityProof } from './webdav-capability-proof';
+import {
+  acquireMobileFileSyncLease,
+  revalidateMobileFileSyncLease,
+  releaseMobileFileSyncLease,
+} from './sync-file-lock';
+import { backgroundSafeFetch, setBackgroundSafeFetchDeadline } from './background-safe-fetch';
+import './js-timers';
+
+// Keep the public sync-encryption API on the sync-service layer.
+export {
+  changeSyncEncryptionPassphrase,
+  declineSyncEncryptionPassphrase,
+  disableSyncEncryption,
+  enableSyncEncryption,
+  getSyncEncryptionStatus,
+  provideSyncEncryptionPassphrase,
+  type SyncEncryptionTransitionOptions,
+};
 
 /** Encryption-class failures must never be mistaken for transport failures (they must
  *  not feed the WebDAV rate limiter) nor for generic permission errors in the toast
@@ -83,15 +101,6 @@ const isSyncEncryptionError = (error: unknown): boolean =>
   || error instanceof SyncEncryptionRemotePlaintextError
   || error instanceof SyncEncryptionTerminalError
   || error instanceof SyncEncryptionTransitionIncompleteError;
-import { getMobileCloudRequestOptions, getMobileWebDavRequestOptions } from './webdav-request-options';
-import { ensureWebdavCapabilityProof } from './webdav-capability-proof';
-import {
-  acquireMobileFileSyncLease,
-  revalidateMobileFileSyncLease,
-  releaseMobileFileSyncLease,
-} from './sync-file-lock';
-import { backgroundSafeFetch, setBackgroundSafeFetchDeadline } from './background-safe-fetch';
-import './js-timers';
 
 const DEFAULT_SYNC_TIMEOUT_MS = 30_000;
 const WEBDAV_RETRY_OPTIONS = { maxAttempts: 5, baseDelayMs: 2000, maxDelayMs: 30_000 };

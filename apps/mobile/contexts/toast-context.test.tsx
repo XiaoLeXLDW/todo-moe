@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { NavigationContext } from '@react-navigation/native';
 import { View } from 'react-native';
 
+import { ToastProvider, ToastViewport, useToast, useToastBottomOffset, type ToastOptions } from './toast-context';
+
 vi.mock('@react-navigation/native', async () => {
     const ReactModule = await import('react');
     return { NavigationContext: ReactModule.createContext(undefined) };
@@ -71,8 +73,6 @@ vi.mock('react-native', async () => {
         },
     };
 });
-
-import { ToastProvider, ToastViewport, useToast, useToastBottomOffset, type ToastOptions } from './toast-context';
 
 const QUEUE_GAP_MS = 120;
 const TOAST_SWIPE_TARGET_TEST_ID = 'toast-swipe-dismiss-target';

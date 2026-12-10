@@ -19,7 +19,7 @@ type Answer = { status: number; body?: string; headers?: Record<string, string> 
 
 class FakeNativeXhr {
   static answer: (method: string, url: string) => Answer = () => ({ status: 404 });
-  static requests: Array<{ method: string; url: string }> = [];
+  static requests: { method: string; url: string }[] = [];
   method = '';
   url = '';
   responseType = '';

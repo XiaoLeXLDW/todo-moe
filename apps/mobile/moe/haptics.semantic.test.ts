@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { clearMoeHapticIdentitiesForTests, emitMoeHaptic } from './haptics';
+
 const state = vi.hoisted(() => ({
   mode: 'crisp',
   appState: 'active',
@@ -23,8 +25,6 @@ vi.mock('expo-haptics', () => ({
   performAndroidHapticsAsync: state.android,
   impactAsync: vi.fn(), notificationAsync: vi.fn(), selectionAsync: vi.fn(),
 }));
-
-import { clearMoeHapticIdentitiesForTests, emitMoeHaptic } from './haptics';
 
 beforeEach(() => {
   state.mode = 'crisp'; state.appState = 'active'; state.nativeResult = true;

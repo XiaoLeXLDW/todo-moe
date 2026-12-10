@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getTranslations } from '@mindwtr/core';
 
+import {
+  __localNotificationTestUtils,
+  cancelLocalPomodoroCompletionNotification,
+  rescheduleLocalAlarmsAsExact,
+  scheduleLocalPomodoroCompletionNotification,
+  sendLocalMobileNotification,
+  setLocalNotificationOpenHandler,
+  startLocalMobileNotifications,
+  stopLocalMobileNotifications,
+} from './notification-service-local';
+
 const POMODORO_ALARM_STORAGE_KEY = 'mindwtr:local:pomodoro-alarm:v1';
 
 function deferred<T>() {
@@ -41,7 +52,7 @@ const {
   mockStoreSubscribe: vi.fn(() => () => undefined),
   mockStoreState: {
     settings: {} as Record<string, unknown>,
-    tasks: [] as Array<{
+    tasks: [] as {
       id: string;
       title: string;
       status?: string;
@@ -51,8 +62,8 @@ const {
       startTime?: string;
       repeatReminderMinutes?: number;
       suppressMindwtrReminders?: boolean;
-    }>,
-    projects: [] as Array<Record<string, unknown>>,
+    }[],
+    projects: [] as Record<string, unknown>[],
   },
   mockAlarmDeleteAlarm: vi.fn(),
   mockAlarmDeleteRepeatingAlarm: vi.fn(),
@@ -164,17 +175,6 @@ vi.mock('@/modules/notification-open-intents', () => ({
   ensureReminderNotificationChannel: mockEnsureReminderNotificationChannel,
   restorePersistentCaptureNotification: mockRestorePersistentCaptureNotification,
 }));
-
-import {
-  __localNotificationTestUtils,
-  cancelLocalPomodoroCompletionNotification,
-  rescheduleLocalAlarmsAsExact,
-  scheduleLocalPomodoroCompletionNotification,
-  sendLocalMobileNotification,
-  setLocalNotificationOpenHandler,
-  startLocalMobileNotifications,
-  stopLocalMobileNotifications,
-} from './notification-service-local';
 
 describe('notification-service-local', () => {
   beforeEach(() => {
@@ -336,7 +336,7 @@ describe('notification-service-local', () => {
 
     await startLocalMobileNotifications();
 
-    const alarmKeys = (mockAlarmScheduleAlarm.mock.calls as unknown as Array<[{ data?: { alarmKey?: string } }]>)
+    const alarmKeys = (mockAlarmScheduleAlarm.mock.calls as unknown as [{ data?: { alarmKey?: string } }][])
       .map((call) => call[0]?.data?.alarmKey);
     // 30min interval, 120min window -> 4 occurrences (r1..r4), not a 5th.
     expect(alarmKeys).toEqual(expect.arrayContaining([
@@ -635,9 +635,9 @@ describe('notification-service-local', () => {
 
       await startLocalMobileNotifications();
 
-      const alarmScheduleCalls = mockAlarmScheduleAlarm.mock.calls as unknown as Array<[
+      const alarmScheduleCalls = mockAlarmScheduleAlarm.mock.calls as unknown as [
         { data?: { taskId?: string } },
-      ]>;
+      ][];
       const scheduledTaskIds = new Set(
         alarmScheduleCalls
           .map(([details]) => details.data?.taskId)
@@ -669,9 +669,9 @@ describe('notification-service-local', () => {
 
       await startLocalMobileNotifications();
 
-      const alarmScheduleCalls = mockAlarmScheduleAlarm.mock.calls as unknown as Array<[
+      const alarmScheduleCalls = mockAlarmScheduleAlarm.mock.calls as unknown as [
         { data?: { taskId?: string } },
-      ]>;
+      ][];
       const scheduledTaskIds = new Set(
         alarmScheduleCalls
           .map(([details]) => details.data?.taskId)

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SESSION_RESTORE_WINDOW_MS } from '@mindwtr/core';
 
+import { persistLastRoute, readRestorableRoute, setSessionRestoreOpenProject } from './session-restore';
+
 const memoryStore = vi.hoisted(() => new Map<string, string>());
 
 vi.mock('@react-native-async-storage/async-storage', () => ({
@@ -10,8 +12,6 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
         removeItem: async (key: string) => { memoryStore.delete(key); },
     },
 }));
-
-import { persistLastRoute, readRestorableRoute, setSessionRestoreOpenProject } from './session-restore';
 
 describe('mobile session restore', () => {
     beforeEach(() => {

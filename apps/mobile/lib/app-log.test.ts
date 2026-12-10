@@ -1,5 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  clearLog,
+  collectFeedbackDiagnostics,
+  ensureLogFilePath,
+  getLogPath,
+  logInfo,
+  readRecentLogText,
+  setLogBackend,
+  type LogBackend,
+} from './app-log';
+
 const storeState = {
   settings: {
     diagnostics: {
@@ -78,17 +89,6 @@ vi.mock('expo-file-system', () => ({
 }));
 
 vi.mock('expo-file-system/legacy', () => legacyFileSystemMocks);
-
-import {
-  clearLog,
-  collectFeedbackDiagnostics,
-  ensureLogFilePath,
-  getLogPath,
-  logInfo,
-  readRecentLogText,
-  setLogBackend,
-  type LogBackend,
-} from './app-log';
 
 describe('app-log', () => {
   const backend: Required<LogBackend> = {

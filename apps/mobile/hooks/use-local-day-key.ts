@@ -43,7 +43,7 @@ export function useLocalDayKey(enabled = true): string {
  * starts as well as revealing date-only tasks (#995).
  */
 export function useFutureStartRevealTick(
-  tasks: ReadonlyArray<{ startTime?: string }>,
+  tasks: readonly { startTime?: string }[],
   enabled = true,
 ): number {
   const [tick, setTick] = useState(0);

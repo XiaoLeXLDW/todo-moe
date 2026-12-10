@@ -15,7 +15,7 @@ import { CLOUDKIT_CHANGE_TOKEN_KEY, CLOUDKIT_SEEDED_KEY, CLOUDKIT_ZONE_CREATED_K
 // MARK: - Types
 
 type ChangeResult = {
-    records: Record<string, Array<Record<string, unknown>>>;
+    records: Record<string, Record<string, unknown>[]>;
     deletedIDs: Record<string, string[]>;
     changeToken?: string;
     tokenExpired?: boolean;
@@ -27,7 +27,7 @@ interface CloudKitSyncModule extends NativeModule {
     ensureZone(): Promise<void>;
     ensureSubscription(): Promise<void>;
     fetchChanges(changeToken: string | null): Promise<ChangeResult>;
-    fetchAllRecords(recordType: string): Promise<Array<Record<string, unknown>>>;
+    fetchAllRecords(recordType: string): Promise<Record<string, unknown>[]>;
     saveRecords(recordType: string, json: string): Promise<string[]>;
     deleteRecords(recordType: string, ids: string[]): Promise<boolean>;
     saveAttachmentAsset(

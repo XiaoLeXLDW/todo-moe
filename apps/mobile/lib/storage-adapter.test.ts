@@ -26,7 +26,7 @@ const {
   logWarnMock: vi.fn(),
   sqliteAdapterSaveTask: vi.fn(),
   updateMobileWidgetFromDataMock: vi.fn(),
-  appStateListeners: [] as Array<(state: string) => void>,
+  appStateListeners: [] as ((state: string) => void)[],
   appStateCurrentState: { value: undefined as string | undefined },
   mockPlatformOS: { value: 'android' as 'android' | 'ios' },
 }));
@@ -1271,7 +1271,7 @@ describe('mobile storage adapter', () => {
   }, 10_000);
 
   it('runs every SQLite statement one by one on the shared op-sqlite connection', async () => {
-    const executedStatements: Array<{ sql: string; args: unknown[] }> = [];
+    const executedStatements: { sql: string; args: unknown[] }[] = [];
     const execute = vi.fn(async (sql: string, args: unknown[]) => {
       executedStatements.push({ sql, args });
       return { rows: [] };
@@ -1586,7 +1586,7 @@ describe('mobile storage adapter', () => {
   }, 10_000);
 
   it('maps op-sqlite rows and binds undefined params as null', async () => {
-    const executedStatements: Array<{ sql: string; args: unknown[] }> = [];
+    const executedStatements: { sql: string; args: unknown[] }[] = [];
     const execute = vi.fn(async (sql: string, args: unknown[]) => {
       executedStatements.push({ sql, args });
       if (sql.startsWith('SELECT')) {

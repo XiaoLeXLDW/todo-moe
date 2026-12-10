@@ -1,8 +1,75 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
 import * as nodeCrypto from 'node:crypto';
 import { argon2id } from '@noble/hashes/argon2.js';
-import type { AppData, SyncEncryptionRemotePort, SyncRemoteMutationFenceLease } from '@mindwtr/core';
+import {
+  deriveSyncKeyMaterial,
+  inspectSyncArtifact,
+  SYNC_CRYPTO_DEFAULT_KDF_PARAMS,
+  SyncEncryptionRemotePlaintextError,
+  SyncEncryptionRemoteConflictError,
+  SyncEncryptionTerminalError,
+  SyncRemoteMutationFenceBusyError,
+  SyncRemoteMutationFenceLostError,
+  encryptSyncArtifact,
+  runSerializedSyncDocumentOperation,
+  type AppData,
+  type SyncEncryptionRemotePort,
+  type SyncKeyMaterial,
+  type SyncRemoteMutationFenceLease,
+} from '@mindwtr/core';
+import {
+  FILE_SYNC_ABSENT_FINGERPRINT,
+  readSyncFile,
+  readSyncFileVersioned,
+  writeSyncFile,
+} from './storage-file';
+import {
+  createFileSyncEncryptionRemotePort,
+  padBytesForNonTruncatingOverwrite,
+  readSyncArtifactBytes,
+  writeSyncArtifactBytes,
+} from './storage-file-encryption';
+import {
+  mobileSyncCryptoPrimitives,
+  setSyncCryptoNativeModuleForTests,
+  type SyncCryptoNativeModule,
+} from './sync-crypto-native';
+import {
+  __resetSyncEncryptionStateForTests,
+  flushSyncEncryptionLocalState,
+  logSyncEncryptionDiagnosticsBlock,
+  getMobileSyncEncryptionStatus,
+  getSyncEncryptionMaterial,
+  isSyncEncryptionBlocked,
+  isSyncEncryptionPostureUnestablished,
+  SyncEncryptionStateUnavailableError,
+  SyncEncryptionKeyMissingError,
+  SyncEncryptionNoKeyError,
+  syncEncryptionKeyCache,
+  syncEncryptionLocalState,
+} from './sync-encryption-state';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  __syncEncryptionServiceTestUtils,
+  changeSyncEncryptionPassphrase,
+  disableSyncEncryption,
+  enableSyncEncryption,
+  isSyncEncryptionBackendPending,
+  provideSyncEncryptionPassphrase,
+  SyncEncryptionCleanupDeferredError,
+} from './sync-encryption-service';
+import { __resetSecureSecretStoreForTests } from './secure-secret-store';
+import {
+  acquireMobileFileSyncLease,
+  revalidateMobileFileSyncLease,
+  releaseMobileFileSyncLease,
+  setSyncFileLockNativeModuleForTests,
+  SyncFileLockIdentityLostError,
+} from './sync-file-lock';
+import { SYNC_BACKEND_KEY, SYNC_ENCRYPTION_STATE_KEY, SYNC_PATH_KEY } from './sync-constants';
+import { readActiveSyncLocationScope } from './sync-location-scope';
+
+vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
 
 // ---------------------------------------------------------------------------
 // In-memory filesystem shared by the `./file-system` (legacy + SAF) and
@@ -178,71 +245,6 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     removeItem: vi.fn(async (key: string) => { asyncStorage.delete(key); }),
   },
 }));
-
-import {
-  deriveSyncKeyMaterial,
-  inspectSyncArtifact,
-  SYNC_CRYPTO_DEFAULT_KDF_PARAMS,
-  SyncEncryptionRemotePlaintextError,
-  SyncEncryptionRemoteConflictError,
-  SyncEncryptionTerminalError,
-  SyncRemoteMutationFenceBusyError,
-  SyncRemoteMutationFenceLostError,
-  encryptSyncArtifact,
-  type SyncKeyMaterial,
-} from '@mindwtr/core';
-import {
-  FILE_SYNC_ABSENT_FINGERPRINT,
-  readSyncFile,
-  readSyncFileVersioned,
-  writeSyncFile,
-} from './storage-file';
-import {
-  createFileSyncEncryptionRemotePort,
-  padBytesForNonTruncatingOverwrite,
-  readSyncArtifactBytes,
-  writeSyncArtifactBytes,
-} from './storage-file-encryption';
-import {
-  mobileSyncCryptoPrimitives,
-  setSyncCryptoNativeModuleForTests,
-  type SyncCryptoNativeModule,
-} from './sync-crypto-native';
-import {
-  __resetSyncEncryptionStateForTests,
-  flushSyncEncryptionLocalState,
-  logSyncEncryptionDiagnosticsBlock,
-  getMobileSyncEncryptionStatus,
-  getSyncEncryptionMaterial,
-  isSyncEncryptionBlocked,
-  isSyncEncryptionPostureUnestablished,
-  SyncEncryptionStateUnavailableError,
-  SyncEncryptionKeyMissingError,
-  SyncEncryptionNoKeyError,
-  syncEncryptionKeyCache,
-  syncEncryptionLocalState,
-} from './sync-encryption-state';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { runSerializedSyncDocumentOperation } from '@mindwtr/core';
-import {
-  __syncEncryptionServiceTestUtils,
-  changeSyncEncryptionPassphrase,
-  disableSyncEncryption,
-  enableSyncEncryption,
-  isSyncEncryptionBackendPending,
-  provideSyncEncryptionPassphrase,
-  SyncEncryptionCleanupDeferredError,
-} from './sync-encryption-service';
-import { __resetSecureSecretStoreForTests } from './secure-secret-store';
-import {
-  acquireMobileFileSyncLease,
-  revalidateMobileFileSyncLease,
-  releaseMobileFileSyncLease,
-  setSyncFileLockNativeModuleForTests,
-  SyncFileLockIdentityLostError,
-} from './sync-file-lock';
-import { SYNC_BACKEND_KEY, SYNC_ENCRYPTION_STATE_KEY, SYNC_PATH_KEY } from './sync-constants';
-import { readActiveSyncLocationScope } from './sync-location-scope';
 
 // Same node-backed stand-in for react-native-quick-crypto as sync-crypto-native.test.ts
 // (its Node-compatible cipher surface plus quick-crypto's argon2 callback shape).

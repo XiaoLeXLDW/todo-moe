@@ -213,7 +213,7 @@ async function ensureLogFile(): Promise<boolean> {
         if (strayDir.exists) {
           try {
             strayDir.delete();
-          } catch (deleteError) {
+          } catch {
             return false;
           }
         }
@@ -324,7 +324,7 @@ async function appendLogLine(entry: LogEntry, options?: { force?: boolean }): Pr
       LOG_FILE.write(next, { encoding: UTF8_ENCODING });
       logWriteCount += 1;
       return LOG_FILE.uri;
-    } catch (error) {
+    } catch {
       try {
         const fs = await getLegacyFileSystem();
         const path = await ensureLegacyLogFilePath();
