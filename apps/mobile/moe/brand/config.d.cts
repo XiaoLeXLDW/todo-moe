@@ -1,4 +1,5 @@
 export type TodoMoeChannel = 'development' | 'stable';
+export function getCaptureIntentAction(packageName: string): string;
 export const todoMoeBrand: {
     name: string;
     version: string;

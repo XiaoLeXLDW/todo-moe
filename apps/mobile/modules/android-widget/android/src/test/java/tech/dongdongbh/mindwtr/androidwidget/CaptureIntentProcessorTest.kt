@@ -11,6 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CaptureIntentProcessorTest {
+  private val stablePackage = "io.github.xiaolexldw.todomoe"
+  private val devPackage = "io.github.xiaolexldw.todomoe.dev"
+  private val stableAction = "io.github.xiaolexldw.todomoe.action.CAPTURE"
+  private val devAction = "io.github.xiaolexldw.todomoe.dev.action.CAPTURE"
   private val token = "ab".repeat(32)
   private val enabled = CaptureIntentConfig(enabled = true, token = token)
 
@@ -20,13 +24,29 @@ class CaptureIntentProcessorTest {
   )
 
   @Test
+  fun stableAcceptsOnlyItsDeclaredCaptureAction() {
+    val received = mutableListOf<String>()
+    assertTrue(CaptureIntentProcessor.process(stablePackage, stableAction, extras(), enabled, received::add))
+    assertFalse(CaptureIntentProcessor.process(stablePackage, devAction, extras(), enabled, received::add))
+    assertEquals(listOf("Buy milk"), received)
+  }
+
+  @Test
+  fun devAcceptsOnlyItsDeclaredCaptureAction() {
+    val received = mutableListOf<String>()
+    assertTrue(CaptureIntentProcessor.process(devPackage, devAction, extras(), enabled, received::add))
+    assertFalse(CaptureIntentProcessor.process(devPackage, stableAction, extras(), enabled, received::add))
+    assertEquals(listOf("Buy milk"), received)
+  }
+
+  @Test
   fun rejectsDisabledWrongTokenAndWrongAction() {
     var writes = 0
     val enqueue: (String) -> Boolean = { writes += 1; true }
 
-    assertFalse(CaptureIntentProcessor.process(CaptureIntentProcessor.ACTION, extras(), CaptureIntentConfig.DISABLED, enqueue))
-    assertFalse(CaptureIntentProcessor.process(CaptureIntentProcessor.ACTION, extras(suppliedToken = "cd".repeat(32)), enabled, enqueue))
-    assertFalse(CaptureIntentProcessor.process("tech.dongdongbh.mindwtr.action.OTHER", extras(), enabled, enqueue))
+    assertFalse(CaptureIntentProcessor.process(stablePackage, stableAction, extras(), CaptureIntentConfig.DISABLED, enqueue))
+    assertFalse(CaptureIntentProcessor.process(stablePackage, stableAction, extras(suppliedToken = "cd".repeat(32)), enabled, enqueue))
+    assertFalse(CaptureIntentProcessor.process(stablePackage, "tech.dongdongbh.mindwtr.action.CAPTURE", extras(), enabled, enqueue))
     assertEquals(0, writes)
   }
 
@@ -43,7 +63,7 @@ class CaptureIntentProcessorTest {
     var writes = 0
 
     for (request in invalid) {
-      assertFalse(CaptureIntentProcessor.process(CaptureIntentProcessor.ACTION, request, enabled) { writes += 1; true })
+      assertFalse(CaptureIntentProcessor.process(stablePackage, stableAction, request, enabled) { writes += 1; true })
     }
 
     assertEquals(0, writes)
@@ -73,7 +93,7 @@ class CaptureIntentProcessorTest {
     )
 
     repeat(2) {
-      assertTrue(CaptureIntentProcessor.process(CaptureIntentProcessor.ACTION, request, enabled) { title ->
+      assertTrue(CaptureIntentProcessor.process(stablePackage, stableAction, request, enabled) { title ->
         PendingCaptureWriter.writeCaptureIntent(filesDir, title, Date(0)) != null
       })
     }
@@ -100,10 +120,10 @@ class CaptureIntentProcessorTest {
     val second = CaptureIntentConfigPolicy.setEnabled(disabled, true) { secondToken }
     var writes = 0
 
-    assertTrue(CaptureIntentProcessor.process(CaptureIntentProcessor.ACTION, extras(suppliedToken = firstToken), first) { writes += 1; true })
-    assertFalse(CaptureIntentProcessor.process(CaptureIntentProcessor.ACTION, extras(suppliedToken = firstToken), disabled) { writes += 1; true })
-    assertFalse(CaptureIntentProcessor.process(CaptureIntentProcessor.ACTION, extras(suppliedToken = firstToken), second) { writes += 1; true })
-    assertTrue(CaptureIntentProcessor.process(CaptureIntentProcessor.ACTION, extras(suppliedToken = secondToken), second) { writes += 1; true })
+    assertTrue(CaptureIntentProcessor.process(stablePackage, stableAction, extras(suppliedToken = firstToken), first) { writes += 1; true })
+    assertFalse(CaptureIntentProcessor.process(stablePackage, stableAction, extras(suppliedToken = firstToken), disabled) { writes += 1; true })
+    assertFalse(CaptureIntentProcessor.process(stablePackage, stableAction, extras(suppliedToken = firstToken), second) { writes += 1; true })
+    assertTrue(CaptureIntentProcessor.process(stablePackage, stableAction, extras(suppliedToken = secondToken), second) { writes += 1; true })
     assertEquals(2, writes)
     assertNull(disabled.token)
   }

@@ -142,14 +142,14 @@ test('removes only exact nodes/filters and preserves all attributes, unknown tag
     expect(readFileSync(f.file, 'utf8')).toBe(once);
 });
 
-async function widgetCycle(f: Awaited<ReturnType<typeof fixture>>, development: boolean) {
+async function widgetCycle(f: Awaited<ReturnType<typeof fixture>>, development: boolean, finalizeBrand = true) {
     const config = widget({ android: { package: `io.github.xiaolexldw.todomoe${development ? '.dev' : ''}` } });
     const manifest = (await config.mods.android.manifest({ ...config,
         modResults: await AndroidConfig.Manifest.readAndroidManifestAsync(f.file),
         modRequest: { projectRoot: f.directory, platformProjectRoot: f.platform, platform: 'android', modName: 'manifest' },
     })).modResults;
     await AndroidConfig.Manifest.writeAndroidManifestAsync(f.file, manifest);
-    return finalize(f, development);
+    return finalizeBrand ? finalize(f, development) : manifest;
 }
 
 test('real widget plugin Dev -> Stable -> Dev retains only the current channel legacy receiver', async () => {
@@ -163,6 +163,19 @@ test('real widget plugin Dev -> Stable -> Dev retains only the current channel l
         expect(names).toContain('tech.dongdongbh.mindwtr.androidwidget.TasksWidgetProvider');
         expect(names).toContain('tech.dongdongbh.mindwtr.androidwidget.CompactWidgetProvider');
         expect(names).toContain('tech.dongdongbh.mindwtr.androidwidget.QuickCaptureWidgetProvider');
+    }
+});
+
+test.each([
+    [false, 'io.github.xiaolexldw.todomoe.action.CAPTURE'],
+    [true, 'io.github.xiaolexldw.todomoe.dev.action.CAPTURE'],
+] as const)('widget manifest registers exactly the installed capture action (development=%s)', async (development, expected) => {
+    const f = await fixture();
+    const manifest = await widgetCycle(f, development, false);
+    for (const result of [manifest, await finalize(f, development)]) {
+        const receiver = result.manifest.application[0].receiver.find((entry: any) =>
+            entry.$['android:name'] === 'tech.dongdongbh.mindwtr.androidwidget.CaptureIntentReceiver');
+        expect(receiver['intent-filter']).toEqual([{ action: [node(expected)] }]);
     }
 });
 

@@ -11,7 +11,9 @@ const nativeMocks = vi.hoisted(() => ({
 }));
 const clipboardMocks = vi.hoisted(() => ({ setStringAsync: vi.fn() }));
 const showToast = vi.hoisted(() => vi.fn());
+const installation = vi.hoisted(() => ({ android: { package: 'io.github.xiaolexldw.todomoe' } }));
 
+vi.mock('expo-constants', () => ({ default: { expoConfig: installation } }));
 vi.mock('@/modules/android-widget', () => nativeMocks);
 vi.mock('expo-clipboard', () => clipboardMocks);
 vi.mock('@/hooks/use-theme-colors', () => ({
@@ -60,6 +62,7 @@ async function renderSection() {
 describe('AndroidCaptureIntentSection', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        installation.android.package = 'io.github.xiaolexldw.todomoe';
         nativeMocks.isSupported.mockReturnValue(true);
         nativeMocks.getCaptureIntentConfig.mockResolvedValue({ enabled: false, token: null });
         nativeMocks.setCaptureIntentEnabled.mockImplementation(async (enabled: boolean) => (
@@ -67,6 +70,16 @@ describe('AndroidCaptureIntentSection', () => {
         ));
         clipboardMocks.setStringAsync.mockResolvedValue(true);
     });
+
+    it.each(['io.github.xiaolexldw.todomoe', 'io.github.xiaolexldw.todomoe.dev'])(
+        'shows the capture action for installation %s', async (packageName) => {
+            installation.android.package = packageName;
+            const tree = await renderSection();
+            expect(tree.root.findByProps({ testID: 'android-capture-intent-action' }).props.children)
+                .toBe(`${packageName}.action.CAPTURE`);
+            await act(async () => tree.unmount());
+        },
+    );
 
     it('loads off, enables, copies the selectable token, and disables with native-confirmed state', async () => {
         const tree = await renderSection();
