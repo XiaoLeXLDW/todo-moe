@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { createRunOncePlugin, withDangerousMod } = require('@expo/config-plugins');
 const { buildVectorDrawableXml } = require('../scripts/generate_android_monochrome_icon');
+const { launcherScale } = require('../moe/brand/asset-manifest.json');
 
 const RESOURCE_DIR = path.join('android', 'app', 'src', 'main', 'res');
 const VECTOR_DRAWABLE_NAME = 'ic_launcher_monochrome.xml';
@@ -40,7 +41,7 @@ const applyAndroidMonochromeIconResources = (projectRoot) => {
 
   fs.writeFileSync(
     path.join(drawableDir, VECTOR_DRAWABLE_NAME),
-    buildVectorDrawableXml(),
+    buildVectorDrawableXml(launcherScale),
   );
 
   for (const filename of ADAPTIVE_ICON_FILES) {
