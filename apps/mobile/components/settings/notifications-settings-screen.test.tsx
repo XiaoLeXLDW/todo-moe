@@ -108,6 +108,33 @@ describe('Android reminder permission recovery', () => {
         expect(native.listeners.size).toBe(0);
     });
 
+    it('keeps a newer permission request visible when startup and foreground reads finish late', async () => {
+        type Permission = Awaited<ReturnType<typeof native.permission>>;
+        const pending: ((value: Permission) => void)[] = [];
+        native.permission.mockImplementation(() => new Promise(resolve => pending.push(resolve)));
+        native.request.mockResolvedValue({ granted: true, canAskAgain: true });
+        let tree!: ReactTestRenderer;
+        await act(async () => { tree = create(<NotificationsSettingsScreen />); });
+        try {
+            await act(async () => { native.listeners.forEach(listener => listener('active')); });
+            expect(pending).toHaveLength(2);
+            const reminders = tree.root.findAllByType(SettingToggleRow).find(row => row.props.label === '任务提醒')!;
+            await act(async () => { reminders.props.onChange(true); });
+            await act(async () => {
+                pending[1]({ granted: false, canAskAgain: false });
+                pending[0]({ granted: false, canAskAgain: true });
+            });
+            const ordinary = tree.root.findAllByType(SettingRow).find(row => row.props.label === '系统通知权限')!;
+            expect(ordinary.props.description).toBe('已授权');
+            await act(async () => { native.listeners.forEach(listener => listener('active')); });
+        } finally {
+            act(() => tree.unmount());
+        }
+        expect(native.listeners.size).toBe(0);
+        await act(async () => { pending[2]({ granted: false, canAskAgain: false }); });
+        expect(native.update).toHaveBeenCalledOnce();
+    });
+
     it('falls back to app details on a device without the notification settings intent', async () => {
         native.permission.mockResolvedValue({ granted: false, canAskAgain: false });
         native.intent.mockRejectedValueOnce(new Error('Activity not found'));

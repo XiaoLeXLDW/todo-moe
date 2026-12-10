@@ -28,6 +28,7 @@ import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
 
 const ANDROID_NOTIFICATION_SETTINGS_ACTION = 'android.settings.APP_NOTIFICATION_SETTINGS';
+type NotificationPermission = Awaited<ReturnType<typeof getNotificationPermissionStatus>>;
 
 async function openSystemNotificationSettings() {
     if (Number(Platform.Version) >= 26) {
@@ -60,27 +61,34 @@ export function NotificationsSettingsScreen() {
     const notificationsEnabled = areTaskRemindersEnabled(settings);
     const showSystemPermissions = Platform.OS === 'android' && !isSandboxMode();
     const { allowed: exactAlarmAllowed, showNotice: showExactAlarmNotice } = useExactAlarmPermission(showSystemPermissions);
-    const [permission, setPermission] = useState<Awaited<ReturnType<typeof getNotificationPermissionStatus>> | null>(null);
-    const permissionRead = useRef(0);
+    const [permission, setPermission] = useState<NotificationPermission | null>(null);
+    const pendingPermission = useRef<Promise<NotificationPermission> | null>(null);
+    const trackPermission = useCallback(async (request: Promise<NotificationPermission>) => {
+        pendingPermission.current = request;
+        const result = await request;
+        if (pendingPermission.current === request) {
+            pendingPermission.current = null;
+            setPermission(result);
+        }
+        return result;
+    }, []);
     const permissionDescription = permission?.granted
         ? t('settings.calendarSystemPermissionGranted')
         : permission?.canAskAgain ? t('settings.permissionNotGranted') : t('settings.calendarSystemPermissionDenied');
     useEffect(() => {
         if (!showSystemPermissions) return;
-        const refresh = async () => {
-            const read = ++permissionRead.current;
-            const result = await getNotificationPermissionStatus();
-            if (read === permissionRead.current) setPermission(result);
+        const refresh = () => {
+            void trackPermission(getNotificationPermissionStatus()).catch(console.error);
         };
-        void refresh().catch(console.error);
+        refresh();
         const subscription = AppState.addEventListener('change', state => {
-            if (state === 'active') void refresh().catch(console.error);
+            if (state === 'active') refresh();
         });
         return () => {
-            permissionRead.current++;
+            pendingPermission.current = null;
             subscription.remove();
         };
-    }, [showSystemPermissions]);
+    }, [showSystemPermissions, trackPermission]);
     const startDateNotificationsEnabled = areStartDateRemindersEnabled(settings);
     const dueDateNotificationsEnabled = areDueDateRemindersEnabled(settings);
     const dailyDigestMorningEnabled = settings.dailyDigestMorningEnabled === true;
@@ -123,15 +131,14 @@ export function NotificationsSettingsScreen() {
             await openSystemNotificationSettings();
             return false;
         }
-        const read = ++permissionRead.current;
-        const result = await requestNotificationPermission();
-        if (read === permissionRead.current) setPermission(result);
+        const request = requestNotificationPermission();
+        const result = showSystemPermissions ? await trackPermission(request) : await request;
         if (result.granted) {
             startMobileNotifications().catch(console.error);
             return true;
         }
         return false;
-    }, [permission, showSystemPermissions]);
+    }, [permission, showSystemPermissions, trackPermission]);
 
     const [persistentCaptureEnabled, setPersistentCaptureEnabled] = useState(false);
     useEffect(() => {
