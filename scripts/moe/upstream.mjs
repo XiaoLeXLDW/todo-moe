@@ -6,14 +6,27 @@ import { fileURLToPath } from 'node:url';
 
 export const upstreamRepository = 'dongdongbh/Mindwtr';
 export function selectStableRelease(releases) {
-    return releases.filter((r) => !r.draft && !r.prerelease && /^v?\d+\.\d+\.\d+$/.test(r.tag_name))
-        .sort((a,b) => { const av=a.tag_name.replace(/^v/,'').split('.').map(Number); const bv=b.tag_name.replace(/^v/,'').split('.').map(Number); for(let i=0;i<3;i++) if(av[i]!==bv[i]) return bv[i]-av[i]; return 0; })[0] ?? null;
+    return releases.filter(release => !release.draft && !release.prerelease && /^v?\d+\.\d+\.\d+$/.test(release.tag_name))
+        .sort((a, b) => {
+            const left = a.tag_name.replace(/^v/, '').split('.').map(Number);
+            const right = b.tag_name.replace(/^v/, '').split('.').map(Number);
+            return right[0] - left[0] || right[1] - left[1] || right[2] - left[2];
+        })[0] ?? null;
 }
 export function assertSha(sha) { if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Expected a full lowercase commit SHA.'); return sha; }
 function execute(command, args, cwd, allowFailure = false) {
     const result = spawnSync(command, args, { cwd, encoding:'utf8' });
     if (!allowFailure && (result.error || result.status !== 0)) throw new Error(`${command} ${args.join(' ')} failed: ${result.stderr || result.error}`);
     return result;
+}
+function git(cwd, ...args) {
+    return execute('git', args, cwd).stdout.trim();
+}
+function isAncestor(root, ancestor, descendant) {
+    const result = execute('git', ['merge-base', '--is-ancestor', ancestor, descendant], root, true);
+    if (result.status === 0) return true;
+    if (result.status === 1) return false;
+    throw new Error(`Could not compare ${ancestor} with ${descendant}: ${result.stderr}`);
 }
 export function mergePreservingHistory(worktree, targets) {
     for(const target of targets) {
@@ -32,56 +45,135 @@ export async function github(path) {
     if (!response.ok) throw new Error(`GitHub ${path}: HTTP ${response.status}`);
     return response.json();
 }
-async function main() {
-    const args=process.argv.slice(2); const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
-    const mode=args[0] || 'discover';
-    if (!['discover','prepare'].includes(mode)) throw new Error('Use discover or prepare. Neither mode pushes or creates a PR.');
-    const releases=[];
-    for(let page=1;page<=10;page++) { const batch=await github(`repos/${upstreamRepository}/releases?per_page=100&page=${page}`); releases.push(...batch); if(batch.length<100) break; if(page===10) throw new Error('Release listing exceeded limit; inspect pagination.'); }
-    const release=selectStableRelease(releases);
-    if (!release) throw new Error('No semantic stable upstream release exists; refusing to treat main as stable.');
-    const commit=await github(`repos/${upstreamRepository}/commits/${encodeURIComponent(release.tag_name)}`);
-    const sha=assertSha(commit.sha);
-    const before=execute('git',['rev-parse','HEAD'],root).stdout.trim();
-    const alreadyContained=execute('git',['merge-base','--is-ancestor',sha,'HEAD'],root,true).status===0;
-    const report={ checkedAt:new Date().toISOString(), upstreamRepository, tag:release.tag_name, upstreamSha:sha, baseSha:before, status:alreadyContained?'no-update':'discovered', mergeSha:'', branch:'moe/upstream-sync', worktree:'', conflicts:[] };
-    if(mode==='prepare') {
-        if(execute('git',['status','--porcelain'],root).stdout.trim()) throw new Error('Prepare requires a clean checkout.');
-        execute('git',['fetch','--no-tags',`https://github.com/${upstreamRepository}.git`,`refs/tags/${release.tag_name}`],root);
-        const fetched=execute('git',['rev-parse','FETCH_HEAD^{commit}'],root).stdout.trim();
-        if(fetched!==sha) throw new Error('Upstream tag moved between discovery and fetch.');
-        const ancestor=execute('git',['merge-base','--is-ancestor',sha,'HEAD'],root,true);
-        if(ancestor.status===0) report.status='no-update';
-        else {
-            const existing=execute('git',['ls-remote','--exit-code','--heads','origin',report.branch],root,true);
-            if(existing.status!==0 && existing.status!==2) throw new Error(`Could not inspect sync branch: ${existing.stderr}`);
-            let start='HEAD';
-            if(existing.status===0) { execute('git',['fetch','origin',report.branch],root); start='FETCH_HEAD'; }
-            const startingSha=execute('git',['rev-parse',start],root).stdout.trim();
-            const worktree=join(root,'build/upstream',`${release.tag_name}-${Date.now()}`);
-            mkdirSync(dirname(worktree),{recursive:true});
-            execute('git',['worktree','add','--detach',worktree,start],root);
-            report.worktree=worktree;
-            // Merge the current default branch and then upstream, preserving both
-            // ancestry lines. A conflict leaves its file list before aborting.
-            Object.assign(report,mergePreservingHistory(worktree,[before,sha]));
-            if(report.status==='merged') {
-                const brand=join(worktree,'apps/mobile/moe/brand/config.json');
-                const original=readFileSync(brand,'utf8');
-                const updated=JSON.stringify({...JSON.parse(original),upstreamVersion:release.tag_name.replace(/^v/,''),upstreamSha:sha,upstreamRef:release.tag_name},null,2)+'\n';
-                if(updated!==original) {
-                    writeFileSync(brand,updated); execute('git',['add','apps/mobile/moe/brand/config.json'],worktree);
-                    execute('git',['-c','user.name=Todo Moe upstream sync','-c','user.email=41898282+github-actions[bot]@users.noreply.github.com','commit','-m',`chore(moe): record upstream ${release.tag_name}`],worktree);
-                }
-                report.status='prepared'; report.mergeSha=assertSha(execute('git',['rev-parse','HEAD'],worktree).stdout.trim());
-                if(report.mergeSha===startingSha) report.status='no-update';
-                report.changedFiles=execute('git',['diff','--name-only',before,report.mergeSha],worktree).stdout.trim().split('\n').filter(Boolean);
-                report.reviewFlags=report.changedFiles.filter((file)=>/core|storage|sync|migration|permission|complete|alarm|workflow|brand|release/i.test(file));
-            }
+async function listUpstream(endpoint) {
+    const items = [];
+    for (let page = 1; page <= 10; page++) {
+        const batch = await github(`repos/${upstreamRepository}/${endpoint}?per_page=100&page=${page}`);
+        items.push(...batch);
+        if (batch.length < 100) return items;
+    }
+    throw new Error(`Upstream ${endpoint} exceeded the pagination limit.`);
+}
+async function releaseCommit(tag) {
+    const repo = `repos/${upstreamRepository}`;
+    const ref = await github(`${repo}/git/ref/tags/${encodeURIComponent(tag)}`);
+    if (ref.ref !== `refs/tags/${tag}`) throw new Error(`Expected the exact Git ref for ${tag}.`);
+    let object = ref.object;
+    const visited = new Set();
+    while (object.type === 'tag') {
+        const sha = assertSha(object.sha);
+        if (visited.has(sha)) throw new Error(`Repeated tag object ${sha} while resolving ${tag}.`);
+        visited.add(sha);
+        const annotated = await github(`${repo}/git/tags/${sha}`);
+        if (annotated.sha !== sha) throw new Error(`Git tag object identity changed while resolving ${tag}.`);
+        object = annotated.object;
+    }
+    if (object.type !== 'commit') throw new Error(`Release tag ${tag} points to a ${object.type} instead of a commit.`);
+    return assertSha(object.sha);
+}
+async function resolveTarget(target) {
+    const line = /^(\d+\.\d+)\.x$/.exec(target);
+    const pinnedSha = /^[0-9a-f]{40}$/.test(target);
+    if (target && !line && !pinnedSha && !/^v?\d+\.\d+\.\d+$/.test(target)) {
+        throw new Error('Target must be a stable release tag, full lowercase commit SHA or version line such as 1.3.x.');
+    }
+    let releases = await listUpstream('releases');
+    if (pinnedSha) {
+        const tags = await listUpstream('tags');
+        const matching = new Set(tags.filter(tag => tag.commit.sha === target).map(tag => tag.name));
+        releases = releases.filter(release => matching.has(release.tag_name));
+    } else if (line) {
+        releases = releases.filter(release => release.tag_name.replace(/^v/, '').startsWith(`${line[1]}.`));
+    } else if (target) {
+        releases = releases.filter(release => release.tag_name === target);
+    }
+    const release = selectStableRelease(releases);
+    if (!release) throw new Error(`No published stable upstream release matches ${target || 'the release list'}.`);
+    const sha = await releaseCommit(release.tag_name);
+    if (pinnedSha && sha !== target) throw new Error('Upstream tag no longer points to the requested SHA.');
+    return { release, sha };
+}
+function prepareCandidate(root, report) {
+    const { baseSha, upstreamSha, tag } = report;
+    if (git(root, 'status', '--porcelain')) throw new Error('Prepare requires a clean checkout.');
+    git(root, 'fetch', '--no-tags', `https://github.com/${upstreamRepository}.git`, `refs/tags/${tag}`);
+    if (git(root, 'rev-parse', 'FETCH_HEAD^{commit}') !== upstreamSha) {
+        throw new Error('Upstream tag moved between discovery and fetch.');
+    }
+    if (isAncestor(root, upstreamSha, baseSha)) {
+        report.status = 'no-update';
+        return;
+    }
+
+    const candidateRef = `refs/heads/${report.branch}`;
+    const existing = execute('git', ['ls-remote', '--exit-code', '--heads', 'origin', candidateRef], root, true);
+    if (existing.status !== 0 && existing.status !== 2) throw new Error(`Could not inspect sync branch: ${existing.stderr}`);
+    const brandFile = 'apps/mobile/moe/brand/config.json';
+    const upstreamVersion = tag.replace(/^v/, '');
+    let start = baseSha;
+    if (existing.status === 0) {
+        git(root, 'fetch', '--no-tags', 'origin', candidateRef);
+        start = assertSha(git(root, 'rev-parse', 'FETCH_HEAD^{commit}'));
+        const brand = JSON.parse(git(root, 'show', `${start}:${brandFile}`));
+        const recorded = assertSha(brand.upstreamSha);
+        if (!isAncestor(root, recorded, upstreamSha) && !isAncestor(root, recorded, baseSha)) {
+            throw new Error(`Candidate records upstream ${recorded}, outside the selected history for ${tag} (${upstreamSha}).`);
         }
+        if (recorded === upstreamSha && brand.upstreamRef === tag && brand.upstreamVersion === upstreamVersion
+            && isAncestor(root, upstreamSha, start) && isAncestor(root, baseSha, start)) {
+            report.status = 'candidate-ready';
+            report.mergeSha = start;
+            return;
+        }
+    }
+
+    const worktree = join(root, 'build/upstream', `${tag}-${Date.now()}`);
+    mkdirSync(dirname(worktree), { recursive: true });
+    git(root, 'worktree', 'add', '--detach', worktree, start);
+    report.worktree = worktree;
+    Object.assign(report, mergePreservingHistory(worktree, [baseSha, upstreamSha]));
+    if (report.status !== 'merged') return;
+
+    const brandPath = join(worktree, brandFile);
+    const original = readFileSync(brandPath, 'utf8');
+    const updated = JSON.stringify({ ...JSON.parse(original), upstreamVersion, upstreamSha, upstreamRef: tag }, null, 2) + '\n';
+    if (updated !== original) {
+        writeFileSync(brandPath, updated);
+        git(worktree, 'add', brandFile);
+        git(worktree, '-c', 'user.name=Todo Moe upstream sync', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com',
+            'commit', '-m', `chore(moe): record upstream ${tag}`);
+    }
+    report.status = 'prepared';
+    report.mergeSha = assertSha(git(worktree, 'rev-parse', 'HEAD'));
+}
+
+async function main() {
+    const args = process.argv.slice(2);
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+    const mode = args[0] || 'discover';
+    if (!['discover', 'prepare'].includes(mode)) throw new Error('Use discover or prepare. Neither mode pushes or creates a PR.');
+    if (args.length > 2) throw new Error('Pass at most one stable tag, full SHA or version line.');
+    const target = args[1]?.trim() || (mode === 'prepare' ? '1.3.x' : '');
+    const { release, sha } = await resolveTarget(target);
+    const baseSha = git(root, 'rev-parse', 'HEAD');
+    const report = {
+        checkedAt: new Date().toISOString(), upstreamRepository, tag: release.tag_name, upstreamSha: sha, baseSha,
+        status: 'discovered', mergeSha: '', branch: 'moe/upstream-sync', worktree: '', conflicts: [],
+    };
+    if (mode === 'prepare') prepareCandidate(root, report);
+    else if (execute('git', ['cat-file', '-e', `${sha}^{commit}`], root, true).status === 0 && isAncestor(root, sha, baseSha)) {
+        report.status = 'no-update';
+    }
+    if (report.mergeSha) {
+        report.changedFiles = git(root, 'diff', '--name-only', baseSha, report.mergeSha).split('\n').filter(Boolean);
+        report.reviewFlags = report.changedFiles.filter(file => /core|storage|sync|migration|permission|complete|alarm|workflow|brand|release/i.test(file));
     }
     mkdirSync(join(root,'build/moe'),{recursive:true});
     writeFileSync(join(root,'build/moe/upstream-report.json'),JSON.stringify(report,null,2)+'\n');
+    if (process.env.GITHUB_STEP_SUMMARY) {
+        appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+            `Stable release discovery at ${report.checkedAt}\n\n- Upstream ${report.tag} at \`${sha}\`\n- Base \`${baseSha}\`\n- Result ${report.status}\n`);
+    }
     if(process.env.GITHUB_OUTPUT) for(const [key,value] of Object.entries({status:report.status,sha:report.mergeSha,tag:report.tag,worktree:report.worktree})) appendFileSync(process.env.GITHUB_OUTPUT,`${key}=${value}\n`);
     console.log(JSON.stringify(report,null,2));
     if(report.status==='conflict'||report.status==='merge-failed') process.exitCode=2;

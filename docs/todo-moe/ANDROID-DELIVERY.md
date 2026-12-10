@@ -70,11 +70,11 @@ Obtainium 建议手动添加本 fork 的 GitHub Releases，关闭预发行，Rel
 
 ## 上游同步与故障恢复
 
-`node scripts/moe/upstream.mjs discover` 只读取 release / git 信息并把报告写入 `build/moe/upstream-report.json`。只选择非草稿、非 prerelease 的 `v?x.y.z`，按语义版本比较；没有稳定发布时明确失败，不把 main 当稳定。网络/API 错误是错误而非“无更新”。报告包含检查时间、tag、双方 SHA。
+`node scripts/moe/upstream.mjs discover` 读取已公开的上游稳定 Release，按语义版本选取最高的 `v?x.y.z`。可在命令末尾指定稳定 tag、对应的 40 位小写提交 SHA，或版本线（如 `1.3.x`）。目标没有匹配的稳定 Release 或 GitHub 请求失败时退出。检查时间、tag 和双方 SHA 写入 `build/moe/upstream-report.json` 及 Actions 摘要。
 
-`prepare` 明确执行 fetch、在 `build/upstream/` 建隔离 worktree，以 `--no-ff` 合并默认分支和稳定上游，保留双方历史；也更新品牌配置中的上游 tag/version/SHA。它本身不推送、不建 PR。发现已有 `moe/upstream-sync` 分支时从该分支续接，不强推或覆盖自有更改。同一上游已包含且无需改变时为 no-update。冲突先记录文件与双方 SHA，再 abort 隔离工作树的 merge；工作树和报告留下供排查，没有自动解决冲突或碰真实任务。
+`node scripts/moe/upstream.mjs prepare 1.3.x` 默认沿用 React Native 的 `1.3.x` 版本线，也接受显式稳定 tag 或对应 SHA。脚本 fetch 后核对 tag 的实际提交。main 已包含目标时返回 `no-update`。已有 `moe/upstream-sync` 候选若包含当前 main、目标 SHA 且品牌记录匹配，返回 `candidate-ready` 和原候选 SHA。若候选记录了超出所选历史的待合入上游提交，会报告该 SHA 并停止。需要合并时从现有候选或 main 新建隔离 worktree，以 `--no-ff` 保留双方历史、更新品牌追溯信息并返回 `prepared`。冲突会中止隔离 worktree 的 merge，保留冲突文件清单和双方 SHA。
 
-`moe-sync-upstream.yml` 手动默认仅发现。每日 03:23 UTC 检查只有仓库变量 `MOE_UPSTREAM_SYNC_ENABLED=true` 才生效；启用后准备、普通 push 单个 `moe/upstream-sync` 分支并创建/更新一个 PR。成功合并才建 PR；冲突产出报告工件并失败。用 reusable workflow 显式对 merge SHA 执行检查与 Dev APK，不依赖机器人建 PR 是否自动启动 CI。父工作流失败或检查未运行都不能视为通过。
+`moe-sync-upstream.yml` 启用后每日 03:23 UTC 以只读权限发现最新稳定版本并上传报告。手动运行默认也只发现。仅在 main 手动勾选 `apply` 才准备候选，用普通 push 更新单个 `moe/upstream-sync` 分支，复核远端分支 SHA，然后创建或更新同步 PR。若上次推送成功但建 PR 失败，用相同稳定 tag 或 SHA 重试即可复用候选补建 PR。新建与复用候选都会显式调用 `moe-check` 验证该候选 SHA 并生成 Dev APK，结果以 Actions 对应 run 为准。
 
 手动检查可补偿定时失效。维护者每次看 Actions 最后成功时间与 report；网络故障重跑、冲突在隔离分支人工处理后重跑、检查失败先修复对应错误。已发布数据库不能靠旧 APK 回滚，应先导出测试/真实数据备份并按已验证恢复流程操作。
 
