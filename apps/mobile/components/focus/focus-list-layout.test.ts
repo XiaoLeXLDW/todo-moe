@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildFocusListLayoutFrames,
   collectFocusListLayoutKeys,
+  focusItemKey,
   focusItemLayoutKey,
   focusSectionHeaderLayoutKey,
   reconcileFocusListMeasuredHeights,
@@ -73,6 +74,31 @@ describe('focus-list-layout (#826)', () => {
   it('namespaces item keys per section so a task in two sections cannot share a height', () => {
     const item = task('a', 1);
     expect(focusItemLayoutKey('focus', item)).not.toBe(focusItemLayoutKey('next', item));
+  });
+
+  it('keeps imported group names and task IDs distinct across revision changes', () => {
+    const loneSurrogate = String.fromCharCode(0xd800);
+    const appearances = [
+      ['tag:#' + loneSurrogate, 'task'],
+      ['tag:#\uFFFD', 'task'],
+      ['tag:#desk:1', '2'],
+      ['tag:#desk', '1:2'],
+      ['tag:#desk%3A1', '2'],
+      ['tag:#desk@layout:\n', '2'],
+      ['tag:#desk@layout:\nother', '2'],
+      ['tag:#desk', loneSurrogate],
+    ];
+    const rows = (rev: number) => appearances.map(([groupId, id]) => ({
+      type: 'task' as const, groupId, task: { id, rev },
+    }));
+    const initial = rows(1);
+    const updated = rows(2);
+    expect(new Set(initial.map(focusItemKey)).size).toBe(appearances.length);
+    expect(updated.map(focusItemKey)).toEqual(initial.map(focusItemKey));
+    const measured = Object.fromEntries(initial.map((item, index) => [focusItemLayoutKey('next', item), 94 + index]));
+    const sections = [{ type: 'next', totalCount: updated.length, expanded: true, data: updated }];
+    const { heights } = reconcileFocusListMeasuredHeights(sections, 'next', measured);
+    expect(updated.map((item) => heights[focusItemLayoutKey('next', item)])).toEqual([94, 95, 96, 97, 98, 99, 100, 101]);
   });
 
   it('uses estimates for group headers and re-keys section headers by expanded state and count', () => {

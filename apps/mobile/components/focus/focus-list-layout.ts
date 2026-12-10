@@ -6,12 +6,11 @@ export const FOCUS_ESTIMATED_PROJECT_HEIGHT = 88;
 
 export const FOCUS_LIST_HEADER_LAYOUT_KEY = 'focus-list-header';
 
-// Separates a key's stable identity (row) from its revision (content version).
-// Matches task-list-layout's convention; unlike a bare '@' it cannot collide
-// with group ids, which hold user text such as '@home'.
-const FOCUS_LAYOUT_REVISION_SEPARATOR = '@layout:';
+// JSON escapes newlines inside row keys, so the first literal newline can
+// separate their stable identity from the measured content revision.
+const FOCUS_LAYOUT_REVISION_SEPARATOR = '\n';
 
-const focusLayoutKeyIdentity = (key: string): string => key.split(FOCUS_LAYOUT_REVISION_SEPARATOR)[0];
+const focusLayoutKeyIdentity = (key: string): string => key.split(FOCUS_LAYOUT_REVISION_SEPARATOR, 1)[0];
 
 type FocusLayoutRevision = string | number | null | undefined;
 
@@ -43,11 +42,9 @@ export function focusSectionHeaderLayoutKey(
 
 export function focusItemKey(item: FocusLayoutListItem): string {
   if (item.type === 'task') {
-    const group = item.groupId ? `${encodeURIComponent(item.groupId)}:` : '';
-    return `task:${group}${encodeURIComponent(item.task.id)}`;
+    return JSON.stringify([item.type, item.groupId ?? null, item.task.id]);
   }
-  if (item.type === 'project') return `project:${encodeURIComponent(item.project.id)}`;
-  return `group:${encodeURIComponent(item.id)}`;
+  return JSON.stringify([item.type, item.type === 'project' ? item.project.id : item.id]);
 }
 
 export function focusItemLayoutKey(sectionType: string, item: FocusLayoutListItem): string {
