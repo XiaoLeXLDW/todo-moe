@@ -2,8 +2,9 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import renderer from 'react-test-renderer';
 import { Text, TouchableOpacity, View } from 'react-native';
+import { flushPendingSave, getStorageAdapter, resetForTests, setStorageAdapter, useTaskStore, type AppData, type Task } from '@mindwtr/core';
 
-import { PersistenceFailureBannerView } from './persistence-failure-banner';
+import { PersistenceFailureBanner, PersistenceFailureBannerView } from './persistence-failure-banner';
 
 vi.mock('lucide-react-native', () => ({
   AlertTriangle: () => null,
@@ -60,5 +61,99 @@ describe('PersistenceFailureBannerView', () => {
     const retry = tree.root.findByType(TouchableOpacity);
     expect(retry.props.disabled).toBe(true);
     expect(retry.props.accessibilityState).toEqual({ busy: true, disabled: true });
+  });
+});
+
+describe('final checklist item persistence', () => {
+  it.each(['before retry', 'after retry'] as const)('reloads a consistent recurring checklist %s', async (restart) => {
+    const initialState = useTaskStore.getState();
+    const initialAdapter = getStorageAdapter();
+    const parent: Task = {
+      id: 'weekly-list', title: 'Weekly list', status: 'next', taskMode: 'task', recurrence: 'weekly',
+      contexts: [], tags: [], createdAt: '2026-01-01T09:00:00.000Z', updatedAt: '2026-01-01T09:00:00.000Z',
+      checklist: [
+        { id: 'one', title: 'One', isCompleted: true },
+        { id: 'two', title: 'Two', isCompleted: false },
+      ],
+    };
+    let disk: AppData = { tasks: [parent], projects: [], sections: [], areas: [], settings: { deviceId: 'local' } };
+    let canSave = false;
+    let finishRetry!: () => void;
+    const retryGate = new Promise<void>((resolve) => { finishRetry = resolve; });
+    setStorageAdapter({
+      getData: async () => structuredClone(disk),
+      saveData: async (snapshot) => {
+        if (!canSave) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 10));
+          throw new Error('disk full');
+        }
+        await retryGate;
+        disk = structuredClone(snapshot);
+      },
+    });
+    vi.useFakeTimers();
+    let tree: renderer.ReactTestRenderer | undefined;
+    try {
+      useTaskStore.setState({ _allTasks: [parent], settings: disk.settings });
+      await renderer.act(async () => {
+        tree = renderer.create(<PersistenceFailureBanner />);
+      });
+      const banner = tree!;
+      const getAlert = () => banner.root.findAllByType(View).find((view) => view.props.accessibilityRole === 'alert');
+      // This is the single patch sent by the row when the last box is checked.
+      const result = await useTaskStore.getState().updateTask(parent.id, {
+        status: 'done', checklist: parent.checklist!.map((item) => ({ ...item, isCompleted: true })),
+      });
+      expect(result.success).toBe(true);
+      const successor = useTaskStore.getState().tasks.find((task) => task.id !== parent.id)!;
+      expect(successor.checklist?.map((item) => item.isCompleted)).toEqual([false, false]);
+      expect(useTaskStore.getState()._tasksById.get(parent.id)?.status).toBe('done');
+      expect(disk.tasks.map((task) => task.status)).toEqual(['next']);
+      expect(getAlert()).toBeUndefined();
+
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(4_000); });
+      expect(getAlert()?.props.accessibilityLiveRegion).toBe('assertive');
+      expect(banner.root.findByType(TouchableOpacity).props.disabled).toBe(false);
+      if (restart === 'after retry') {
+        canSave = true;
+        await renderer.act(async () => { banner.root.findByType(TouchableOpacity).props.onPress(); });
+        expect(banner.root.findByType(TouchableOpacity).props.disabled).toBe(true);
+        await renderer.act(async () => {
+          finishRetry();
+          await flushPendingSave();
+        });
+        expect(getAlert()).toBeUndefined();
+      }
+
+      await renderer.act(async () => { banner.unmount(); });
+      tree = undefined;
+      resetForTests();
+      useTaskStore.setState(initialState, true);
+      await useTaskStore.getState().fetchData();
+      const reloaded = useTaskStore.getState();
+      const restored = reloaded._tasksById.get(parent.id)!;
+      expect(reloaded.error).toBeNull();
+      if (restart === 'before retry') {
+        expect(reloaded.tasks.map((task) => task.id)).toEqual([parent.id]);
+        expect(restored.status).toBe('next');
+        expect(restored.checklist?.map((item) => item.isCompleted)).toEqual([true, false]);
+      } else {
+        expect(reloaded.tasks.map((task) => task.id).sort()).toEqual([parent.id, successor.id].sort());
+        expect(restored.status).toBe('done');
+        expect(restored.checklist?.map((item) => item.isCompleted)).toEqual([true, true]);
+        const next = reloaded._tasksById.get(successor.id)!;
+        expect(next.status).toBe('next');
+        expect(next.checklist?.map((item) => item.isCompleted)).toEqual([false, false]);
+      }
+    } finally {
+      if (tree) await renderer.act(async () => { tree!.unmount(); });
+      canSave = true;
+      finishRetry();
+      await flushPendingSave();
+      resetForTests();
+      setStorageAdapter(initialAdapter);
+      useTaskStore.setState(initialState, true);
+      vi.useRealTimers();
+    }
   });
 });
