@@ -8,7 +8,7 @@ import { moeHaptic } from './haptics';
 export function MoeChoices<Value extends string | number>({ title, selected, choices, onSelect, renderIcon }: {
   title: string;
   selected: Value | null;
-  choices: ReadonlyArray<readonly [Value, string]>;
+  choices: readonly (readonly [Value, string])[];
   onSelect: (value: Value) => void;
   renderIcon?: (value: Value, color: string) => React.ReactNode;
 }) {
