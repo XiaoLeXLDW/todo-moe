@@ -180,6 +180,9 @@ function publish(candidate: ReturnType<typeof report>, failCreate = false) {
     }
 }
 
+// Multi-repository workflows can take over a minute on Windows due to Git and Bash process startup.
+const gitWorkflowTimeout = process.platform === 'win32' ? 180_000 : 60_000;
+
 test('failed PR creation resumes the same pushed candidate and verifies its exact SHA until main contains it', () => {
     const prepared = report('prepare', 'v1.3.8');
     expect(prepared.status).toBe('prepared');
@@ -203,7 +206,7 @@ test('failed PR creation resumes the same pushed candidate and verifies its exac
     const merged = report('prepare', 'v1.3.8');
     expect(merged.status).toBe('no-update');
     expect(shouldVerify(merged.status)).toBe(false);
-}, 60_000);
+}, gitWorkflowTimeout);
 
 test('limiting the line refuses to relabel a newer pending candidate', () => {
     const pinnedOrigin = join(sandbox, 'pinned-origin.git');
@@ -217,4 +220,4 @@ test('limiting the line refuses to relabel a newer pending candidate', () => {
     expect(limited.status).toBe(1);
     expect(limited.stderr).toContain(shas['v1.4.0']);
     expect(git(pinnedFork, 'ls-remote', 'origin', 'refs/heads/moe/upstream-sync').split('\t')[0]).toBe(newer.mergeSha);
-}, 60_000);
+}, gitWorkflowTimeout);
