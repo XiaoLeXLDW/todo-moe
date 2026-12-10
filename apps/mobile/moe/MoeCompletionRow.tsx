@@ -45,6 +45,7 @@ export function useMoeCompletionRow(taskId: string, completed: boolean) {
     const restored = useRef<boolean | undefined>(undefined);
     if (restored.current === undefined) restored.current = takeRestore(taskId);
     const visual = useSharedValue({ operationId: 0, armed: false });
+    const nativeExitArmed = useRef(false);
     const setVisual = useCallback((operationId: number, armed: boolean) => {
         try {
             // A JS SharedValue setter is queued. Fabric can remove the row
@@ -53,6 +54,7 @@ export function useMoeCompletionRow(taskId: string, completed: boolean) {
                 'worklet';
                 value.value = { operationId: nextId, armed: nextArmed };
             }, visual, operationId, armed);
+            nativeExitArmed.current = armed;
             return true;
         } catch {
             // An unavailable animation runtime must never block the store.
@@ -60,10 +62,10 @@ export function useMoeCompletionRow(taskId: string, completed: boolean) {
         }
     }, [visual]);
     const cancel = useCallback((operationId?: number, undo = false) => {
-        if (operationId !== undefined && operation.current !== operationId) return;
+        if (!operation.current || (operationId !== undefined && operation.current !== operationId)) return;
         if (undo) undoneOperation.current = operation.current;
         cancelFeedback(taskId, operation.current);
-        setVisual(operation.current, false);
+        if (nativeExitArmed.current) setVisual(operation.current, false);
         if (restores.get(taskId)?.operationId === operation.current) restores.delete(taskId);
         if (undo && feedbackOperation.current !== operation.current && !mounted.current && AppState.currentState === 'active') markRestore(taskId, operation.current);
     }, [cancelFeedback, setVisual, taskId]);
@@ -100,16 +102,19 @@ export function useMoeCompletionRow(taskId: string, completed: boolean) {
     useLayoutEffect(() => {
         // A Done row still present (All/expanded Completed) must not animate a
         // later ordinary filter, deletion, navigation or virtualization removal.
-        if (!completed) return;
+        if (!completed || !operation.current) return;
         // The real retained row owns its check/text; its fragments still need
         // the external host because Swipeable clips its own row contents.
-        if (motion.particles && feedbackOperation.current === operation.current && retainParticles(taskId, operation.current)) {
-            setVisual(operation.current, false);
-        } else cancel();
-    }, [cancel, completed, motion.particles, retainParticles, setVisual, taskId]);
+        if (motion.particles && feedbackOperation.current === operation.current && retainParticles(taskId, operation.current)) return;
+        cancel();
+    }, [cancel, completed, motion.particles, retainParticles, taskId]);
     useEffect(() => {
         mounted.current = true;
-        const inactive = () => { cancel(); restores.delete(taskId); };
+        const inactive = () => {
+            if (!nativeExitArmed.current && feedbackOperation.current === null) return;
+            cancel();
+            restores.delete(taskId);
+        };
         const subscription = AppState.addEventListener('change', (state) => { if (state !== 'active') inactive(); });
         const blur = navigation?.addListener('blur', inactive);
         const leave = navigation?.addListener('beforeRemove', inactive);
@@ -167,9 +172,12 @@ export function MoeCompletionTitle({ completed, measurementRef, style, ...props 
     const motion = useCompletionMotion();
     const target = completed ? motion.finishedOpacity : 1;
     const opacity = useRef(new NativeAnimated.Value(target)).current;
+    const previousTarget = useRef(target);
     useEffect(() => {
-        opacity.stopAnimation();
+        const changed = previousTarget.current !== target;
+        previousTarget.current = target;
         if (motion.reduced || AppState.currentState !== 'active') { opacity.setValue(target); return; }
+        if (!changed) return;
         const animation = NativeAnimated.timing(opacity, { toValue: target, duration: motion.textMs, useNativeDriver: true });
         animation.start();
         const subscription = AppState.addEventListener('change', (state) => {
