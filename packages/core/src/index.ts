@@ -137,6 +137,7 @@ export * from './task-sync-schema';
 export * from './project-sync-schema';
 export * from './section-sync-schema';
 export * from './sqlite-adapter';
+export { repairAppDataForSqlite, countSqliteCopyRepairs } from './sqlite-copy-repair';
 export * from './logger';
 export * from './performance-log';
 export * from './log-breadcrumbs';

@@ -27,6 +27,8 @@ export type SearchResults = {
 
 export interface StorageAdapter {
     getData(): Promise<AppData>;
+    /** A recovery copy may be displayed, but must never seed a save or sync. */
+    isReadOnlySnapshot?: (data: AppData) => boolean;
     /** Confirms that the exact snapshot returned by getData was applied to the live store. */
     acknowledgeDataLoad?: (data: AppData) => void;
     /** Returns the authoritative persisted snapshot when the backend can provide it. */

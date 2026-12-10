@@ -491,7 +491,7 @@ describe('mobile storage adapter', () => {
 
   it('writes and trusts an oversized JSON backup on iOS, where it is the only fallback when SQLite fails (#979)', async () => {
     mockPlatformOS.value = 'ios';
-    const stored = new Map<string, string>();
+    const stored = new Map([['mindwtr-data:sqlite-json-reconcile-v1', '1']]);
     asyncStorageMock.getItem.mockImplementation(async (key: string) => stored.get(key) ?? null);
     asyncStorageMock.setItem.mockImplementation(async (key: string, value: string) => {
       stored.set(key, value);
@@ -720,7 +720,7 @@ describe('mobile storage adapter', () => {
       settings: {},
     });
 
-    const stored = new Map<string, string>();
+    const stored = new Map([['mindwtr-data:sqlite-json-reconcile-v1', '1']]);
     let resolveFirstDataWrite: (() => void) | undefined;
     let firstDataWriteStarted = false;
     asyncStorageMock.getItem.mockImplementation(async (key: string) => stored.get(key) ?? null);
@@ -998,7 +998,7 @@ describe('mobile storage adapter', () => {
   }, 10_000);
 
   it('flushes a pending deferred backup before serving a JSON fallback read (#766)', async () => {
-    const stored = new Map<string, string>();
+    const stored = new Map([['mindwtr-data:sqlite-json-reconcile-v1', '1']]);
     asyncStorageMock.getItem.mockImplementation(async (key: string) => stored.get(key) ?? null);
     asyncStorageMock.setItem.mockImplementation(async (key: string, value: string) => {
       stored.set(key, value);
@@ -1171,6 +1171,8 @@ describe('mobile storage adapter', () => {
         settings: {},
       };
       asyncStorageMock.getItem.mockImplementation((key: string) => {
+        if (key === 'mindwtr-data:sqlite-json-reconcile-v1') return Promise.resolve('1');
+        if (key === 'mindwtr-data:startup-backup-version') return Promise.resolve('2');
         if (key === 'mindwtr-data:startup-backup-updated-at') return Promise.resolve(freshBackupUpdatedAt);
         if (key === 'mindwtr-data') return Promise.resolve(JSON.stringify(backupSnapshot));
         return Promise.resolve(null);
@@ -1237,6 +1239,8 @@ describe('mobile storage adapter', () => {
         settings: {},
       };
       asyncStorageMock.getItem.mockImplementation((key: string) => {
+        if (key === 'mindwtr-data:sqlite-json-reconcile-v1') return Promise.resolve('1');
+        if (key === 'mindwtr-data:startup-backup-version') return Promise.resolve('2');
         if (key === 'mindwtr-data:startup-backup-updated-at') return Promise.resolve(staleBackupUpdatedAt);
         if (key === 'mindwtr-data') return Promise.resolve(JSON.stringify(staleBackup));
         return Promise.resolve(null);
@@ -1656,6 +1660,7 @@ describe('mobile storage adapter', () => {
       settings: {},
     };
     asyncStorageMock.getItem.mockImplementation((key: string) => {
+      if (key === 'mindwtr-data:sqlite-json-reconcile-v1') return Promise.resolve('1');
       if (key === 'mindwtr-data:startup-backup-version') {
         return Promise.resolve('2');
       }
