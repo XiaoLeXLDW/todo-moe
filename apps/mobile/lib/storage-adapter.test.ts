@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppData, Task } from '@mindwtr/core';
+import { SQLITE_BASE_SCHEMA, type AppData, type Task } from '@mindwtr/core';
 
 const {
   asyncStorageMock,
@@ -1283,7 +1283,6 @@ describe('mobile storage adapter', () => {
     const db = { execute };
 
     const { __mobileStorageTestUtils } = await import('./storage-adapter');
-    const { SQLITE_BASE_SCHEMA } = await import('@mindwtr/core');
     const client = __mobileStorageTestUtils.createOpSqliteClientForTests(db);
     expect(client.exec).toBeDefined();
 
