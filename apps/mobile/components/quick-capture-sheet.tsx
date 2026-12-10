@@ -3,11 +3,7 @@ import {
   AppState,
   Keyboard,
   Platform,
-  Pressable,
-  Text,
   TextInput,
-  TouchableOpacity,
-  View,
   useWindowDimensions,
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
@@ -65,7 +61,7 @@ import {
   normalizeContextToken,
   parseContextQueryTokens,
 } from './quick-capture-sheet.utils';
-import { styles } from './quick-capture-sheet/quick-capture-sheet.styles';
+import { QuickCaptureConfirmation } from './quick-capture-sheet/QuickCaptureConfirmation';
 import { QuickAddPreview } from './QuickAddPreview';
 import { QuickCaptureSheetBody } from './quick-capture-sheet/QuickCaptureSheetBody';
 import { QuickCaptureSheetPickers } from './quick-capture-sheet/QuickCaptureSheetPickers';
@@ -105,54 +101,6 @@ const resolveInitialContextTokens = (contexts?: string[]): string[] => (
     )
   )
 );
-
-// Rendered in the sheet's own overlay layer, alongside the pickers, so the
-// confirm is plain React inside the already-presented modal rather than a
-// second native presentation stacked on top of it (#940).
-function BulkQuickAddConfirm({
-  cancelLabel,
-  confirmLabel,
-  message,
-  onCancel,
-  onConfirm,
-  tc,
-  title,
-}: {
-  cancelLabel: string;
-  confirmLabel: string;
-  message: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-  tc: { border: string; cardBg: string; secondaryText: string; text: string; tint: string };
-  title: string;
-}) {
-  return (
-    <View
-      style={styles.overlay}
-      accessibilityViewIsModal
-      importantForAccessibility="yes"
-    >
-      <Pressable
-        style={styles.overlayBackdrop}
-        onPress={onCancel}
-        accessibilityRole="button"
-        accessibilityLabel={cancelLabel}
-      />
-      <View style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
-        <Text style={[styles.pickerTitle, { color: tc.text }]} accessibilityRole="header">{title}</Text>
-        <Text style={[styles.bulkConfirmMessage, { color: tc.secondaryText }]}>{message}</Text>
-        <View style={styles.bulkConfirmActions}>
-          <TouchableOpacity onPress={onCancel} style={styles.bulkConfirmButton} accessibilityRole="button">
-            <Text style={[styles.pickerRowText, { color: tc.secondaryText }]}>{cancelLabel}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={onConfirm} style={styles.bulkConfirmButton} accessibilityRole="button">
-            <Text style={[styles.pickerRowText, { color: tc.tint }]}>{confirmLabel}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </View>
-  );
-}
 
 export function QuickCaptureSheet({
   visible,
@@ -1305,7 +1253,7 @@ export function QuickCaptureSheet({
       >
         <QuickCaptureSheetPickers {...pickerProps} pickerLayer="overlay" overlayKeyboardInset={overlayKeyboardInset} />
         {discardDraftOpen ? (
-          <BulkQuickAddConfirm
+          <QuickCaptureConfirmation
             cancelLabel={t('common.cancel')}
             confirmLabel={tFallback(t, 'common.discard', 'Discard')}
             message={tFallback(t, 'taskEdit.discardChangesDesc', 'Your changes will be lost if you leave now.')}
@@ -1316,7 +1264,7 @@ export function QuickCaptureSheet({
           />
         ) : null}
         {pendingBulkLines ? (
-          <BulkQuickAddConfirm
+          <QuickCaptureConfirmation
             cancelLabel={t('common.cancel')}
             confirmLabel={tFallback(t, 'quickAdd.bulkConfirmCreate', 'Create tasks')}
             message={formatBulkConfirmMessage(pendingBulkLines)}

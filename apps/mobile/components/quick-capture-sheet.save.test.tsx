@@ -4,6 +4,7 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { QuickCaptureSheet } from './quick-capture-sheet';
+import { QuickCaptureConfirmation } from './quick-capture-sheet/QuickCaptureConfirmation';
 
 const selectedAreaIdForNewTasksMock = vi.hoisted(() => ({ current: undefined as string | null | undefined }));
 const audioHookMock = vi.hoisted(() => ({ params: null as Record<string, any> | null }));
@@ -821,7 +822,7 @@ describe('QuickCaptureSheet save handling', () => {
   // did nothing (#940). These tests pin the in-sheet confirm and that no Alert
   // is raised from the sheet at all.
   const findBulkConfirm = (tree: ReturnType<typeof create>) => (
-    tree.root.findAll((node) => (node.type as { name?: string })?.name === 'BulkQuickAddConfirm')[0]
+    tree.root.findAllByType(QuickCaptureConfirmation)[0]
   );
 
   it('confirms multiline capture before creating one task per line', async () => {

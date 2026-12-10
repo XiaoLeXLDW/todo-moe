@@ -3,7 +3,6 @@ import {
   Keyboard,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,8 +11,10 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useIsFocused } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
+  CaptureSessionCoordinator,
   executeCaptureTransaction,
   prepareCaptureTask,
   buildQuickAddParseOptions,
@@ -32,6 +33,7 @@ import {
   type AIProviderId,
   type Attachment,
   type CaptureAssemblyInput,
+  type CaptureSessionId,
   type CaptureTransactionOptions,
   type Project,
   type Task,
@@ -49,6 +51,7 @@ import { showInvalidDateCommandToast } from '@/lib/quick-add-toast';
 import { ThemedAlertHost } from '@/components/themed-alert';
 import { SandboxWorkspaceCue } from '@/components/sandbox-workspace-cue';
 import { QuickAddPreview } from '@/components/QuickAddPreview';
+import { QuickCaptureConfirmation } from '@/components/quick-capture-sheet/QuickCaptureConfirmation';
 import type { CopilotPart } from '@/components/task-edit/use-task-edit-copilot';
 import { openTaskScreen, stashPendingCaptureTaskOpen } from '@/lib/task-meta-navigation';
 import { getProjectQuickCaptureReturnToProjectId } from '@/components/projects-screen/projects-screen.utils';
@@ -63,6 +66,10 @@ type CaptureSearchParams = {
   text?: string;
   title?: string;
 };
+
+type CaptureConfirmation =
+  | { kind: 'bulk'; session: CaptureSessionId; lines: string[] }
+  | { kind: 'discard'; session: CaptureSessionId };
 
 const URL_INITIAL_TASK_STATUSES = new Set<Task['status']>(['inbox', 'next', 'waiting', 'someday', 'reference']);
 const BULK_PREVIEW_LINE_LIMIT = 5;
@@ -206,7 +213,16 @@ const sanitizeInitialPropsParam = (
 
 export default function CaptureScreen() {
   const params = useLocalSearchParams<CaptureSearchParams>();
+  // Replacing this route with a new share also replaces its private draft.
+  const draftKey = JSON.stringify([
+    params.initialValue, params.text, params.title, params.initialProps, params.project, params.returnTo, params.origin,
+  ]);
+  return <CaptureForm key={draftKey} params={params} />;
+}
+
+function CaptureForm({ params }: { params: CaptureSearchParams }) {
   const router = useRouter();
+  const focused = useIsFocused();
   const { addProject, addTask, addTasks, projects, tasks, settings, areas, people } = useTaskStore((state) => ({
     addProject: state.addProject,
     addTask: state.addTask,
@@ -237,7 +253,11 @@ export default function CaptureScreen() {
   const initialDescription = String(initialProps.description ?? '');
   const initialProjectTitle = decodeSearchParam(params.project).trim();
   const [value, setValue] = useState(initialText);
-  const [pendingBulkLines, setPendingBulkLines] = useState<string[] | null>(null);
+  const [confirmation, setConfirmation] = useState<CaptureConfirmation | null>(null);
+  const confirmationRef = useRef<CaptureConfirmation | null>(null);
+  const [coordinator] = useState(() => new CaptureSessionCoordinator());
+  const [session, setSession] = useState<CaptureSessionId | null>(null);
+  const [saving, setSaving] = useState(false);
   const [descriptionValue, setDescriptionValue] = useState(initialDescription);
   const [copilotSuggestion, setCopilotSuggestion] = useState<{ context?: string; timeEstimate?: TimeEstimate; tags?: string[] } | null>(null);
   const [aiKey, setAiKey] = useState('');
@@ -250,14 +270,21 @@ export default function CaptureScreen() {
   const copilotMountedRef = useRef(true);
   const copilotAbortRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    setTimeout(() => inputRef.current?.focus(), 120);
-  }, []);
-
-  useEffect(() => {
-    setValue(initialText);
-    setDescriptionValue(initialDescription);
-  }, [initialDescription, initialText]);
+  React.useLayoutEffect(() => {
+    if (!focused) return;
+    const current = coordinator.beginSession();
+    setSession(current);
+    setConfirmation(null);
+    setSaving(false);
+    const timer = setTimeout(() => {
+      if (coordinator.isCurrent(current) && !confirmationRef.current) inputRef.current?.focus();
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      coordinator.invalidateSession(current);
+      confirmationRef.current = null;
+    };
+  }, [coordinator, focused]);
 
   useEffect(() => {
     const showListener = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
@@ -445,9 +472,45 @@ export default function CaptureScreen() {
     }
   }, [closeCapture, launchedFromSystem]);
 
-  const handleCancel = () => {
-    finishCapture();
-  };
+  const leaveCapture = React.useCallback((session: CaptureSessionId, edit?: { taskId: string; projectId?: string }) => {
+    if (!coordinator.isCurrent(session)) return;
+    coordinator.invalidateSession(session);
+    if (!edit) {
+      finishCapture();
+      return;
+    }
+    const returnToProjectId = getProjectQuickCaptureReturnToProjectId(returnTo);
+    if (returnToProjectId && edit.projectId === returnToProjectId) {
+      // The project is already underneath capture. Its next focus opens the editor (#938, #1029).
+      stashPendingCaptureTaskOpen({ taskId: edit.taskId, projectId: returnToProjectId, taskTab: 'task' });
+      closeCapture();
+    } else {
+      openTaskScreen(edit.taskId, edit.projectId, 'task', { replace: true });
+    }
+  }, [closeCapture, coordinator, finishCapture, returnTo]);
+
+  const showConfirmation = React.useCallback((next: CaptureConfirmation) => {
+    confirmationRef.current = next;
+    setConfirmation(next);
+  }, []);
+  const dismissConfirmation = React.useCallback((shown: CaptureConfirmation) => {
+    // A queued native tap can arrive after Back dismissed this particular prompt.
+    if (confirmationRef.current !== shown || !coordinator.isCurrent(shown.session)) return false;
+    confirmationRef.current = null;
+    setConfirmation(null);
+    return true;
+  }, [coordinator]);
+  const canChangeDraft = React.useCallback((id: CaptureSessionId | null): id is CaptureSessionId => (
+    id !== null && coordinator.isCurrent(id) && !coordinator.isSubmitting(id) && !confirmationRef.current
+  ), [coordinator]);
+  const dirty = value.trim() !== initialText.trim()
+    || descriptionValue.trim() !== initialDescription.trim()
+    || hasAppliedCopilot;
+  const handleCancel = React.useCallback(() => {
+    if (!canChangeDraft(session)) return;
+    if (dirty) showConfirmation({ kind: 'discard', session });
+    else leaveCapture(session);
+  }, [canChangeDraft, dirty, leaveCapture, session, showConfirmation]);
 
   const formatBulkConfirmTitle = (count: number) => (
     tFallback(t, 'quickAdd.bulkConfirmTitle', 'Create {{count}} tasks?')
@@ -535,44 +598,31 @@ export default function CaptureScreen() {
 
   const createTaskFromInput = async (
     inputValue: string,
-    { openAfterSave = false }: { openAfterSave?: boolean } = {},
-  ): Promise<boolean> => {
+    session: CaptureSessionId,
+    openAfterSave: boolean,
+  ) => {
     const request = await buildCaptureRequestFromInput(inputValue);
-    if (!request) return false;
+    if (!request) return;
     const result = await executeCaptureTransaction(
       request.input,
       { addProject, addTask },
       request.options,
     );
+    if (!coordinator.isCurrent(session)) return;
     if (!result.success) {
       if (result.reason === 'invalid-date-command') {
         showInvalidDateCommandToast(showToast, t, result.invalidDateCommands);
+      } else if ('error' in result) {
+        throw new Error(result.error);
       }
-      return false;
+      return;
     }
-    const createdTaskId = result.createdTaskId;
-    if (openAfterSave && createdTaskId) {
-      // Leave this route, don't push over it: the capture screen must not
-      // stay on the stack holding the saved text, or backing out of the
-      // editor reopens it pre-filled (#1029).
-      const returnToProjectId = getProjectQuickCaptureReturnToProjectId(returnTo);
-      if (returnToProjectId && result.props.projectId === returnToProjectId) {
-        // Opened from this project's own + button, so the project screen is
-        // what capture closes back to. Navigating to it would stack a
-        // duplicate of it (#938 trap — an extra back tap through an
-        // identical page); stash the editor request for the screen's focus
-        // effect and close exactly like a plain save.
-        stashPendingCaptureTaskOpen({ taskId: createdTaskId, projectId: returnToProjectId, taskTab: 'task' });
-        closeCapture();
-      } else {
-        openTaskScreen(createdTaskId, result.props.projectId, 'task', { replace: true });
-      }
-      return false;
-    }
-    return true;
+    leaveCapture(session, openAfterSave && result.createdTaskId
+      ? { taskId: result.createdTaskId, projectId: result.props.projectId }
+      : undefined);
   };
 
-  const createBulkTasks = async (lines: string[]) => {
+  const createBulkTasks = async (lines: string[], session: CaptureSessionId) => {
     const taskInputs: Array<{ title: string; initialProps: Partial<Task> }> = [];
     let currentProjects = projects;
     for (const line of lines) {
@@ -580,8 +630,11 @@ export default function CaptureScreen() {
       if (!request) return;
       const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
       if (!prepared.success) {
+        if (!coordinator.isCurrent(session)) return;
         if (prepared.reason === 'invalid-date-command') {
           showInvalidDateCommandToast(showToast, t, prepared.invalidDateCommands);
+        } else if ('error' in prepared) {
+          throw new Error(prepared.error);
         }
         return;
       }
@@ -594,33 +647,49 @@ export default function CaptureScreen() {
       if (index > 0) delete taskInput.initialProps.attachments;
     });
     const result = await addTasks(taskInputs);
-    if (result && typeof result === 'object' && result.success === false) return;
-    finishCapture();
+    if (result && result.success === false) throw new Error(result.error);
+    leaveCapture(session);
   };
 
-  // Confirm on this screen rather than through Alert. This route is presented
-  // modally, and an alert raised over it is a second native presentation on top
-  // of the first — on iOS it never became visible, so saving a multi-line paste
-  // did nothing and left the screen blocked by an invisible dialog (#941).
-  const handleSave = async ({ openAfterSave = false }: { openAfterSave?: boolean } = {}) => {
-    if (!value.trim()) return;
+  const submit = async (session: CaptureSessionId, openAfterSave: boolean, lines?: string[]) => {
+    if (!coordinator.tryBeginSubmission(session)) return;
+    setSaving(true);
+    try {
+      if (lines) await createBulkTasks(lines, session);
+      else await createTaskFromInput(value, session, openAfterSave);
+    } catch (error) {
+      if (!coordinator.isCurrent(session)) return;
+      void logError(error, { scope: 'capture' });
+      showToast({
+        title: t('common.error'),
+        message: lines ? t('quickAdd.bulkCreateError') : t('calendar.saveFailed'),
+        tone: 'error',
+      });
+    } finally {
+      if (coordinator.finishSubmission(session)) setSaving(false);
+    }
+  };
+
+  const handleSave = ({ openAfterSave = false }: { openAfterSave?: boolean } = {}) => {
+    if (!canChangeDraft(session) || !value.trim()) return;
     const bulkLines = splitQuickAddBulkLines(value);
     if (bulkLines.length > 1) {
-      setPendingBulkLines(bulkLines);
+      showConfirmation({ kind: 'bulk', session, lines: bulkLines });
       return;
     }
-    const shouldClose = await createTaskFromInput(value, { openAfterSave });
-    if (shouldClose) finishCapture();
+    void submit(session, openAfterSave);
   };
 
   useEffect(() => {
-    if (!pendingBulkLines) return;
+    if (!focused) return;
     const subscription = addHardwareBackPressListener(() => {
-      setPendingBulkLines(null);
+      if (confirmationRef.current) dismissConfirmation(confirmationRef.current);
+      else if (dirty) handleCancel();
+      else return !canChangeDraft(session); // Preserve normal system Back on an untouched share.
       return true;
     });
     return () => subscription.remove();
-  }, [pendingBulkLines]);
+  }, [canChangeDraft, dirty, dismissConfirmation, focused, handleCancel, session]);
 
   return (
     <KeyboardAvoidingView
@@ -631,8 +700,8 @@ export default function CaptureScreen() {
         contentContainerStyle={styles.content}
         keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
         keyboardShouldPersistTaps="handled"
-        accessibilityElementsHidden={Boolean(pendingBulkLines)}
-        importantForAccessibility={pendingBulkLines ? 'no-hide-descendants' : 'auto'}
+        accessibilityElementsHidden={Boolean(confirmation)}
+        importantForAccessibility={confirmation ? 'no-hide-descendants' : 'auto'}
       >
         <View style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
           <SandboxWorkspaceCue />
@@ -663,10 +732,9 @@ export default function CaptureScreen() {
             placeholder={t('quickAdd.example')}
             placeholderTextColor={placeholderColor}
             value={value}
+            editable={!saving}
             onChangeText={handleInputChange}
-            onSubmitEditing={() => {
-              void handleSave();
-            }}
+            onSubmitEditing={() => handleSave()}
             returnKeyType="done"
             multiline
           />
@@ -692,6 +760,7 @@ export default function CaptureScreen() {
                 placeholder={t('taskEdit.descriptionPlaceholder')}
                 placeholderTextColor={placeholderColor}
                 value={descriptionValue}
+                editable={!saving}
                 onChangeText={setDescriptionValue}
                 multiline
               />
@@ -705,6 +774,7 @@ export default function CaptureScreen() {
                 {pendingCopilotParts.map((part) => (
                   <TouchableOpacity
                     key={`${part.kind}:${part.value}`}
+                    disabled={saving}
                     accessibilityRole="button"
                     accessibilityLabel={part.value}
                     style={[styles.copilotChip, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
@@ -717,6 +787,7 @@ export default function CaptureScreen() {
                   <TouchableOpacity
                     accessibilityRole="button"
                     accessibilityLabel={t('copilot.applyAll')}
+                    disabled={saving}
                     style={styles.copilotApplyAll}
                     onPress={() => applyCopilotParts(pendingCopilotParts)}
                   >
@@ -746,21 +817,19 @@ export default function CaptureScreen() {
             <Text style={[styles.help, { color: tc.secondaryText }]}>{formatQuickAddHelp(t('quickAdd.help'), { priorities: prioritiesEnabled })}</Text>
           )}
           <View style={styles.actions}>
-            <TouchableOpacity onPress={handleCancel} style={[styles.button, styles.cancel, { backgroundColor: tc.inputBg }]}>
+            <TouchableOpacity disabled={saving} onPress={handleCancel} style={[styles.button, styles.cancel, { backgroundColor: tc.inputBg }]}>
               <Text style={{ color: tc.text }}>{t('common.cancel')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => {
-                void handleSave({ openAfterSave: true });
-              }}
+              disabled={saving}
+              onPress={() => handleSave({ openAfterSave: true })}
               style={[styles.button, styles.editAfterSave, { borderColor: tc.border }]}
             >
-                                <Text style={{ color: tc.text }}>{t('quickAdd.saveAndEdit')}</Text>
+              <Text style={{ color: tc.text }}>{t('quickAdd.saveAndEdit')}</Text>
             </TouchableOpacity>
             <TouchableOpacity
-              onPress={() => {
-                void handleSave();
-              }}
+              disabled={saving}
+              onPress={() => handleSave()}
               style={[styles.button, styles.save]}
             >
               <Text style={styles.saveText}>{t('common.save')}</Text>
@@ -768,51 +837,29 @@ export default function CaptureScreen() {
           </View>
         </View>
       </ScrollView>
-      {pendingBulkLines ? (
-        <View
-          style={styles.bulkConfirmOverlay}
-          accessibilityViewIsModal
-          importantForAccessibility="yes"
-        >
-          <Pressable
-            style={styles.bulkConfirmBackdrop}
-            onPress={() => setPendingBulkLines(null)}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.cancel')}
-          />
-          <View style={[styles.bulkConfirmCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
-            <Text style={[styles.bulkConfirmTitle, { color: tc.text }]} accessibilityRole="header">
-              {formatBulkConfirmTitle(pendingBulkLines.length)}
-            </Text>
-            <Text style={[styles.bulkConfirmMessage, { color: tc.secondaryText }]}>
-              {formatBulkConfirmMessage(pendingBulkLines)}
-            </Text>
-            <View style={styles.bulkConfirmActions}>
-              <TouchableOpacity
-                onPress={() => setPendingBulkLines(null)}
-                style={styles.bulkConfirmButton}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.bulkConfirmButtonText, { color: tc.secondaryText }]}>
-                  {t('common.cancel')}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={() => {
-                  const lines = pendingBulkLines;
-                  setPendingBulkLines(null);
-                  void createBulkTasks(lines);
-                }}
-                style={styles.bulkConfirmButton}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.bulkConfirmButtonText, { color: tc.tint }]}>
-                  {tFallback(t, 'quickAdd.bulkConfirmCreate', 'Create tasks')}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        </View>
+      {confirmation ? (
+        <QuickCaptureConfirmation
+          tc={tc}
+          cancelLabel={t('common.cancel')}
+          title={confirmation.kind === 'bulk'
+            ? formatBulkConfirmTitle(confirmation.lines.length)
+            : tFallback(t, 'taskEdit.discardChanges', 'Discard unsaved changes?')}
+          message={confirmation.kind === 'bulk'
+            ? formatBulkConfirmMessage(confirmation.lines)
+            : tFallback(t, 'taskEdit.discardChangesDesc', 'Your changes will be lost if you leave now.')}
+          confirmLabel={confirmation.kind === 'bulk'
+            ? tFallback(t, 'quickAdd.bulkConfirmCreate', 'Create tasks')
+            : tFallback(t, 'common.discard', 'Discard')}
+          onCancel={() => dismissConfirmation(confirmation)}
+          onConfirm={() => {
+            if (!dismissConfirmation(confirmation)) return;
+            if (confirmation.kind === 'bulk') {
+              void submit(confirmation.session, false, confirmation.lines);
+            } else {
+              leaveCapture(confirmation.session);
+            }
+          }}
+        />
       ) : null}
       {/* This route is presented modally, so a root-level alert never reaches
           the screen on iOS (#940). */}
@@ -946,47 +993,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   cancel: {},
-  bulkConfirmOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 20,
-    backgroundColor: 'rgba(0,0,0,0.35)',
-    zIndex: 2,
-    elevation: 2,
-  },
-  bulkConfirmBackdrop: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  bulkConfirmCard: {
-    width: '100%',
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-  },
-  bulkConfirmTitle: {
-    fontSize: 14,
-    fontWeight: '700',
-    marginBottom: 8,
-  },
-  bulkConfirmMessage: {
-    fontSize: 13,
-    lineHeight: 18,
-    marginBottom: 12,
-  },
-  bulkConfirmActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 8,
-  },
-  bulkConfirmButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  bulkConfirmButtonText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
   save: {
     backgroundColor: '#3B82F6',
   },
