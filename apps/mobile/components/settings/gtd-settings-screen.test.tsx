@@ -56,15 +56,15 @@ const storeState: MockStoreState = {
 };
 
 vi.mock('@mindwtr/core', () => ({
-  DEFAULT_TASK_EDITOR_ORDER: ['status', 'project'],
-  DEFAULT_TASK_EDITOR_SECTION_BY_FIELD: { status: 'basic', project: 'basic' },
+  DEFAULT_TASK_EDITOR_ORDER: ['status', 'project', 'priority'],
+  DEFAULT_TASK_EDITOR_SECTION_BY_FIELD: { status: 'basic', project: 'basic', priority: 'basic' },
   DEFAULT_TASK_EDITOR_SECTION_OPEN: { basic: true, scheduling: false, organization: false, details: false },
-  DEFAULT_TASK_EDITOR_VISIBLE: ['status', 'project'],
+  DEFAULT_TASK_EDITOR_VISIBLE: ['status', 'project', 'priority'],
   TASK_EDITOR_FIXED_FIELDS: ['status', 'project'],
   TASK_EDITOR_SECTION_ORDER: ['basic', 'scheduling', 'organization', 'details'],
-  getTaskEditorSectionAssignments: () => ({ status: 'basic', project: 'basic' }),
+  getTaskEditorSectionAssignments: () => ({ status: 'basic', project: 'basic', priority: 'basic' }),
   getTaskEditorSectionOpenDefaults: () => ({ basic: true, scheduling: false, organization: false, details: false }),
-  isTaskEditorSectionableField: () => false,
+  isTaskEditorSectionableField: (id: string) => id === 'priority',
   FOCUS_TASK_LIMIT_OPTIONS: [1, 3, 5, 10],
   getDefaultTaskAreaMode: (settings: AppData['settings']) => {
     const mode = settings?.gtd?.defaultAreaMode;
@@ -110,6 +110,7 @@ vi.mock('@mindwtr/core', () => ({
 vi.mock('@/hooks/use-theme-tokens', () => ({
   useThemeTokens: () => ({ isMaterial: false, roles: null, shape: { large: 16 } }),
 }));
+vi.mock('@/components/app-pressable', () => ({ AppPressable: 'Pressable' }));
 
 vi.mock('@/hooks/use-theme-colors', () => ({
   useThemeColors: () => ({
@@ -214,7 +215,7 @@ describe('GtdSettingsScreen task editor layout', () => {
     expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
       gtd: expect.objectContaining({
         taskEditor: expect.objectContaining({
-          order: ['status', 'project'],
+          order: ['status', 'project', 'priority'],
           hidden: ['status'],
         }),
       }),
@@ -235,6 +236,23 @@ describe('GtdSettingsScreen task editor layout', () => {
     });
 
     expect(tree.root.findByType(Modal).props.visible).toBe(true);
+  });
+
+  it('keeps a custom editor layout unselected and offers a single destination section per movable field', () => {
+    storeState.settings.gtd!.taskEditor = { order: ['status', 'project', 'priority'] };
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<GtdSettingsScreen onNavigate={vi.fn()} screen="gtd-task-editor" />); });
+    const presets = tree.root.findByProps({ accessibilityRole: 'radiogroup', accessibilityLabel: 'settings.gtdMobile.presets' });
+    expect(presets.findAllByProps({ accessibilityRole: 'radio' }).map((option) => option.props.accessibilityState.checked))
+      .toEqual([false, false, false]);
+    renderer.act(() => { tree.root.findByProps({ testID: 'task-editor-row-priority' }).props.onPress(); });
+    const group = tree.root.findByProps({ accessibilityRole: 'radiogroup', accessibilityLabel: 'settings.gtdMobile.moveToSection' });
+    const target = group.findAllByProps({ accessibilityRole: 'radio' })
+      .find((option) => option.findByType(Text).props.children === 'Scheduling');
+    renderer.act(() => { target!.props.onPress(); });
+    expect(updateSettings).toHaveBeenCalledWith(expect.objectContaining({
+      gtd: expect.objectContaining({ taskEditor: expect.objectContaining({ sections: { priority: 'scheduling' } }) }),
+    }));
   });
 
   it.each([
@@ -346,26 +364,21 @@ describe('GtdSettingsScreen task editor layout', () => {
     }));
   });
 
-  it('keeps focus limit options on a single equal-width row', () => {
+  it.each([
+    ['gtd', 'settings.focusTaskLimit', '3', 4],
+    ['gtd', 'Default project flow', 'Parallel', 2],
+    ['gtd-capture', 'settings.captureDefault', 'settings.captureDefaultText', 2],
+    ['gtd-archive', 'settings.autoArchive', '7 common.days', 7],
+  ] as const)('offers wrapping 44dp radios for %s / %s', (screen, title, checked, count) => {
     let tree!: renderer.ReactTestRenderer;
-    renderer.act(() => {
-      tree = renderer.create(<GtdSettingsScreen onNavigate={vi.fn()} screen="gtd" />);
-    });
-
-    const focusLimitButtons = [1, 3, 5, 10].map((option) => {
-      const button = tree.root.findAllByType(TouchableOpacity).find((candidate) => (
-        candidate.findAllByType(Text).some((textNode) => textNode.props.children === option)
-      ));
-      expect(button).toBeTruthy();
-      return button!;
-    });
-
-    focusLimitButtons.forEach((button) => {
-      const flattenedStyle = flattenStyle(button.props.style);
-      expect(flattenedStyle.flexBasis).toBe(0);
-      expect(flattenedStyle.minWidth).toBe(0);
-      expect(flattenedStyle.flexGrow).toBe(1);
-    });
+    renderer.act(() => { tree = renderer.create(<GtdSettingsScreen onNavigate={vi.fn()} screen={screen} />); });
+    const group = tree.root.findByProps({ accessibilityRole: 'radiogroup', accessibilityLabel: title });
+    expect(flattenStyle(group.props.style).flexWrap).toBe('wrap');
+    const buttons = group.findAllByProps({ accessibilityRole: 'radio' });
+    expect(buttons).toHaveLength(count);
+    expect(buttons.filter((button) => button.props.accessibilityState.checked)
+      .map((button) => button.findByType(Text).props.children)).toEqual([checked]);
+    for (const button of buttons) expect(flattenStyle(button.props.style).minHeight).toBeGreaterThanOrEqual(44);
   });
 
   it('persists a focus limit of 1 when selected', () => {
@@ -374,8 +387,8 @@ describe('GtdSettingsScreen task editor layout', () => {
       tree = renderer.create(<GtdSettingsScreen onNavigate={vi.fn()} screen="gtd" />);
     });
 
-    const oneButton = tree.root.findAllByType(TouchableOpacity).find((candidate) => (
-      candidate.findAllByType(Text).some((textNode) => textNode.props.children === 1)
+    const oneButton = tree.root.findAllByProps({ accessibilityRole: 'radio' }).find((candidate) => (
+      candidate.findAllByType(Text).some((textNode) => textNode.props.children === '1')
     ));
     expect(oneButton).toBeTruthy();
 
@@ -396,7 +409,7 @@ describe('GtdSettingsScreen task editor layout', () => {
       tree = renderer.create(<GtdSettingsScreen onNavigate={vi.fn()} screen="gtd" />);
     });
 
-    const sequentialButton = tree.root.findAllByType(TouchableOpacity).find((button) => (
+    const sequentialButton = tree.root.findAllByProps({ accessibilityRole: 'radio' }).find((button) => (
       button.findAllByType(Text).some((text) => text.props.children === 'Sequential')
     ));
     expect(sequentialButton).toBeTruthy();

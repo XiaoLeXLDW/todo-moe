@@ -11,6 +11,7 @@ import {
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { CompactText } from '@/components/compact-text';
+import { MoeChoices } from '@/moe/MoeChoices';
 import { dispatchMobileOnboardingEvent } from '@/lib/mobile-onboarding-events';
 import { logSettingsError } from '@/lib/settings-utils';
 import { useToast } from '@/contexts/toast-context';
@@ -391,13 +392,13 @@ export function GtdSettingsScreen({
     const naturalLanguageDatesDesc = t('settings.naturalLanguageDatesDesc');
     const reviewSettingsTitle = tFallback(t, 'settings.reviewSettings', tr('settings.gtdMobile.reviewSteps'));
     const inboxSettingsTitle = tFallback(t, 'settings.inboxProcessing', tr('settings.inboxProcessing'));
-    const projectFlowModeOptions: Array<{ id: DefaultProjectFlowMode; label: string }> = [
-        { id: 'parallel', label: tFallback(t, 'settings.projectFlowParallel', 'Parallel') },
-        { id: 'sequential', label: tFallback(t, 'settings.projectFlowSequential', 'Sequential') },
+    const projectFlowModeOptions: [DefaultProjectFlowMode, string][] = [
+        ['parallel', tFallback(t, 'settings.projectFlowParallel', 'Parallel')],
+        ['sequential', tFallback(t, 'settings.projectFlowSequential', 'Sequential')],
     ];
-    const captureMethodOptions: { id: 'text' | 'audio'; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-        { id: 'text', label: t('settings.captureDefaultText'), icon: 'text-outline' },
-        { id: 'audio', label: t('settings.captureDefaultAudio'), icon: 'mic-outline' },
+    const captureMethodOptions: ['text' | 'audio', string][] = [
+        ['text', t('settings.captureDefaultText')],
+        ['audio', t('settings.captureDefaultAudio')],
     ];
     const defaultAreaOptions = [
         { id: '', label: defaultAreaNoneLabel },
@@ -494,62 +495,22 @@ export function GtdSettingsScreen({
                                 <Text style={[styles.settingLabel, { color: tc.text }]}>{focusTaskLimitLabel}</Text>
                                 <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{focusTaskLimitDesc}</Text>
                             </View>
-                            <View style={[styles.gtdSegmentedControl, { backgroundColor: tc.bg, borderColor: tc.border }]}>
-                                {FOCUS_TASK_LIMIT_OPTIONS.map((option) => {
-                                    const selected = focusTaskLimit === option;
-                                    return (
-                                        <TouchableOpacity
-                                            key={option}
-                                            accessibilityRole="button"
-                                            accessibilityState={{ selected }}
-                                            style={[
-                                                styles.gtdSegmentedOption,
-                                                { backgroundColor: selected ? tc.filterBg : 'transparent' },
-                                            ]}
-                                            onPress={() => updateGtdSettings({ focusTaskLimit: option })}
-                                            activeOpacity={0.8}
-                                        >
-                                            <CompactText
-                                                style={[styles.gtdSegmentedOptionText, { color: selected ? tc.tint : tc.secondaryText }]}
-                                                numberOfLines={2}
-                                            >
-                                                {option}
-                                            </CompactText>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </View>
+                            <MoeChoices
+                                title={focusTaskLimitLabel} selected={focusTaskLimit}
+                                choices={FOCUS_TASK_LIMIT_OPTIONS.map((limit) => [limit, String(limit)])}
+                                onSelect={(limit) => updateGtdSettings({ focusTaskLimit: limit })}
+                            />
                         </View>
                         <View style={[styles.settingRowColumn, { borderTopWidth: 1, borderTopColor: tc.border, gap: 12 }]}>
                             <View>
                                 <Text style={[styles.settingLabel, { color: tc.text }]}>{defaultProjectFlowModeLabel}</Text>
                                 <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{defaultProjectFlowModeDesc}</Text>
                             </View>
-                            <View style={[styles.gtdSegmentedControl, { backgroundColor: tc.bg, borderColor: tc.border }]}>
-                                {projectFlowModeOptions.map((option) => {
-                                    const selected = defaultProjectFlowMode === option.id;
-                                    return (
-                                        <TouchableOpacity
-                                            key={option.id}
-                                            accessibilityRole="button"
-                                            accessibilityState={{ selected }}
-                                            style={[
-                                                styles.gtdSegmentedOption,
-                                                { backgroundColor: selected ? tc.filterBg : 'transparent' },
-                                            ]}
-                                            onPress={() => updateGtdSettings({ defaultProjectFlowMode: option.id })}
-                                            activeOpacity={0.8}
-                                        >
-                                            <CompactText
-                                                style={[styles.gtdSegmentedOptionText, { color: selected ? tc.tint : tc.secondaryText }]}
-                                                numberOfLines={2}
-                                            >
-                                                {option.label}
-                                            </CompactText>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </View>
+                            <MoeChoices
+                                title={defaultProjectFlowModeLabel} selected={defaultProjectFlowMode}
+                                choices={projectFlowModeOptions}
+                                onSelect={(mode) => updateGtdSettings({ defaultProjectFlowMode: mode })}
+                            />
                         </View>
                         {timeEstimatesEnabled && renderGtdNavigationRow(
                             t('settings.timeEstimatePresets'),
@@ -730,36 +691,13 @@ export function GtdSettingsScreen({
                             description={t('settings.captureDefaultDesc')}
                         />
                         <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-                            <View style={[styles.gtdSegmentedControl, { backgroundColor: tc.bg, borderColor: tc.border }]}>
-                                {captureMethodOptions.map((option) => {
-                                    const selected = defaultCaptureMethod === option.id;
-                                    return (
-                                        <TouchableOpacity
-                                            key={option.id}
-                                            accessibilityRole="button"
-                                            accessibilityState={{ selected }}
-                                            style={[
-                                                styles.gtdSegmentedOption,
-                                                { backgroundColor: selected ? tc.filterBg : 'transparent' },
-                                            ]}
-                                            onPress={() => updateDefaultCaptureMethod(option.id)}
-                                            activeOpacity={0.8}
-                                        >
-                                            <Ionicons
-                                                name={option.icon}
-                                                size={16}
-                                                color={selected ? tc.tint : tc.secondaryText}
-                                            />
-                                            <CompactText
-                                                style={[styles.gtdSegmentedOptionText, { color: selected ? tc.tint : tc.secondaryText }]}
-                                                numberOfLines={2}
-                                            >
-                                                {option.label}
-                                            </CompactText>
-                                        </TouchableOpacity>
-                                    );
-                                })}
-                            </View>
+                            <MoeChoices
+                                title={t('settings.captureDefault')} selected={defaultCaptureMethod}
+                                choices={captureMethodOptions} onSelect={updateDefaultCaptureMethod}
+                                renderIcon={(method, color) => (
+                                    <Ionicons name={method === 'audio' ? 'mic-outline' : 'text-outline'} size={16} color={color} />
+                                )}
+                            />
                         </View>
                         <TouchableOpacity
                             testID="default-area-picker-button"
@@ -969,27 +907,12 @@ export function GtdSettingsScreen({
                 <SettingsTopBar title={t('settings.autoArchive')} />
                 <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.autoArchiveDesc')}</Text>
-                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
-                        {autoArchiveOptions.map((days, idx) => {
-                            const selected = autoArchiveDays === days;
-                            return (
-                                <TouchableOpacity
-                                    key={days}
-                                    style={[styles.settingRow, idx > 0 && { borderTopWidth: 1, borderTopColor: tc.border }]}
-                                    onPress={() => {
-                                        updateSettings({
-                                            gtd: {
-                                                ...(settings.gtd ?? {}),
-                                                autoArchiveDays: days,
-                                            },
-                                        }).catch(logSettingsError);
-                                    }}
-                                >
-                                    <Text style={[styles.settingLabel, { color: tc.text }]}>{formatAutoArchiveLabel(days)}</Text>
-                                    {selected && <Text style={{ color: '#3B82F6', fontSize: 20 }}>✓</Text>}
-                                </TouchableOpacity>
-                            );
-                        })}
+                    <View style={[styles.settingCard, styles.settingRowColumn, { backgroundColor: tc.cardBg }]}>
+                        <MoeChoices
+                            title={t('settings.autoArchive')} selected={autoArchiveDays}
+                            choices={autoArchiveOptions.map((days) => [days, formatAutoArchiveLabel(days)])}
+                            onSelect={(days) => updateGtdSettings({ autoArchiveDays: days })}
+                        />
                     </View>
                 </ScrollView>
             </SafeAreaView>
@@ -1346,33 +1269,13 @@ export function GtdSettingsScreen({
 
                 <View style={[styles.settingCard, { backgroundColor: tc.cardBg, overflow: 'visible' }]}>
                     <Text style={[styles.sectionHeaderText, { color: tc.secondaryText }]}>{taskEditorPresetLabel}</Text>
-                    <View style={styles.taskEditorPresetRow}>
-                        {taskEditorPresetOptions.map((option) => {
-                            const selected = activeTaskEditorPreset === option.id;
-                            return (
-                                <TouchableOpacity
-                                    key={option.id}
-                                    style={[
-                                        styles.taskEditorPresetButton,
-                                        {
-                                            backgroundColor: selected ? tc.filterBg : 'transparent',
-                                            borderColor: selected ? tc.tint : tc.border,
-                                        },
-                                    ]}
-                                    onPress={() => {
-                                        const preset = buildTaskEditorPresetConfig(option.id, featureHiddenFields);
-                                        saveTaskEditor(preset);
-                                    }}
-                                >
-                                    <CompactText
-                                        style={[styles.taskEditorPresetButtonText, { color: selected ? tc.tint : tc.secondaryText }]}
-                                        numberOfLines={1}
-                                    >
-                                        {option.label}
-                                    </CompactText>
-                                </TouchableOpacity>
-                            );
-                        })}
+                    <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
+                        <MoeChoices
+                            title={taskEditorPresetLabel}
+                            selected={activeTaskEditorPreset === 'custom' ? null : activeTaskEditorPreset}
+                            choices={taskEditorPresetOptions.map(({ id, label }) => [id, label])}
+                            onSelect={(id) => saveTaskEditor(buildTaskEditorPresetConfig(id, featureHiddenFields))}
+                        />
                     </View>
                     {activeTaskEditorPreset === 'custom' && (
                         <Text style={[styles.settingDescription, { color: tc.secondaryText, paddingHorizontal: 16, paddingBottom: 16 }]}>
@@ -1496,28 +1399,11 @@ export function GtdSettingsScreen({
                                 {selectedFieldSectionable && (
                                     <View style={[styles.settingRowColumn, { borderTopWidth: 1, borderTopColor: tc.border }]}>
                                         <Text style={[styles.settingLabel, { color: tc.text }]}>{taskEditorMoveSectionLabel}</Text>
-                                        <View style={styles.taskEditorSectionChips}>
-                                            {TASK_EDITOR_SECTION_ORDER.map((sectionId) => {
-                                                const selected = taskEditorSections[selectedFieldId] === sectionId;
-                                                return (
-                                                    <TouchableOpacity
-                                                        key={sectionId}
-                                                        style={[
-                                                            styles.taskEditorSectionChip,
-                                                            {
-                                                                borderColor: selected ? tc.tint : tc.border,
-                                                                backgroundColor: selected ? tc.filterBg : 'transparent',
-                                                            },
-                                                        ]}
-                                                        onPress={() => updateFieldSection(selectedFieldId, sectionId)}
-                                                    >
-                                                        <Text style={[styles.taskEditorSectionChipText, { color: selected ? tc.tint : tc.secondaryText }]}>
-                                                            {sectionLabel(sectionId)}
-                                                        </Text>
-                                                    </TouchableOpacity>
-                                                );
-                                            })}
-                                        </View>
+                                        <MoeChoices
+                                            title={taskEditorMoveSectionLabel} selected={taskEditorSections[selectedFieldId]}
+                                            choices={TASK_EDITOR_SECTION_ORDER.map((id) => [id, sectionLabel(id)])}
+                                            onSelect={(id) => updateFieldSection(selectedFieldId, id)}
+                                        />
                                     </View>
                                 )}
 
