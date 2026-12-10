@@ -435,6 +435,15 @@ describe('Quick capture modal composition', () => {
       // The probe must retain the full window frame, outside the reduced viewport.
       let ancestor = probe.parent;
       while (ancestor) { expect(ancestor.props.testID).not.toBe('quick-capture-visible-viewport'); ancestor = ancestor.parent; }
+      const title = tree.root.findByType(TextInput);
+      // A landscape IME leaves 150dp for the entire sheet. The same focused
+      // title and the save action must both be reachable inside that viewport.
+      act(() => { probe.props.onInsetsChange({ nativeEvent: {
+        ...frame, hostHeightPx: 1000, keyboardTopPx: 450, density: 3,
+      } }); });
+      const form = tree.root.findAllByType(ScrollView).find(node => node.props.scrollEnabled === true && node.findAllByType(TextInput).includes(title));
+      expect(form).toBeDefined();
+      expect(form!.findAll(node => node.props.accessibilityLabel === 'common.save').length).toBeGreaterThan(0);
       act(() => { probe.props.onInsetsChange({ nativeEvent: { ...frame, hostHeightPx: 1511 } }); });
       expect(flattenStyle(viewport().props.style).marginBottom).toBe(0);
       act(() => { probe.props.onInsetsChange({ nativeEvent: { ...frame, imeVisible: false } }); });
@@ -829,7 +838,7 @@ describe('Quick capture modal composition', () => {
     expect(tree.root.findAllByProps({ accessibilityLabel: 'More' }).length).toBeGreaterThan(0);
   });
 
-  it('bounds compact sheet text scaling so tablet controls cannot overlap', () => {
+  it('keeps compact controls bounded while the multiline title follows system font size and scrolls', () => {
     let tree!: ReturnType<typeof create>;
 
     act(() => {
@@ -882,8 +891,11 @@ describe('Quick capture modal composition', () => {
       );
     });
 
-    expect(tree.root.findByType(TextInput).props.maxFontSizeMultiplier).toBe(1.2);
-    expect(tree.root.findByType(TextInput).props.textAlignVertical).toBe('center');
+    const title = tree.root.findByType(TextInput);
+    expect(title.props.maxFontSizeMultiplier).toBe(0);
+    expect(title.props.scrollEnabled).toBe(true);
+    expect(title.props.multiline).toBe(true);
+    expect(title.props.textAlignVertical).toBe('center');
     const compactTexts = tree.root
       .findAllByType(Text)
       .filter((node) => typeof node.props.children === 'string');
@@ -1170,8 +1182,7 @@ describe('Quick capture modal composition', () => {
         );
       });
 
-      const scroll = tree.root.findByType(ScrollView);
-      expect(scroll.props.testID).toBe('quick-capture-scroll');
+      const scroll = tree.root.findAllByType(ScrollView).find(node => node.props.testID === 'quick-capture-scroll')!;
       expect(scroll.props.keyboardShouldPersistTaps).toBe('handled');
       // The More panel scrolls, but the title input must stay OUTSIDE it: a focused
       // TextInput inside an iOS ScrollView gets auto-scrolled above the keyboard and
@@ -1244,8 +1255,7 @@ describe('Quick capture modal composition', () => {
       // More keeps the Android keyboard visible while the user continues typing. The measured lift then shrinks the space left for
       // a sheet whose expanded content is taller than the screen, so the More panel has
       // to scroll inside the sheet instead of pushing the title off the top (#1120).
-      const scroll = tree.root.findByType(ScrollView);
-      expect(scroll.props.testID).toBe('quick-capture-scroll');
+      const scroll = tree.root.findAllByType(ScrollView).find(node => node.props.testID === 'quick-capture-scroll')!;
       expect(scroll.findAllByType(TextInput).map((node) => node.props.accessibilityLabel))
         .toEqual([]);
       const sheet = tree.root

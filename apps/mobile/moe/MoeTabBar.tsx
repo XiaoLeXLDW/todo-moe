@@ -36,7 +36,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   const tc = useThemeColors();
   const safeArea = useSafeAreaInsets();
   const { isDark } = useThemeTokens();
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const chinese = language.startsWith('zh');
   const preferences = useMoePreferences();
   const reduced = useReducedMotion();
@@ -206,7 +206,9 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
             </GlassSurface>
           </View>
         </GestureDetector>}
-        <AppPressable accessibilityRole="button" accessibilityLabel={chinese ? '新增任务；长按语音记录' : 'Add task; hold for voice capture'}
+        <AppPressable accessibilityRole="button"
+          accessibilityLabel={defaultAutoRecord ? t('quickAdd.audioCaptureLabel') : t('nav.addTask')}
+          accessibilityHint={defaultAutoRecord ? t('quickAdd.holdForText') : t('quickAdd.holdForVoice')}
           testID="moe-capture" style={[styles.capture, { backgroundColor: tc.tint, shadowColor: tc.tint }]}
           onPressIn={() => { longPress.current = false; }}
           onPress={() => { if (!longPress.current) capture(defaultAutoRecord); }}

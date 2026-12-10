@@ -2,7 +2,12 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { NavigationContext } from '@react-navigation/native';
-import { View } from 'react-native';
+import { AccessibilityInfo, Platform, View } from 'react-native';
+
+vi.mock('@/contexts/language-context', async () => {
+    const { zhHans } = await import('../../../packages/core/src/i18n/locales/zh-Hans');
+    return { useLanguage: () => ({ t: (key: string) => zhHans[key] ?? key }) };
+});
 
 vi.mock('@react-navigation/native', async () => {
     const ReactModule = await import('react');
@@ -58,6 +63,11 @@ vi.mock('react-native', async () => {
     });
     return {
         ...actual,
+        AccessibilityInfo: {
+            ...actual.AccessibilityInfo,
+            announceForAccessibility: vi.fn(),
+            getRecommendedTimeoutMillis: vi.fn(async (ms: number) => ms),
+        },
         Animated: {
             ...actual.Animated,
             Value: MockAnimatedValue,
@@ -125,6 +135,46 @@ function renderedToastHost(tree: ReactTestRenderer): string {
 describe('ToastProvider', () => {
     beforeEach(() => {
         vi.useFakeTimers();
+    });
+
+    it('keeps Undo available for the Android action timeout and announces it once even when it resurfaces', async () => {
+        const originalOS = Platform.OS;
+        Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+        const recommend = vi.mocked(AccessibilityInfo.getRecommendedTimeoutMillis);
+        const announce = vi.mocked(AccessibilityInfo.announceForAccessibility);
+        recommend.mockReset().mockResolvedValue(15_000);
+        announce.mockClear();
+        let controls!: ToastControls;
+        let tree!: ReactTestRenderer;
+        try {
+            act(() => { tree = create(<ToastProvider><ToastHarness onReady={value => { controls = value; }} /></ToastProvider>); });
+            await act(async () => controls.showToast({ message: '已完成', actionLabel: '撤销', durationMs: 5200, onAction: vi.fn() }));
+            expect(recommend).toHaveBeenCalledWith(5200);
+            expect(announce).toHaveBeenCalledTimes(1);
+            expect(announce.mock.calls[0][0]).toMatch(/已完成.*撤销/);
+            act(() => controls.showToast({ message: '写入失败', tone: 'error' }));
+            act(() => controls.dismissToast());
+            await act(async () => { vi.advanceTimersByTime(QUEUE_GAP_MS); });
+            act(() => vi.advanceTimersByTime(14_999));
+            expect(getRenderedText(tree)).toContain('撤销');
+            expect(announce.mock.calls.filter(([message]) => message.includes('撤销'))).toHaveLength(1);
+            act(() => vi.advanceTimersByTime(1));
+            expect(getRenderedText(tree)).not.toContain('撤销');
+        } finally {
+            act(() => tree?.unmount());
+            Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOS });
+        }
+    });
+
+    it('localizes the error title and retry message when an undo fails without a reason', async () => {
+        let controls!: ToastControls;
+        let tree!: ReactTestRenderer;
+        act(() => { tree = create(<ToastProvider><ToastHarness onReady={value => { controls = value; }} /></ToastProvider>); });
+        act(() => controls.showToast({ message: '完成', actionLabel: '撤销', onAction: async () => { throw new Error(); } }));
+        await act(async () => { await tree.root.findByType('Pressable' as any).props.onPress(); });
+        expect(getRenderedText(tree)).toContain('错误');
+        expect(getRenderedText(tree)).toContain('无法完成此操作。请重试。');
+        act(() => tree.unmount());
     });
 
     it('keeps advancing queued toasts when dismissal is requested again during the invisible gap', () => {

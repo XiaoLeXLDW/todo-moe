@@ -738,17 +738,38 @@ function SwipeableTaskItemInner({
 
     const leftAction = getLeftAction();
     const recurrenceLabel = formatRecurrenceLabel({ recurrence: task.recurrence, t });
-    const swipeAccessibilityHint = interactionDisabled
-        ? (allowInspectionWhenDisabled
-            ? tFallback(t, 'projects.archivedTaskInspectionHint', 'Double-tap to inspect this task. Reactivate the project to edit it.')
-            : tFallback(t, 'projects.taskOrder', 'Task order'))
-        : selectionMode
-            ? tFallback(t, 'task.aria.selectionHint', 'Double-tap to toggle task selection.')
-            : tFallback(
-                t,
-                'task.aria.actionsHint',
-                'Double-tap to edit task details. More actions are available in the accessibility actions menu.',
-            );
+    const body = (() => {
+        const hasSteps = canExecuteTaskChecklist(task, checklistProgress);
+        if (interactionDisabled && !allowInspectionWhenDisabled && !hasSteps) {
+            return { action: 'disabled', label: '', hint: tFallback(t, 'projects.taskOrder', 'Task order'), state: { disabled: true } };
+        }
+        if (selectionMode && onToggleSelect) {
+            return {
+                action: 'select',
+                label: isMultiSelected ? tFallback(t, 'task.deselect', 'Deselect task') : tFallback(t, 'task.select', 'Select task'),
+                hint: tFallback(t, 'task.aria.selectionHint', 'Double-tap to toggle task selection.'),
+                state: { selected: isMultiSelected },
+            };
+        }
+        if (hasSteps) {
+            return {
+                action: 'checklist',
+                label: showChecklist ? tFallback(t, 'markdown.collapse', 'Collapse') : tFallback(t, 'markdown.expand', 'Expand'),
+                hint: showChecklist
+                    ? tFallback(t, 'task.aria.collapseChecklistHint', 'Double-tap to collapse checklist steps.')
+                    : tFallback(t, 'task.aria.expandChecklistHint', 'Double-tap to expand checklist steps.'),
+                state: { expanded: showChecklist },
+            };
+        }
+        return {
+            action: 'details',
+            label: interactionDisabled ? tFallback(t, 'common.view', 'View') : tFallback(t, 'common.edit', 'Edit'),
+            hint: interactionDisabled
+                ? tFallback(t, 'projects.archivedTaskInspectionHint', 'Double-tap to inspect this task. Reactivate the project to edit it.')
+                : tFallback(t, 'task.aria.actionsHint', 'Double-tap to edit task details. More actions are available in the accessibility actions menu.'),
+            state: undefined,
+        };
+    })();
 
     const renderRightActions = (progress: NativeAnimated.AnimatedInterpolation<number>, dragX: NativeAnimated.AnimatedInterpolation<number>) => (
       <MoeSwipeActionsTrack progress={progress} dragX={dragX}>
@@ -813,19 +834,13 @@ function SwipeableTaskItemInner({
     ].filter(Boolean).join('. ');
 
     const handlePress = () => {
-        if (Date.now() < ignorePressUntil.current) return;
-        if (selectionMode && onToggleSelect) {
-            onToggleSelect();
+        if (Date.now() < ignorePressUntil.current || body.action === 'disabled') return;
+        if (body.action === 'select') {
+            onToggleSelect?.();
             return;
         }
-        const executesChecklist = canExecuteTaskChecklist(task, checklistProgress);
-        if (interactionDisabled) {
-            if (executesChecklist) toggleChecklist();
-            else if (allowInspectionWhenDisabled) onPress();
-            return;
-        }
-        if (executesChecklist) {
-            swipeableRef.current?.close();
+        if (body.action === 'checklist') {
+            if (!interactionDisabled) swipeableRef.current?.close();
             toggleChecklist();
             return;
         }
@@ -889,32 +904,9 @@ function SwipeableTaskItemInner({
         if (onToggleSelect) onToggleSelect();
     };
 
-    const checklistInspectable = canExecuteTaskChecklist(task, checklistProgress);
-    const accessibilityActions = interactionDisabled
-        ? (allowInspectionWhenDisabled || checklistInspectable
-            ? [{
-                name: 'activate',
-                label: checklistInspectable
-                    ? showChecklist
-                        ? tFallback(t, 'markdown.collapse', 'Collapse')
-                        : tFallback(t, 'markdown.expand', 'Expand')
-                    : tFallback(t, 'common.view', 'View'),
-            }]
-            : [])
-        : [
-        {
-            name: 'activate',
-            label: selectionMode
-                ? isMultiSelected
-                    ? tFallback(t, 'task.deselect', 'Deselect task')
-                    : tFallback(t, 'task.select', 'Select task')
-                : checklistInspectable
-                    ? showChecklist
-                        ? tFallback(t, 'markdown.collapse', 'Collapse')
-                        : tFallback(t, 'markdown.expand', 'Expand')
-                    : tFallback(t, 'common.edit', 'Edit'),
-        },
-        ...(!selectionMode
+    const accessibilityActions = [
+        ...(body.action === 'disabled' ? [] : [{ name: 'activate', label: body.label }]),
+        ...(!interactionDisabled && !selectionMode
             ? [
                 { name: 'changeStatus', label: leftAction.label },
                 ...(onLongPressAction && onLongPressActionLabel
@@ -927,15 +919,11 @@ function SwipeableTaskItemInner({
 
     const handleAccessibilityAction = (event: { nativeEvent: { actionName: string } }) => {
         const { actionName } = event.nativeEvent;
-        if (interactionDisabled) {
-            if ((allowInspectionWhenDisabled || checklistInspectable) && actionName === 'activate') handlePress();
-            return;
-        }
         if (actionName === 'activate') {
             handlePress();
             return;
         }
-        if (selectionMode) return;
+        if (interactionDisabled || selectionMode) return;
         if (actionName === 'changeStatus') {
             handleStatusChange(leftAction.action);
             return;
@@ -952,8 +940,9 @@ function SwipeableTaskItemInner({
     const content = (
         <SwipeableTaskItemContent
             accessibilityActions={accessibilityActions}
-            accessibilityHint={swipeAccessibilityHint}
+            accessibilityHint={body.hint}
             accessibilityLabel={accessibilityLabel}
+            accessibilityState={body.state}
             areas={areas}
             canShowFocusToggle={canShowFocusToggle}
             checklistProgress={checklistProgress}
@@ -968,7 +957,6 @@ function SwipeableTaskItemInner({
             isMultiSelected={isMultiSelected}
             showFocusHighlight={showFocusHighlight}
             interactionDisabled={interactionDisabled}
-            allowInspectionWhenDisabled={allowInspectionWhenDisabled}
             language={language}
             localChecklist={localChecklist}
             checklistWriteDisabled={checklistWriteDisabled}

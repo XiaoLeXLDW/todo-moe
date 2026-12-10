@@ -2306,12 +2306,13 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       title: 'Pack samples',
       status: 'next',
       taskMode: 'list',
-      checklist: [{ id: 'item-1', title: 'Seal box', isCompleted: false }],
+      checklist: ['Label envelope', 'Count samples', 'Seal box', 'Post', 'File receipt']
+        .map((title, i) => ({ id: String(i), title, isCompleted: i < 2 })),
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     } as any;
     storeState._allTasks = [task];
-    getChecklistProgress.mockReturnValue({ completed: 0, total: 1, percent: 0 });
+    getChecklistProgress.mockReturnValue({ completed: 2, total: 5, percent: 0.4 });
 
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
@@ -2330,7 +2331,13 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       && node.props.accessibilityLabel.startsWith('Pack samples')
       && typeof node.props.onPress === 'function'
     ));
-    renderer.act(() => row.props.onPress());
+    expect(row.props.accessibilityState?.expanded).toBe(false);
+    expect(row.props.accessibilityHint).toBe('Double-tap to expand checklist steps.');
+    const progress = tree.root.find(node => node.props.accessibilityLabel === 'checklist.progress');
+    expect(progress.props.accessibilityValue?.text).toBe('2/5');
+    renderer.act(() => row.props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
+    expect(row.props.accessibilityState.expanded).toBe(true);
+    expect(row.props.accessibilityHint).toBe('Double-tap to collapse checklist steps.');
 
     expect(onPress).not.toHaveBeenCalled();
     expect(tree.root.find(node => node.props.accessibilityLabel === 'Seal box')).toBeTruthy();

@@ -242,6 +242,8 @@ vi.mock('../contexts/language-context', () => ({
       'nav.trash': 'Trash',
       'nav.waiting': 'Waiting For',
       'quickAdd.audioCaptureLabel': 'Audio capture',
+      'quickAdd.holdForText': 'Hold for text capture',
+      'quickAdd.holdForVoice': 'Hold for voice capture',
       'search.title': 'Search',
       'search.savedSearches': 'Saved searches',
       'tab.inbox': 'Inbox',
@@ -415,6 +417,21 @@ describe('mobile tab quick capture', () => {
     mockTaskSettings.savedSearches = [];
     selectedAreaIdForNewTasksMock.current = null;
     mockThemeTokens.value = { isMaterial: false, roles: null, shape: { large: 16 } };
+  });
+
+  it.each([
+    ['text', 'Add task', 'Hold for voice capture', true],
+    ['audio', 'Audio capture', 'Hold for text capture', false],
+  ] as const)('describes the short and long press for the %s capture default', (mode, label, hint, alternateAudio) => {
+    mockTaskSettings.gtd.defaultCaptureMethod = mode;
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<TabLayout />); });
+    const button = getAddTaskButton(tree);
+    expect(button.props.accessibilityLabel).toBe(label);
+    expect(button.props.accessibilityHint).toBe(hint);
+    act(() => { button.props.onLongPress(); button.props.onPress(); });
+    expect(getQuickCaptureSheets(tree)[0]?.props.autoRecord).toBe(alternateAudio);
+    act(() => tree.unmount());
   });
 
   it('subscribes the tab navigator only to settings', () => {
