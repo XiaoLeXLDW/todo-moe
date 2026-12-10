@@ -208,16 +208,18 @@ export async function publishRelease(options, dependencies = {}) {
             const digest = typeof asset.digest === 'string' ? asset.digest.match(/^sha256:([a-f0-9]{64})$/i)?.[1]?.toLowerCase() : null;
             if (digest && digest !== file.sha256) throw new Error(`Remote asset hash mismatch: ${asset.name} digest expected ${file.sha256}, got ${digest}`);
             const metadata = `${asset.name} state=${asset.state}, size=${asset.size}, expected uploaded/${file.size}`;
-            if (asset.state === 'starter' || asset.state === 'open' || (asset.state === 'uploaded' && asset.size !== file.size && digest === file.sha256)) {
+            if (asset.state === 'starter' || asset.state === 'open') {
                 pending.push(metadata);
                 continue;
             }
-            if (asset.state !== 'uploaded' || asset.size !== file.size) throw new Error(`Remote asset metadata mismatch: ${metadata}`);
+            if (asset.state !== 'uploaded' || !Number.isSafeInteger(asset.size) || asset.size < 0) throw new Error(`Remote asset metadata mismatch: ${metadata}`);
             if (!digest) {
                 const bytes = Buffer.from(await gh(['api', '--method', 'GET', `${base}/releases/assets/${asset.id}`, '-H', 'Accept: application/octet-stream'], { cwd: options.repoDirectory, binary: true, maxBuffer: file.size + 65536 }));
                 const actual = hash(bytes);
                 if (bytes.length !== file.size || actual !== file.sha256) throw new Error(`Remote asset download hash mismatch: ${asset.name} expected ${file.sha256}, got ${actual} (${bytes.length} bytes)`);
             }
+            // GitHub can update the listing after the uploaded bytes are ready.
+            if (asset.size !== file.size) pending.push(metadata);
         }
         if (pending.length) throw new PendingReadback(`Pending remote assets: ${pending.join(', ')}`);
         const missing = local.assets.filter((asset) => !seen.has(asset.name));

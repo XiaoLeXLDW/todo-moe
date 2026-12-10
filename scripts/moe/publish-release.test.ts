@@ -210,6 +210,26 @@ test('rechecks an asset list or binary which is not visible yet, without a secon
     expect(server.state.writes.filter(({ kind }) => kind === 'upload')).toHaveLength(4);
 });
 
+test('reads the bytes when an uploaded asset has a stale size and no digest', async () => {
+    const f = fixture(); const server = remote();
+    await publishRelease(f.options, server.dependencies);
+    const writes = server.state.writes.length;
+    let stale = true;
+    const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
+        const result = await server.dependencies.gh(...args);
+        if (stale && args[0][2] === 'GET' && /\/assets\?/.test(args[0][3])) {
+            stale = false;
+            const assets = JSON.parse(String(result));
+            assets[0].size = 0;
+            return JSON.stringify(assets);
+        }
+        return result;
+    };
+    expect((await publishRelease({ ...f.options, preview: true }, { ...server.dependencies, gh })).missing).toEqual([]);
+    expect(server.state.waits).toHaveLength(1);
+    expect(server.state.writes).toHaveLength(writes);
+});
+
 test('an ambiguous ref creation alone cannot authorize creating a release', async () => {
     const f = fixture(); const server = remote(true);
     const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
