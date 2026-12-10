@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { redirectSystemPath } from '@/app/+native-intent';
+import { parseShortcutCaptureUrl } from '@/lib/capture-deeplink';
 
 describe('redirectSystemPath', () => {
     it('rewrites host-form open-feature links to the destination route', () => {
@@ -42,6 +43,12 @@ describe('redirectSystemPath', () => {
         ]) {
             expect(redirectSystemPath({ path, initial })).toBe('/inbox');
         }
+    });
+
+    it('opens the inbox on cold capture and preserves the encoded title for confirmation', () => {
+        const path = 'todomoe:///capture?title=%E6%94%B6%E4%BB%B6%E7%AE%B1&note=50%25%20%GG';
+        expect(redirectSystemPath({ path, initial: true })).toBe('/inbox');
+        expect(parseShortcutCaptureUrl(path)).toMatchObject({ title: '收件箱', note: '50% %GG' });
     });
 
     it('leaves unrelated links and internal capture navigation untouched', () => {

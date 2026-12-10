@@ -32,6 +32,28 @@ const TRACKED_NPM_LOCKFILES = execFileSync(
   { encoding: "utf8" },
 ).trim().split("\n").filter(Boolean).sort();
 
+test("Expo's subprocess helper and React Native's devtools use patched compatible packages", () => {
+  const mobileLock = JSON.parse(readFileSync("apps/mobile/package-lock.json", "utf8"));
+  for (const [name, version] of [["cross-spawn", "7.1.2"], ["shell-quote", "1.12.0"]]) {
+    const copies = Object.entries(mobileLock.packages)
+      .filter(([path]) => path.endsWith(`node_modules/${name}`))
+      .map(([, metadata]) => metadata.version);
+    expect(new Set(copies)).toEqual(new Set([version]));
+  }
+  const mobile = createRequire(rootRequire.resolve("../../apps/mobile/package.json"));
+  const fromDependency = (from, name) => createRequire(from.resolve(`${name}/package.json`));
+  const expoCli = fromDependency(fromDependency(mobile, "expo"), "@expo/cli");
+  const spawnAsync = fromDependency(expoCli, "@expo/spawn-async");
+  const devtools = fromDependency(fromDependency(mobile, "react-native"), "react-devtools-core");
+  expect(spawnAsync("cross-spawn/package.json").version).toBe("7.1.2");
+  expect(devtools("shell-quote/package.json").version).toBe("1.12.0");
+  const child = spawnAsync("cross-spawn").sync("node", ["-p", "6 * 7"], { encoding: "utf8" });
+  expect(child.status).toBe(0);
+  expect(child.stdout.trim()).toBe("42");
+  const shell = devtools("shell-quote");
+  expect(shell.parse(shell.quote(["two words", "收件箱"]))).toEqual(["two words", "收件箱"]);
+});
+
 test("Bun audit exceptions stay limited to Metro's unpatched build dependency", () => {
   const workflow = readWorkflow();
   const lockfile = readFileSync("bun.lock", "utf8");
@@ -62,10 +84,10 @@ test("mobile query parsing keeps the pinned decoder and idempotent postinstall r
     "utf8",
   );
 
-  expect(rootManifest.dependencies["decode-uri-component"]).toBe("0.5.0");
+  expect(rootManifest.dependencies["decode-uri-component"]).toBe("0.5.1");
   expect(rootManifest.dependencies["query-string"]).toBe("^9.3.1");
-  expect(rootManifest.overrides["decode-uri-component"]).toBe("0.5.0");
-  expect(rootManifest.resolutions["decode-uri-component"]).toBe("0.5.0");
+  expect(rootManifest.overrides["decode-uri-component"]).toBe("0.5.1");
+  expect(rootManifest.resolutions["decode-uri-component"]).toBe("0.5.1");
   // Bun 1.3.5 on Windows can race the same patched-package rename across
   // consumers. The equivalent repair now runs after linking; registering both
   // mechanisms would reintroduce that failure instead of adding protection.
@@ -75,9 +97,9 @@ test("mobile query parsing keeps the pinned decoder and idempotent postinstall r
   expect(rootManifest.scripts.postinstall).toBe(
     "node apps/mobile/scripts/patch_query_string_cjs.js",
   );
-  expect(mobileManifest.dependencies["decode-uri-component"]).toBe("0.5.0");
+  expect(mobileManifest.dependencies["decode-uri-component"]).toBe("0.5.1");
   expect(mobileManifest.dependencies["query-string"]).toBe("7.1.3");
-  expect(mobileManifest.overrides["decode-uri-component"]).toBe("0.5.0");
+  expect(mobileManifest.overrides["decode-uri-component"]).toBe("0.5.1");
   expect(mobileManifest.overrides["query-string"]).toBe("7.1.3");
   expect(mobileManifest.scripts.postinstall).toBe(
     "node scripts/patch_query_string_cjs.js",
@@ -102,10 +124,10 @@ test("mobile query parsing keeps the pinned decoder and idempotent postinstall r
       queryStringVersions.add(metadata.version);
     }
   }
-  expect([...decodeVersions]).toEqual(["0.5.0"]);
+  expect([...decodeVersions]).toEqual(["0.5.1"]);
   expect([...queryStringVersions]).toEqual(["7.1.3"]);
-  expect(bunLock).toContain('["decode-uri-component@0.5.0"');
-  expect(bunLock).not.toMatch(/decode-uri-component@(?:0\.[0-4](?:\.|\")|0\.4\.2)/);
+  expect(bunLock).toContain('["decode-uri-component@0.5.1"');
+  expect(new Set(bunLock.match(/\["decode-uri-component@[^"]+"/g))).toEqual(new Set(['["decode-uri-component@0.5.1"']));
   expect(new Set(bunLock.match(/\["query-string@[^\"]+"/g))).toEqual(new Set([
     '["query-string@7.1.3"',
     '["query-string@9.3.1"',
@@ -147,7 +169,7 @@ test("mobile query parsing keeps the pinned decoder and idempotent postinstall r
     const decoder = createRequire(entry).resolve("decode-uri-component");
     const decoderMetadata = JSON.parse(readFileSync(join(dirname(decoder), "package.json"), "utf8"));
     expect(queryMetadata.version).toBe("7.1.3");
-    expect(decoderMetadata.version).toBe("0.5.0");
+    expect(decoderMetadata.version).toBe("0.5.1");
     expect(decoderMetadata.type).toBe("module");
     // Assert the installed repair before invoking it: the test must not heal a
     // missing postinstall and then report that installation was already safe.
@@ -175,7 +197,7 @@ test("mobile query parsing keeps the pinned decoder and idempotent postinstall r
     process.stdout.write(JSON.stringify({ checked: entries.length }));
   `, ...queryEntries], { cwd: rootDirectory, encoding: "utf8" });
   expect(JSON.parse(decoded)).toEqual({ checked: 4 });
-});
+}, 30_000); // Three cold Node processes exercise both Windows postinstall entrypoints and the decoder.
 
 test("dependency changes run the audit before merge", () => {
   const workflow = readWorkflow();
