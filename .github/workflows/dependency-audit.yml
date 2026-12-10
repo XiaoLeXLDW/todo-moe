@@ -65,30 +65,57 @@ jobs:
       - name: Audit Bun dependencies
         run: |
           set -euo pipefail
-          # image-size is currently reachable only through Metro's build-time
-          # asset inspection. There is no patched release for these advisories;
-          # the repository governance test fails if the lockfile topology or exact
-          # exception list changes, so a new runtime path cannot inherit them.
-          if ! bun audit \
-            --ignore=GHSA-5p2g-fcmc-qvqq \
-            --ignore=GHSA-w3rx-r6r6-pgpr; then
-            echo "bun audit reported vulnerabilities or failed." >&2
-            exit 1
-          fi
+          bun scripts/ci/validate-mobile-npm-audit.js --bun-ignores > "$RUNNER_TEMP/bun-audit-options"
+          mapfile -t options < "$RUNNER_TEMP/bun-audit-options"
+          report="$RUNNER_TEMP/bun-audit.txt"
+          status=0
+          NO_COLOR=1 bun audit "${options[@]}" > "$report" 2>&1 || status=$?
+          cat "$report"
+          {
+            echo '### Bun workspace audit'
+            echo 'All workspaces and development tools. The Android lock is audited in its own jobs.'
+            echo '~~~'
+            tail -n 10 "$report"
+            echo '~~~'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
-      - name: Audit shipped npm package locks
+  android-audit:
+    name: Android npm lock (${{ matrix.scope }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: production
+            dev: --omit=dev
+          - scope: including dev tools
+            dev: --include=dev
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: ".bun-version"
+      - name: Report Android lock advisories
         run: |
           set -euo pipefail
-          npm audit --prefix apps/desktop --audit-level=low
           mobile_audit_report="$RUNNER_TEMP/mobile-npm-audit.json"
-          if ! npm audit --prefix apps/mobile --audit-level=low --json > "$mobile_audit_report"; then
-            # Expo SDK 54's Metro build tooling is waiting for an upstream
-            # image-size release. Accept only that exact transitive advisory
-            # closure; the validator rejects any additional vulnerability.
-            bun scripts/ci/validate-mobile-npm-audit.js "$mobile_audit_report"
-          fi
-          npm audit --prefix packages/core --audit-level=low
-          npm audit --prefix tools/eas-cli --audit-level=low
+          status=0
+          npm audit --prefix apps/mobile --workspaces=false --package-lock-only "${{ matrix.dev }}" --audit-level=low --json > "$mobile_audit_report" || status=$?
+          bun scripts/ci/validate-mobile-npm-audit.js "$mobile_audit_report" "$status" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  other-npm-audits:
+    name: npm lock (${{ matrix.prefix }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        prefix: [apps/desktop, packages/core, tools/eas-cli]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - run: npm audit --prefix "${{ matrix.prefix }}" --workspaces=false --package-lock-only --audit-level=low
 
   cargo-audit:
     runs-on: ubuntu-latest

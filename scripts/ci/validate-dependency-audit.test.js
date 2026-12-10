@@ -3,14 +3,17 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+import { parse } from "yaml";
 
-import { validateMobileAuditReport } from "./validate-mobile-npm-audit.js";
+import { metroAuditExceptions, validateMobileAuditReport } from "./validate-mobile-npm-audit.js";
 
 const rootRequire = createRequire(import.meta.url);
 const rootDirectory = dirname(rootRequire.resolve("../../package.json"));
 const readWorkflow = () => readFileSync(".github/workflows/dependency-audit.yml", "utf8").replace(/\r\n/g, "\n");
 
 const IMAGE_SIZE_ADVISORIES = ["GHSA-5p2g-fcmc-qvqq", "GHSA-w3rx-r6r6-pgpr"];
+const BEFORE_REVIEW = new Date("2027-01-10T23:59:59Z");
+const AFTER_REVIEW = new Date("2027-01-11T00:00:00Z");
 
 const REQUIRED_PULL_REQUEST_PATHS = [
   ".github/workflows/dependency-audit.yml",
@@ -54,14 +57,14 @@ test("Expo's subprocess helper and React Native's devtools use patched compatibl
   expect(shell.parse(shell.quote(["two words", "收件箱"]))).toEqual(["two words", "收件箱"]);
 });
 
-test("Bun audit exceptions stay limited to Metro's unpatched build dependency", () => {
+test("Bun audit exceptions expire and stay limited to Metro's locked build dependency", () => {
   const workflow = readWorkflow();
   const lockfile = readFileSync("bun.lock", "utf8");
 
-  for (const advisory of IMAGE_SIZE_ADVISORIES) {
-    expect(workflow.match(new RegExp(`--ignore=${advisory}`, "g"))).toHaveLength(1);
-  }
-  expect(workflow.match(/--ignore=/g)).toHaveLength(IMAGE_SIZE_ADVISORIES.length);
+  expect(metroAuditExceptions(BEFORE_REVIEW)).toEqual(IMAGE_SIZE_ADVISORIES);
+  expect(metroAuditExceptions(AFTER_REVIEW)).toEqual([]);
+  expect(workflow).toContain("scripts/ci/validate-mobile-npm-audit.js --bun-ignores");
+  expect(workflow).not.toContain("--ignore=");
 
   const imageSizeReferences = lockfile.match(/"image-size": "[^"]+"/g) ?? [];
   expect(imageSizeReferences).toEqual([
@@ -215,6 +218,18 @@ test("dependency changes run the audit before merge", () => {
   expect(workflow).toMatch(/\n  workflow_dispatch:\s*\n/);
 });
 
+test("Android production audit reports independently of the workspace, desktop and Rust gates", () => {
+  const job = parse(readWorkflow()).jobs["android-audit"];
+  expect(job.needs).toBeUndefined();
+  expect(job.strategy["fail-fast"]).toBe(false);
+  expect(job.strategy.matrix.include.map(entry => entry.dev)).toEqual(["--omit=dev", "--include=dev"]);
+  const command = job.steps.find(step => step.run?.includes("npm audit")).run;
+  expect(command).toContain('npm audit --prefix apps/mobile --workspaces=false --package-lock-only "${{ matrix.dev }}"');
+  expect(command).toContain("GITHUB_STEP_SUMMARY");
+  expect(command).toContain("set -euo pipefail");
+  expect(command).not.toContain("|| true");
+});
+
 test("every tracked npm package lock triggers and runs its own audit", () => {
   const workflow = readWorkflow();
   const pullRequestBlock = workflow.match(/\n  pull_request:\n    paths:\n((?:      - .+\n)+)/)?.[1] ?? "";
@@ -225,18 +240,19 @@ test("every tracked npm package lock triggers and runs its own audit", () => {
 
   expect(pullRequestPaths).toContain("**/package-lock.json");
 
-  const auditedPrefixes = [...workflow.matchAll(
-    /npm audit --prefix ([^\s]+) --audit-level=low/g,
-  )].map((match) => match[1]).sort();
+  const otherJob = parse(workflow).jobs["other-npm-audits"];
+  expect(otherJob.strategy["fail-fast"]).toBe(false);
+  expect(otherJob.steps.some(step => step.run?.includes('npm audit --prefix "${{ matrix.prefix }}"'))).toBe(true);
+  const auditedPrefixes = ["apps/mobile", ...otherJob.strategy.matrix.prefix].sort();
   expect(auditedPrefixes).toEqual(
     TRACKED_NPM_LOCKFILES.map((lockfile) => dirname(lockfile)).sort(),
   );
 
   expect(workflow).toContain(
-    'npm audit --prefix apps/mobile --audit-level=low --json > "$mobile_audit_report"',
+    '--audit-level=low --json > "$mobile_audit_report" || status=$?',
   );
   expect(workflow).toContain(
-    'bun scripts/ci/validate-mobile-npm-audit.js "$mobile_audit_report"',
+    'bun scripts/ci/validate-mobile-npm-audit.js "$mobile_audit_report" "$status"',
   );
 });
 
@@ -262,19 +278,26 @@ const allowedMobileAuditReport = () => ({
 });
 
 test("mobile npm audit accepts only the exact Metro image-size advisory closure", () => {
-  expect(() => validateMobileAuditReport(allowedMobileAuditReport())).not.toThrow();
+  const validate = (report) => validateMobileAuditReport(report, BEFORE_REVIEW);
+  expect(() => validate(allowedMobileAuditReport())).not.toThrow();
+  expect(() => validateMobileAuditReport(allowedMobileAuditReport(), AFTER_REVIEW)).toThrow(/unexpected direct advisories/);
+  expect(() => validateMobileAuditReport({ vulnerabilities: {} }, AFTER_REVIEW)).not.toThrow();
+  expect(() => validate({ error: { code: "EUNAVAILABLE" }, vulnerabilities: {} })).toThrow();
+  const mobileLock = JSON.parse(readFileSync("apps/mobile/package-lock.json", "utf8"));
+  mobileLock.packages[""].dependencies["image-size"] = "1.2.1";
+  expect(() => validateMobileAuditReport(allowedMobileAuditReport(), BEFORE_REVIEW, mobileLock)).toThrow(/Metro/);
 
   const unexpectedAdvisory = allowedMobileAuditReport();
   unexpectedAdvisory.vulnerabilities["image-size"].via.push(
     advisory("GHSA-unexpected-advisory"),
   );
-  expect(() => validateMobileAuditReport(unexpectedAdvisory)).toThrow(
+  expect(() => validate(unexpectedAdvisory)).toThrow(
     /unexpected direct advisories/,
   );
 
   const missingAdvisory = allowedMobileAuditReport();
   missingAdvisory.vulnerabilities["image-size"].via.pop();
-  expect(() => validateMobileAuditReport(missingAdvisory)).toThrow(
+  expect(() => validate(missingAdvisory)).toThrow(
     /unexpected direct advisories/,
   );
 
@@ -287,7 +310,7 @@ test("mobile npm audit accepts only the exact Metro image-size advisory closure"
     name: "unrelated-helper",
     via: ["unrelated"],
   };
-  expect(() => validateMobileAuditReport(unrelatedCycle)).toThrow(
+  expect(() => validate(unrelatedCycle)).toThrow(
     /not transitively caused by image-size/,
   );
 });
