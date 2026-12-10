@@ -2,7 +2,7 @@ import { View, Text, ScrollView, StyleSheet, Platform, Pressable, TextInput } fr
 import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture, Swipeable } from 'react-native-gesture-handler';
-import { Clock3, Filter, Folder, X } from 'lucide-react-native';
+import { Clock3, Copy, Filter, Folder, Trash2, X } from 'lucide-react-native';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -16,9 +16,17 @@ import { useToast } from '@/contexts/toast-context';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { useThemeColors, type ThemeColors } from '@/hooks/use-theme-colors';
 import { openContextsScreen, openProjectScreen, openTaskScreen } from '@/lib/task-meta-navigation';
+import {
+  MOE_SWIPE_DRAG_OFFSET, MOE_SWIPE_FRICTION, MOE_SWIPE_OPEN_THRESHOLD,
+  MoeSwipeActionsTrack, moeSwipeActionStyles,
+} from '@/moe/MoeSwipeActionsTrack';
 
 import { useLanguage } from '../../contexts/language-context';
+import { AppPressable } from '../app-pressable';
+import { CompactText } from '../compact-text';
+import { settleStoreAction } from '../store-action-result';
 import { TaskEditModal } from '../task-edit-modal';
+import { taskTrashUndoToast } from '../task-trash-undo';
 import { BOARD_DUE_DATE_PRESETS, countActiveBoardFilters, resolveBoardColumnReorder, resolveBoardDropColumnIndex, resolveBoardDropColumnIndexFromY, toggleCriteriaDuePreset, toggleCriteriaToken, type BoardDuePreset } from './board-view.utils';
 
 const COLUMNS: { id: TaskStatus; label: string; labelKey: string }[] = [
@@ -73,8 +81,8 @@ interface DraggableTaskProps {
   onDragMove: (absoluteY: number, translationY: number) => void;
   onDragEnd: () => void;
   onTap: (task: Task) => void;
-  onDelete: (taskId: string) => void;
-  onDuplicate: (task: Task) => void;
+  onDelete: (task: Task) => Promise<void>;
+  onDuplicate: (task: Task) => Promise<void>;
   deleteLabel: string;
   duplicateLabel: string;
   dragScrollCompensation: SharedValue<number>;
@@ -109,6 +117,24 @@ function DraggableTask({
   const scale = useSharedValue(1);
   const zIndex = useSharedValue(1);
   const isDragging = useSharedValue(false);
+  const swipeableRef = useRef<Swipeable>(null);
+  const actionPending = useRef(false);
+
+  const pressAction = async (run: (task: Task) => Promise<void>) => {
+    if (actionPending.current) return;
+    actionPending.current = true;
+    try {
+      const result = run(task);
+      try {
+        swipeableRef.current?.close();
+      } catch {
+        // A removed native row cannot animate. Its store action is already in flight.
+      }
+      await result;
+    } finally {
+      actionPending.current = false;
+    }
+  };
 
   const handleDropAndEndFromGesture = useCallback((taskId: string, translationYDelta: number) => {
     onDrop(taskId, translationYDelta);
@@ -117,8 +143,8 @@ function DraggableTask({
 
   // Tap gesture for editing
   const tapGesture = Gesture.Tap()
-    .onEnd(() => {
-      runOnJS(onTap)(task);
+    .onEnd((_event, success) => {
+      if (success) runOnJS(onTap)(task);
     });
 
   // On mobile the board columns are stacked vertically, so status drag is vertical.
@@ -136,9 +162,10 @@ function DraggableTask({
       translateY.value = event.translationY;
       runOnJS(onDragMove)(event.absoluteY, event.translationY);
     })
-    .onEnd((event) => {
+    .onEnd((event, success) => {
       isDragging.value = false;
-      runOnJS(handleDropAndEndFromGesture)(task.id, event.translationY);
+      if (success) runOnJS(handleDropAndEndFromGesture)(task.id, event.translationY);
+      else runOnJS(onDragEnd)();
 
       translateY.value = withSpring(0);
       scale.value = withSpring(1);
@@ -175,82 +202,94 @@ function DraggableTask({
   const showMetaRow = Boolean(projectTitle) || (task.tags?.length ?? 0) > 0 || (task.contexts?.length ?? 0) > 0 || Boolean(timeEstimateLabel);
 
   return (
-    <GestureDetector gesture={composedGesture}>
-      <Animated.View
-        style={[
-          styles.taskCardContainer,
-          animatedStyle,
-        ]}
-        onLayout={(event) => {
-          const { y, height } = event.nativeEvent.layout;
-          onLayout(task.id, currentColumnIndex, y, height);
-        }}
+    <Animated.View
+      style={[styles.taskCardContainer, animatedStyle]}
+      onLayout={(event) => {
+        const { y, height } = event.nativeEvent.layout;
+        onLayout(task.id, currentColumnIndex, y, height);
+      }}
+    >
+      <Swipeable
+        ref={swipeableRef}
+        friction={MOE_SWIPE_FRICTION}
+        rightThreshold={MOE_SWIPE_OPEN_THRESHOLD}
+        dragOffsetFromRightEdge={MOE_SWIPE_DRAG_OFFSET}
+        failOffsetY={[-24, 24]}
+        overshootRight={false}
+        renderRightActions={(progress, dragX) => (
+          <MoeSwipeActionsTrack progress={progress} dragX={dragX}>
+            <AppPressable
+              style={[moeSwipeActionStyles.secondary, { backgroundColor: tc.tint }]}
+              pressedColor="rgba(0, 0, 0, 0.18)"
+              accessibilityLabel={duplicateLabel}
+              accessibilityRole="button"
+              onPress={() => void pressAction(onDuplicate)}
+            >
+              <Copy size={20} color={tc.onTint} />
+              <CompactText style={[moeSwipeActionStyles.label, { color: tc.onTint }]} numberOfLines={1}>
+                {duplicateLabel}
+              </CompactText>
+            </AppPressable>
+            <AppPressable
+              style={moeSwipeActionStyles.destructive}
+              pressedColor="rgba(0, 0, 0, 0.18)"
+              accessibilityLabel={deleteLabel}
+              accessibilityRole="button"
+              onPress={() => void pressAction(onDelete)}
+            >
+              <Trash2 size={20} color="#FFFFFF" />
+              <CompactText style={moeSwipeActionStyles.label} numberOfLines={1}>{deleteLabel}</CompactText>
+            </AppPressable>
+          </MoeSwipeActionsTrack>
+        )}
       >
-        <Swipeable
-          renderLeftActions={() => (
-            <View style={[styles.duplicateAction, { backgroundColor: tc.bg, borderColor: tc.tint }]}>
-              <Text style={[styles.duplicateActionText, { color: tc.text }]}>{duplicateLabel}</Text>
-            </View>
-          )}
-          onSwipeableLeftOpen={() => onDuplicate(task)}
-          renderRightActions={() => (
-            <View style={[styles.deleteAction, { backgroundColor: tc.bg, borderColor: tc.danger }]}>
-              <Text style={[styles.deleteActionText, { color: tc.text }]}>{deleteLabel}</Text>
-            </View>
-          )}
-          onSwipeableOpen={() => onDelete(task.id)}
-        >
-	          <View style={[
-	            styles.taskCard,
-	            { backgroundColor: tc.taskItemBg, borderColor: tc.border },
-	          ]}>
-	            <Text style={[styles.taskTitle, { color: tc.text }]} numberOfLines={2}>
-	              {task.title}
-	            </Text>
-              {showMetaRow && (
-                <View style={styles.contextsRow}>
-                  {projectTitle && (
-                    <View style={[styles.projectBadge, { backgroundColor: tc.filterBg, borderColor: resolvedProjectColor }]}>
-                      <Folder size={12} color={tc.text} accessible={false} />
-                      <Text style={[styles.projectBadgeText, { color: tc.text }]} numberOfLines={1}>
-                        {projectTitle}
-                      </Text>
-                    </View>
-                  )}
-                  {(task.tags || []).slice(0, 6).map((tag, idx) => (
-                    <Text
-                      key={`${tag}-${idx}`}
-                      style={[
-                        styles.tagChip,
-                        { backgroundColor: tc.filterBg, borderColor: tc.border, color: tc.secondaryText },
-                      ]}
-                    >
-                      {tag}
+        <GestureDetector gesture={composedGesture}>
+          <View style={[styles.taskCard, { backgroundColor: tc.taskItemBg, borderColor: tc.border }]}>
+            <Text style={[styles.taskTitle, { color: tc.text }]} numberOfLines={2}>{task.title}</Text>
+            {showMetaRow && (
+              <View style={styles.contextsRow}>
+                {projectTitle && (
+                  <View style={[styles.projectBadge, { backgroundColor: tc.filterBg, borderColor: resolvedProjectColor }]}>
+                    <Folder size={12} color={tc.text} accessible={false} />
+                    <Text style={[styles.projectBadgeText, { color: tc.text }]} numberOfLines={1}>
+                      {projectTitle}
                     </Text>
-                  ))}
-                  {(task.contexts || []).slice(0, 6).map((ctx, idx) => (
-                    <Text
-                      key={`${ctx}-${idx}`}
-                      style={[
-                        styles.contextTag,
-                        { backgroundColor: tc.filterBg, borderColor: tc.border, color: tc.secondaryText },
-                      ]}
-                    >
-                      {ctx}
-                    </Text>
-                  ))}
-                  {timeEstimateLabel && (
-                    <View style={[styles.timeEstimateBadge, { backgroundColor: tc.filterBg, borderColor: tc.border }]}>
-                      <Clock3 size={12} color={tc.secondaryText} accessible={false} />
-                      <Text style={[styles.timeEstimateText, { color: tc.secondaryText }]}>{timeEstimateLabel}</Text>
-                    </View>
-                  )}
-                </View>
-              )}
-	          </View>
-	        </Swipeable>
-	      </Animated.View>
-    </GestureDetector>
+                  </View>
+                )}
+                {(task.tags || []).slice(0, 6).map((tag, idx) => (
+                  <Text
+                    key={`${tag}-${idx}`}
+                    style={[
+                      styles.tagChip,
+                      { backgroundColor: tc.filterBg, borderColor: tc.border, color: tc.secondaryText },
+                    ]}
+                  >
+                    {tag}
+                  </Text>
+                ))}
+                {(task.contexts || []).slice(0, 6).map((ctx, idx) => (
+                  <Text
+                    key={`${ctx}-${idx}`}
+                    style={[
+                      styles.contextTag,
+                      { backgroundColor: tc.filterBg, borderColor: tc.border, color: tc.secondaryText },
+                    ]}
+                  >
+                    {ctx}
+                  </Text>
+                ))}
+                {timeEstimateLabel && (
+                  <View style={[styles.timeEstimateBadge, { backgroundColor: tc.filterBg, borderColor: tc.border }]}>
+                    <Clock3 size={12} color={tc.secondaryText} accessible={false} />
+                    <Text style={[styles.timeEstimateText, { color: tc.secondaryText }]}>{timeEstimateLabel}</Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        </GestureDetector>
+      </Swipeable>
+    </Animated.View>
   );
 }
 
@@ -266,8 +305,8 @@ interface ColumnProps {
   onDragMove: (absoluteY: number, translationY: number) => void;
   onDragEnd: () => void;
   onTap: (task: Task) => void;
-  onDelete: (taskId: string) => void;
-  onDuplicate: (task: Task) => void;
+  onDelete: (task: Task) => Promise<void>;
+  onDuplicate: (task: Task) => Promise<void>;
   noTasksLabel: string;
   deleteLabel: string;
   duplicateLabel: string;
@@ -363,11 +402,12 @@ function Column({
 }
 
 export function BoardView() {
-  const { tasks, projects, updateTask, deleteTask, duplicateTask, reorderBoardTasks, timeEstimatesEnabled } = useTaskStore((state) => ({
+  const { tasks, projects, updateTask, deleteTask, restoreTask, duplicateTask, reorderBoardTasks, timeEstimatesEnabled } = useTaskStore((state) => ({
     tasks: state.tasks,
     projects: state.projects,
     updateTask: state.updateTask,
     deleteTask: state.deleteTask,
+    restoreTask: state.restoreTask,
     duplicateTask: state.duplicateTask,
     reorderBoardTasks: state.reorderBoardTasks,
     timeEstimatesEnabled: resolveFeatureFlags(state.settings).timeEstimates,
@@ -581,9 +621,22 @@ export function BoardView() {
     return updateTask(taskId, updates);
   }, [updateTask]);
 
-  const handleDelete = useCallback((taskId: string) => {
-    deleteTask(taskId);
-  }, [deleteTask]);
+  const handleDelete = useCallback(async (task: Task) => {
+    const showFailure = (message?: string) => showToast({
+      title: tFallback(t, 'common.error', 'Error'),
+      message: message || tFallback(t, 'task.updateFailed', 'Could not update task.'),
+      tone: 'error',
+    });
+    const removed = await settleStoreAction(() => deleteTask(task.id));
+    if (!removed.ok) {
+      showFailure(removed.message);
+      return;
+    }
+    showToast(taskTrashUndoToast(t, task.title, async () => {
+      const restored = await settleStoreAction(() => restoreTask(task.id));
+      if (!restored.ok) showFailure(restored.message);
+    }));
+  }, [deleteTask, restoreTask, showToast, t]);
 
   const handleDuplicate = useCallback(async (task: Task) => {
     try {
@@ -1128,7 +1181,7 @@ const styles = StyleSheet.create({
   taskCard: {
     borderRadius: 8,
     padding: 12,
-    // marginBottom removed - handled by container for swipe support
+    marginBottom: moeSwipeActionStyles.track.marginBottom,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
@@ -1137,33 +1190,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   taskCardContainer: {
-    marginBottom: 8,
+    // Keep the board's eight-point gap including the inset shared with the action rail.
+    marginBottom: 8 - moeSwipeActionStyles.track.marginBottom,
     borderRadius: 8,
     overflow: 'visible',
-  },
-  deleteAction: {
-    justifyContent: 'center',
-    alignItems: 'flex-end',
-    flex: 1,
-    paddingRight: 20,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  deleteActionText: {
-    fontWeight: '600',
-    fontSize: 14,
-  },
-  duplicateAction: {
-    justifyContent: 'center',
-    alignItems: 'flex-start',
-    flex: 1,
-    paddingLeft: 20,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  duplicateActionText: {
-    fontWeight: '600',
-    fontSize: 14,
   },
   taskTitle: {
     fontSize: 14,

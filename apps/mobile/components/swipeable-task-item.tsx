@@ -29,7 +29,7 @@ import { MoeCompletionRow, useMoeCompletionRow } from '../moe/MoeCompletionRow';
 import type { FeedbackAppearance } from '../moe/MoeCompletionFeedbackState';
 import { ThemeColors } from '../hooks/use-theme-colors';
 import { useStatusColors } from '../hooks/use-status-colors';
-import { TASK_COMPLETION_TOAST_KEY, TASK_UNDO_TOAST_KEY, useToast } from '../contexts/toast-context';
+import { TASK_COMPLETION_TOAST_KEY, useToast } from '../contexts/toast-context';
 import { AppPressable } from './app-pressable';
 import { presentProjectNextActionPrompt } from './project-next-action-prompt';
 import {
@@ -53,6 +53,7 @@ import {
     type ChecklistItems,
 } from './swipeable-task-item/useSwipeableChecklist';
 import { settleStoreAction } from './store-action-result';
+import { taskTrashUndoToast } from './task-trash-undo';
 import { useMoeInteractiveListLayout } from '../moe/MoeCompletionFeedback';
 
 /**
@@ -858,12 +859,10 @@ function SwipeableTaskItemInner({
                     occurredAt: deleteOccurredAt,
                     ownerActive: navigation?.isFocused() !== false,
                 });
-                showToast({
-                    message: tFallback(t, 'inbox.movedToTrash', '{{title}} moved to Trash')
-                        .replace('{{title}}', task.title),
-                    tone: 'info',
-                    actionLabel: tFallback(t, 'common.undo', 'Undo'),
-                    onAction: () => {
+                showToast(taskTrashUndoToast(
+                    t,
+                    task.title,
+                    () => {
                         const undoOccurredAt = Date.now();
                         beginInteractiveListLayout();
                         return settleStoreAction(() => restoreTask(task.id))
@@ -879,9 +878,7 @@ function SwipeableTaskItemInner({
                                 }
                             });
                     },
-                    durationMs: 5200,
-                    replaceKey: TASK_UNDO_TOAST_KEY,
-                });
+                ));
             })
             .finally(() => { deletePendingRef.current = false; });
     };
