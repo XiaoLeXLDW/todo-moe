@@ -108,7 +108,7 @@ class JsonMigrationError extends Error {
 class SqliteWriteBlockedError extends Error {
     constructor(reason: NonNullable<SqliteState['writeBlockedReason']> | 'canonical-reload') {
         super(reason === 'json-migration-failed'
-            ? 'Saving is paused until the legacy data can be moved into the database. Please retry loading.'
+            ? 'Saving is paused until the local data can be recovered into the database. Please retry loading.'
             : reason === 'canonical-reload'
             ? 'Pending local changes were recovered. Reload Mindwtr before saving again.'
             : 'Saving is temporarily disabled while Mindwtr retries recovery of pending local changes.');
@@ -662,7 +662,7 @@ const createCoalescingWriter = <TData, TResult>(options: CoalescingWriterOptions
         lastEndedAtMs = 0;
     };
 
-    return { schedule, flush, reset };
+    return { schedule, flush, reset, hasPending: () => pending !== null || inFlight };
 };
 
 const jsonBackupCoalescer = createCoalescingWriter<AppData, { sizeChars: number; skipped: boolean }>({
@@ -823,6 +823,16 @@ const hasReconciledJsonCopy = async (): Promise<boolean> => {
         // Until the marker is known, the database may hold newer data.
     }
     return jsonCopyReconciled;
+};
+
+const hasSqliteReadFallback = async (): Promise<boolean> => {
+    if (!isJsonBackupUsable() || !await hasReconciledJsonCopy()) return false;
+    if (jsonBackupCoalescer.hasPending()) return true; // The fallback reader flushes it first.
+    try {
+        return await AsyncStorage.getItem(STARTUP_BACKUP_VERSION_KEY) === STARTUP_BACKUP_VERSION;
+    } catch {
+        return false;
+    }
 };
 
 const markReconciled = async (): Promise<void> => {
@@ -1240,7 +1250,7 @@ const createStorage = (): StorageAdapter => {
                 throw new Error('Data appears corrupted. Please restore from backup.');
             };
 
-            const canReadBackup = !shouldUseSqlite || jsonAheadOfSqlite || await hasReconciledJsonCopy();
+            const canReadBackup = !shouldUseSqlite || jsonAheadOfSqlite || await hasSqliteReadFallback();
             if (shouldUseJsonBackupFastPath() && canReadBackup && !canonicalReloadRequired) {
                 warnPreferJsonBackup();
                 return loadJsonBackup('json_fast_path');
@@ -1357,8 +1367,9 @@ const createStorage = (): StorageAdapter => {
                 return fallbackData;
             }
         },
-        acknowledgeDataLoad: (data: AppData): void => {
-            if (!canonicalReloadRequired || !canonicalReloadCandidates.has(data)) return;
+        acknowledgeDataLoad: (data: AppData): void | false => {
+            if (!canonicalReloadRequired) return;
+            if (!canonicalReloadCandidates.has(data)) return false;
             canonicalReloadRequired = false;
             canonicalReloadCandidates = new WeakSet<AppData>();
         },

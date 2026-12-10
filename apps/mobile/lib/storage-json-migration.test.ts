@@ -80,12 +80,13 @@ describe('moving legacy JSON into SQLite', () => {
     expect((await sql.getData()).settings.deviceId).toBe('legacy-device');
   });
 
-  it('waits through the short timeout for SQLite before using an unreconciled JSON copy', async () => {
+  it.each(['unreconciled', 'unpublished'])('waits through the short timeout for SQLite with an %s copy', async (kind) => {
     vi.useFakeTimers();
     const newer = { ...legacy, settings: { deviceId: 'sqlite-device' } };
     await sql.saveData(newer);
     stored.set(key, JSON.stringify(legacy));
-    stored.set(key + ':startup-backup-version', '2');
+    if (kind === 'unreconciled') stored.set(key + ':startup-backup-version', '2');
+    else stored.set(reconcileKey, '1');
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
     storage.setSqliteInitializerForTests(async () => {
@@ -93,12 +94,14 @@ describe('moving legacy JSON into SQLite', () => {
       return storage.prepareSqliteStateForTests(sql, client);
     });
     let settled = false;
-    const loading = mobileStorage.getData().then((data) => { settled = true; return data; });
+    const loading = mobileStorage.getData();
+    void loading.then(() => { settled = true; }, () => { settled = true; });
     await vi.advanceTimersByTimeAsync(4_000);
     expect(settled).toBe(false);
     expect(await getMobileStartupSnapshotFromBackup()).toBeNull();
     release();
     expect((await loading).settings.deviceId).toBe('sqlite-device');
+    await storage.flushPendingStartupJsonBackup();
     expect(JSON.parse(stored.get(key)!).settings.deviceId).toBe('sqlite-device');
   });
 
