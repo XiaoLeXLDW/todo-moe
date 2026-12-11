@@ -1,7 +1,9 @@
 import { runAfterStoreWriteLock } from './data-transfer-transaction';
 import { normalizeFocusTaskLimit } from './focus-utils';
 import { translateWithFallback } from './i18n';
-import { useTaskStore } from './store';
+import { getStorageAdapter, useTaskStore } from './store';
+import { syncedAttachmentMetadata } from './synced-attachment-metadata';
+import { isDeepJsonEqual } from './sync-helpers';
 import { getRecurringCompletionReceipt } from './store-tasks';
 import type { RecurringCompletionReceipt } from './store-types';
 import type { Task, TaskStatus } from './types';
@@ -19,7 +21,7 @@ type UndoOptions = {
 
 /** Capture at completion time when an intermediate UI action drops the store's result. */
 export function getTaskRecurringCompletion(taskId: string): RecurringCompletionReceipt | undefined {
-    return getRecurringCompletionReceipt(useTaskStore.getState()._tasksById.get(taskId));
+    return getRecurringCompletionReceipt(useTaskStore.getState()._tasksById.get(taskId), getStorageAdapter());
 }
 
 function checklistsMatch(
@@ -84,69 +86,44 @@ async function undoAfterWriteLock(
 ): Promise<void> {
     const state = useTaskStore.getState();
     const completedTask = state._allTasks.find((task) => task.id === taskId);
-    const receipt = options.recurringCompletion ?? getRecurringCompletionReceipt(completedTask);
-    const stillMatchesCompletion = (task: Task | undefined) => {
-        if (!matchesUndoExpectation(task, options.expectedCurrent)) return false;
-        if (!receipt) return true;
-        const latest = getRecurringCompletionReceipt(task);
-        return task?.id === receipt.taskId && task.status === 'done' && !task.deletedAt
-            && task.completedAt === receipt.completedAt
-            && (latest ?? task).rev === receipt.rev && (latest ?? task).revBy === receipt.revBy;
-    };
-    if (!stillMatchesCompletion(completedTask)) {
+    const storage = getStorageAdapter();
+    const latest = getRecurringCompletionReceipt(completedTask, storage);
+    const receipt = options.recurringCompletion ?? latest;
+    const revision = latest ?? completedTask;
+    const sameCompletion = !receipt || (completedTask?.id === receipt.taskId && completedTask.completedAt === receipt.completedAt
+        && revision?.rev === receipt.rev && revision?.revBy === receipt.revBy);
+    if (!completedTask || completedTask.status !== 'done' || completedTask.deletedAt
+        || !sameCompletion || !matchesUndoExpectation(completedTask, options.expectedCurrent)) {
         throw new Error('Task changed after completion; undo is no longer available');
     }
     const expected = receipt?.successor;
     const successor = expected && state._allTasks.find((task) => task.id === expected.id && !task.deletedAt);
     const generatedOccurrence = successor && expected && successor.status === expected.status
         && successor.rev === expected.rev && successor.revBy === expected.revBy && successor.updatedAt === expected.updatedAt
+        && isDeepJsonEqual(successor.attachments?.map(syncedAttachmentMetadata) ?? [], expected.attachments ?? [])
         ? successor
         : undefined;
 
-    if (generatedOccurrence) {
-        const deleteResult = await Promise.resolve(state.deleteTask(generatedOccurrence.id));
-        if (!deleteResult.success) {
-            throw new Error(deleteResult.error || 'Failed to remove recurring follow-up');
-        }
-    }
-
-    const {
-        isFocusedToday: _restoreFocusedToday,
-        focusOrder: previousFocusOrder,
-        ...restoreUpdates
-    } = options.restoreUpdates ?? {};
-    const currentState = useTaskStore.getState();
-    const currentTask = currentState._allTasks.find((task) => task.id === taskId);
-    if (!stillMatchesCompletion(currentTask)) {
-        if (generatedOccurrence) {
-            await Promise.resolve(currentState.restoreTask(generatedOccurrence.id));
-        }
-        throw new Error('Task changed after completion; undo is no longer available');
-    }
-    const moveResult = options.restoreUpdates
-        ? await Promise.resolve(currentState.updateTask(taskId, {
-            ...restoreUpdates,
-            status: previousStatus,
-            isFocusedToday: false,
-            focusOrder: undefined,
-        }))
-        : await Promise.resolve(currentState.moveTask(taskId, previousStatus));
-    if (!moveResult.success) {
-        if (generatedOccurrence) {
-            await Promise.resolve(useTaskStore.getState().restoreTask(generatedOccurrence.id));
-        }
-        throw new Error(moveResult.error || 'Failed to restore task status');
-    }
-    if (wasFocusedToday) {
-        const current = useTaskStore.getState();
-        const focusTaskLimit = normalizeFocusTaskLimit(current.settings.gtd?.focusTaskLimit);
-        if (current.getFocusedCount() < focusTaskLimit) {
-            const focusResult = await Promise.resolve(current.updateTask(taskId, {
-                isFocusedToday: true,
-                ...(previousFocusOrder !== undefined ? { focusOrder: previousFocusOrder } : {}),
-            }));
-            if (!focusResult.success) throw new Error(focusResult.error || 'Failed to restore task focus');
-        }
-    }
+    const before = receipt?.before;
+    const restore = before
+        ? Object.fromEntries((receipt?.changes ?? [])
+            .filter(({ field, applied }) => isDeepJsonEqual(completedTask[field], applied))
+            .map(({ field, previous }) => [field, previous]))
+        : options.restoreUpdates;
+    const restoreFocus = (before ? before.isFocusedToday : wasFocusedToday)
+        && state.getFocusedCount() < normalizeFocusTaskLimit(state.settings.gtd?.focusTaskLimit);
+    const updates: Partial<Task> = {
+        ...restore,
+        status: before?.status ?? previousStatus,
+        isFocusedToday: Boolean(restoreFocus),
+        focusOrder: restoreFocus ? (before ? before.focusOrder : options.restoreUpdates?.focusOrder) : undefined,
+    };
+    // Subscribers and persistence must see a single transition. Splitting deletion
+    // and restoration lets another writer observe and act on a half-undone series.
+    const result = await state.batchUpdateTasks([
+        { id: taskId, updates },
+        ...(generatedOccurrence ? [{ id: generatedOccurrence.id, updates: { deletedAt: new Date().toISOString() } }] : []),
+    ]);
+    if (!result.success) throw new Error(result.error || 'Failed to restore task status');
     if (successor && !generatedOccurrence) options.onSuccessorPreserved?.();
 }

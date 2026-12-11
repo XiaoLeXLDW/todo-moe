@@ -1,4 +1,5 @@
 import type { AppData } from './types';
+import { syncedAttachmentMetadata } from './synced-attachment-metadata';
 import { normalizeAppData, validateSyncPayloadShape } from './sync-normalization';
 import {
     areSyncPayloadsEqual,
@@ -26,23 +27,10 @@ const stripRemoteAttachmentDeviceState = (data: AppData): AppData => {
         const nextOwners = owners.map((owner) => {
             if (!Array.isArray(owner.attachments)) return owner;
             let attachmentsChanged = false;
-            const attachments = owner.attachments.map((attachment) => {
-                if (attachment.kind !== 'file') return attachment;
-                const hasDeviceState = attachment.uri !== ''
-                    || Object.prototype.hasOwnProperty.call(attachment, 'localStatus')
-                    || Object.prototype.hasOwnProperty.call(attachment, 'contentMtimeMs')
-                    || Object.prototype.hasOwnProperty.call(attachment, 'contentSize')
-                    || Object.prototype.hasOwnProperty.call(attachment, 'pendingContentUpload');
-                if (!hasDeviceState) return attachment;
-                const {
-                    localStatus: _localStatus,
-                    contentMtimeMs: _contentMtimeMs,
-                    contentSize: _contentSize,
-                    pendingContentUpload: _pendingContentUpload,
-                    ...syncedAttachment
-                } = attachment;
-                attachmentsChanged = true;
-                return { ...syncedAttachment, uri: '' };
+            const attachments = owner.attachments.map((original) => {
+                const attachment = syncedAttachmentMetadata(original);
+                if (attachment !== original) attachmentsChanged = true;
+                return attachment;
             });
             if (!attachmentsChanged) return owner;
             ownersChanged = true;

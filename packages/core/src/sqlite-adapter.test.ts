@@ -23,6 +23,8 @@ import { areSyncPayloadsEqual } from './sync-helpers';
 import { computeRemoteSyncDocumentFingerprint, toRemoteSyncDocument } from './sync-document';
 import { restoreSectionFromProjectArchive, restoreTaskFromProjectArchive } from './store-helpers';
 import { purgeExpiredTombstones } from './sync-tombstones';
+import { flushPendingSave, getStorageAdapter, resetForTests, setStorageAdapter, useTaskStore } from './store';
+import { undoTaskCompletion } from './undo-task-completion';
 
 const require = createRequire(import.meta.url);
 type BunStatement = {
@@ -148,6 +150,107 @@ describeSqlite('SqliteAdapter', () => {
         additionalConnections.push(connection);
         return connection;
     };
+
+    describe('completion undo across a SQLite reload', () => {
+        const initialAdapter = getStorageAdapter();
+        const now = '2026-09-18T10:00:00.000Z';
+        beforeEach(async () => {
+            resetForTests();
+            useTaskStore.setState(useTaskStore.getInitialState());
+            await adapter.saveData({
+                tasks: [{
+                    id: 'parent', title: 'Authority', status: 'next', isFocusedToday: true, focusOrder: 4,
+                    contexts: ['@authority'], tags: [], recurrence: 'daily', createdAt: now, updatedAt: now,
+                    attachments: [{
+                        id: 'evidence', kind: 'file', title: 'Original', uri: '', cloudKey: 'attachments/report.pdf', contentRev: 1,
+                        createdAt: now, updatedAt: now,
+                    }],
+                }],
+                areas: [], projects: [], sections: [], settings: { deviceId: 'local' },
+            });
+            setStorageAdapter({
+                getData: () => adapter.getData(),
+                saveData: (snapshot) => adapter.saveData(snapshot),
+            });
+            await useTaskStore.getState().fetchData();
+        });
+        afterEach(async () => {
+            await flushPendingSave();
+            setStorageAdapter(initialAdapter);
+        });
+
+        it.each(['parent', 'successor'])('handles an attachment-only sync edit to the %s', async (owner) => {
+            const result = await useTaskStore.getState().moveTask('parent', 'done');
+            await flushPendingSave();
+            const local = await adapter.getData();
+            const remote = structuredClone(local);
+            const successorId = remote.tasks.find((task) => task.id !== 'parent')!.id;
+            const ownerId = owner === 'parent' ? 'parent' : successorId;
+            const remoteOwner = remote.tasks.find((task) => task.id === ownerId)!;
+            const changedAt = new Date(Date.parse(remoteOwner.attachments![0].updatedAt) + 3_600_000).toISOString();
+            Object.assign(remoteOwner.attachments![0], { title: 'Edited remotely', contentRev: 2, updatedAt: changedAt });
+            const merged = mergeAppDataWithStats(local, remote, { nowIso: changedAt }).data;
+            expect(merged.tasks.find((task) => task.id === ownerId)?.attachments?.[0]).toMatchObject({ title: 'Edited remotely', contentRev: 2 });
+            await adapter.saveData(merged);
+            const fromSql = await adapter.getData();
+            expect(fromSql.tasks.find((task) => task.id === ownerId)?.attachments?.[0]).toMatchObject({ title: 'Edited remotely', contentRev: 2 });
+            await useTaskStore.getState().fetchData({ preloadedData: fromSql });
+            const reloaded = useTaskStore.getState()._tasksById.get(ownerId)!;
+            expect(reloaded.attachments?.[0]).toMatchObject({ title: 'Edited remotely', contentRev: 2 });
+            expect([reloaded.rev, reloaded.revBy, reloaded.updatedAt]).toEqual([remoteOwner.rev, remoteOwner.revBy, remoteOwner.updatedAt]);
+
+            const preserved = vi.fn();
+            if (owner === 'parent') await undoTaskCompletion('parent', 'next', true); // existing desktop API
+            else await undoTaskCompletion('parent', 'next', true, { recurringCompletion: result.recurringCompletion, onSuccessorPreserved: preserved });
+            await flushPendingSave();
+            const active = (await adapter.getData()).tasks.filter((task) => !task.deletedAt);
+            expect(active.find((task) => task.id === 'parent')?.status).toBe('next');
+            expect(active.map((task) => task.id).sort()).toEqual((owner === 'parent' ? ['parent'] : ['parent', successorId]).sort());
+            expect(active.find((task) => task.id === ownerId)?.attachments?.[0].title).toBe('Edited remotely');
+            expect(preserved).toHaveBeenCalledTimes(owner === 'successor' ? 1 : 0);
+        });
+
+        it.each(['search', 'inbox'])('restores the values at the %s completion, preserving later unrelated changes', async (surface) => {
+            const { updateTask } = useTaskStore.getState();
+            await updateTask('parent', { recurrence: undefined });
+            await flushPendingSave();
+            let release!: () => void;
+            const pendingRead = new Promise<void>((done) => { release = done; });
+            setStorageAdapter({
+                getData: async () => { await pendingRead; return adapter.getData(); },
+                saveData: (snapshot) => adapter.saveData(snapshot),
+            }, { waitForInitialLoad: true });
+            useTaskStore.setState((state) => ({ _allTasks: state._allTasks.map((task) => ({
+                ...task, title: 'Preview', status: 'inbox', isFocusedToday: false,
+                contexts: ['@preview'], rev: 0, updatedAt: '2025-01-01T00:00:00.000Z',
+            })) }));
+            const loading = useTaskStore.getState().fetchData();
+            const completing = updateTask('parent', surface === 'search' ? { status: 'done' } : { status: 'done', title: 'Edited in Inbox' });
+            expect(useTaskStore.getState().tasks[0].status).toBe('inbox');
+            release();
+            await loading;
+            const completion = await completing;
+            expect(completion.success).toBe(true);
+            await updateTask('parent', { contexts: ['@later'] });
+            // These are the preview values captured by the respective mobile callbacks.
+            const options = surface === 'search' ? {} : { restoreUpdates: { title: 'Preview', contexts: ['@preview'] } };
+            await undoTaskCompletion('parent', 'inbox', false, { ...options, recurringCompletion: completion.completion });
+            await flushPendingSave();
+            expect((await adapter.getData()).tasks[0]).toMatchObject({
+                title: 'Authority', status: 'next', isFocusedToday: true, focusOrder: 4, contexts: ['@later'],
+            });
+        });
+
+        it('publishes parent restoration and successor deletion as a single store change', async () => {
+            await useTaskStore.getState().moveTask('parent', 'done');
+            const observations: string[][] = [];
+            const unsubscribe = useTaskStore.subscribe((state) => observations.push(state.tasks.map((task) => task.status)));
+            try { await undoTaskCompletion('parent', 'next', true); } finally { unsubscribe(); }
+            expect(observations).not.toContainEqual(['done']);
+            await flushPendingSave();
+            expect((await adapter.getData()).tasks.filter((task) => !task.deletedAt).map((task) => task.status)).toEqual(['next']);
+        });
+    });
 
     it('round-trips tasks, projects, areas, people, and settings', async () => {
         const now = new Date().toISOString();

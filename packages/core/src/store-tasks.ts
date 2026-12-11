@@ -7,7 +7,7 @@ import {
 import type { AppData, PendingRemoteAttachmentDelete, Section, Task, TaskStatus } from './types';
 import type { StorageAdapter, TaskQueryOptions } from './storage';
 import { taskMatchesQuery } from './task-query';
-import type { RecurringCompletionReceipt, StoreActionResult, TaskStore } from './store-types';
+import type { StoreActionResult, TaskCompletionReceipt, TaskStore } from './store-types';
 import {
     applyTaskProjectReactivationTransition,
     applyTaskUpdates,
@@ -29,6 +29,8 @@ import {
     type ProjectOrderReserver,
 } from './store-helpers';
 import { logInfo, logWarn } from './logger';
+import { syncedAttachmentMetadata } from './synced-attachment-metadata';
+import { isDeepJsonEqual } from './sync-helpers';
 import {
     isTaskActionable,
     isTaskCancelled,
@@ -57,30 +59,49 @@ import {
 
 const SLOW_TASK_UPDATE_LOG_THRESHOLD_MS = 500;
 
-// Some completion callbacks only forward success. Keep their undo evidence with
-// the completed task object, without adding fields to AppData or retaining old tasks.
-const recurringCompletions = new WeakMap<Task, RecurringCompletionReceipt>();
-export const getRecurringCompletionReceipt = (task: Task | undefined) => task && recurringCompletions.get(task);
+// Legacy desktop callbacks retain only the task id. A sync reload may replace
+// its JS object even when only an attachment's independent revision changed.
+type CompletionEntry = Pick<Task, 'rev' | 'revBy'> & { receipt: TaskCompletionReceipt };
+const completions = new WeakMap<StorageAdapter, Map<string, CompletionEntry>>();
+export function getRecurringCompletionReceipt(task: Task | undefined, storage: StorageAdapter) {
+    if (!task || task.status !== 'done' || task.deletedAt) return;
+    const entry = completions.get(storage)?.get(task.id);
+    if (entry && entry.receipt.completedAt === task.completedAt && entry.rev === task.rev && entry.revBy === task.revBy) {
+        return entry.receipt;
+    }
+}
 
-const recordRecurringCompletion = (previous: Task, task: Task, successor: Task | null) => {
-    if (task.status !== 'done' || !task.completedAt) return;
-    if (previous.status === 'done') {
-        const receipt = recurringCompletions.get(previous);
-        if (receipt && previous.completedAt === task.completedAt) recurringCompletions.set(task, receipt);
+const recordCompletion = (storage: StorageAdapter, previous: Task, task: Task, successor: Task | null, updates: Partial<Task>) => {
+    let entries = completions.get(storage);
+    if (task.status !== 'done' || task.deletedAt || !task.completedAt) {
+        entries?.delete(task.id);
         return;
     }
-    if (!task.recurrence) return;
-    const receipt: RecurringCompletionReceipt = {
+    if (previous.status === 'done') {
+        const receipt = getRecurringCompletionReceipt(previous, storage);
+        if (receipt && previous.completedAt === task.completedAt) entries?.set(task.id, { rev: task.rev, revBy: task.revBy, receipt });
+        return;
+    }
+    if (!entries) {
+        entries = new Map();
+        completions.set(storage, entries);
+    }
+    const receipt: TaskCompletionReceipt = {
         taskId: task.id,
         completedAt: task.completedAt,
         rev: task.rev,
         revBy: task.revBy,
+        before: { status: previous.status, isFocusedToday: previous.isFocusedToday, focusOrder: previous.focusOrder },
     };
+    const changes = (Object.keys(updates) as (keyof Task)[]).filter((field) =>
+        !['status', 'isFocusedToday', 'focusOrder', 'completedAt', 'rev', 'revBy', 'updatedAt'].includes(field)
+        && !isDeepJsonEqual(previous[field], task[field]));
+    if (changes.length) receipt.changes = changes.map((field) => ({ field, previous: previous[field], applied: task[field] }));
     if (successor) {
         const { id, status, rev, revBy, updatedAt } = successor;
-        receipt.successor = { id, status, rev, revBy, updatedAt };
+        receipt.successor = { id, status, rev, revBy, updatedAt, attachments: successor.attachments?.map(syncedAttachmentMetadata) };
     }
-    recurringCompletions.set(task, receipt);
+    entries.set(task.id, { rev: task.rev, revBy: task.revBy, receipt });
     return receipt;
 };
 
@@ -733,7 +754,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
         let snapshot: AppData | null = null;
         const incrementalPersistence: {
             task?: Task;
-            recurringCompletion?: RecurringCompletionReceipt;
+            completion?: TaskCompletionReceipt;
             hasRecurringFollowUp: boolean;
             mintedDeviceId: boolean;
             reactivatedProjectIds: string[];
@@ -778,7 +799,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                 const recurringFollowUpTask = findExistingRecurringFollowUp(state._allTasks, stampedNextRecurringTask, oldTask.id)
                     ? null
                     : stampedNextRecurringTask;
-                incrementalPersistence.recurringCompletion = recordRecurringCompletion(oldTask, updatedTask, recurringFollowUpTask);
+                incrementalPersistence.completion = recordCompletion(getStorage(), oldTask, updatedTask, recurringFollowUpTask, preparedUpdates.updates);
                 incrementalPersistence.task = updatedTask;
                 incrementalPersistence.hasRecurringFollowUp = recurringFollowUpTask !== null;
                 incrementalPersistence.mintedDeviceId = deviceState.updated;
@@ -893,8 +914,8 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             }
             logTaskProjectReactivationSaved(incrementalPersistence.reactivatedProjectIds.length);
         }
-        const { recurringCompletion } = incrementalPersistence;
-        return actionOk(recurringCompletion ? { recurringCompletion } : undefined);
+        const { completion } = incrementalPersistence;
+        return actionOk(completion ? { completion, ...(existingTask.recurrence ? { recurringCompletion: completion } : {}) } : undefined);
     },
 
     /** Archive a task as cancelled without completing or advancing recurrence. */
@@ -1569,7 +1590,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                         nextRecurringTasks.push(stampedNextRecurringTask);
                     }
                 }
-                recordRecurringCompletion(task, updatedTask, createdSuccessor);
+                recordCompletion(getStorage(), task, updatedTask, createdSuccessor, adjustedUpdates);
                 newAllTasksBase[index] = updatedTask;
             }
 

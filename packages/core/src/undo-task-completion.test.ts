@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const storeState = vi.hoisted(() => ({
     _allTasks: [] as any[],
     deleteTask: vi.fn(),
+    batchUpdateTasks: vi.fn(),
     restoreTask: vi.fn(),
     updateTask: vi.fn(),
     moveTask: vi.fn(),
@@ -11,6 +12,7 @@ const storeState = vi.hoisted(() => ({
 }));
 
 vi.mock('./store', () => ({
+    getStorageAdapter: () => storeState,
     useTaskStore: { getState: () => storeState },
 }));
 
@@ -24,6 +26,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     storeState._allTasks = [];
     storeState.deleteTask.mockResolvedValue({ success: true });
+    storeState.batchUpdateTasks.mockResolvedValue({ success: true });
     storeState.restoreTask.mockResolvedValue({ success: true });
     storeState.updateTask.mockResolvedValue({ success: true });
     storeState.moveTask.mockResolvedValue({ success: true });
@@ -76,10 +79,10 @@ describe('guarded completion undo', () => {
             expectedCurrent: { status: 'done', checklist: completedChecklist },
         });
 
-        expect(storeState.updateTask).toHaveBeenCalledWith('release', expect.objectContaining({
+        expect(storeState.batchUpdateTasks).toHaveBeenCalledWith([{ id: 'release', updates: expect.objectContaining({
             checklist: priorChecklist,
             status: 'next',
-        }));
+        }) }]);
     });
 
     it('refuses to overwrite a checklist edited after completion', async () => {
@@ -104,7 +107,15 @@ describe('guarded completion undo', () => {
         expect(storeState.moveTask).not.toHaveBeenCalled();
     });
 
-    it('restores a recurring successor when the parent changes during undo cleanup', async () => {
+    it('refuses a legacy undo after the parent was moved or deleted', async () => {
+        for (const changed of [{ status: 'waiting' }, { status: 'done', deletedAt: '2026-09-18T12:00:00Z' }]) {
+            storeState._allTasks = [{ id: 'parent', ...changed }];
+            await expect(undoTaskCompletion('parent', 'next', false)).rejects.toThrow('undo is no longer available');
+        }
+        expect(storeState.batchUpdateTasks).not.toHaveBeenCalled();
+    });
+
+    it('propagates a failed atomic undo without deleting or restoring either row separately', async () => {
         const completedAt = '2026-09-17T10:00:00.000Z';
         storeState._allTasks = [{
             id: 'release',
@@ -125,22 +136,7 @@ describe('guarded completion undo', () => {
             revBy: 'local',
             recurrence: { seriesId: 'release-series', frequency: 'weekly' },
         }];
-        storeState.deleteTask.mockImplementationOnce(async (taskId: string) => {
-            storeState._allTasks = storeState._allTasks.map((task) => (
-                task.id === taskId
-                    ? { ...task, deletedAt: '2026-09-17T10:00:01.000Z' }
-                    : task.id === 'release'
-                        ? {
-                            ...task,
-                            checklist: [
-                                { id: 'build', title: 'Build v2', isCompleted: true },
-                                { id: 'upload', title: 'Upload', isCompleted: true },
-                            ],
-                        }
-                        : task
-            ));
-            return { success: true };
-        });
+        storeState.batchUpdateTasks.mockResolvedValueOnce({ success: false, error: 'Batch rejected' });
 
         await expect(undoTaskCompletion('release', 'next', false, {
             restoreUpdates: { checklist: priorChecklist },
@@ -151,10 +147,14 @@ describe('guarded completion undo', () => {
                 rev: 2, revBy: 'local',
                 successor: { id: 'release-next', status: 'next', rev: 1, revBy: 'local', updatedAt: completedAt },
             },
-        })).rejects.toThrow('undo is no longer available');
+        })).rejects.toThrow('Batch rejected');
 
-        expect(storeState.deleteTask).toHaveBeenCalledWith('release-next');
-        expect(storeState.restoreTask).toHaveBeenCalledWith('release-next');
+        expect(storeState.batchUpdateTasks).toHaveBeenCalledWith([
+            { id: 'release', updates: expect.objectContaining({ status: 'next', checklist: priorChecklist }) },
+            { id: 'release-next', updates: { deletedAt: expect.any(String) } },
+        ]);
+        expect(storeState.deleteTask).not.toHaveBeenCalled();
+        expect(storeState.restoreTask).not.toHaveBeenCalled();
         expect(storeState.updateTask).not.toHaveBeenCalled();
     });
 });

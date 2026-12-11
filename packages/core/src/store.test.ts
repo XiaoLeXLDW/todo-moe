@@ -1252,7 +1252,13 @@ describe('TaskStore', () => {
         for (const taskId of taskIds.slice(0, 3)) {
             await expect(updateTask(taskId, { isFocusedToday: true })).resolves.toEqual({ success: true });
         }
-        await expect(updateTask(taskIds[0], { status: 'done' })).resolves.toEqual({ success: true });
+        await expect(updateTask(taskIds[0], { status: 'done' })).resolves.toEqual({
+            success: true,
+            completion: expect.objectContaining({
+                taskId: taskIds[0],
+                before: { status: 'next', isFocusedToday: true, focusOrder: undefined },
+            }),
+        });
         await expect(updateTask(taskIds[1], { status: 'reference' })).resolves.toEqual({ success: true });
 
         const result = await updateTask(taskIds[3], { isFocusedToday: true });
