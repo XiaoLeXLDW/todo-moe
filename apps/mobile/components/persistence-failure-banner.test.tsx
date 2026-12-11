@@ -78,6 +78,7 @@ describe('final checklist item persistence', () => {
     };
     let disk: AppData = { tasks: [parent], projects: [], sections: [], areas: [], settings: { deviceId: 'local' } };
     let canSave = false;
+    let retryWrites = 0;
     let finishRetry!: () => void;
     const retryGate = new Promise<void>((resolve) => { finishRetry = resolve; });
     setStorageAdapter({
@@ -87,6 +88,7 @@ describe('final checklist item persistence', () => {
           await new Promise<void>((resolve) => setTimeout(resolve, 10));
           throw new Error('disk full');
         }
+        retryWrites += 1;
         await retryGate;
         disk = structuredClone(snapshot);
       },
@@ -116,13 +118,18 @@ describe('final checklist item persistence', () => {
       expect(banner.root.findByType(TouchableOpacity).props.disabled).toBe(false);
       if (restart === 'after retry') {
         canSave = true;
-        await renderer.act(async () => { banner.root.findByType(TouchableOpacity).props.onPress(); });
+        await renderer.act(async () => {
+          const pressRetry = banner.root.findByType(TouchableOpacity).props.onPress;
+          pressRetry();
+          pressRetry();
+        });
         expect(banner.root.findByType(TouchableOpacity).props.disabled).toBe(true);
         await renderer.act(async () => {
           finishRetry();
           await flushPendingSave();
         });
         expect(getAlert()).toBeUndefined();
+        expect(retryWrites).toBe(1);
       }
 
       await renderer.act(async () => { banner.unmount(); });
