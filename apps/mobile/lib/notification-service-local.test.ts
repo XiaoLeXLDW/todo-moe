@@ -447,8 +447,7 @@ describe('notification-service-local', () => {
     listener(mockStoreState, previous);
   }
 
-  it('keeps a single native reminder when a store change arrives before the first scheduling receipt', async () => {
-    vi.useFakeTimers();
+  function delayFirstNativeAlarmReceipt() {
     const registered = deferred<void>();
     const receipt = deferred<void>();
     const nativeAlarms = new Map<number, string>();
@@ -464,6 +463,12 @@ describe('notification-service-local', () => {
       return { id };
     });
     mockAlarmDeleteAlarm.mockImplementation((id: number) => nativeAlarms.delete(id));
+    return { registered, receipt, nativeAlarms };
+  }
+
+  it('keeps a single native reminder when a store change arrives before the first scheduling receipt', async () => {
+    vi.useFakeTimers();
+    const { registered, receipt, nativeAlarms } = delayFirstNativeAlarmReceipt();
     const task = { id: 'due', title: 'Due task', dueDate: new Date(Date.now() + 600_000).toISOString() };
     const other = { id: 'other', title: 'Other task' };
     mockStoreState.tasks = [task, other];
@@ -480,6 +485,36 @@ describe('notification-service-local', () => {
       publishTasks([{ ...task, status: 'done' }, mockStoreState.tasks[1]]);
       await vi.advanceTimersByTimeAsync(2500);
       expect([...nativeAlarms.values()]).toHaveLength(0);
+    } finally {
+      receipt.resolve();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels a pending native registration before restoring permission and completing the task', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-11T12:00:00Z') });
+    mockPlatform.Version = 32;
+    const { registered, receipt, nativeAlarms } = delayFirstNativeAlarmReceipt();
+    const task = { id: 'due', title: 'Due task', dueDate: '2026-12-11T12:10:00.000Z' };
+    try {
+      await startLocalMobileNotifications();
+      publishTasks([task]);
+      await vi.advanceTimersByTimeAsync(2500);
+      await registered.promise;
+
+      mockNotificationsEnabled.mockReturnValue(false);
+      const stopping = stopLocalMobileNotifications();
+      await vi.advanceTimersByTimeAsync(0);
+      mockNotificationsEnabled.mockReturnValue(true);
+      const restarting = startLocalMobileNotifications();
+      await vi.advanceTimersByTimeAsync(0);
+      receipt.resolve();
+      await Promise.all([stopping, restarting]);
+      expect.soft([...nativeAlarms.values()]).toEqual([task.dueDate]);
+
+      publishTasks([{ ...task, status: 'done' }]);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect([...nativeAlarms.values()]).toEqual([]);
     } finally {
       receipt.resolve();
       vi.useRealTimers();

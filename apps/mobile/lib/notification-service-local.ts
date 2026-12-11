@@ -682,7 +682,7 @@ function scheduleOneShotTopUp(api: AlarmNotificationsApi, sortedFireAtMs: number
   const delayMs = Math.min(MAX_SETTIMEOUT_DELAY_MS, rawDelayMs);
   oneShotTopUpTimer = setTimeout(() => {
     oneShotTopUpTimer = null;
-    enqueueReschedule(api);
+    if (storeSubscription) enqueueReschedule(api);
   }, delayMs);
 }
 
@@ -1338,7 +1338,7 @@ export async function rescheduleLocalAlarmsAsExact(): Promise<void> {
   await serviceChanges;
   if (!storeSubscription) return;
   const api = await loadAlarmApi();
-  if (!api) return;
+  if (!api || !storeSubscription) return;
   logNotificationInfo('Rebuilding alarms as exact after exact-alarm permission grant');
   rescheduleQueue = rescheduleQueue
     .catch(() => undefined)
@@ -1373,6 +1373,8 @@ async function stopNotificationService(): Promise<void> {
   // The root keeps its action handler registered across permission and settings changes.
 
   const api = await loadAlarmApi();
+  // A native alarm can already be live while its cancellable ID is still on the way.
+  await rescheduleQueue;
   await clearScheduledAlarms(api, { cancelPomodoro: false });
   resetRuntimeState();
   logNotificationInfo('Service stopped');
