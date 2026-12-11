@@ -1,12 +1,13 @@
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { Animated as NativeAnimated, AppState, type TextProps, type Text } from 'react-native';
+import { Animated as NativeAnimated, AppState, type TextProps } from 'react-native';
 import { NavigationContext } from '@react-navigation/core';
-import Animated, { LinearTransition, useSharedValue, withTiming, type AnimatedRef } from 'react-native-reanimated';
+import Animated, { LinearTransition, useSharedValue, withTiming } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { useMoePreferences } from './preferences';
 import { MOE_LIST_REFLOW_MS, resolveMoeCompletionMotion } from './completion-motion';
-import { useMoeCompletionFeedback, type CompletionFeedbackDetails } from './MoeCompletionFeedback';
+import { useMoeCompletionFeedback } from './MoeCompletionFeedback';
+import type { FeedbackAppearance } from './MoeCompletionFeedbackState';
 
 // Bounded, short-lived visual identities only. No Task objects, rendered rows,
 // store data, business callbacks or timers are retained here.
@@ -69,12 +70,12 @@ export function useMoeCompletionRow(taskId: string, completed: boolean) {
         if (restores.get(taskId)?.operationId === operation.current) restores.delete(taskId);
         if (undo && feedbackOperation.current !== operation.current && !mounted.current && AppState.currentState === 'active') markRestore(taskId, operation.current);
     }, [cancelFeedback, setVisual, taskId]);
-    const arm = useCallback((operationId: number, details?: CompletionFeedbackDetails) => {
+    const arm = useCallback((operationId: number, appearance?: FeedbackAppearance) => {
         operation.current = operationId;
         undoneOperation.current = null;
         cancelFeedback(taskId);
         const allowed = !motion.reduced && AppState.currentState === 'active' && navigation?.isFocused() !== false;
-        const painted = Boolean(allowed && details && presentFeedback(taskId, operationId, details, motion.tailMs));
+        const painted = Boolean(allowed && appearance && presentFeedback(taskId, operationId, appearance, motion.tailMs));
         feedbackOperation.current = painted ? operationId : null;
         // Snapshot paint belongs to the stable host. Suppress this native old
         // row immediately on removal, rather than keeping two visual copies.
@@ -168,7 +169,7 @@ export function useMoeCompletionListLayout() {
 }
 
 /** Only this task row's title fades; its text and business status stay original. */
-export function MoeCompletionTitle({ completed, measurementRef, style, ...props }: TextProps & { completed: boolean; measurementRef?: AnimatedRef<Text> }) {
+export function MoeCompletionTitle({ completed, style, ...props }: TextProps & { completed: boolean }) {
     const motion = useCompletionMotion();
     const target = completed ? motion.finishedOpacity : 1;
     const opacity = useRef(new NativeAnimated.Value(target)).current;
@@ -185,5 +186,5 @@ export function MoeCompletionTitle({ completed, measurementRef, style, ...props 
         });
         return () => { animation.stop(); subscription.remove(); };
     }, [motion.reduced, motion.textMs, opacity, target]);
-    return <NativeAnimated.Text {...props} ref={measurementRef} style={[style, completed && { textDecorationLine: 'line-through' }, { opacity }]} />;
+    return <NativeAnimated.Text {...props} style={[style, completed && { textDecorationLine: 'line-through' }, { opacity }]} />;
 }

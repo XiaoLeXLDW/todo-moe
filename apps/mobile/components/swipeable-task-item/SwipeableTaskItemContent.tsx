@@ -501,11 +501,7 @@ export function SwipeableTaskItemContent({
                 selectionMode && { borderWidth: 2, borderColor: isMultiSelected ? tc.tint : tc.border },
             ]);
     if (completionAppearanceRef) completionAppearanceRef.current = {
-        backgroundColor: String(cardStyle.backgroundColor ?? tc.taskItemBg), borderColor: String(cardStyle.borderColor ?? tc.border),
-        borderWidth: typeof cardStyle.borderWidth === 'number' ? cardStyle.borderWidth : 0,
-        borderRadius: typeof cardStyle.borderRadius === 'number' ? cardStyle.borderRadius : MOE_VISUAL.cardRadius,
-        textColor: tc.text, fontSize: styles.taskTitle.fontSize ?? 15, lineHeight: styles.taskTitle.lineHeight ?? 20,
-        fontWeight: '500', textAlign, writingDirection: textDirection, checkColor: tc.success, checkForeground: tc.onTint,
+        textColor: tc.text, checkColor: tc.success, checkForeground: tc.onTint,
     };
     return (
         <AppPressable
@@ -557,7 +553,6 @@ export function SwipeableTaskItemContent({
             <View style={styles.taskContent}>
                 <View style={styles.titleRow}>
                     <MoeCompletionTitle
-                        measurementRef={completionMeasureRefs?.title}
                         completed={task.status === 'done' || completionPending}
                         style={[
                             styles.taskTitle,

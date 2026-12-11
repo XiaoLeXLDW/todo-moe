@@ -2,14 +2,11 @@
  * business callback and is not a second source for task queries. */
 export type FeedbackRect = { x: number; y: number; width: number; height: number };
 export type FeedbackAppearance = {
-    backgroundColor: string; borderColor: string; borderWidth: number; borderRadius: number;
-    textColor: string; fontSize: number; lineHeight: number; fontWeight: '400' | '500' | '600' | '700';
-    textAlign: 'left' | 'right'; writingDirection: 'ltr' | 'rtl';
-    checkColor: string; checkForeground: string;
+    textColor: string; checkColor: string; checkForeground: string;
 };
 export type CompletionFeedback = {
-    operationId: number; taskId: string; title: string; appearance: FeedbackAppearance;
-    row: FeedbackRect; titleRect: FeedbackRect; check: FeedbackRect; expiresAt: number;
+    operationId: number; taskId: string; appearance: FeedbackAppearance;
+    check: FeedbackRect; expiresAt: number;
     particlesOnly?: boolean;
 };
 export type FeedbackMeasurement = { pageX: number; pageY: number; width: number; height: number };
@@ -18,8 +15,8 @@ export type FeedbackLayoutGate = { epoch: number; pending: boolean; until: numbe
 const valid = (rect: FeedbackMeasurement) => [rect.pageX, rect.pageY, rect.width, rect.height].every(Number.isFinite)
     && rect.width > 0 && rect.height > 0;
 /** Both origins are from the same host window; no status-bar/inset constants. */
-export function feedbackGeometry(host: FeedbackMeasurement, row: FeedbackMeasurement, title: FeedbackMeasurement, check: FeedbackMeasurement) {
-    if (![host, row, title, check].every(valid)) return null;
+export function feedbackGeometry(host: FeedbackMeasurement, row: FeedbackMeasurement, check: FeedbackMeasurement) {
+    if (![host, row, check].every(valid)) return null;
     if (row.width > host.width + 4 || row.height > host.height + 4) return null;
     const relative = (rect: FeedbackMeasurement, origin: FeedbackMeasurement): FeedbackRect => ({
         x: rect.pageX - origin.pageX, y: rect.pageY - origin.pageY, width: rect.width, height: rect.height,
@@ -28,8 +25,8 @@ export function feedbackGeometry(host: FeedbackMeasurement, row: FeedbackMeasure
     if (rowRect.x + rowRect.width <= 0 || rowRect.y + rowRect.height <= 0 || rowRect.x >= host.width || rowRect.y >= host.height) return null;
     const within = (rect: FeedbackMeasurement) => rect.pageX >= row.pageX - 4 && rect.pageY >= row.pageY - 4
         && rect.pageX + rect.width <= row.pageX + row.width + 4 && rect.pageY + rect.height <= row.pageY + row.height + 4;
-    if (!within(title) || !within(check)) return null;
-    return { row: rowRect, titleRect: relative(title, row), check: relative(check, row) };
+    if (!within(check)) return null;
+    return { check: relative(check, host) };
 }
 
 export function createCompletionFeedbackStore() {
@@ -84,14 +81,10 @@ export function createCompletionFeedbackStore() {
             if (!Number.isSafeInteger(entry.operationId) || entry.operationId < 1 || !Number.isFinite(entry.expiresAt) || entry.expiresAt <= Date.now() || entry.expiresAt > Date.now() + 1400) return false;
             // Pick fields explicitly: even a structurally wider caller object
             // cannot smuggle Task data or callbacks into the retained payload.
-            const { operationId, taskId, title, appearance, row, titleRect, check, expiresAt } = entry;
-            const copyRect = ({ x, y, width, height }: FeedbackRect): FeedbackRect => ({ x, y, width, height });
-            const a = appearance;
-            const snapshot = { operationId, taskId, title, appearance: {
-                backgroundColor: a.backgroundColor, borderColor: a.borderColor, borderWidth: a.borderWidth, borderRadius: a.borderRadius,
-                textColor: a.textColor, fontSize: a.fontSize, lineHeight: a.lineHeight, fontWeight: a.fontWeight,
-                textAlign: a.textAlign, writingDirection: a.writingDirection, checkColor: a.checkColor, checkForeground: a.checkForeground,
-            }, row: copyRect(row), titleRect: copyRect(titleRect), check: copyRect(check), expiresAt };
+            const { operationId, taskId, appearance, check, expiresAt } = entry;
+            const snapshot = { operationId, taskId, appearance: {
+                textColor: appearance.textColor, checkColor: appearance.checkColor, checkForeground: appearance.checkForeground,
+            }, check: { x: check.x, y: check.y, width: check.width, height: check.height }, expiresAt };
             entries = [...entries.filter((item) => item.taskId !== taskId && item.expiresAt > Date.now()), snapshot].slice(-4);
             notify(); schedule(); return true;
         },

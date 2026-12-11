@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { Animated as NativeAnimated, AppState, StyleSheet, Text, View, type GestureResponderEvent } from 'react-native';
+import { Animated as NativeAnimated, AppState, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import Animated, { measure, useAnimatedRef, useAnimatedStyle, useSharedValue, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
 import { NavigationContext } from '@react-navigation/core';
@@ -11,8 +11,7 @@ import { MoeCelebrationLayerHost } from './MoeCelebrationLayer';
 import { MoeCompletionParticles } from './MoeCompletionParticles';
 import { createCompletionFeedbackStore, feedbackGeometry, type CompletionFeedback, type FeedbackAppearance, type FeedbackLayoutGate } from './MoeCompletionFeedbackState';
 
-export type CompletionMeasureRefs = { row: AnimatedRef<View>; title: AnimatedRef<Text>; check: AnimatedRef<View> };
-export type CompletionFeedbackDetails = { title: string; appearance: FeedbackAppearance };
+export type CompletionMeasureRefs = { row: AnimatedRef<View>; check: AnimatedRef<View> };
 type FeedbackStore = ReturnType<typeof createCompletionFeedbackStore>;
 type FeedbackHost = {
     store: FeedbackStore;
@@ -115,24 +114,23 @@ export function useMoeCompletionFeedback(taskId: string) {
     const host = useContext(Context);
     const undoPending = useMoeCompletionUndoPending(taskId);
     const row = useAnimatedRef<View>();
-    const title = useAnimatedRef<Text>();
     const check = useAnimatedRef<View>();
-    const refs = useMemo(() => ({ row, title, check }), [check, row, title]);
-    const present = useCallback((taskId: string, operationId: number, details: CompletionFeedbackDetails, durationMs: number) => {
+    const refs = useMemo(() => ({ row, check }), [check, row]);
+    const present = useCallback((taskId: string, operationId: number, appearance: FeedbackAppearance, durationMs: number) => {
         if (!host?.available() || AppState.currentState !== 'active') return false;
         try {
-            const measured = runOnUISync((hostRef, rowRef, titleRef, checkRef) => {
+            const measured = runOnUISync((hostRef, rowRef, checkRef) => {
                 'worklet';
-                const h = measure(hostRef); const r = measure(rowRef); const t = measure(titleRef); const c = measure(checkRef);
-                return h && r && t && c ? { host: h, row: r, title: t, check: c } : null;
-            }, host.hostRef, row, title, check);
+                const h = measure(hostRef); const r = measure(rowRef); const c = measure(checkRef);
+                return h && r && c ? { host: h, row: r, check: c } : null;
+            }, host.hostRef, row, check);
             if (!measured) return false;
-            const geometry = feedbackGeometry(measured.host, measured.row, measured.title, measured.check);
+            const geometry = feedbackGeometry(measured.host, measured.row, measured.check);
             if (!geometry) return false;
-            return host.store.present({ operationId, taskId, title: details.title, appearance: details.appearance,
+            return host.store.present({ operationId, taskId, appearance,
                 ...geometry, expiresAt: Date.now() + Math.min(1400, Math.max(300, durationMs)) });
         } catch { return false; }
-    }, [check, host, row, title]);
+    }, [check, host, row]);
     const cancel = useCallback((taskId: string, operationId?: number) => host?.store.cancel(taskId, operationId), [host]);
     const retainParticles = useCallback((taskId: string, operationId: number) => host?.store.retainParticles(taskId, operationId) ?? false, [host]);
     const beginUndo = useCallback((taskId: string, operationId: number) => host?.available() && AppState.currentState === 'active'
@@ -152,42 +150,34 @@ function FeedbackPaint({ entry }: { entry: CompletionFeedback }) {
     const visibility = useAnimatedStyle(() => ({ opacity: gate?.value.canceledOperationIds.includes(operationId) ? 0 : 1 }), [gate, operationId]);
     const emphasis = useRef(new NativeAnimated.Value(0)).current;
     const fragments = useRef(new NativeAnimated.Value(0)).current;
-    const rowProgress = useRef(new NativeAnimated.Value(0)).current;
+    const checkExit = useRef(new NativeAnimated.Value(0)).current;
     const mark = useRef(new NativeAnimated.Value(0)).current;
     useEffect(() => {
-        if (motion.reduced) { emphasis.setValue(1); rowProgress.setValue(1); mark.setValue(1); fragments.setValue(1); return; }
+        if (motion.reduced) { emphasis.setValue(1); checkExit.setValue(1); mark.setValue(1); fragments.setValue(1); return; }
         const duration = Math.max(1, entry.expiresAt - Date.now());
         const animation = NativeAnimated.parallel([
             NativeAnimated.timing(fragments, { toValue: 1, duration: Math.min(motion.particleMs, duration), easing: (value) => value, useNativeDriver: true }),
             NativeAnimated.timing(emphasis, { toValue: 1, duration: Math.min(motion.checkMs, duration), easing: (value) => value, useNativeDriver: true }),
-            NativeAnimated.timing(rowProgress, { toValue: 1, duration: Math.min(motion.rowExitMs, duration), easing: (value) => value, useNativeDriver: true }),
+            NativeAnimated.timing(checkExit, { toValue: 1, duration: Math.min(motion.rowExitMs, duration), easing: (value) => value, useNativeDriver: true }),
             NativeAnimated.timing(mark, { toValue: 1, duration: Math.min(motion.checkMs, duration), easing: (value) => value, useNativeDriver: false }),
         ]);
         animation.start();
-        return () => { animation.stop(); emphasis.stopAnimation(); rowProgress.stopAnimation(); mark.stopAnimation(); fragments.stopAnimation(); };
-    }, [entry.expiresAt, mark, emphasis, rowProgress, fragments, motion.reduced, motion.checkMs, motion.rowExitMs, motion.particleMs]);
-    const { appearance: a, row, titleRect, check } = entry;
+        return () => { animation.stop(); emphasis.stopAnimation(); checkExit.stopAnimation(); mark.stopAnimation(); fragments.stopAnimation(); };
+    }, [entry.expiresAt, mark, emphasis, checkExit, fragments, motion.reduced, motion.checkMs, motion.rowExitMs, motion.particleMs]);
+    const { appearance: a, check } = entry;
     return (
-        <Animated.View collapsable={false} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
+        <Animated.View collapsable={false} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
             testID={`moe-completion-feedback-${entry.operationId}`} style={[styles.paintGate, {
-                left: row.x, top: row.y, width: row.width, height: row.height,
+                left: check.x, top: check.y, width: check.width, height: check.height,
             }, visibility]}>
-        {!entry.particlesOnly ? <NativeAnimated.View style={[styles.paint, { left: 0, top: 0, width: row.width, height: row.height,
-                backgroundColor: a.backgroundColor, borderColor: a.borderColor, borderWidth: a.borderWidth, borderRadius: a.borderRadius,
-                opacity: rowProgress.interpolate({ inputRange: [0, motion.confirmationHold, 1], outputRange: [1, 1, 0] }),
-                transform: [{ translateX: rowProgress.interpolate({ inputRange: [0, motion.confirmationHold, 1], outputRange: [0, 0, motion.travel] }) }],
+        {!entry.particlesOnly ? <NativeAnimated.View style={[StyleSheet.absoluteFillObject, {
+                opacity: checkExit.interpolate({ inputRange: [0, motion.confirmationHold, 1], outputRange: [1, 1, 0] }),
+                transform: [{ translateX: checkExit.interpolate({ inputRange: [0, motion.confirmationHold, 1], outputRange: [0, 0, motion.travel] }) }],
             }]}>
-            <NativeAnimated.Text numberOfLines={2} style={{ position: 'absolute', left: titleRect.x, top: titleRect.y,
-                width: titleRect.width, height: titleRect.height, color: a.textColor, fontSize: a.fontSize,
-                lineHeight: a.lineHeight, fontWeight: a.fontWeight, textAlign: a.textAlign, writingDirection: a.writingDirection,
-                textDecorationLine: 'line-through', opacity: mark.interpolate({ inputRange: [0, 1], outputRange: [1, 0.5] }),
-            }}>{entry.title}</NativeAnimated.Text>
-            <View pointerEvents="none" style={{ position: 'absolute', left: check.x, top: check.y, width: check.width, height: check.height }}>
-                <MoeCompletionCheck reveal={mark} emphasis={emphasis} motion={motion} color={a.checkColor}
-                    foreground={a.checkForeground} size={Math.min(check.width, check.height)} />
-            </View>
+            <MoeCompletionCheck reveal={mark} emphasis={emphasis} motion={motion} color={a.checkColor}
+                foreground={a.checkForeground} size={Math.min(check.width, check.height)} />
         </NativeAnimated.View> : null}
-        {motion.particles ? <View pointerEvents="none" style={{ position: 'absolute', left: check.x + check.width / 2, top: check.y + check.height / 2, overflow: 'visible' }}>
+        {motion.particles ? <View pointerEvents="none" style={{ position: 'absolute', left: check.width / 2, top: check.height / 2, overflow: 'visible' }}>
             <MoeCompletionParticles progress={fragments} color={a.checkColor} secondaryColor={a.textColor} seed={entry.operationId} profile={motion.particleProfile} />
         </View> : null}
         </Animated.View>
@@ -195,4 +185,4 @@ function FeedbackPaint({ entry }: { entry: CompletionFeedback }) {
 }
 
 const styles = StyleSheet.create({ host: { flex: 1 }, layer: { ...StyleSheet.absoluteFillObject, overflow: 'hidden' },
-    paintGate: { position: 'absolute', overflow: 'visible' }, paint: { position: 'absolute', overflow: 'visible' } });
+    paintGate: { position: 'absolute', overflow: 'visible' } });
