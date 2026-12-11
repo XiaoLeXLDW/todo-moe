@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Linking, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,7 +12,7 @@ import { areDueDateRemindersEnabled,
     resolveDateLocaleTag,
     useTaskStore, tFallback, } from '@mindwtr/core';
 
-import { getNotificationPermissionStatus, requestNotificationPermission, sendMobileImmediateNotification, startMobileNotifications } from '@/lib/notification-service';
+import { requestNotificationPermission, sendMobileImmediateNotification, startMobileNotifications } from '@/lib/notification-service';
 import {
     applyPersistentCaptureNotification,
     isPersistentCaptureSupported,
@@ -26,9 +26,9 @@ import { SettingRow, SettingToggleRow } from './setting-row';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
+import { useSystemNotificationPermission } from './use-system-notification-permission';
 
 const ANDROID_NOTIFICATION_SETTINGS_ACTION = 'android.settings.APP_NOTIFICATION_SETTINGS';
-type NotificationPermission = Awaited<ReturnType<typeof getNotificationPermissionStatus>>;
 
 async function openSystemNotificationSettings() {
     if (Number(Platform.Version) >= 26) {
@@ -61,34 +61,12 @@ export function NotificationsSettingsScreen() {
     const notificationsEnabled = areTaskRemindersEnabled(settings);
     const showSystemPermissions = Platform.OS === 'android' && !isSandboxMode();
     const { allowed: exactAlarmAllowed, showNotice: showExactAlarmNotice } = useExactAlarmPermission(showSystemPermissions);
-    const [permission, setPermission] = useState<NotificationPermission | null>(null);
-    const pendingPermission = useRef<Promise<NotificationPermission> | null>(null);
-    const trackPermission = useCallback(async (request: Promise<NotificationPermission>) => {
-        pendingPermission.current = request;
-        const result = await request;
-        if (pendingPermission.current === request) {
-            pendingPermission.current = null;
-            setPermission(result);
-        }
-        return result;
-    }, []);
-    const permissionDescription = permission?.granted
+    const { permission, trackPermission } = useSystemNotificationPermission(showSystemPermissions);
+    const permissionDescription = permission?.granted === null
+        ? t('settings.permissionStatusUnavailable')
+        : permission?.granted
         ? t('settings.calendarSystemPermissionGranted')
         : permission?.canAskAgain ? t('settings.permissionNotGranted') : t('settings.calendarSystemPermissionDenied');
-    useEffect(() => {
-        if (!showSystemPermissions) return;
-        const refresh = () => {
-            void trackPermission(getNotificationPermissionStatus()).catch(console.error);
-        };
-        refresh();
-        const subscription = AppState.addEventListener('change', state => {
-            if (state === 'active') refresh();
-        });
-        return () => {
-            pendingPermission.current = null;
-            subscription.remove();
-        };
-    }, [showSystemPermissions, trackPermission]);
     const startDateNotificationsEnabled = areStartDateRemindersEnabled(settings);
     const dueDateNotificationsEnabled = areDueDateRemindersEnabled(settings);
     const dailyDigestMorningEnabled = settings.dailyDigestMorningEnabled === true;

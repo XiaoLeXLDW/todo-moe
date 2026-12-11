@@ -34,8 +34,8 @@ type NotificationOpenPayload = {
 
 type NotificationOpenHandler = (payload: NotificationOpenPayload) => void;
 
-type NotificationPermissionResult = {
-  granted: boolean;
+export type NotificationPermissionResult = {
+  granted: boolean | null;
   canAskAgain: boolean;
 };
 
@@ -111,7 +111,7 @@ const STORE_RESCHEDULE_DEBOUNCE_MS = 2_500;
 const TASK_REMINDER_SNOOZE_MINUTES = 10;
 const POMODORO_ALERT_DELIVERY_RELEASE_CHECK = 'v1.3.0/pomodoro-alert-delivery';
 
-let started = false;
+let serviceChanges: Promise<void> = Promise.resolve();
 // Android's passive check reports only the grant. Keep the runtime prompt's
 // stronger refusal until a later check observes a grant in system settings.
 let androidPromptBlocked = false;
@@ -244,17 +244,16 @@ function getMaxPendingOneShotReminderAlarms(): number {
 }
 
 async function getAndroidNotificationPermissionStatus(): Promise<NotificationPermissionResult> {
-  if (Number(Platform.Version) < 33) {
-    return { granted: areSystemNotificationsEnabled() ?? true, canAskAgain: false };
-  }
-
   try {
+    if (Number(Platform.Version) < 33) {
+      return { granted: areSystemNotificationsEnabled(), canAskAgain: false };
+    }
     const granted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
     if (granted) androidPromptBlocked = false;
     return { granted, canAskAgain: !androidPromptBlocked };
   } catch (error) {
     logNotificationError('Failed to read Android notification permission', error);
-    return { granted: false, canAskAgain: false };
+    return { granted: null, canAskAgain: false };
   }
 }
 
@@ -871,7 +870,7 @@ export async function requestLocalNotificationPermission(): Promise<Notification
       return { granted: false, canAskAgain: true };
     } catch (error) {
       logNotificationError('Failed to request Android notification permission', error);
-      return { granted: false, canAskAgain: false };
+      return { granted: null, canAskAgain: false };
     }
   }
 
@@ -1143,6 +1142,10 @@ export async function scheduleLocalPomodoroCompletionNotification(
     }
 
     const permission = await requestLocalNotificationPermission();
+    if (permission.granted === null) {
+      logNotificationWarn('Pomodoro alarm unchanged; notification permission unavailable');
+      return;
+    }
     if (!permission.granted) {
       logNotificationWarn('Pomodoro alarm skipped; notification permission not granted');
       await cancelLocalPomodoroCompletionNotificationUnlocked(
@@ -1247,8 +1250,18 @@ export async function scheduleLocalPomodoroCompletionNotification(
   });
 }
 
-export async function startLocalMobileNotifications(): Promise<void> {
-  if (started) {
+function queueServiceChange(change: () => Promise<void>): Promise<void> {
+  const result = serviceChanges.then(change);
+  serviceChanges = result.catch(() => undefined);
+  return result;
+}
+
+export function startLocalMobileNotifications(): Promise<void> {
+  return queueServiceChange(startNotificationService);
+}
+
+async function startNotificationService(): Promise<void> {
+  if (storeSubscription) {
     logNotificationInfo('Start requested while service is already running; rescheduling current reminders');
     const api = await loadAlarmApi();
     if (api) {
@@ -1256,7 +1269,6 @@ export async function startLocalMobileNotifications(): Promise<void> {
     }
     return;
   }
-  started = true;
   logNotificationInfo('Start requested', {
     platform: Platform.OS,
     platformVersion: String(Platform.Version),
@@ -1265,23 +1277,21 @@ export async function startLocalMobileNotifications(): Promise<void> {
   const api = await loadAlarmApi();
   if (!api) {
     logNotificationInfo('Start aborted; alarm API unavailable');
-    started = false;
     return;
   }
 
   const permission = await requestLocalNotificationPermission();
+  if (permission.granted === null) {
+    logNotificationWarn('Start deferred; notification permission unavailable');
+    return;
+  }
   if (!permission.granted) {
     logNotificationInfo('Start aborted; notification permission not granted', permission);
     await clearScheduledAlarms(api, { cancelPomodoro: true });
-    started = false;
     return;
   }
 
   attachNativeEventListeners();
-  await runRescheduleCycle(api);
-  logNotificationInfo('Service started');
-
-  storeSubscription?.();
   storeSubscription = useTaskStore.subscribe(nameNotifyListener('notification-reschedule', (state, prevState) => {
     // Reschedule cycles only read tasks, projects, and a handful of settings
     // fields. tasks/projects re-arm on any identity change (cheap reference
@@ -1300,6 +1310,15 @@ export async function startLocalMobileNotifications(): Promise<void> {
       enqueueReschedule(api);
     }, STORE_RESCHEDULE_DEBOUNCE_MS);
   }));
+  try {
+    await runRescheduleCycle(api);
+  } catch (error) {
+    storeSubscription();
+    storeSubscription = null;
+    clearRescheduleTimer();
+    throw error;
+  }
+  logNotificationInfo('Service started');
 }
 
 // AlarmManager decides exact vs inexact when the alarm is *created*, so alarms
@@ -1309,7 +1328,8 @@ export async function startLocalMobileNotifications(): Promise<void> {
 // stale alarm instead of re-creating it. Cancel first, then run the one
 // existing cycle so it rebuilds them all as exact.
 export async function rescheduleLocalAlarmsAsExact(): Promise<void> {
-  if (!started) return;
+  await serviceChanges;
+  if (!storeSubscription) return;
   const api = await loadAlarmApi();
   if (!api) return;
   logNotificationInfo('Rebuilding alarms as exact after exact-alarm permission grant');
@@ -1326,7 +1346,11 @@ export async function rescheduleLocalAlarmsAsExact(): Promise<void> {
   await rescheduleQueue;
 }
 
-export async function stopLocalMobileNotifications(): Promise<void> {
+export function stopLocalMobileNotifications(): Promise<void> {
+  return queueServiceChange(stopNotificationService);
+}
+
+async function stopNotificationService(): Promise<void> {
   logNotificationInfo('Stop requested');
   clearRescheduleTimer();
   clearNotificationEventRescheduleTimer();
@@ -1344,7 +1368,6 @@ export async function stopLocalMobileNotifications(): Promise<void> {
   const api = await loadAlarmApi();
   await clearScheduledAlarms(api, { cancelPomodoro: false });
   resetRuntimeState();
-  started = false;
   logNotificationInfo('Service stopped');
 }
 
@@ -1369,7 +1392,7 @@ export const __localNotificationTestUtils = {
     openSubscription = null;
     dismissSubscription?.remove();
     dismissSubscription = null;
-    started = false;
+    serviceChanges = Promise.resolve();
     alarmApi = null;
     alarmMap = new Map<string, LocalAlarmMapEntry>();
     loadedAlarmMap = false;

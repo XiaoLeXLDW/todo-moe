@@ -64,7 +64,7 @@ const {
   mockAlarmScheduleAlarm: vi.fn(async () => ({ id: 99 })),
   mockAlarmGetScheduledAlarms: vi.fn(async () => [] as Record<string, unknown>[]),
   mockEnsureReminderNotificationChannel: vi.fn(async () => undefined),
-  mockNotificationsEnabled: vi.fn(() => true),
+  mockNotificationsEnabled: vi.fn((): boolean | null => true),
   mockRestorePersistentCaptureNotification: vi.fn(),
   mockIsLoggingEnabled: vi.fn(() => true),
   mockLogInfo: vi.fn(async () => undefined),
@@ -213,6 +213,7 @@ describe('notification-service-local', () => {
     mockPermissionsAndroidRequest.mockResolvedValue('granted');
     mockPlatform.OS = 'android';
     mockPlatform.Version = 34;
+    mockNotificationsEnabled.mockReset().mockReturnValue(true);
     __localNotificationTestUtils.resetForTests();
   });
 
@@ -300,6 +301,42 @@ describe('notification-service-local', () => {
     expect(mockPermissionsAndroidRequest).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['missing', () => null],
+    ['throwing', (): boolean | null => { throw new Error('bridge temporarily unavailable'); }],
+  ] as const)('preserves alarms when the Android 12 permission bridge is %s and subscribes on recovery', async (_, read) => {
+    mockPlatform.Version = 32;
+    mockNotificationsEnabled.mockImplementation(read);
+    const existing = JSON.stringify({ id: 41, fireAtMs: Date.now() + 3_600_000 });
+    const storage = installPomodoroStorage(existing);
+    expect(await getLocalNotificationPermissionStatus()).toEqual({ granted: null, canAskAgain: false });
+    await startLocalMobileNotifications();
+    await scheduleLocalPomodoroCompletionNotification('Focus done', 'Break', new Date(Date.now() + 600_000));
+    expect(storage.getPomodoro()).toBe(existing);
+    expect(mockAlarmDeleteAlarm).not.toHaveBeenCalled();
+    expect(mockStoreSubscribe).not.toHaveBeenCalled();
+    expect(mockAlarmRemoveAllFiredNotifications).not.toHaveBeenCalled();
+    expect(mockAlarmScheduleAlarm).not.toHaveBeenCalled();
+    expect(mockPermissionsAndroidRequest).not.toHaveBeenCalled();
+
+    mockNotificationsEnabled.mockReturnValue(true);
+    await Promise.all([startLocalMobileNotifications(), startLocalMobileNotifications()]);
+    expect(mockStoreSubscribe).toHaveBeenCalledOnce();
+    const listener = (mockStoreSubscribe.mock.calls as unknown[][])[0][0] as (state: unknown, prevState: unknown) => void;
+    const previous = { ...mockStoreState };
+    mockStoreState.tasks = [{ id: 'new-after-recovery', title: 'New reminder', dueDate: new Date(Date.now() + 600_000).toISOString() }];
+    vi.useFakeTimers();
+    try {
+      listener(mockStoreState, previous);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(mockAlarmScheduleAlarm).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ taskId: 'new-after-recovery' }),
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ensures the Android reminder notification channel after permission is granted from the runtime prompt', async () => {
     mockPermissionsAndroidCheck.mockResolvedValue(false);
     mockPermissionsAndroidRequest.mockResolvedValue('granted');
@@ -310,6 +347,13 @@ describe('notification-service-local', () => {
       'mindwtr_reminders_v2',
       'Todo Moe reminders'
     );
+  });
+
+  it('retries initialization after the initial task subscription throws', async () => {
+    mockStoreSubscribe.mockImplementationOnce(() => { throw new Error('store not ready'); });
+    await expect(startLocalMobileNotifications()).rejects.toThrow('store not ready');
+    await startLocalMobileNotifications();
+    expect(mockStoreSubscribe).toHaveBeenCalledTimes(2);
   });
 
   it('schedules task reminders with a labelled message body and snooze action', async () => {

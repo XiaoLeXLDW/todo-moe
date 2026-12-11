@@ -5,7 +5,7 @@ import { NotificationsSettingsScreen } from './notifications-settings-screen';
 import { SettingRow, SettingToggleRow } from './setting-row';
 
 const native = vi.hoisted(() => ({
-    permission: vi.fn(async () => ({ granted: false, canAskAgain: true })),
+    permission: vi.fn(async (): Promise<{ granted: boolean | null; canAskAgain: boolean }> => ({ granted: false, canAskAgain: true })),
     request: vi.fn(async () => ({ granted: false, canAskAgain: false })),
     intent: vi.fn(async () => undefined),
     appSettings: vi.fn(async () => undefined),
@@ -108,6 +108,26 @@ describe('Android reminder permission recovery', () => {
         expect(native.listeners.size).toBe(0);
     });
 
+    it('offers system settings when ordinary permission is unknown and refreshes to a grant on return', async () => {
+        native.permission.mockResolvedValue({ granted: null, canAskAgain: false });
+        let tree!: ReactTestRenderer;
+        await act(async () => { tree = create(<NotificationsSettingsScreen />); });
+        try {
+            const row = (label: string) => tree.root.findAllByType(SettingRow).find(node => node.props.label === label);
+            expect(row('系统通知权限')?.props.description).toBe('无法读取权限状态');
+            expect(row('发送测试通知')).toBeUndefined();
+            const settings = tree.root.findAll(node => node.props.accessibilityLabel === '打开系统通知设置' && typeof node.props.onPress === 'function');
+            await act(async () => { await settings[0].props.onPress(); });
+            expect(native.intent).toHaveBeenCalledOnce();
+            native.permission.mockResolvedValue({ granted: true, canAskAgain: false });
+            await act(async () => { native.listeners.forEach(listener => listener('active')); });
+            expect(row('系统通知权限')?.props.description).toBe('已授权');
+            expect(row('发送测试通知')).toBeDefined();
+        } finally {
+            act(() => tree.unmount());
+        }
+    });
+
     it('keeps a newer permission request visible when startup and foreground reads finish late', async () => {
         type Permission = Awaited<ReturnType<typeof native.permission>>;
         const pending: ((value: Permission) => void)[] = [];
@@ -149,6 +169,35 @@ describe('Android reminder permission recovery', () => {
             expect(native.appSettings).toHaveBeenCalledOnce();
             expect(native.request).not.toHaveBeenCalled();
             expect(native.update).not.toHaveBeenCalled();
+        } finally {
+            act(() => tree.unmount());
+        }
+    });
+
+    it('discards grants from a disabled permission reader until a fresh read finishes', async () => {
+        const { useSystemNotificationPermission } = await import('./use-system-notification-permission');
+        type Permission = Awaited<ReturnType<typeof native.permission>>;
+        const pending: ((permission: Permission) => void)[] = [];
+        native.permission.mockImplementation(() => new Promise(resolve => pending.push(resolve)));
+        let current: Permission | null = null;
+        const Reader = ({ enabled }: { enabled: boolean }) => {
+            current = useSystemNotificationPermission(enabled).permission;
+            return null;
+        };
+        let tree!: ReactTestRenderer;
+        await act(async () => { tree = create(<Reader enabled />); });
+        try {
+            await act(async () => { pending[0]({ granted: true, canAskAgain: false }); });
+            expect(current).toEqual({ granted: true, canAskAgain: false });
+            await act(async () => { native.listeners.forEach(listener => listener('active')); });
+            await act(async () => { tree.update(<Reader enabled={false} />); });
+            expect(current).toBeNull();
+            expect(native.listeners.size).toBe(0);
+            await act(async () => { tree.update(<Reader enabled />); });
+            await act(async () => { pending[1]({ granted: true, canAskAgain: false }); });
+            expect(current).toBeNull();
+            await act(async () => { pending[2]({ granted: false, canAskAgain: false }); });
+            expect(current).toEqual({ granted: false, canAskAgain: false });
         } finally {
             act(() => tree.unmount());
         }

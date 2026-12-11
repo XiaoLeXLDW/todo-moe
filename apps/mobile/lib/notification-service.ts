@@ -10,6 +10,7 @@ import {
   setLocalNotificationOpenHandler,
   startLocalMobileNotifications,
   stopLocalMobileNotifications,
+  type NotificationPermissionResult,
 } from './notification-service-local';
 
 type NotificationOpenPayload = {
@@ -22,11 +23,6 @@ type NotificationOpenPayload = {
 };
 
 type NotificationOpenHandler = (payload: NotificationOpenPayload) => void;
-
-type NotificationPermissionResult = {
-  granted: boolean;
-  canAskAgain: boolean;
-};
 
 export function setNotificationOpenHandler(handler: NotificationOpenHandler | null): void {
   if (isSandboxMode()) return;
