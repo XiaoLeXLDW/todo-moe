@@ -93,6 +93,39 @@ async function resolveTarget(target) {
     if (pinnedSha && sha !== target) throw new Error('Upstream tag no longer points to the requested SHA.');
     return { release, sha };
 }
+const brandFile = 'apps/mobile/moe/brand/config.json';
+
+function verifyCandidateHistory(root, candidate, base, target) {
+    // Every side parent must already belong to the allowed history. Only the
+    // candidate's first-parent spine can contain the sync script's own commits.
+    const allowed = sha => sha === target || sha === base || isAncestor(root, sha, target) || isAncestor(root, sha, base);
+    const spine = git(root, 'log', '--first-parent', '--format=%H %T %P', candidate, '--not', base, target);
+    for (const line of spine.split('\n').filter(Boolean)) {
+        const [commit, tree, parent, ...sides] = line.split(' ');
+        if (sides.length === 1) {
+            const [side] = sides;
+            if (!allowed(side)) {
+                throw new Error(`Candidate merge ${commit} includes parent ${side} outside main ${base} and target ${target}.`);
+            }
+            const merged = execute('git', ['merge-tree', '--write-tree', parent, side], root, true);
+            if (merged.status === 0 && merged.stdout.trim() === tree) continue;
+            throw new Error(`Cannot reproduce the merge tree for candidate commit ${commit}. Inspect the existing branch.`);
+        }
+        if (parent && !sides.length) {
+            const diff = git(root, 'diff-tree', '-r', '--raw', '--no-renames', parent, commit).split('\t');
+            if (diff.length === 2 && diff[1] === brandFile && /^:100644 100644 [0-9a-f]+ [0-9a-f]+ M$/.test(diff[0])) {
+                const before = JSON.parse(git(root, 'show', `${parent}:${brandFile}`));
+                const contents = git(root, 'show', `${commit}:${brandFile}`);
+                const { upstreamSha, upstreamRef, upstreamVersion } = JSON.parse(contents);
+                if (/^v?\d+\.\d+\.\d+$/.test(upstreamRef) && upstreamVersion === upstreamRef.replace(/^v/, '')
+                    && isAncestor(root, assertSha(upstreamSha), parent)
+                    && allowed(upstreamSha)
+                    && contents === JSON.stringify({ ...before, upstreamVersion, upstreamSha, upstreamRef }, null, 2)) continue;
+            }
+        }
+        throw new Error(`Cannot prove candidate commit ${commit} belongs to main ${base} or target ${target}. Inspect the existing branch.`);
+    }
+}
 function prepareCandidate(root, report) {
     const { baseSha, upstreamSha, tag } = report;
     if (git(root, 'status', '--porcelain')) throw new Error('Prepare requires a clean checkout.');
@@ -108,7 +141,6 @@ function prepareCandidate(root, report) {
     const candidateRef = `refs/heads/${report.branch}`;
     const existing = execute('git', ['ls-remote', '--exit-code', '--heads', 'origin', candidateRef], root, true);
     if (existing.status !== 0 && existing.status !== 2) throw new Error(`Could not inspect sync branch: ${existing.stderr}`);
-    const brandFile = 'apps/mobile/moe/brand/config.json';
     const upstreamVersion = tag.replace(/^v/, '');
     let start = baseSha;
     if (existing.status === 0) {
@@ -119,6 +151,7 @@ function prepareCandidate(root, report) {
         if (!isAncestor(root, recorded, upstreamSha) && !isAncestor(root, recorded, baseSha)) {
             throw new Error(`Candidate records upstream ${recorded}, outside the selected history for ${tag} (${upstreamSha}).`);
         }
+        verifyCandidateHistory(root, start, baseSha, upstreamSha);
         if (recorded === upstreamSha && brand.upstreamRef === tag && brand.upstreamVersion === upstreamVersion
             && isAncestor(root, upstreamSha, start) && isAncestor(root, baseSha, start)) {
             report.status = 'candidate-ready';

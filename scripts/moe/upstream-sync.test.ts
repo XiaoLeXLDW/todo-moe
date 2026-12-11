@@ -208,16 +208,64 @@ test('failed PR creation resumes the same pushed candidate and verifies its exac
     expect(shouldVerify(merged.status)).toBe(false);
 }, gitWorkflowTimeout);
 
+function isolatedFork(name: string) {
+    const origin = join(sandbox, `${name}.git`);
+    const checkout = join(sandbox, name);
+    git(sandbox, 'clone', '--bare', '--single-branch', '--branch', 'main', join(sandbox, 'origin.git'), origin);
+    git(sandbox, 'clone', origin, checkout);
+    git(checkout, 'config', `url.${pathToFileURL(join(sandbox, 'upstream')).href}.insteadOf`, 'https://github.com/dongdongbh/Mindwtr.git');
+    return checkout;
+}
+
 test('limiting the line refuses to relabel a newer pending candidate', () => {
-    const pinnedOrigin = join(sandbox, 'pinned-origin.git');
-    const pinnedFork = join(sandbox, 'pinned-fork');
-    git(sandbox, 'clone', '--bare', '--single-branch', '--branch', 'main', join(sandbox, 'origin.git'), pinnedOrigin);
-    git(sandbox, 'clone', pinnedOrigin, pinnedFork);
-    git(pinnedFork, 'config', `url.${pathToFileURL(join(sandbox, 'upstream')).href}.insteadOf`, 'https://github.com/dongdongbh/Mindwtr.git');
+    const pinnedFork = isolatedFork('pinned-fork');
     const newer = report('prepare', 'v1.4.0', pinnedFork);
     git(newer.worktree, 'push', 'origin', 'HEAD:refs/heads/moe/upstream-sync');
     const limited = invoke('prepare', '1.3.x', pinnedFork);
     expect(limited.status).toBe(1);
     expect(limited.stderr).toContain(shas['v1.4.0']);
     expect(git(pinnedFork, 'ls-remote', 'origin', 'refs/heads/moe/upstream-sync').split('\t')[0]).toBe(newer.mergeSha);
+}, gitWorkflowTimeout);
+
+test('a stale brand cannot hide newer upstream parents when reusing a candidate', () => {
+    const checkout = isolatedFork('stale-brand');
+    const allowed = report('prepare', '1.3.x', checkout);
+    git(allowed.worktree, 'fetch', '--no-tags', join(sandbox, 'upstream'), 'refs/tags/v1.4.0');
+    git(allowed.worktree, 'merge', '--no-edit', '--no-ff', shas['v1.4.0']);
+    const hidden = git(allowed.worktree, 'rev-parse', 'HEAD');
+    git(allowed.worktree, 'push', 'origin', 'HEAD:refs/heads/moe/upstream-sync');
+    const brand = JSON.parse(git(allowed.worktree, 'show', 'HEAD:apps/mobile/moe/brand/config.json'));
+    expect(brand.upstreamSha).toBe(shas['v1.3.10']);
+    const worktrees = git(checkout, 'worktree', 'list', '--porcelain');
+    for (const target of ['1.3.x', 'v1.3.10', shas['v1.3.10']]) {
+        const limited = invoke('prepare', target, checkout);
+        expect(limited.status).toBe(1);
+        expect(limited.stderr).toContain(shas['v1.4.0']);
+    }
+    expect(git(checkout, 'ls-remote', 'origin', 'refs/heads/moe/upstream-sync').split('\t')[0]).toBe(hidden);
+    expect(git(checkout, 'worktree', 'list', '--porcelain')).toBe(worktrees);
+}, gitWorkflowTimeout);
+
+test('unknown ordinary commits and modified merge trees leave the remote candidate intact', () => {
+    const checkout = isolatedFork('manual-candidate');
+    const ref = 'refs/heads/moe/upstream-sync';
+    git(checkout, 'switch', '-c', 'manual');
+    writeFileSync(join(checkout, 'manual.txt'), 'unverified source\n');
+    git(checkout, 'add', 'manual.txt');
+    git(checkout, 'commit', '-m', 'manual candidate content');
+    const manual = git(checkout, 'rev-parse', 'HEAD');
+    git(checkout, 'push', 'origin', `HEAD:${ref}`);
+    git(checkout, 'switch', 'main');
+    const ordinary = invoke('prepare', 'v1.3.8', checkout);
+    expect(ordinary.status).toBe(1);
+    expect(ordinary.stderr).toContain(`Cannot prove candidate commit ${manual}`);
+    expect(git(checkout, 'ls-remote', 'origin', ref).split('\t')[0]).toBe(manual);
+
+    // Real merge of these parents preserves manual.txt. Manufacture a different tree.
+    const forged = git(checkout, 'commit-tree', 'main^{tree}', '-p', manual, '-p', shas['v1.3.8'], '-m', 'modified merge');
+    git(checkout, 'push', 'origin', `${forged}:${ref}`);
+    const alteredMerge = invoke('prepare', 'v1.3.8', checkout);
+    expect(alteredMerge.status).toBe(1);
+    expect(alteredMerge.stderr).toContain(`Cannot reproduce the merge tree for candidate commit ${forged}`);
+    expect(git(checkout, 'ls-remote', 'origin', ref).split('\t')[0]).toBe(forged);
 }, gitWorkflowTimeout);
