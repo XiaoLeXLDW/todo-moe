@@ -43,6 +43,18 @@ describe('completion particle trajectories', () => {
     }
   });
 
+  it('separates fast aligned sparks, tumbling shards and lingering dust in Maximal', () => {
+    const blast = createCompletionParticles('task', 194, 'maximal');
+    const sparks = blast.filter(p => p.shape === 'spark');
+    const dust = blast.filter(p => p.shape === 'dust');
+    expect(sparks.length).toBeGreaterThan(4);
+    expect(dust.length).toBeGreaterThan(4);
+    expect(sparks.every(p => p.width > p.height * 4 && new Set(p.rotation).size === 1)).toBe(true);
+    expect(sparks.every(p => p.opacity[p.frames.indexOf(0.48)] === 0)).toBe(true);
+    expect(dust.some(p => p.opacity[p.frames.indexOf(0.76)] > 0)).toBe(true);
+    expect(blast.some(p => p.shape === 'tile' && Math.min(...p.squash) < 0.5)).toBe(true);
+  });
+
   it('replays the same operation without changing its blast, while a new seed varies it', () => {
     expect(createCompletionParticles('task', 712)).toEqual(createCompletionParticles('task', 712));
     expect(createCompletionParticles('task', 713)).not.toEqual(createCompletionParticles('task', 712));

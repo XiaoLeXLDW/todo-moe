@@ -5,7 +5,7 @@ import Animated, { LinearTransition, useSharedValue, withTiming } from 'react-na
 import { runOnUISync } from 'react-native-worklets';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { useMoePreferences } from './preferences';
-import { MOE_LIST_REFLOW_MS, resolveMoeCompletionMotion } from './completion-motion';
+import { cubicRelease, MOE_LIST_REFLOW_MS, resolveMoeCompletionMotion } from './completion-motion';
 import { useMoeCompletionFeedback } from './MoeCompletionFeedback';
 import type { FeedbackAppearance } from './MoeCompletionFeedbackState';
 
@@ -168,7 +168,7 @@ export function MoeCompletionRow({ transition, children }: {
 
 export function useMoeCompletionListLayout() {
     const motion = useCompletionMotion();
-    return useMemo(() => motion.reduced ? undefined : LinearTransition.duration(MOE_LIST_REFLOW_MS), [motion.reduced]);
+    return useMemo(() => motion.reduced ? undefined : LinearTransition.duration(MOE_LIST_REFLOW_MS).easing(cubicRelease), [motion.reduced]);
 }
 
 /** Only this task row's title fades; its text and business status stay original. */

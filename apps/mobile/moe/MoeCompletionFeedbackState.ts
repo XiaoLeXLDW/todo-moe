@@ -2,7 +2,7 @@
  * business callback and is not a second source for task queries. */
 export type FeedbackRect = { x: number; y: number; width: number; height: number };
 export type FeedbackAppearance = {
-    textColor: string; checkColor: string; checkForeground: string;
+    tintColor: string; checkColor: string; checkForeground: string;
 };
 export type CompletionFeedback = {
     operationId: number; taskId: string; appearance: FeedbackAppearance;
@@ -83,7 +83,7 @@ export function createCompletionFeedbackStore() {
             // cannot smuggle Task data or callbacks into the retained payload.
             const { operationId, taskId, appearance, check, expiresAt } = entry;
             const snapshot = { operationId, taskId, appearance: {
-                textColor: appearance.textColor, checkColor: appearance.checkColor, checkForeground: appearance.checkForeground,
+                tintColor: appearance.tintColor, checkColor: appearance.checkColor, checkForeground: appearance.checkForeground,
             }, check: { x: check.x, y: check.y, width: check.width, height: check.height }, expiresAt };
             entries = [...entries.filter((item) => item.taskId !== taskId && item.expiresAt > Date.now()), snapshot].slice(-4);
             notify(); schedule(); return true;

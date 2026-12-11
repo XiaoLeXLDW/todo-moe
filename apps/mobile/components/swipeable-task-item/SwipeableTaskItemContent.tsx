@@ -1,7 +1,6 @@
 import React, { type ReactNode, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View, type AccessibilityState, type ViewStyle } from 'react-native';
 import { CircleDot, History, Hourglass, Pencil, Repeat } from 'lucide-react-native';
-import { MOE_VISUAL } from '../../moe/visual-system';
 import { useStatusColors } from '../../hooks/use-status-colors';
 import {
     getInlineMarkdownPreview,
@@ -31,11 +30,16 @@ import { styles } from './swipeable-task-item.styles';
 import { CompactText } from '@/components/compact-text';
 import { MoeCheckButton } from '../../moe/MoeCheckButton';
 import { MoeCompletionTitle } from '../../moe/MoeCompletionRow';
-import Reanimated from 'react-native-reanimated';
+import { useReducedMotion } from '../../hooks/use-reduced-motion';
+import { cubicRelease } from '../../moe/completion-motion';
+import Reanimated, { FadeIn, FadeOut } from 'react-native-reanimated';
 import type { CompletionMeasureRefs } from '../../moe/MoeCompletionFeedback';
 import type { FeedbackAppearance } from '../../moe/MoeCompletionFeedbackState';
 import { MoeChecklistItem } from '../../moe/MoeChecklistItem';
 import { MoeChecklistProgress } from '../../moe/MoeChecklistProgress';
+
+const checklistEnter = FadeIn.duration(175).easing(cubicRelease);
+const checklistExit = FadeOut.duration(160).easing(cubicRelease);
 
 interface SwipeableTaskItemContentProps {
     accessibilityActions: { label: string; name: string }[];
@@ -487,21 +491,25 @@ export function SwipeableTaskItemContent({
         );
     }
 
+    const reduced = useReducedMotion();
     const cardStyle = StyleSheet.flatten<ViewStyle>([
                 styles.taskItem,
-                { borderRadius: MOE_VISUAL.cardRadius },
                 { backgroundColor: tc.taskItemBg },
-                { borderWidth: StyleSheet.hairlineWidth, borderColor: tc.border },
+                {
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: isDark ? '#FFFFFF22' : tc.border,
+                    borderTopColor: isDark ? '#FFFFFF36' : tc.border,
+                },
                 isAvailableNextAction && !selectionMode && {
                     backgroundColor: isDark ? 'rgba(59, 130, 246, 0.08)' : 'rgba(59, 130, 246, 0.05)',
-                    borderColor: isDark ? 'rgba(59, 130, 246, 0.34)' : 'rgba(59, 130, 246, 0.24)',
+                    borderTopColor: undefined, borderColor: isDark ? 'rgba(59, 130, 246, 0.34)' : 'rgba(59, 130, 246, 0.24)',
                 },
-                showFocusHighlight && canShowFocusToggle && task.isFocusedToday && !selectionMode && { borderWidth: 2, borderColor: tc.tint },
-                isHighlighted && !selectionMode && { borderWidth: 2, borderColor: tc.tint },
-                selectionMode && { borderWidth: 2, borderColor: isMultiSelected ? tc.tint : tc.border },
+                showFocusHighlight && canShowFocusToggle && task.isFocusedToday && !selectionMode && { borderWidth: 2, borderTopColor: undefined, borderColor: tc.tint },
+                isHighlighted && !selectionMode && { borderWidth: 2, borderTopColor: undefined, borderColor: tc.tint },
+                selectionMode && { borderWidth: 2, borderTopColor: undefined, borderColor: isMultiSelected ? tc.tint : tc.border },
             ]);
     if (completionAppearanceRef) completionAppearanceRef.current = {
-        textColor: tc.text, checkColor: tc.success, checkForeground: tc.onTint,
+        tintColor: tc.tint, checkColor: tc.success, checkForeground: tc.onTint,
     };
     return (
         <AppPressable
@@ -610,7 +618,8 @@ export function SwipeableTaskItemContent({
                 )}
                 {footerContent}
                 {showChecklist && (localChecklist || []).length > 0 && (
-                    <View style={[styles.checklistItems, { borderColor: tc.border }]}>
+                    <Reanimated.View collapsable={false} entering={reduced ? undefined : checklistEnter}
+                        exiting={reduced ? undefined : checklistExit} style={[styles.checklistItems, { borderColor: tc.border }]}>
                         {(localChecklist || []).map((item, index) => (
                             <MoeChecklistItem
                                 key={item.id || index}
@@ -637,7 +646,7 @@ export function SwipeableTaskItemContent({
                                 </Text>
                             </Pressable>
                         ) : null}
-                    </View>
+                    </Reanimated.View>
                 )}
                 {showAge && (
                     <View style={styles.staleRow}>

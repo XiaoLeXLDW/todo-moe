@@ -1,11 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { Animated as NativeAnimated, AppState, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import { Animated as NativeAnimated, AppState, Easing, StyleSheet, View, type GestureResponderEvent } from 'react-native';
 import Animated, { measure, useAnimatedRef, useAnimatedStyle, useSharedValue, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
 import { NavigationContext } from '@react-navigation/core';
 import { useMoePreferences } from './preferences';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
-import { resolveMoeCompletionMotion } from './completion-motion';
+import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
 import { MoeCompletionCheck } from './MoeCompletionCheck';
 import { MoeCelebrationLayerHost } from './MoeCelebrationLayer';
 import { MoeCompletionParticles } from './MoeCompletionParticles';
@@ -156,10 +156,10 @@ function FeedbackPaint({ entry }: { entry: CompletionFeedback }) {
         if (motion.reduced) { emphasis.setValue(1); checkExit.setValue(1); mark.setValue(1); fragments.setValue(1); return; }
         const duration = Math.max(1, entry.expiresAt - Date.now());
         const animation = NativeAnimated.parallel([
-            NativeAnimated.timing(fragments, { toValue: 1, duration: Math.min(motion.particleMs, duration), easing: (value) => value, useNativeDriver: true }),
-            NativeAnimated.timing(emphasis, { toValue: 1, duration: Math.min(motion.checkMs, duration), easing: (value) => value, useNativeDriver: true }),
-            NativeAnimated.timing(checkExit, { toValue: 1, duration: Math.min(motion.rowExitMs, duration), easing: (value) => value, useNativeDriver: true }),
-            NativeAnimated.timing(mark, { toValue: 1, duration: Math.min(motion.checkMs, duration), easing: (value) => value, useNativeDriver: false }),
+            NativeAnimated.timing(fragments, { toValue: 1, duration: Math.min(motion.particleMs, duration), easing: Easing.linear, useNativeDriver: true }),
+            NativeAnimated.timing(emphasis, { toValue: 1, duration: Math.min(motion.checkMs, duration), easing: Easing.linear, useNativeDriver: true }),
+            NativeAnimated.timing(checkExit, { toValue: 1, duration: Math.min(motion.rowExitMs, duration), easing: cubicRelease, useNativeDriver: true }),
+            NativeAnimated.timing(mark, { toValue: 1, duration: Math.min(motion.checkMs, duration), easing: cubicRelease, useNativeDriver: false }),
         ]);
         animation.start();
         return () => { animation.stop(); emphasis.stopAnimation(); checkExit.stopAnimation(); mark.stopAnimation(); fragments.stopAnimation(); };
@@ -178,7 +178,7 @@ function FeedbackPaint({ entry }: { entry: CompletionFeedback }) {
                 foreground={a.checkForeground} size={Math.min(check.width, check.height)} />
         </NativeAnimated.View> : null}
         {motion.particles ? <View pointerEvents="none" style={{ position: 'absolute', left: check.width / 2, top: check.height / 2, overflow: 'visible' }}>
-            <MoeCompletionParticles progress={fragments} color={a.checkColor} secondaryColor={a.textColor} seed={entry.operationId} profile={motion.particleProfile} />
+            <MoeCompletionParticles progress={fragments} color={a.checkColor} secondaryColor={a.tintColor} seed={entry.operationId} profile={motion.particleProfile} />
         </View> : null}
         </Animated.View>
     );

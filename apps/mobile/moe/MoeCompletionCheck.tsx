@@ -1,7 +1,7 @@
 import React from 'react';
 import { Animated, StyleSheet } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
-import type { resolveMoeCompletionMotion } from './completion-motion';
+import { checkImpactScale, type resolveMoeCompletionMotion } from './completion-motion';
 
 // Lightweight render hosts omit the native wrapper; Android always uses it.
 const AnimatedPath = (typeof Animated.createAnimatedComponent === 'function'
@@ -17,14 +17,15 @@ export function MoeCompletionCheck({ reveal, emphasis, motion, color, foreground
   size?: number;
 }) {
   const maximal = !motion.reduced && motion.particleProfile === 'maximal';
+  const envelope = React.useMemo(() => checkImpactScale(motion.pressedScale, motion.completedScale), [motion.pressedScale, motion.completedScale]);
   return <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden
     importantForAccessibility="no-hide-descendants"
     style={[styles.check, { width: size, height: size,
-      transform: [{ scale: emphasis.interpolate(maximal ? {
-        inputRange: [0, 0.2, 0.36, 0.72, 0.88, 1],
-        outputRange: [motion.pressedScale, motion.completedScale, 2.3, 1.75, 1.08, 1],
-      } : { inputRange: [0, 0.38, 0.76, 1],
-        outputRange: [motion.pressedScale, motion.completedScale, motion.reduced ? 1 : 0.97, 1] }) }],
+      transform: [
+        { scale: emphasis.interpolate(envelope) },
+        { rotate: emphasis.interpolate({ inputRange: [0, 0.14, 0.36, 0.56, 1],
+          outputRange: maximal ? ['0deg', '-10deg', '4deg', '-1deg', '0deg'] : Array(5).fill('0deg') }) },
+      ],
     }]}>
     {/* Keep JS-driven SVG reveal separate from the native-driven spring scale. */}
     <Animated.View style={{ ...StyleSheet.absoluteFillObject, borderRadius: size * 0.375, backgroundColor: color,

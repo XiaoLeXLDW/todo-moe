@@ -163,7 +163,7 @@ vi.mock('@/contexts/language-context', () => ({
 
 vi.mock('react-native-gesture-handler', () => ({
   Swipeable: ({ renderLeftActions, renderRightActions, children, ...props }: any) => {
-    const animated = { interpolate: (config: unknown) => ({ config }) };
+    const animated = { addListener: vi.fn(), removeListener: vi.fn(), interpolate: (config: unknown) => ({ config }) };
     return React.createElement(
       'Swipeable',
       props,
@@ -545,7 +545,8 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     && node.props.accessibilityLabel.includes('File taxes')
   ));
   const style = flattenStyle(taskButton.props.style);
-  expect(style.borderColor).toBe('#222222');
+  expect(style.borderColor).toBe('#FFFFFF22');
+  expect(style.borderTopColor).toBe('#FFFFFF36');
   expect(style.borderWidth).not.toBe(2);
   expect(tree.root.find((node) => node.props.accessibilityLabel === 'Remove from focus')).toBeTruthy();
 });

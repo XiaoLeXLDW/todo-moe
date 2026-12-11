@@ -25,7 +25,7 @@ vi.mock('react-native', async (original) => ({ ...await original() as object, Ap
     state.listeners.add(listener); return { remove: () => state.listeners.delete(listener) };
 } } }));
 
-const appearance: FeedbackAppearance = { textColor: '#111', checkColor: '#173', checkForeground: '#fff' };
+const appearance: FeedbackAppearance = { tintColor: '#306CDE', checkColor: '#173', checkForeground: '#fff' };
 type Transition = ReturnType<typeof useMoeCompletionRow>;
 let transition: Transition; let feedbackActive = false; let tree: ReactTestRenderer | undefined;
 function Row({ done = false, focused = true, skipUnmeasuredExit = false }: { done?: boolean; focused?: boolean; skipUnmeasuredExit?: boolean }) {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, AppState } from 'react-native';
+import { Animated, AppState, Easing } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useLanguage } from '../contexts/language-context';
 import { useThemeColors } from '../hooks/use-theme-colors';
@@ -44,7 +44,7 @@ export function MoeCelebration({ active, projectId }: { active?: boolean; projec
     const remainingMs = Math.max(0, expiresAt.current - Date.now());
     progress.setValue(motion.reduced ? 1 : 1 - remainingMs / motion.celebrationMs);
     const animation = motion.reduced ? null : Animated.timing(progress, {
-      toValue: 1, duration: remainingMs, easing: value => value, useNativeDriver: true,
+      toValue: 1, duration: remainingMs, easing: Easing.linear, useNativeDriver: true,
     });
     let cancelled = false;
     const timer = setTimeout(() => {

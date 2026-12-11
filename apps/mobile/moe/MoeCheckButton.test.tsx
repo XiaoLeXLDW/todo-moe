@@ -34,10 +34,11 @@ describe('completion checkbox interaction', () => {
     const emphasisInterpolation = vi.spyOn(emphasis, 'interpolate');
     const motion = resolveMoeCompletionMotion('maximal', false);
     act(() => { tree = create(<MoeCompletionCheck reveal={reveal} emphasis={emphasis} motion={motion} color="#287" foreground="#fff" />); });
-    expect(emphasisInterpolation).toHaveBeenCalledWith({
-      inputRange: [0, 0.2, 0.36, 0.72, 0.88, 1],
-      outputRange: [0.7, 2.65, 2.3, 1.75, 1.08, 1],
-    });
+    const envelope = emphasisInterpolation.mock.calls[0][0];
+    const scales = envelope.outputRange as number[];
+    expect(scales[envelope.inputRange.indexOf(0.14)]).toBeCloseTo(2.8);
+    expect(scales.slice(8).some(scale => scale < 1)).toBe(true);
+    expect(scales.at(-1)).toBe(1);
     expect(revealInterpolation).toHaveBeenCalledWith(expect.objectContaining({
       inputRange: [0, 0.04, 0.3, 1],
       outputRange: [17, 17, 0, 0],

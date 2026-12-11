@@ -22,7 +22,7 @@ export function MoeCelebrationVisual({ progress, motion, tc, label, title }: {
   return <View pointerEvents="none" style={styles.host}>
     {!motion.reduced ? <View style={[styles.blast, { height: maximal ? 230 : 150 }]} pointerEvents="none">
       {motion.particles ? <View style={styles.origin} pointerEvents="none">
-        <MoeCompletionParticles progress={progress} color={tc.success} secondaryColor={tc.tint} variant="list" profile={motion.particleProfile} />
+        <MoeCompletionParticles progress={progress} color={tc.success} secondaryColor={tc.tint} durationMs={motion.celebrationMs} variant="list" profile={motion.particleProfile} />
       </View> : null}
       <Animated.View testID="moe-celebration-emblem" pointerEvents="none" accessible={false}
         accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -62,6 +62,6 @@ const styles = StyleSheet.create({ host: { alignItems: 'center', maxWidth: 340, 
   borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 18, paddingVertical: 16,
   maxWidth: 340, alignItems: 'center',
 }, blast: { width: '100%', alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
-origin: { position: 'absolute', left: '50%', top: '50%', overflow: 'visible' },
+origin: { zIndex: 1, position: 'absolute', left: '50%', top: '50%', overflow: 'visible' },
 emblem: { alignItems: 'center', justifyContent: 'center' },
 copy: { flexShrink: 1 } });

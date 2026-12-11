@@ -3,7 +3,7 @@ import { StyleSheet, type CellRendererProps } from 'react-native';
 import Animated, { withTiming, type LayoutAnimationsValues } from 'react-native-reanimated';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { useMoePreferences } from './preferences';
-import { MOE_LIST_REFLOW_MS, resolveMoeCompletionMotion } from './completion-motion';
+import { cubicRelease, MOE_LIST_REFLOW_MS, resolveMoeCompletionMotion } from './completion-motion';
 import { useMoeCompletionLayoutGate } from './MoeCompletionFeedback';
 
 type CompletionCellProps = Pick<CellRendererProps<unknown>, 'children' | 'style' | 'onLayout' | 'onFocusCapture'> & { item?: unknown };
@@ -27,8 +27,7 @@ export function MoeCompletionCell({ children, style, onLayout, onFocusCapture }:
         const easing = (progress: number) => {
             const latest = gate?.value;
             if (latest && (latest.epoch !== epoch || latest.pending || Date.now() < latest.until)) return 1;
-            const remaining = 1 - progress;
-            return 1 - (remaining * remaining * remaining);
+            return cubicRelease(progress);
         };
         const config = { duration: MOE_LIST_REFLOW_MS, easing };
         return {

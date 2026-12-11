@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, AppState, Easing, Pressable, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import type { ThemeColors } from '../hooks/use-theme-colors';
 import { useMoePreferences } from './preferences';
-import { resolveMoeCompletionMotion } from './completion-motion';
+import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
 import Reanimated, { type AnimatedRef } from 'react-native-reanimated';
 import { MoeCompletionCheck } from './MoeCompletionCheck';
 import { MoeCompletionParticles } from './MoeCompletionParticles';
@@ -41,9 +41,9 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
     if (checked && motion.particles && particleFeedback === 'local') { fragments.setValue(0); setBursting(true); }
     let current = true;
     const animation = Animated.parallel([
-      Animated.timing(fragments, { toValue: 1, duration: motion.particleMs, easing: value => value, useNativeDriver: true }),
-      Animated.timing(mark, { toValue: checked ? 1 : 0, duration: motion.checkMs, easing: value => value, useNativeDriver: false }),
-      Animated.timing(emphasis, { toValue: 1, duration: motion.checkMs, easing: value => value, useNativeDriver: true }),
+      Animated.timing(fragments, { toValue: 1, duration: motion.particleMs, easing: Easing.linear, useNativeDriver: true }),
+      Animated.timing(mark, { toValue: checked ? 1 : 0, duration: motion.checkMs, easing: cubicRelease, useNativeDriver: false }),
+      Animated.timing(emphasis, { toValue: 1, duration: motion.checkMs, easing: Easing.linear, useNativeDriver: true }),
     ]);
     animation.start(result => { if (current && result?.finished) setBursting(false); });
     return () => { current = false; animation.stop(); };
@@ -93,4 +93,4 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
     </Pressable>
   );
 }
-const styles = StyleSheet.create({ target: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', marginLeft: -10, marginRight: 2, overflow: 'visible' }, particleOrigin: { position: 'absolute', left: '50%', top: '50%', overflow: 'visible' }, checkFrame: { width: 24, height: 24 }, outline: { ...StyleSheet.absoluteFillObject, borderRadius: 9, borderWidth: 1.8 } });
+const styles = StyleSheet.create({ target: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', marginLeft: -10, marginRight: 2, overflow: 'visible' }, particleOrigin: { zIndex: 1, position: 'absolute', left: '50%', top: '50%', overflow: 'visible' }, checkFrame: { width: 24, height: 24 }, outline: { ...StyleSheet.absoluteFillObject, borderRadius: 9, borderWidth: 1.8 } });

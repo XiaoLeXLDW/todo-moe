@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCompletionFeedbackStore, feedbackGeometry, type CompletionFeedback, type FeedbackAppearance } from './MoeCompletionFeedbackState';
 
-const appearance: FeedbackAppearance = { textColor: '#111', checkColor: '#173', checkForeground: '#fff' };
+const appearance: FeedbackAppearance = { tintColor: '#306CDE', checkColor: '#173', checkForeground: '#fff' };
 const entry = (operationId: number, taskId = `task-${operationId}`): CompletionFeedback => ({ operationId, taskId, appearance,
     check: { x: 28, y: 190, width: 24, height: 24 }, expiresAt: Date.now() + 340 });
 beforeEach(() => vi.useFakeTimers());

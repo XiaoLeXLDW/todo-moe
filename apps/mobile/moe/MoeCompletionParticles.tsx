@@ -1,9 +1,11 @@
 import React, { useMemo } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
+import { mixColor } from './themes';
 import { createCompletionParticles, type CompletionParticleProfile, type CompletionParticleVariant } from './completion-particles';
 
 export interface MoeCompletionParticlesProps {
   progress: Animated.Value;
+  durationMs?: number;
   color: string;
   secondaryColor?: string;
   variant?: CompletionParticleVariant;
@@ -14,7 +16,7 @@ export interface MoeCompletionParticlesProps {
 
 /** Place the zero-size origin at the check's centre in an unclipped overlay. */
 export const MoeCompletionParticles = React.memo(function MoeCompletionParticles({
-  progress, color, secondaryColor = color, variant = 'task', profile = 'lively', reduced = false, seed = 1,
+  progress, color, secondaryColor = color, variant = 'task', profile = 'lively', durationMs = profile === 'maximal' ? 1250 : 680, reduced = false, seed = 1,
 }: MoeCompletionParticlesProps) {
   const particles = useMemo(() => reduced ? [] : createCompletionParticles(variant, seed, profile), [variant, seed, profile, reduced]);
   const animatedParticles = useMemo(() => particles.map(particle => {
@@ -30,10 +32,21 @@ export const MoeCompletionParticles = React.memo(function MoeCompletionParticles
     };
   }), [particles, progress]);
   if (reduced) return null;
+  // Light themes use much darker success/accent tokens for text contrast.
+  // Blend the actual theme channels into brighter chromatic shard faces.
+  const primary = mixColor(color, '#32EF92', 0.48);
+  const secondary = mixColor(secondaryColor, '#9A88FF', 0.36);
+  const flareEnd = Math.min(1, 80 / durationMs);
   return (
     <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.origin}>
+      {profile === 'maximal' && <Animated.View style={[styles.origin, {
+        opacity: progress.interpolate({ inputRange: [0, flareEnd * 0.16, flareEnd, 1], outputRange: [0.7, 1, 0, 0] }),
+        transform: [{ rotate: '-18deg' }],
+      }]}>
+        <View style={styles.flashAcross} /><View style={styles.flashUp} />
+      </Animated.View>}
       {animatedParticles.map(({ particle, opacity, x, y, rotate, scale, squash }) => {
-        const fill = particle.tone === 'highlight' ? '#FFFFFF' : particle.tone === 'secondary' ? secondaryColor : color;
+        const fill = particle.tone === 'highlight' ? '#FFFFFF' : particle.tone === 'amber' ? '#FFCA54' : particle.tone === 'secondary' ? secondary : primary;
         return (
           <Animated.View key={particle.id} style={[
             styles.particle,
@@ -71,5 +84,7 @@ export const MoeCompletionParticles = React.memo(function MoeCompletionParticles
 const styles = StyleSheet.create({
   origin: { position: 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'visible' },
   particle: { position: 'absolute', overflow: 'visible' },
+  flashAcross: { position: 'absolute', left: -17, top: -1, width: 34, height: 2, borderRadius: 1, backgroundColor: '#FFF4C5' },
+  flashUp: { position: 'absolute', left: -1, top: -12, width: 2, height: 24, borderRadius: 1, backgroundColor: '#FFFFFF' },
   fragment: { width: '100%', height: '100%' },
 });

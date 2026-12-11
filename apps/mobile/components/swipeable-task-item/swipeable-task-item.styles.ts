@@ -6,7 +6,7 @@ export const styles = StyleSheet.create({
         alignItems: 'center',
         paddingVertical: 12,
         paddingHorizontal: 16,
-        borderRadius: 14,
+        borderRadius: 18,
         marginBottom: 6,
         position: 'relative',
     },
