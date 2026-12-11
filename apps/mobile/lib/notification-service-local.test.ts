@@ -302,7 +302,7 @@ describe('notification-service-local', () => {
   });
 
   it.each([
-    ['missing', () => null],
+    ['missing', (): null => null],
     ['throwing', (): boolean | null => { throw new Error('bridge temporarily unavailable'); }],
   ] as const)('preserves alarms when the Android 12 permission bridge is %s and subscribes on recovery', async (_, read) => {
     mockPlatform.Version = 32;
