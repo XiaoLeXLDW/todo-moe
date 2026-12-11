@@ -41,9 +41,10 @@ export function brandMobileText(key: string, text: string, appName = getMobileAp
   if (!MOBILE_APP_NAME_KEYS.has(key)) return text;
   if (key === 'app.name') return appName;
   if (key === 'settings.syncMobile.importMindwtrCsvFileIntoMindwtrAreasProjectsAndTasks') {
-    // Keep the format name intact, including in locales that word it differently.
-    if (!text.includes('Mindwtr CSV')) return text;
-    return text.replace(/Mindwtr CSV|Mindwtr/g, name => name === 'Mindwtr CSV' ? name : appName);
+    // The Spanish catalog puts the format's provider after CSV.
+    const format = ['Mindwtr CSV', 'CSV genérico de Mindwtr'].find(label => text.includes(label));
+    if (!format) return text;
+    return text.split(format).map(part => part.replaceAll('Mindwtr', appName)).join(format);
   }
   return text.split('Mindwtr').join(appName);
 }

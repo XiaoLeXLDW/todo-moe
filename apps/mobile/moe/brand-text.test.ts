@@ -3,10 +3,19 @@ import { brandMobileText, brandMobileTranslations, getMobileAppName, resolveMobi
 import brand from './brand/config.json';
 import { zhHans } from '../../../packages/core/src/i18n/locales/zh-Hans';
 import { en } from '../../../packages/core/src/i18n/locales/en';
+import { esOverrides } from '../../../packages/core/src/i18n/locales/es';
 
 vi.mock('expo-constants', () => ({ default: { expoConfig: { name: 'Todo Moe Dev', android: { package: 'io.github.xiaolexldw.todomoe.dev' } } } }));
 
 describe('mobile application name boundary', () => {
+  it.each(['Todo Moe', 'Todo Moe Dev'])('keeps the Spanish source format and names %s as the import destination', (name) => {
+    const key = 'settings.syncMobile.importMindwtrCsvFileIntoMindwtrAreasProjectsAndTasks';
+    expect(brandMobileText(key, esOverrides[key], name))
+      .toBe(`Importar un archivo CSV genérico de Mindwtr a áreas, proyectos, secciones y tareas de ${name}.`);
+    const formatLabel = 'settings.syncMobile.importFromMindwtrCsv';
+    expect(brandMobileText(formatLabel, esOverrides[formatLabel], name)).toBe('Importar desde Mindwtr CSV');
+  });
+
   it.each(['Todo Moe', 'Todo Moe Dev'])('names the installed %s in real recovery and permission messages', (name) => {
     for (const catalog of [zhHans, en]) {
       for (const key of ['share.readFailed', 'settings.notificationsDisabledMessage', 'settings.automationCaptureDesc',
