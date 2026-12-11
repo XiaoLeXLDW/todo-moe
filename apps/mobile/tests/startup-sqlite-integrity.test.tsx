@@ -307,6 +307,65 @@ describe('mobile captures during SQLite startup', () => {
     expect(useTaskStore.getState()._tasksById.has('New generation')).toBe(true);
   });
 
+  it.each([true, false])('saves independent captures after recovery (edited checklist item removed: %s)', async (removed) => {
+    const sqlite = new SqliteAdapter(client(db));
+    const item = (id: string, title: string) => ({ id, title, isCompleted: false });
+    await sqlite.saveData({ ...data, tasks: [{ ...task('A'), checklist: [item('X', 'Original')] }] });
+    let recovery = { generation: 0, readOnly: false };
+    const listeners = new Set<() => void>();
+    const transition = (readOnly: boolean) => {
+      recovery = { generation: recovery.generation + 1, readOnly };
+      listeners.forEach((listener) => listener());
+    };
+    setStorageAdapter({
+      getData: () => sqlite.getData(),
+      saveData: (snapshot) => sqlite.saveData(snapshot),
+      getRecoveryState: () => recovery,
+      subscribeRecoveryState: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+      acknowledgeDataLoad: () => { if (recovery.readOnly) transition(false); },
+    }, { waitForInitialLoad: true });
+    const store = useTaskStore.getState();
+    await store.fetchData();
+    await flushPendingSave();
+    expect((await store.updateTask('A', { checklist: [item('X', 'Unsaved local draft')] })).success).toBe(true);
+    expect((await store.addTask('Before quarantine')).success).toBe(true);
+    const disk = await sqlite.getData();
+    const recoveredChecklist = [...(removed ? [] : [item('X', 'Original')]), item('Y', 'Recovered')];
+    await sqlite.saveData({ ...disk, tasks: [{ ...disk.tasks[0], rev: 9, revBy: 'peer', checklist: recoveredChecklist }] });
+    transition(true);
+    const queued = store.addTask('During quarantine');
+    void queued.catch(() => {});
+    try {
+      const errors: unknown[] = [];
+      for (let i = 0; i < 3; i++) {
+        await store.retryPersistence().catch((error) => errors.push(error));
+      }
+      expect.soft(errors).toEqual([]);
+      expect((await sqlite.getData()).tasks.map((row) => row.title).sort()).toEqual([
+        'A', 'Before quarantine', 'During quarantine',
+      ]);
+      expect((await queued).success).toBe(true);
+      expect((await store.addTask('After recovery')).success).toBe(true);
+      await flushPendingSave();
+      const saved = await sqlite.getData();
+      expect(saved.tasks.map((row) => row.title).sort()).toEqual(['A', 'After recovery', 'Before quarantine', 'During quarantine']);
+      const savedTask = saved.tasks.find((row) => row.id === 'A');
+      if (removed) {
+        expect(savedTask).toMatchObject({ rev: 9, revBy: 'peer', checklist: [item('Y', 'Recovered')] });
+        expect(JSON.stringify(saved)).not.toContain('Unsaved local draft');
+        expect(useTaskStore.getState().recoveryConflictDrafts).toEqual([{ id: 'X', title: 'Unsaved local draft' }]);
+      } else {
+        expect(savedTask).toMatchObject({ rev: 10, revBy: 'test', checklist: [item('X', 'Unsaved local draft'), item('Y', 'Recovered')] });
+        expect(useTaskStore.getState().recoveryConflictDrafts).toEqual([]);
+      }
+    } finally {
+      if (recovery.readOnly) {
+        transition(false);
+        setStorageAdapter(noopStorage);
+      }
+    }
+  });
+
   it('keeps the original checklist base after a conflict and a second keystroke', async () => {
     const sqlite = new SqliteAdapter(client(db));
     const item = (id: string) => ({ id, title: id, isCompleted: false });

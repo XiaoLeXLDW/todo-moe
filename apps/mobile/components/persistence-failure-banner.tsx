@@ -2,20 +2,24 @@ import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useTaskStore, type PersistenceFailure } from '@mindwtr/core';
+import { useTaskStore, type PersistenceFailure, type RecoveryConflictDraft } from '@mindwtr/core';
 
 import { useLanguage } from '@/contexts/language-context';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 
 type PersistenceFailureBannerViewProps = {
   failure: PersistenceFailure | null;
+  conflict?: RecoveryConflictDraft;
   onRetry: () => void;
+  onDismissConflict?: () => void;
 };
 
-export function PersistenceFailureBannerView({ failure, onRetry }: PersistenceFailureBannerViewProps) {
+export function PersistenceFailureBannerView({ failure, conflict, onRetry, onDismissConflict }: PersistenceFailureBannerViewProps) {
   const { t } = useLanguage();
   const tc = useThemeColors();
-  if (!failure) return null;
+  const draft = failure ? undefined : conflict;
+  if (!failure && !draft) return null;
+  const retrying = failure?.retrying === true;
 
   return (
     <SafeAreaView pointerEvents="box-none" edges={['top']} style={styles.host}>
@@ -25,18 +29,21 @@ export function PersistenceFailureBannerView({ failure, onRetry }: PersistenceFa
         style={[styles.banner, { backgroundColor: tc.cardBg, borderColor: tc.danger }]}
       >
         <AlertTriangle color={tc.danger} size={20} strokeWidth={2.2} />
-        <Text style={[styles.message, { color: tc.text }]}>{t('persistence.failureMessage')}</Text>
+        <Text selectable={Boolean(draft)} style={[styles.message, { color: tc.text }]}>
+          {t(draft ? 'storage.editConflict' : 'persistence.failureMessage')}
+          {draft?.title && '\n'}{draft?.title}
+        </Text>
         <TouchableOpacity
           accessibilityRole="button"
-          accessibilityState={{ busy: failure.retrying, disabled: failure.retrying }}
+          accessibilityState={{ busy: retrying, disabled: retrying }}
           activeOpacity={0.82}
-          disabled={failure.retrying}
-          onPress={onRetry}
-          style={[styles.retryButton, { backgroundColor: tc.tint }, failure.retrying ? styles.disabled : null]}
+          disabled={retrying}
+          onPress={draft ? onDismissConflict : onRetry}
+          style={[styles.retryButton, { backgroundColor: tc.tint }, retrying ? styles.disabled : null]}
         >
-          {failure.retrying ? <ActivityIndicator color="#ffffff" size="small" /> : null}
+          {retrying ? <ActivityIndicator color="#ffffff" size="small" /> : null}
           <Text style={styles.retryText}>
-            {failure.retrying ? t('persistence.retrying') : t('errorBoundary.retry')}
+            {draft ? t('common.dismiss') : t(retrying ? 'persistence.retrying' : 'errorBoundary.retry')}
           </Text>
         </TouchableOpacity>
       </View>
@@ -46,12 +53,17 @@ export function PersistenceFailureBannerView({ failure, onRetry }: PersistenceFa
 
 export function PersistenceFailureBanner() {
   const failure = useTaskStore((state) => state.persistenceFailure);
+  const conflict = useTaskStore((state) => state.recoveryConflictDrafts[0]);
   const retryPersistence = useTaskStore((state) => state.retryPersistence);
 
   return (
     <PersistenceFailureBannerView
       failure={failure}
+      conflict={conflict}
       onRetry={() => { void retryPersistence().catch(() => undefined); }}
+      onDismissConflict={() => useTaskStore.setState((state) => ({
+        recoveryConflictDrafts: state.recoveryConflictDrafts.filter((draft) => draft !== conflict),
+      }))}
     />
   );
 }

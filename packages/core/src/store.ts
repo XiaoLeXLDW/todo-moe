@@ -7,7 +7,7 @@ import type { AppData } from './types';
 import type { StorageAdapter } from './storage';
 import { noopStorage } from './storage';
 import { logError, logWarn } from './logger';
-import type { StoreActionResult, TaskStore } from './store-types';
+import type { RecoveryConflictDraft, StoreActionResult, TaskStore } from './store-types';
 import {
     buildEntityMap,
     buildSaveSnapshot,
@@ -42,6 +42,7 @@ export const setStorageAdapter = (adapter: StorageAdapter, options?: { waitForIn
     if (adapter !== storage) {
         pendingEditBase = undefined;
         recoveryEdits = undefined;
+        if (useTaskStore.getState().recoveryConflictDrafts.length) useTaskStore.setState({ recoveryConflictDrafts: [] });
     }
     configureInitialStoreLoad(adapter, options?.waitForInitialLoad === true);
     storage = adapter;
@@ -94,14 +95,18 @@ async function preparePendingRecovery(gate: Promise<void>): Promise<PendingStore
         recoveryEdits = { gate, base: pendingEditBase, edited: buildSaveSnapshot(useTaskStore.getState()) };
     }
     const { base, edited } = recoveryEdits;
+    const conflicts: RecoveryConflictDraft[] = [];
     return {
-        rebase: (disk: AppData) => base ? rebasePendingStoreSave(base, edited, disk) : disk,
+        rebase: (disk: AppData) => base ? rebasePendingStoreSave(base, edited, disk, conflicts) : disk,
         stage: (source: AppData) => {
             // This newest cumulative snapshot supersedes the obsolete queue
             // through the normal save coalescer, retaining failure callbacks.
             pendingEditBase = source;
             enqueuePendingSave(buildSaveSnapshot(useTaskStore.getState()));
             recoveryEdits = undefined;
+            if (conflicts.length) {
+                useTaskStore.setState((state) => ({ recoveryConflictDrafts: [...state.recoveryConflictDrafts, ...conflicts] }));
+            }
         },
     };
 }
@@ -801,6 +806,7 @@ export const useTaskStore = createWithEqualityFn<TaskStore>()(subscribeWithSelec
         isLoading: false,
         error: null,
         persistenceFailure: null,
+        recoveryConflictDrafts: [],
         editLockCount: 0,
         lastDataChangeAt: 0,
         highlightTaskId: null,

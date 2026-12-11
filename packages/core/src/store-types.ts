@@ -37,6 +37,9 @@ export type PersistenceFailure = {
     retrying: boolean;
 };
 
+/** Recoverable wording from one rejected edit. Kept only in the current workspace's UI. */
+export type RecoveryConflictDraft = { id?: string; title?: string };
+
 /**
  * Core application state interface.
  *
@@ -54,6 +57,7 @@ export interface TaskStore {
     error: string | null;
     /** Ephemeral device-local state. This is deliberately excluded from AppData and sync. */
     persistenceFailure: PersistenceFailure | null;
+    recoveryConflictDrafts: RecoveryConflictDraft[];
     /** Number of active edit locks (prevents fetchData from clobbering in-progress edits). */
     editLockCount: number;
     /** Updated whenever tasks/projects change (not settings) */

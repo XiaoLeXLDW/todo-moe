@@ -62,6 +62,28 @@ describe('PersistenceFailureBannerView', () => {
     expect(retry.props.disabled).toBe(true);
     expect(retry.props.accessibilityState).toEqual({ busy: true, disabled: true });
   });
+
+  it('lets the user read and dismiss only the current recovery draft', () => {
+    const before = useTaskStore.getState();
+    let tree: renderer.ReactTestRenderer | undefined;
+    try {
+      useTaskStore.setState({ recoveryConflictDrafts: [
+        { id: 'X', title: 'Local wording' }, { id: 'Z', title: 'Another edit' },
+      ] });
+      renderer.act(() => { tree = renderer.create(<PersistenceFailureBanner />); });
+      const message = () => tree!.root.findAllByType(Text).map((node) => node.props.children).flat();
+      expect(message()).toContain('storage.editConflict');
+      expect(message()).toContain('Local wording');
+      expect(message()).not.toContain('Another edit');
+      renderer.act(() => tree!.root.findByType(TouchableOpacity).props.onPress());
+      expect(message()).toContain('Another edit');
+      renderer.act(() => tree!.root.findByType(TouchableOpacity).props.onPress());
+      expect(tree!.toJSON()).toBeNull();
+    } finally {
+      renderer.act(() => tree?.unmount());
+      useTaskStore.setState(before, true);
+    }
+  });
 });
 
 describe('final checklist item persistence', () => {
