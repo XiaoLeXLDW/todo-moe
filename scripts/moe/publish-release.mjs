@@ -2,7 +2,8 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve, sep } from 'node:path';
+import { request as httpsRequest } from 'node:https';
+import { basename, extname, join, resolve, sep } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { releaseTag, validateReleaseRequest } from './release-policy.mjs';
@@ -15,6 +16,53 @@ const validHash = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(
 const normalizeBody = (value) => String(value ?? '').replaceAll('\r\n', '\n').replace(/\n+$/, '');
 class PendingReadback extends Error {}
 const serverError = (error) => error.httpStatus >= 500 && error.httpStatus < 600;
+
+async function isDuplicateAssetName(response) {
+    let body = '';
+    response.setEncoding('utf8');
+    try {
+        for await (const chunk of response) {
+            if (body.length + chunk.length > 65536) return false;
+            body += chunk;
+        }
+        const { errors } = JSON.parse(body);
+        return Array.isArray(errors) && errors.length > 0 && errors.every((error) =>
+            error?.resource === 'ReleaseAsset' && error.field === 'name' && error.code === 'already_exists');
+    } catch {
+        return false;
+    }
+}
+
+// A release upload is non-idempotent. Send the verified bytes on one fresh
+// connection to the verified release ID, then resolve uncertainty only by GET.
+async function postReleaseAssetOnce(releaseId, asset, { uploadRequest = httpsRequest, uploadToken = process.env.GH_TOKEN }) {
+    if (!uploadToken) throw new Error('GH_TOKEN is required for release asset uploads.');
+    const url = new URL(`https://uploads.github.com/repos/${REPOSITORY}/releases/${releaseId}/assets`);
+    url.searchParams.set('name', asset.name);
+    const mediaTypes = { '.json': 'application/json', '.md': 'text/markdown; charset=utf-8', '.apk': 'application/vnd.android.package-archive' };
+    const response = await new Promise((resolve) => {
+        const req = uploadRequest(url, {
+            method: 'POST', agent: false, signal: AbortSignal.timeout(180_000),
+            headers: {
+                Accept: 'application/vnd.github+json', Authorization: `Bearer ${uploadToken}`,
+                'User-Agent': 'Todo-Moe-release', 'X-GitHub-Api-Version': '2022-11-28',
+                'Content-Length': asset.size, 'Content-Type': mediaTypes[extname(asset.name)] ?? 'application/octet-stream',
+            },
+        }, resolve);
+        req.once('error', () => resolve(null));
+        req.end(asset.bytes);
+    });
+    if (!response) return 'No HTTP response to upload';
+    const status = response.statusCode;
+    try {
+        if (status === 201) return;
+        if (status >= 500 && status < 600) return `HTTP ${status}`;
+        if (status === 422 && await isDuplicateAssetName(response)) return 'HTTP 422 (asset name already exists)';
+        throw new Error(`Upload of ${asset.name} refused (HTTP ${status}).`);
+    } finally {
+        response.destroy();
+    }
+}
 
 /** No shell: tokens are argument-array entries; API bodies go through stdin. */
 export async function runGh(args, options = {}) {
@@ -259,16 +307,18 @@ export async function publishRelease(options, dependencies = {}) {
         };
     }
 
-    const existingSha = await readBack(tagSha);
-    if (existingSha && existingSha !== options.approvedSha) throw new Error(`Existing tag conflicts with the approved SHA: expected ${options.approvedSha}, got ${existingSha}`);
+    let sawTag = false;
     const release = await readBack(async () => {
+        const existingSha = await tagSha();
+        if (existingSha && existingSha !== options.approvedSha) throw new Error(`Existing tag conflicts with the approved SHA: expected ${options.approvedSha}, got ${existingSha}`);
+        if (existingSha) sawTag = true;
         const found = await getRelease();
-        if (existingSha && !found) throw new PendingReadback('Orphan tag has no verifiable draft; refusing to reuse its reserved versionCode.');
         if (found) assertRelease(found);
+        if (sawTag && !found) throw new PendingReadback('Orphan tag has no verifiable draft; refusing to reuse its reserved versionCode.');
+        if (releaseId !== undefined && !existingSha) throw new PendingReadback(`Existing release ${releaseId} has no visible matching Git tag.`);
         return found;
     });
-    if (!existingSha && release) throw new Error('Existing release has no matching Git tag.');
-    if (!existingSha) {
+    if (!release) {
         const releases = await readBack(() => all('releases'));
         const tags = await readBack(() => all('tags'));
         validateReleaseRequest({ sha: options.approvedSha, version: local.manifest.version, versionCode: options.versionCode, repository: options.repository, ref: options.ref, releases, tags });
@@ -305,10 +355,10 @@ export async function publishRelease(options, dependencies = {}) {
         current = await readBack(() => verifiedRelease());
         if (!current.release.draft) return { status: 'already-published', changed, tag: local.tag, intent: local.intent };
         if (!current.missing.some((missing) => missing.name === asset.name)) continue;
-        // No --clobber: concurrent/conflicting names fail rather than replace.
-        await writeOnce(() => gh(['release', 'upload', local.tag, asset.name, '--repo', REPOSITORY], { cwd: local.directory }), async () => {
+        const uploadStatus = await postReleaseAssetOnce(current.release.id, asset, dependencies);
+        await readBack(async () => {
             const state = await verifiedRelease();
-            if (state.missing.some(({ name }) => name === asset.name)) throw new PendingReadback(`Uploaded asset is not visible: ${asset.name}`);
+            if (state.missing.some(({ name }) => name === asset.name)) throw new PendingReadback(`${uploadStatus ? uploadStatus + '. ' : ''}Uploaded asset is not visible: ${asset.name}`);
         });
         changed = true;
     }

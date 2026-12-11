@@ -1,7 +1,10 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, request as httpRequest, type IncomingMessage, type RequestOptions } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { basename, join, resolve, sep } from 'node:path';
+import { Readable, Writable } from 'node:stream';
 import { parsePublishArgs, publishRelease } from './publish-release.mjs';
 
 const root = resolve(import.meta.dir, '../../build/moe/publish-fixtures');
@@ -45,6 +48,7 @@ function remote(useDigest = false) {
         olderTags: [] as { name: string }[],
         writes: [] as { kind: string; name?: string }[],
         failUpload: null as string | null,
+        uploadErrorStatus: 403,
         failAfterUpload: false,
         failPublish: false,
         losePublishResponse: false,
@@ -108,18 +112,6 @@ function remote(useDigest = false) {
             state.release = { id: 11, tag_name: args[2], name: args[args.indexOf('--title') + 1], body: readFileSync(notesPath, 'utf8'), draft: true, prerelease: false };
             state.writes.push({ kind: 'draft' }); return '';
         }
-        if (args[0] === 'release' && args[1] === 'upload') {
-            expect(state.release?.draft).toBe(true);
-            const name = args[3];
-            if (state.assets.some((asset) => asset.name === name)) throw new Error('Duplicate asset upload');
-            if (state.failUpload === name && !state.failAfterUpload) throw new Error('simulated upload failure');
-            const content = readFileSync(join(options.cwd, name));
-            const asset: Asset = { id: state.assets.length + 101, name, content, state: 'uploaded' };
-            if (state.corruptLastUpload && name.endsWith('.apk')) asset.content = Buffer.from(content.map((byte) => byte ^ 1));
-            state.assets.push(asset); state.writes.push({ kind: 'upload', name });
-            if (state.failUpload === name) throw new Error('upload committed but response lost');
-            return '';
-        }
         if (args[0] === 'release' && args[1] === 'edit') {
             expect(state.assets).toHaveLength(4);
             expect(args).toContain('--draft=false');
@@ -132,7 +124,24 @@ function remote(useDigest = false) {
         }
         throw new Error(`Unexpected mock gh call: ${JSON.stringify(args)}`);
     };
-    return { state, dependencies: { gh, inspectSource, sleep: async (ms: number) => { state.waits.push(ms); } } };
+    const uploadRequest = (url: URL, options: RequestOptions, onResponse: (response: Readable & { statusCode: number }) => void) => {
+        expect(state.release?.draft).toBe(true);
+        expect(url.origin).toBe('https://uploads.github.com');
+        expect(url.pathname).toBe(`/repos/XiaoLeXLDW/todo-moe/releases/${state.release!.id}/assets`);
+        expect(options.method).toBe('POST');
+        const name = url.searchParams.get('name')!;
+        if (state.assets.some((asset) => asset.name === name)) throw new Error('Duplicate asset upload');
+        const respond = (statusCode: number) => onResponse(Object.assign(Readable.from([]), { statusCode }));
+        return new Writable({ write(content: Buffer, _encoding, done) {
+            if (state.failUpload === name && !state.failAfterUpload) { respond(state.uploadErrorStatus); done(); return; }
+            const asset: Asset = { id: state.assets.length + 101, name, content, state: 'uploaded' };
+            if (state.corruptLastUpload && name.endsWith('.apk')) asset.content = Buffer.from(content.map((byte) => byte ^ 1));
+            state.assets.push(asset); state.writes.push({ kind: 'upload', name });
+            if (state.failUpload === name) { done(new Error('upload committed but response lost')); return; }
+            respond(201); done();
+        } });
+    };
+    return { state, dependencies: { gh, uploadRequest, uploadToken: 'fixture-token', inspectSource, sleep: async (ms: number) => { state.waits.push(ms); } } };
 }
 
 test('waits for a newly created draft missing from both GETs without creating it twice', async () => {
@@ -145,6 +154,133 @@ test('waits for a newly created draft missing from both GETs without creating it
 });
 
 const unavailable = () => Object.assign(new Error('HTTP 502: Bad Gateway'), { httpStatus: 502 });
+
+async function seedReviewedDraft(f: ReturnType<typeof fixture>, server: ReturnType<typeof remote>) {
+    const plan = await publishRelease({ ...f.options, preview: true }, server.dependencies);
+    const notes = readFileSync(join(f.signed, 'RELEASE-NOTES.md'), 'utf8').trimEnd();
+    server.state.tagSha = f.options.approvedSha;
+    server.state.release = {
+        id: 175, tag_name: plan.tag, name: `Todo Moe ${plan.tag}`, draft: true, prerelease: false,
+        body: `${notes}\n\n<!-- todo-moe-publish-intent:v1:${plan.intent} -->\n`,
+    };
+    server.state.assets = plan.assets.map(({ name }: { name: string }, index: number) => ({
+        id: 101 + index, name, content: readFileSync(join(f.signed, name)), state: 'uploaded',
+    }));
+}
+
+test('pairs the initial tag and draft reads when the ref is temporarily invisible', async () => {
+    const f = fixture(); const server = remote(true);
+    await seedReviewedDraft(f, server);
+    const writes = server.state.writes.length;
+    const reads: string[] = [];
+    const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
+        if (args[0][3]?.includes('/git/ref/tags/')) {
+            reads.push('ref');
+            if (reads.length === 1) throw missing();
+        }
+        if (args[0][3]?.includes('/releases/tags/')) reads.push('release');
+        return server.dependencies.gh(...args);
+    };
+    expect((await publishRelease({ ...f.options, preview: true }, { ...server.dependencies, gh })).mode).toBe('resume-draft');
+    expect(reads.slice(0, 4)).toEqual(['ref', 'release', 'ref', 'release']);
+    expect(server.state.waits).toEqual([1000]);
+    expect(server.state.writes).toHaveLength(writes);
+});
+
+test.each(['missing', 'wrong SHA', 'replacement draft', 'both disappear'])('an observed draft stays reserved while the initial ref is missing: %s', async (outcome) => {
+    const f = fixture(); const server = remote(true);
+    await seedReviewedDraft(f, server);
+    const writes = server.state.writes.length;
+    const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
+        if (args[0][3]?.includes('/git/ref/tags/')) {
+            if (!server.state.waits.length || outcome === 'missing' || outcome === 'both disappear') throw missing();
+            if (outcome === 'wrong SHA') return JSON.stringify({ object: { type: 'commit', sha: 'b'.repeat(40) } });
+        }
+        return server.dependencies.gh(...args);
+    };
+    const sleep = async (ms: number) => {
+        server.state.waits.push(ms);
+        if (outcome === 'replacement draft') server.state.release!.id++;
+        if (outcome === 'both disappear') server.state.release = null;
+    };
+    const transient = outcome === 'missing' || outcome === 'both disappear';
+    const expectedError = transient ? /did not converge.*tag/i : outcome === 'wrong SHA' ? /tag conflicts.*bbbb/i : /Mismatched fields: id/;
+    await expect(publishRelease({ ...f.options, publish: true }, { ...server.dependencies, gh, sleep })).rejects.toThrow(expectedError);
+    expect(server.state.waits).toHaveLength(transient ? 5 : 1);
+    expect(server.state.writes).toHaveLength(writes);
+});
+
+const uploadCases = [
+    ['response lost', 'same asset'],
+    ['HTTP 502', 'same asset'],
+    ['same-name 422', 'same asset'],
+    ['same-name 422', 'conflicting hash'],
+    ['HTTP 502', 'missing asset'],
+    ['HTTP 403', 'missing asset'],
+    ['unrelated 422', 'missing asset'],
+    ['redirect', 'missing asset'],
+] as const;
+
+test.each(uploadCases)('the HTTP receiver sees one POST after %s with %s', async (reply, outcome) => {
+    const f = fixture(); const server = remote(true);
+    await seedReviewedDraft(f, server);
+    const apk = server.state.assets.pop()!;
+    const { id } = server.state.release!;
+    const writes = server.state.writes.length;
+    const requests: { method?: string; path?: string; length?: string; bytes: Buffer }[] = [];
+    const targets: string[] = [];
+    const readback: string[] = [];
+    const receiver = createServer(async (req, res) => {
+        const body = [];
+        for await (const chunk of req) body.push(chunk);
+        const bytes = Buffer.concat(body);
+        requests.push({ method: req.method, path: req.url, length: req.headers['content-length'], bytes });
+        if (outcome !== 'missing asset') server.state.assets.push({ ...apk, content: bytes, wrongDigest: outcome === 'conflicting hash' });
+        if (reply === 'response lost') { req.socket.destroy(); return; }
+        if (reply === 'redirect') { res.writeHead(307, { Location: '/second-post' }).end(); return; }
+        if (reply === 'HTTP 502' || reply === 'HTTP 403') { res.writeHead(reply === 'HTTP 502' ? 502 : 403).end(); return; }
+        res.writeHead(422, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+            errors: [{ resource: 'ReleaseAsset', field: 'name', code: reply === 'same-name 422' ? 'already_exists' : 'invalid' }],
+        }));
+    });
+    await new Promise<void>((resolve) => receiver.listen(0, '127.0.0.1', resolve));
+    try {
+        const origin = `http://127.0.0.1:${(receiver.address() as AddressInfo).port}`;
+        const uploadRequest = (endpoint: URL, options: RequestOptions, onResponse: (res: IncomingMessage) => void) => {
+            targets.push(endpoint.href);
+            expect(options.agent).toBe(false);
+            return httpRequest(new URL(endpoint.pathname + endpoint.search, origin), options, onResponse);
+        };
+        let replacedLocalFile = false;
+        const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
+            if (!replacedLocalFile) {
+                // The approved buffer must survive a path replacement after local validation.
+                writeFileSync(join(f.signed, f.filename), 'changed after the initial hash check');
+                replacedLocalFile = true;
+            }
+            if (requests.length) {
+                expect(args[0].slice(0, 3)).toEqual(['api', '--method', 'GET']);
+                readback.push(args[0][3]);
+            }
+            return server.dependencies.gh(...args);
+        };
+        const result = publishRelease(f.options, { ...server.dependencies, gh, uploadRequest });
+        if (outcome === 'same asset') expect((await result).status).toBe('draft-ready');
+        else {
+            const expected = outcome === 'conflicting hash' ? /hash mismatch/ : reply === 'HTTP 502' ? /502.*not visible/ : /HTTP (403|422|307)/;
+            await expect(result).rejects.toThrow(expected);
+        }
+        const path = `/repos/XiaoLeXLDW/todo-moe/releases/${id}/assets?name=${f.filename}`;
+        expect(targets).toEqual([`https://uploads.github.com${path}`]);
+        expect(requests).toEqual([{ method: 'POST', path, length: String(apk.content.length), bytes: apk.content }]);
+        const hardFailure = ['HTTP 403', 'unrelated 422', 'redirect'].includes(reply);
+        expect(readback.some((endpoint) => endpoint.includes(`/releases/${id}/assets?`))).toBe(!hardFailure);
+        expect(server.state.waits).toHaveLength(outcome === 'missing asset' && !hardFailure ? 5 : 0);
+        expect(server.state.writes).toHaveLength(writes);
+    } finally {
+        await new Promise<void>((resolve) => receiver.close(() => resolve()));
+    }
+});
 
 test('retries a failed initial GET and waits for an in-progress upload before publishing', async () => {
     const f = fixture(); const server = remote(true);
@@ -168,7 +304,7 @@ test('retries a failed initial GET and waits for an in-progress upload before pu
     expect(server.state.writes.filter(({ kind }) => kind === 'upload')).toHaveLength(4);
 });
 
-test.each(['create', 'upload', 'edit'])('reconciles HTTP 502 after %s by reading the same signed set', async (command) => {
+test.each(['create', 'edit'])('reconciles HTTP 502 after %s by reading the same signed set', async (command) => {
     const f = fixture(); const server = remote(true);
     let lost = false;
     const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
@@ -183,12 +319,13 @@ test.each(['create', 'upload', 'edit'])('reconciles HTTP 502 after %s by reading
 
 test('a 502 without a visible upload stops after bounded GETs and identifies the missing file', async () => {
     const f = fixture(); const server = remote(true);
+    server.state.failUpload = 'release-manifest.json'; server.state.uploadErrorStatus = 502;
     let uploads = 0;
-    const gh = async (...args: Parameters<typeof server.dependencies.gh>) => {
-        if (args[0][0] === 'release' && args[0][1] === 'upload') { uploads++; throw unavailable(); }
-        return server.dependencies.gh(...args);
+    const uploadRequest = (...args: Parameters<typeof server.dependencies.uploadRequest>) => {
+        uploads++;
+        return server.dependencies.uploadRequest(...args);
     };
-    await expect(publishRelease(f.options, { ...server.dependencies, gh })).rejects.toThrow(/502.*release-manifest\.json/);
+    await expect(publishRelease(f.options, { ...server.dependencies, uploadRequest })).rejects.toThrow(/502.*release-manifest\.json/);
     expect(uploads).toBe(1);
     expect(server.state.waits.length).toBeGreaterThan(0);
     expect(server.state.waits.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(60_000);
@@ -287,7 +424,7 @@ test('uploads four verified assets as draft and publishes only after the final r
 
 test('an interrupted upload retains its exact draft and same-artifact retry only fills missing assets', async () => {
     const f = fixture(); const server = remote(); server.state.failUpload = 'SHA256SUMS';
-    await expect(publishRelease({ ...f.options, publish: true }, server.dependencies)).rejects.toThrow('upload failure');
+    await expect(publishRelease({ ...f.options, publish: true }, server.dependencies)).rejects.toThrow(/SHA256SUMS.*HTTP 403/);
     expect(server.state.release!.draft).toBe(true); expect(server.state.assets).toHaveLength(2);
     server.state.failUpload = null;
     expect((await publishRelease({ ...f.options, publish: true }, server.dependencies)).status).toBe('published');
@@ -296,9 +433,9 @@ test('an interrupted upload retains its exact draft and same-artifact retry only
     expect(server.state.writes.filter((write) => write.kind === 'upload')).toHaveLength(4);
 });
 
-test('retry reconciles a fully uploaded asset whose upload response was lost without clobbering it', async () => {
+test('a later run also reuses a verified asset after the first run lost its upload response', async () => {
     const f = fixture(); const server = remote(true); server.state.failUpload = f.filename; server.state.failAfterUpload = true;
-    await expect(publishRelease(f.options, server.dependencies)).rejects.toThrow('response lost');
+    expect((await publishRelease(f.options, server.dependencies)).status).toBe('draft-ready');
     expect(server.state.assets).toHaveLength(4); expect(server.state.release!.draft).toBe(true);
     server.state.failUpload = null;
     expect((await publishRelease(f.options, server.dependencies)).status).toBe('draft-ready');
@@ -358,7 +495,7 @@ test('a draft reservation also blocks first publication at the same versionCode'
 
 test('even an empty draft is bound to the original complete artifact set', async () => {
     const f = fixture(); const server = remote(); server.state.failUpload = 'release-manifest.json';
-    await expect(publishRelease(f.options, server.dependencies)).rejects.toThrow('upload failure');
+    await expect(publishRelease(f.options, server.dependencies)).rejects.toThrow(/release-manifest\.json.*HTTP 403/);
     expect(server.state.assets).toHaveLength(0);
     const different = fixture('changed build');
     await expect(publishRelease(different.options, server.dependencies)).rejects.toThrow('different immutable artifact');
