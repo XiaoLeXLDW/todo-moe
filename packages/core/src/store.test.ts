@@ -15,7 +15,8 @@ import { mergeAppData } from './sync';
 import { shouldShowTaskForStart } from './task-utils';
 import type { StorageAdapter } from './storage';
 import type { AppData, Area, Project, Task } from './types';
-import { runDataTransferTransaction } from './data-transfer-transaction';
+import { runDataTransferTransaction, runSerializedSyncDocumentWriteOperation } from './data-transfer-transaction';
+import { undoTaskCompletion } from './undo-task-completion';
 
 const waitForExpectation = async (assertion: () => void, maxAttempts = 200): Promise<void> => {
     let lastError: unknown = null;
@@ -4651,6 +4652,95 @@ describe('TaskStore', () => {
         expect(nextInstance.dueDate).toBe('2023-01-02T09:00');
     });
 
+    it.each(['untouched', 'edited', 'completed'] as const)(
+        'undoes a historical task-mode final checklist item when its successor is %s',
+        async (change) => {
+            const checklist = [
+                { id: 'first', title: 'First', isCompleted: true },
+                { id: 'last', title: 'Last', isCompleted: false },
+            ];
+            const parent = createStoreTask('repeat', {
+                status: 'next', taskMode: 'task', recurrence: 'daily', checklist, isFocusedToday: true,
+            });
+            useTaskStore.setState({ _allTasks: [parent], settings: { deviceId: 'device-a' } });
+            const { updateTask } = useTaskStore.getState();
+            const finished = checklist.map((item) => ({ ...item, isCompleted: true }));
+            const completion = await updateTask(parent.id, { status: 'done', checklist: finished });
+            expect(completion.success).toBe(true);
+            const [successor] = useTaskStore.getState().tasks.filter((task) => task.id !== parent.id);
+            expect(successor?.checklist?.map((item) => item.isCompleted)).toEqual([false, false]);
+            // All three writes can share a millisecond. Revision and identity must still distinguish them.
+            if (change === 'edited') await updateTask(successor.id, { title: 'My edited occurrence' });
+            if (change === 'completed') await updateTask(successor.id, { status: 'done' });
+            // A refresh may replace the task objects while the original undo toast is visible.
+            useTaskStore.setState((state) => ({ _allTasks: structuredClone(state._allTasks) }));
+
+            const onSuccessorPreserved = vi.fn();
+            await undoTaskCompletion(parent.id, 'next', true, {
+                restoreUpdates: { checklist },
+                expectedCurrent: { status: 'done', checklist: finished },
+                recurringCompletion: completion.recurringCompletion,
+                onSuccessorPreserved,
+            });
+
+            const { _tasksById, tasks } = useTaskStore.getState();
+            expect(_tasksById.get(parent.id)).toMatchObject({ status: 'next', isFocusedToday: true, checklist });
+            if (change === 'untouched') {
+                expect(tasks.map((task) => task.id)).toEqual([parent.id]);
+                expect(onSuccessorPreserved).not.toHaveBeenCalled();
+            } else {
+                expect(onSuccessorPreserved).toHaveBeenCalledOnce();
+                expect(_tasksById.get(successor.id)?.deletedAt).toBeUndefined();
+                expect(_tasksById.get(successor.id)).toMatchObject(change === 'edited'
+                    ? { title: 'My edited occurrence', status: 'next' }
+                    : { status: 'done' });
+                expect(tasks).toHaveLength(change === 'completed' ? 3 : 2);
+            }
+        }
+    );
+
+    it('refuses an older completion receipt after the same task was reopened and completed again', async () => {
+        const parent = createStoreTask('repeat', { status: 'next', recurrence: 'daily' });
+        useTaskStore.setState({ _allTasks: [parent] });
+        const { moveTask } = useTaskStore.getState();
+        const first = await moveTask(parent.id, 'done');
+        await moveTask(parent.id, 'next');
+        // The second completion reuses the first successor and shares its completion timestamp.
+        await moveTask(parent.id, 'done');
+        useTaskStore.setState((state) => ({ _allTasks: structuredClone(state._allTasks) }));
+        await expect(undoTaskCompletion(parent.id, 'next', false, { recurringCompletion: first.recurringCompletion }))
+            .rejects.toThrow('undo is no longer available');
+        expect(useTaskStore.getState().tasks.map((task) => task.status)).toEqual(['done', 'next']);
+    });
+
+    it('keeps a successor edited by a document write while completion undo was queued', async () => {
+        const parent = createStoreTask('repeat', { status: 'next', recurrence: 'daily' });
+        useTaskStore.setState({ _allTasks: [parent] });
+        const completion = await useTaskStore.getState().moveTask(parent.id, 'done');
+        const successor = useTaskStore.getState().tasks.find((task) => task.id !== parent.id)!;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        let entered!: () => void;
+        const started = new Promise<void>((resolve) => { entered = resolve; });
+        const documentWrite = runSerializedSyncDocumentWriteOperation(async () => {
+            entered();
+            await gate;
+            useTaskStore.setState((state) => ({
+                _allTasks: state._allTasks.map((task) => task.id === successor.id
+                    ? { ...task, title: 'Changed by sync', rev: (task.rev ?? 0) + 1 }
+                    : task),
+            }));
+        });
+        await started;
+        const undo = undoTaskCompletion(parent.id, 'next', false, { recurringCompletion: completion.recurringCompletion });
+        release();
+        await Promise.all([documentWrite, undo]);
+        expect(useTaskStore.getState().tasks).toEqual(expect.arrayContaining([
+            expect.objectContaining({ id: parent.id, status: 'next' }),
+            expect.objectContaining({ id: successor.id, title: 'Changed by sync' }),
+        ]));
+    });
+
     it('stamps a recurring follow-up task with revision metadata', async () => {
         vi.setSystemTime(new Date('2026-07-01T12:00:00.000Z'));
         const { addTask, moveTask } = useTaskStore.getState();
@@ -4764,6 +4854,7 @@ describe('TaskStore', () => {
         const existingFollowUp: Task = {
             ...current,
             id: 'weekly-follow-up',
+            createdAt: new Date().toISOString(),
             startTime: '2026-06-15T08:00:00.000Z',
             dueDate: '2026-06-15T17:00:00.000Z',
         };
@@ -4781,6 +4872,8 @@ describe('TaskStore', () => {
         const openTimeblocks = state._allTasks.filter((task) => task.title === 'Timeblock' && task.status === 'next');
         expect(openTimeblocks).toHaveLength(1);
         expect(openTimeblocks[0]?.id).toBe(existingFollowUp.id);
+        await undoTaskCompletion(current.id, 'next', false);
+        expect(useTaskStore.getState().tasks.map((task) => task.id)).toEqual([current.id, existingFollowUp.id]);
     });
 
     it('does not merge independent recurring series with the same title and schedule', async () => {

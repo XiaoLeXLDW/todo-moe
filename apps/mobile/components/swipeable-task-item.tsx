@@ -4,6 +4,7 @@ import {
     getFocusStarBlockedText,
     formatRecurrenceLabel,
     getProjectNextActionPromptData,
+    getTaskRecurringCompletion,
     hasTimeComponent,
     isTaskActionable,
     isTaskFinished,
@@ -24,7 +25,7 @@ import { Animated as NativeAnimated } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { MoreHorizontal, Trash2 } from 'lucide-react-native';
 import { emitMoeHaptic, moeHaptic } from '../moe/haptics';
-import { beginMoeCompletion, cancelMoeCompletion, finishMoeCompletion, publishListCompleted } from '../moe/completion';
+import { beginMoeCompletion, cancelMoeCompletion, finishMoeCompletion, publishListCompleted, recurringUndoOptions } from '../moe/completion';
 import { MoeCompletionRow, useMoeCompletionRow } from '../moe/MoeCompletionRow';
 import type { FeedbackAppearance } from '../moe/MoeCompletionFeedbackState';
 import { ThemeColors } from '../hooks/use-theme-colors';
@@ -475,6 +476,7 @@ function SwipeableTaskItemInner({
                         {
                             restoreUpdates: { checklist: previousChecklist },
                             expectedCurrent: { status: 'done', checklist: nextChecklist },
+                            ...recurringUndoOptions(outcome.result?.recurringCompletion, language, showToast),
                         },
                     ));
                     if (!undoOutcome.ok) {
@@ -498,7 +500,7 @@ function SwipeableTaskItemInner({
         openProjectNextActionPromptIfNeeded(mutation.taskId);
         const durableTask = after.tasks.find((candidate) => candidate.id === mutation.taskId);
         return (durableTask?.checklist ?? nextChecklist) as ChecklistItems;
-    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, navigation, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, showToast, t, updateTask]);
+    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, language, navigation, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, showToast, t, updateTask]);
 
     const checklistWriteDisabled = mutationBlockedRef.current || !isTaskActionable(task);
     const {
@@ -534,6 +536,7 @@ function SwipeableTaskItemInner({
                     return;
                 }
                 if (status === 'done' && previousStatus !== 'done') {
+                    const recurringCompletion = task.recurrence ? getTaskRecurringCompletion(task.id) : undefined;
                     void emitMoeHaptic({
                         event: celebration ? 'listCompleted' : 'taskConfirmed',
                         interactionId: operation.id,
@@ -556,7 +559,8 @@ function SwipeableTaskItemInner({
                             if (wasFocusedToday) beginRowUndo(operation.id);
                             try {
                                 const outcome = await settleStoreAction(() => (
-                                    undoTaskCompletion(task.id, previousStatus, wasFocusedToday)
+                                    undoTaskCompletion(task.id, previousStatus, wasFocusedToday,
+                                        recurringUndoOptions(recurringCompletion, language, showToast))
                                 ));
                                 if (!outcome.ok) {
                                     cancelRowExit(operation.id);
@@ -579,7 +583,7 @@ function SwipeableTaskItemInner({
                     openProjectNextActionPromptIfNeeded(task.id);
                 }
             });
-    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, navigation, onStatusChange, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, showToast, t, task.id, task.isFocusedToday, task.status, task.title]);
+    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, language, navigation, onStatusChange, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, showToast, t, task.id, task.isFocusedToday, task.recurrence, task.status, task.title]);
 
     const [completedAtPicker, setCompletedAtPicker] = useState<null | 'complete' | 'edit'>(null);
 

@@ -111,6 +111,8 @@ describe('guarded completion undo', () => {
             title: 'Release',
             status: 'done',
             completedAt,
+            rev: 2,
+            revBy: 'local',
             checklist: completedChecklist,
             recurrence: { seriesId: 'release-series', frequency: 'weekly' },
         }, {
@@ -118,6 +120,9 @@ describe('guarded completion undo', () => {
             title: 'Release',
             status: 'next',
             createdAt: completedAt,
+            updatedAt: completedAt,
+            rev: 1,
+            revBy: 'local',
             recurrence: { seriesId: 'release-series', frequency: 'weekly' },
         }];
         storeState.deleteTask.mockImplementationOnce(async (taskId: string) => {
@@ -140,6 +145,12 @@ describe('guarded completion undo', () => {
         await expect(undoTaskCompletion('release', 'next', false, {
             restoreUpdates: { checklist: priorChecklist },
             expectedCurrent: { status: 'done', checklist: completedChecklist },
+            recurringCompletion: {
+                taskId: 'release',
+                completedAt,
+                rev: 2, revBy: 'local',
+                successor: { id: 'release-next', status: 'next', rev: 1, revBy: 'local', updatedAt: completedAt },
+            },
         })).rejects.toThrow('undo is no longer available');
 
         expect(storeState.deleteTask).toHaveBeenCalledWith('release-next');

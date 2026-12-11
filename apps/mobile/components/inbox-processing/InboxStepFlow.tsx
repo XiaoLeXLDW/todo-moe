@@ -17,6 +17,7 @@ import {
 import {
   formatTaskMarkedDoneMessage,
   formatTaskMovedMessage,
+  getTaskRecurringCompletion,
   QUICK_DATE_PRESETS,
   tFallback,
   type TaskStatus,
@@ -211,6 +212,8 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     } finally {
       submittingRef.current = false;
     }
+    const recurringCompletion = committed === 'done' && currentTask?.recurrence
+      ? getTaskRecurringCompletion(undoReceipt.taskId) : undefined;
     // Same completion feedback a task row's own done button gives.
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     let message: string;
@@ -225,11 +228,11 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
       message,
       tone: 'info',
       actionLabel: tFallback(t, 'common.undo', 'Undo'),
-      onAction: async () => { await undoDecision(undoReceipt); },
+      onAction: async () => { await undoDecision(undoReceipt, recurringCompletion); },
       ...(committed === 'done' ? { replaceKey: TASK_COMPLETION_TOAST_KEY } : {}),
       durationMs: 5200,
     });
-  }, [controller.processingTitle, createDecisionUndoReceipt, currentTask?.title, showToast, t, undoDecision]);
+  }, [controller.processingTitle, createDecisionUndoReceipt, currentTask?.recurrence, currentTask?.title, showToast, t, undoDecision]);
 
   const goBack = useCallback(() => {
     if (quick) {
