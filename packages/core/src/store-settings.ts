@@ -29,7 +29,7 @@ import { SYNC_STATUS_BOOKKEEPING_SETTINGS_KEYS } from './sync-helpers';
 import { getGtdSyncSnapshot } from './settings-options';
 import { DEFAULT_TOMBSTONE_RETENTION_DAYS, purgeExpiredTombstones } from './sync-tombstones';
 import { buildLoadContext, runAutoArchive, runLoadMigrations } from './store-load-migrations';
-import { completeInitialStoreLoad, getPendingInitialStoreLoad } from './store-initial-load';
+import { completeInitialStoreLoad, getPendingInitialStoreLoad, isAppliedStoreSnapshot, noteAppliedStoreSnapshot, type PendingStoreRecovery } from './store-initial-load';
 import { createSeedGettingStartedAction } from './getting-started-seed';
 import { beginNotifyProfile, endNotifyProfile, profilerNow, recordDerivedStateRebuild, type NotifyProfile } from './store-notify-profiler';
 
@@ -109,6 +109,7 @@ type SettingsActionContext = {
     debouncedSave: (data: AppData, onError?: (msg: string) => void) => void;
     flushPendingSave: () => Promise<void>;
     hasPendingSaveWork: () => boolean;
+    preparePendingRecovery: (load: Promise<void>) => Promise<PendingStoreRecovery | undefined>;
     getSaveGeneration: () => number;
     getStorage: () => StorageAdapter;
 };
@@ -121,6 +122,7 @@ export const createSettingsActions = ({
     debouncedSave,
     flushPendingSave,
     hasPendingSaveWork,
+    preparePendingRecovery,
     getSaveGeneration,
     getStorage,
 }: SettingsActionContext): SettingsActions => ({
@@ -137,8 +139,10 @@ export const createSettingsActions = ({
         const fetchInvokedAt = Date.now();
         const sourceAdapter = getStorage();
         const initialLoad = getPendingInitialStoreLoad();
+        const recoveryGeneration = sourceAdapter.getRecoveryState?.().generation;
         const isResultStillRelevant = () => sourceAdapter === getStorage()
             && initialLoad === getPendingInitialStoreLoad()
+            && (initialLoad !== undefined || recoveryGeneration === sourceAdapter.getRecoveryState?.().generation)
             && (options?.isResultStillRelevant?.() ?? true);
         if (initialLoad && options?.preloadedData) return;
         const finishIrrelevantFetch = () => {
@@ -150,7 +154,9 @@ export const createSettingsActions = ({
         let flushMs = 0;
         let storageReadMs = 0;
         let setStateMs = 0;
-        if (hasPendingSaveWork()) {
+        const recovering = initialLoad && sourceAdapter.getRecoveryState?.().readOnly;
+        const pendingRecovery = recovering ? await preparePendingRecovery(initialLoad) : undefined;
+        if (!recovering && hasPendingSaveWork()) {
             const flushStartedAt = Date.now();
             await measureCoreStartupPhase('core.fetch_data.flush_pending_save', async () => {
                 await flushPendingSave();
@@ -171,7 +177,7 @@ export const createSettingsActions = ({
                 ? state
                 : { isLoading: true, error: null });
         }
-        if (get().editLockCount > 0) {
+        if (!initialLoad && get().editLockCount > 0) {
             if (!options?.silent) {
                 set({ isLoading: false });
             }
@@ -190,7 +196,7 @@ export const createSettingsActions = ({
             // it if local edits landed in the meantime.
             const storageReadStartedAt = Date.now();
             const sourceStorage = options?.preloadedData ? undefined : sourceAdapter;
-            const data = options?.preloadedData
+            const sourceData = options?.preloadedData
                 ?? await measureCoreStartupPhase('core.fetch_data.storage_get_data', async () =>
                     withTimeout(sourceStorage!.getData(), STORAGE_TIMEOUT_MS, 'Storage request timed out')
                 );
@@ -198,7 +204,12 @@ export const createSettingsActions = ({
                 finishIrrelevantFetch();
                 return;
             }
-            const readOnly = sourceStorage?.isReadOnlySnapshot?.(data) === true;
+            const readOnly = sourceStorage?.isReadOnlySnapshot?.(sourceData) === true;
+            if (readOnly && (pendingRecovery || sourceStorage?.getRecoveryState?.().readOnly === false)) {
+                finishIrrelevantFetch();
+                return;
+            }
+            const data = pendingRecovery?.rebase(sourceData) ?? sourceData;
             let enqueueInitialMigration: (() => void) | undefined;
             storageReadMs = options?.preloadedData ? 0 : Date.now() - storageReadStartedAt;
             const postProcessStartedAt = Date.now();
@@ -316,6 +327,7 @@ export const createSettingsActions = ({
                             && state.isLoading === false
                             && nextLastDataChangeAt === state.lastDataChangeAt
                         ) {
+                            if (sourceStorage) noteAppliedStoreSnapshot(sourceStorage, sourceData);
                             stateUpdateSkipped = true;
                             setProducerMs = Date.now() - producerStartedAt;
                             return state;
@@ -391,6 +403,7 @@ export const createSettingsActions = ({
                             });
                             if (!initialLoad) markCoreStartupPhase('core.fetch_data.debounced_save_enqueued');
                         }
+                        if (sourceStorage) noteAppliedStoreSnapshot(sourceStorage, sourceData);
                         setProducerMs = Date.now() - producerStartedAt;
                         return {
                             settings: settingsForState,
@@ -499,8 +512,9 @@ export const createSettingsActions = ({
             // A concurrent enqueue requires another clean read. The protected
             // initial load holds its own migration until this acknowledgement.
             if (sourceStorage && !readOnly && isResultStillRelevant()) {
+                if (initialLoad && !isAppliedStoreSnapshot(sourceStorage, sourceData)) return;
                 if (getSaveGeneration() === saveGenerationAtFetchStart) {
-                    if (sourceStorage.acknowledgeDataLoad?.(data) === false) return;
+                    if (sourceStorage.acknowledgeDataLoad?.(sourceData) === false) return;
                 } else if (initialLoad) {
                     return;
                 }
@@ -508,6 +522,7 @@ export const createSettingsActions = ({
                     enqueueInitialMigration();
                     markCoreStartupPhase('core.fetch_data.debounced_save_enqueued');
                 }
+                pendingRecovery?.stage(sourceData);
                 completeInitialStoreLoad(sourceStorage);
                 options?.onApplied?.();
             }

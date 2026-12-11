@@ -1,10 +1,11 @@
 import { isDeepJsonEqual as equal } from './sync-helpers';
-import type { AppSettings, Project, Task } from './types';
+import type { AppData, AppSettings, Project, Task } from './types';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
 
 export class StartupEditConflict extends Error {
+    readonly code = 'STARTUP_EDIT_CONFLICT';
     constructor() {
         super('This item changed while loading. Review your edit and try again.');
     }
@@ -100,4 +101,10 @@ export function replayStartupSettingsEdit(before: AppSettings, current: AppSetti
         const key = field as keyof AppSettings;
         return [key, replayValue(before[key], value, current[key])];
     }));
+}
+
+// A full save may already be queued when storage enters quarantine. Carry
+// only changes made since that write began onto the newly read document.
+export function rebasePendingStoreSave(before: AppData, edited: AppData, disk: AppData): AppData {
+    return replayValue(before, edited, disk) as AppData;
 }

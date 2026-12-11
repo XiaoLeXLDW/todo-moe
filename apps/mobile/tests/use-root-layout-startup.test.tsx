@@ -75,6 +75,8 @@ vi.mock('@mindwtr/core', async () => {
   return {
     generateUUID: () => 'generated-id',
     getPendingInitialStoreLoad: () => initialLoad,
+    canApplyInitialStorePreview: (load: Promise<void>) => initialLoad === load,
+    getStorageAdapter: () => ({}),
     hasActiveMobileNotificationFeature,
     resetHeartbeatOptOutMarker: vi.fn(async () => undefined),
     sendDailyHeartbeat: vi.fn(async () => undefined),

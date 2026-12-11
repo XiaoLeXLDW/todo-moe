@@ -5,7 +5,9 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 
 import {
     type AppData,
+    canApplyInitialStorePreview,
     getPendingInitialStoreLoad,
+    getStorageAdapter,
     hasActiveMobileNotificationFeature,
     SQLITE_SCHEMA_VERSION,
     useTaskStore,
@@ -20,6 +22,7 @@ import { logError, logInfo } from '@/lib/app-log';
 import { coerceSupportedBackend, resolveBackend } from '@/lib/sync-service-utils';
 import { SYNC_BACKEND_KEY } from '@/lib/sync-constants';
 import { isCloudKitAvailable } from '@/lib/cloudkit-sync';
+import { getMobileRecoveryText } from '@/moe/recovery-text';
 import {
     getMobileStartupAnalyticsContext,
     sendMobileDailyHeartbeat,
@@ -103,6 +106,7 @@ export function useRootLayoutStartup({
         }
 
         let cancelled = false;
+        let canonical = false;
         loadAttempts.current = 0;
         setLoadFailed(false);
         const loadData = async () => {
@@ -135,11 +139,11 @@ export function useRootLayoutStartup({
                     });
                     canonicalFetchCompleted = true;
                 });
-                if (!sandboxMode && !previewShown.current && initialLoad && loadAttempts.current === 1) {
+                if (!sandboxMode && !previewShown.current && initialLoad && canApplyInitialStorePreview(initialLoad) && loadAttempts.current === 1) {
                     void measureStartupPhase('js.store.backup_snapshot.read', async () =>
                         getMobileStartupSnapshotFromBackup()
                     ).then((startupSnapshot) => {
-                        if (cancelled || canonicalFetchCompleted || getPendingInitialStoreLoad() !== initialLoad) return;
+                        if (cancelled || canonicalFetchCompleted || !canApplyInitialStorePreview(initialLoad)) return;
                         if (hasRenderableStartupSnapshot(startupSnapshot)) {
                             previewShown.current = true;
                             applyStartupSnapshotToStore(startupSnapshot);
@@ -162,6 +166,12 @@ export function useRootLayoutStartup({
                 if (!applied) {
                     throw new Error(loadedStore.error ?? 'The authoritative local snapshot is not ready.');
                 }
+                const nextLoad = getPendingInitialStoreLoad();
+                if (nextLoad && nextLoad !== initialLoad) {
+                    setRetry((attempt) => attempt + 1);
+                    return;
+                }
+                canonical = true;
                 setCanonicalDataReady(true);
                 setLoadFailed(false);
                 recoveryAlertShown.current = false;
@@ -257,7 +267,7 @@ export function useRootLayoutStartup({
             } catch (error) {
                 markStartupPhase('js.data_load.attempt_error', { attempt: loadAttempts.current });
                 void logError(error, { scope: 'app', extra: { message: 'Failed to load data' } });
-                if (cancelled || applied) return;
+                if (cancelled || applied || canonical) return;
                 setDataReady(true);
                 setLoadFailed(true);
                 // SQLite can quarantine writes for a minute. Keep the same
@@ -269,13 +279,13 @@ export function useRootLayoutStartup({
                 if (quickRetry || recoveryAlertShown.current) return;
                 recoveryAlertShown.current = true;
                 // Android can present a capture sheet over the root retry button.
-                const chinese = languageRef.current.startsWith('zh');
+                const recoveryText = getMobileRecoveryText(languageRef.current);
                 Alert.alert(
-                    chinese ? '本地数据尚未就绪' : 'Local data is not ready',
-                    chinese ? '重新读取成功后，将保存等待中的操作。' : 'Pending changes will be saved once your library loads.',
+                    recoveryText.title,
+                    recoveryText.detail,
                     [
-                        { text: chinese ? '稍后' : 'Later', style: 'cancel' },
-                        { text: chinese ? '重试' : 'Retry', onPress: () => { if (!cancelled) setRetry((attempt) => attempt + 1); } },
+                        { text: recoveryText.later, style: 'cancel' },
+                        { text: recoveryText.retry, onPress: () => { if (!cancelled) setRetry((attempt) => attempt + 1); } },
                     ],
                 );
             } finally {
@@ -285,12 +295,35 @@ export function useRootLayoutStartup({
             }
         };
 
+        const adapter = getStorageAdapter();
+        const unsubscribe = adapter.subscribeRecoveryState?.(() => {
+            if (!adapter.getRecoveryState?.().readOnly) {
+                // A banner or another foreground reader may have supplied the
+                // snapshot. The adapter notifies inside acknowledgeDataLoad,
+                // before the store finishes applying its protected migration.
+                const load = getPendingInitialStoreLoad();
+                void load?.then(() => {
+                    if (cancelled || getPendingInitialStoreLoad()) return;
+                    canonical = true;
+                    setCanonicalDataReady(true);
+                    setLoadFailed(false);
+                }).catch(() => {});
+                return;
+            }
+            if (!canonical) return;
+            canonical = false;
+            setCanonicalDataReady(false);
+            setLoadFailed(true);
+            loadAttempts.current = 0;
+            void loadData();
+        });
         if (!storageInitError) {
             void loadData();
         }
 
         return () => {
             cancelled = true;
+            unsubscribe?.();
             if (retryLoadTimer.current) {
                 clearTimeout(retryLoadTimer.current);
                 retryLoadTimer.current = null;

@@ -5,19 +5,26 @@ import type { TaskDateCoherenceIssue } from './task-date-coherence';
 import type { TaskTokenUsage } from './task-token-usage';
 
 /** Local undo evidence. A completion that reused a scheduled occurrence owns no successor. */
-export type RecurringCompletionReceipt = {
+export type TaskCompletionReceipt = {
     taskId: string;
     completedAt: string;
     rev: Task['rev'];
     revBy: Task['revBy'];
-    successor?: Pick<Task, 'id' | 'status' | 'rev' | 'revBy' | 'updatedAt'>;
+    before?: Pick<Task, 'status' | 'isFocusedToday' | 'focusOrder'>;
+    changes?: Array<{ field: keyof Task; previous: Task[keyof Task]; applied: Task[keyof Task] }>;
+    successor?: Pick<Task, 'id' | 'status' | 'rev' | 'revBy' | 'updatedAt' | 'attachments'>;
 };
+
+/** Historical name retained for callers that supply a recurrence undo receipt. */
+export type RecurringCompletionReceipt = TaskCompletionReceipt;
 
 export type StoreActionResult = {
     success: boolean;
     error?: string;
+    code?: 'STARTUP_EDIT_CONFLICT';
     id?: string;
     ids?: string[];
+    completion?: TaskCompletionReceipt;
     recurringCompletion?: RecurringCompletionReceipt;
     /** For promoteTaskToProject: true when an existing same-named project was reused instead of created. */
     reused?: boolean;
