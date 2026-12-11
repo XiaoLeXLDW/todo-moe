@@ -9,12 +9,23 @@ private const val CONTEXT_AUTOMATION_HEADLESS_TASK_NAME = "MindwtrContextAutomat
 private const val CONTEXT_AUTOMATION_HEADLESS_TIMEOUT_MS = 15_000L
 
 class ContextAutomationHeadlessService : HeadlessJsTaskService() {
+  private var dispatchedTask = false
+
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    if (contextBroadcastPermission(this).enabled) return super.onStartCommand(intent, flags, startId)
-    // Revoked between delivery and startup (or Android redelivered an old start).
-    // Destroying the service releases the wake lock acquired by the receiver.
-    stopSelf(startId)
-    return START_NOT_STICKY
+    val id = intent?.getStringExtra("eventId")
+    val redelivered = flags and START_FLAG_REDELIVERY != 0
+    if (id == null || !contextBroadcastPermission(this).enabled || !contextBroadcastDelivery(this).begin(id, redelivered)) {
+      // An older, accepted task can still be using this service and its wake lock.
+      if (!dispatchedTask) stopSelf(startId)
+      return START_NOT_STICKY
+    }
+    intent?.putExtra("redelivered", redelivered)
+    val result = super.onStartCommand(intent, flags, startId)
+    if (result == START_REDELIVER_INTENT) dispatchedTask = true else {
+      contextBroadcastDelivery(this).finish(id)
+      if (!dispatchedTask) stopSelf(startId)
+    }
+    return result
   }
 
   override fun getTaskConfig(intent: Intent?): HeadlessJsTaskConfig? {
@@ -25,6 +36,8 @@ class ContextAutomationHeadlessService : HeadlessJsTaskService() {
     val data = Arguments.createMap().apply {
       putString("action", action)
       putString("context", context)
+      putString("eventId", intent?.getStringExtra("eventId"))
+      putBoolean("redelivered", intent?.getBooleanExtra("redelivered", false) == true)
     }
 
     return HeadlessJsTaskConfig(

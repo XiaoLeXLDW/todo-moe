@@ -19,6 +19,7 @@ export type ContextAutomationAction = 'activate' | 'deactivate';
 export type ContextAutomationPayload = {
   action: ContextAutomationAction;
   context: string;
+  eventId?: string;
 };
 
 export type ContextAutomationNotificationCopy = {

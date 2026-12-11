@@ -79,5 +79,6 @@ export async function handleContextAutomationPayload(
   await sendMobileImmediateNotification(copy.title, copy.message, {
     kind: CONTEXT_AUTOMATION_NOTIFICATION_KIND,
     context: payload.context,
+    ...(payload.eventId ? { contextEventId: payload.eventId } : {}),
   });
 }

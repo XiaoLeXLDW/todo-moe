@@ -892,6 +892,17 @@ export async function sendLocalMobileNotification(
   const trimmedTitle = String(title || '').trim();
   if (!trimmedTitle) return;
 
+  if (Platform.OS === 'android' && data?.kind === 'context-automation' && data.contextEventId) {
+    const permission = await requestLocalNotificationPermission();
+    if (!permission.granted) return;
+    const { default: broadcast } = await import('@/modules/context-automation');
+    if (!broadcast) throw new Error('Context automation notification module unavailable');
+    await broadcast.postNotification(
+      data.contextEventId, data.context, trimmedTitle, normalizeNotificationMessage(trimmedTitle, message), LOCAL_NOTIFICATION_CHANNEL,
+    );
+    return;
+  }
+
   const api = await loadAlarmApi();
   if (!api) return;
 

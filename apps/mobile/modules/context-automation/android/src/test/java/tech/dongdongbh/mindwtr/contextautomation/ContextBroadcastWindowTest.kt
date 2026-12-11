@@ -9,6 +9,72 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ContextBroadcastWindowTest {
+  @Test
+  fun boundsAbandonedEventsAndDeclinesWorkIfItsReceiptCannotBeSaved() {
+    var pending = emptyMap<String, Long>()
+    var writable = true
+    val delivery = ContextBroadcastDelivery({ pending.toMap() }) {
+      if (!writable) throw IllegalStateException("preferences temporarily unavailable")
+      pending = it
+      true
+    }
+    repeat(129) { assertTrue(delivery.begin("event-$it", false)) }
+    assertFalse(delivery.begin("event-0", true))
+    assertTrue(delivery.begin("event-1", true))
+    assertEquals(128, pending.size)
+    writable = false
+    assertFalse(delivery.begin("retry", false))
+    assertEquals(128, pending.size)
+  }
+
+  @Test
+  fun reusesTheNotificationKeyAfterPostingIfTheAcknowledgementCannotBePersisted() {
+    var pending = emptyMap<String, Long>()
+    var writable = true
+    fun reopen() = ContextBroadcastDelivery({ pending }) {
+      if (writable) pending = it
+      writable
+    }
+    val visible = mutableMapOf<String, String>()
+    val post = { id: String -> visible[id] = "next action" }
+    assertTrue(reopen().begin("A", false))
+    writable = false
+    assertFalse(reopen().post("A", post))
+    writable = true
+    assertTrue(reopen().begin("A", true))
+    assertTrue(reopen().post("A", post))
+    assertEquals(mapOf("A" to "next action"), visible)
+    visible.clear() // The user dismissed it after acknowledgement.
+    assertFalse(reopen().begin("A", true))
+    assertTrue(reopen().post("A", post))
+    assertTrue(visible.isEmpty())
+  }
+
+  @Test
+  fun redeliveryResumesAnUnfinishedEventButCannotRepostAnAcknowledgedNotification() {
+    var pending = emptyMap<String, Long>()
+    fun reopen() = ContextBroadcastDelivery({ pending.toMap() }) {
+      pending = it
+      true
+    }
+    val delivered = mutableListOf<String>()
+    val original = reopen()
+    assertTrue(original.begin("A", false))
+    assertTrue(original.begin("B", false))
+    // The second event finishes first. The first process dies before posting A.
+    original.post("B") { delivered.add(it) }
+    val afterRestart = reopen()
+    assertFalse(afterRestart.begin("B", true))
+    afterRestart.post("B") { delivered.add(it) }
+    assertTrue(afterRestart.begin("A", true))
+    runCatching { afterRestart.post("A") { throw IllegalStateException("notification unavailable") } }
+    assertTrue(reopen().begin("A", true))
+    reopen().post("A") { delivered.add(it) }
+    assertEquals(listOf("B", "A"), delivered)
+    assertFalse(reopen().begin("A", true))
+    assertTrue(pending.isEmpty())
+  }
+
   private fun reserveContextBroadcast(previous: Set<String>, action: String, context: String, nowMs: Long): Set<String>? {
     var saved = previous
     return if (dispatchContextBroadcast(previous, action, context, nowMs, 1, { saved = it }) { true }) saved else null

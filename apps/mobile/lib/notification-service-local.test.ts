@@ -29,6 +29,7 @@ const {
   mockAlarmGetScheduledAlarms,
   mockEnsureReminderNotificationChannel,
   mockRestorePersistentCaptureNotification,
+  mockPostContextEventNotification,
   mockIsLoggingEnabled,
   mockLogInfo,
   mockPlatform,
@@ -64,6 +65,7 @@ const {
   mockAlarmGetScheduledAlarms: vi.fn(async () => [] as Record<string, unknown>[]),
   mockEnsureReminderNotificationChannel: vi.fn(async () => undefined),
   mockRestorePersistentCaptureNotification: vi.fn(),
+  mockPostContextEventNotification: vi.fn(),
   mockIsLoggingEnabled: vi.fn(() => true),
   mockLogInfo: vi.fn(async () => undefined),
   mockPlatform: {
@@ -95,6 +97,10 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     removeItem: mockAsyncStorageRemoveItem,
     setItem: mockAsyncStorageSetItem,
   },
+}));
+
+vi.mock('@/modules/context-automation', () => ({
+  default: { postNotification: mockPostContextEventNotification },
 }));
 
 vi.mock('react-native', () => ({
@@ -826,6 +832,13 @@ describe('notification-service-local', () => {
       id: 42,
       signature,
     });
+  });
+
+  it('posts an Android broadcast notification through the event-aware native sink', async () => {
+    const data = { kind: 'context-automation', context: '@home', contextEventId: '1ad046fd-2210-4cfd-a498-24218035e546' };
+    await sendLocalMobileNotification('Next action', 'Call mom', data);
+    expect(mockPostContextEventNotification).toHaveBeenCalledWith(data.contextEventId, '@home', 'Next action', 'Call mom', 'mindwtr_reminders_v2');
+    expect(mockAlarmSendNotification).not.toHaveBeenCalled();
   });
 
   it('falls back to the title when sending an immediate notification without a message', async () => {

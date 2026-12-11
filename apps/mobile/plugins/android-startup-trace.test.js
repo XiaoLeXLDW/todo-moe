@@ -73,8 +73,22 @@ describe('android-startup-trace', () => {
     expect(service).toContain('MindwtrContextAutomation');
     expect(service).toContain('CONTEXT_AUTOMATION_HEADLESS_TIMEOUT_MS = 15_000L');
     expect(service).toContain('HeadlessJsTaskConfig(');
-    expect(service).toContain('if (contextBroadcastPermission(this).enabled) return super.onStartCommand(intent, flags, startId)');
+    expect(service).toContain('!contextBroadcastPermission(this).enabled');
+    expect(service).toContain('START_FLAG_REDELIVERY');
+    expect(receiver).toContain('putExtra("eventId", UUID.randomUUID().toString())');
+    expect(service).toContain('putString("eventId", intent?.getStringExtra("eventId"))');
     expect(service).toContain('stopSelf(startId)');
+  });
+
+  it('opens the context notification through the existing Activity extras and replaces the same Android row on replay', () => {
+    const notification = readModuleFile('ContextAutomationNotification.kt');
+    expect(notification).toContain('getLaunchIntentForPackage(context.packageName)');
+    expect(notification).toContain('putExtra("kind", "context-automation")');
+    expect(notification).toContain('putExtra("context", name)');
+    expect(notification).not.toContain('ACTIVATE_CONTEXT');
+    expect(notification).not.toContain('ACTION_VIEW');
+    expect(notification).toContain('manager.notify("context-automation:$id", 0, notification)');
+    expect(notification).toContain('.setOnlyAlertOnce(true)');
   });
 
   it('no longer writes the context automation classes into the app package', () => {

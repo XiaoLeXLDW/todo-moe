@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.os.SystemClock
 import android.provider.Settings
 import com.facebook.react.HeadlessJsTaskService
+import java.util.UUID
 
 internal fun contextBroadcastBootCount(context: Context): Int = try {
   Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
@@ -46,6 +47,7 @@ class ContextAutomationReceiver : BroadcastReceiver() {
       val serviceIntent = Intent(context, ContextAutomationHeadlessService::class.java).apply {
         putExtra("action", payload.action)
         putExtra("context", payload.context)
+        putExtra("eventId", UUID.randomUUID().toString())
         putExtra("source", "android_broadcast")
       }
       context.startService(serviceIntent) != null
