@@ -35,7 +35,7 @@ vi.mock('react-native-gesture-handler', () => {
     failOffsetX: vi.fn().mockReturnThis(), onStart: vi.fn().mockReturnThis(),
     onUpdate: vi.fn().mockReturnThis(), onEnd: vi.fn().mockReturnThis(),
   });
-  const animated = { interpolate: () => 1 };
+  const animated = { addListener: vi.fn(), removeListener: vi.fn(), interpolate: () => 1 };
   type RenderSide = (progress: typeof animated, dragX: typeof animated) => React.ReactNode;
   return {
     Gesture: { Pan: gesture, Tap: gesture, Race: (...gestures: unknown[]) => gestures },

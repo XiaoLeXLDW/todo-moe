@@ -37,7 +37,7 @@ vi.mock('@/components/app-pressable', () => ({
 vi.mock('react-native-gesture-handler', () => ({
   Swipeable: React.forwardRef(function SwipeableMock({ children, renderLeftActions, renderRightActions, ...props }: any, ref: any) {
     React.useImperativeHandle(ref, () => ({ close: () => undefined }));
-    const animated = { interpolate: (config: unknown) => ({ config }) };
+    const animated = { addListener: vi.fn(), removeListener: vi.fn(), interpolate: (config: unknown) => ({ config }) };
     return React.createElement(
       'Swipeable',
       props,

@@ -42,7 +42,7 @@ export function parseMoePreferences(raw: unknown): MoePreferences {
   };
 }
 
-export const MOE_MOTION = Object.freeze({ fast: 120, normal: 220, slow: 320, pressScale: 0.92, maximalPressScale: 0.8 });
+export const MOE_MOTION = Object.freeze({ fast: 120, normal: 220, slow: 320, pressScale: 0.965, maximalPressScale: 0.94 });
 export function resolveMoeMotion(preference: MoePreferences['motion'], systemReduced: boolean) {
   const reduced = systemReduced || preference === 'simple';
   return { reduced, duration: reduced ? 0 : preference === 'maximal' ? 380 : preference === 'lively' ? MOE_MOTION.slow : MOE_MOTION.normal,

@@ -1352,7 +1352,7 @@ export default function FocusScreen() {
           accessible
           accessibilityRole="header"
           accessibilityLabel={`${item.title} ${item.count}`}
-          style={styles.contextGroupHeader}
+          style={[styles.contextGroupHeader, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
         >
           <View
             style={[
@@ -2359,13 +2359,14 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   contextGroupHeader: {
+    borderRadius: 16, borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     marginTop: 10,
     marginBottom: 6,
-    paddingHorizontal: 4,
-    paddingTop: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
   },
   contextGroupDot: {
     width: 8,

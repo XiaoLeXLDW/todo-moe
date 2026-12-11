@@ -1400,7 +1400,7 @@ function TaskListComponent({
             accessibilityRole="button"
             accessibilityState={{ expanded: item.collapsed !== true }}
             onPress={() => toggleSection(item.id)}
-            style={styles.sectionHeader}
+            style={[styles.sectionHeader, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}
           >
             <View style={styles.sectionHeaderTitleBlock}>
               <MoeSectionChevron collapsed={item.collapsed === true} color={themeColors.secondaryText} reduced={reduceMotion} />
@@ -1416,7 +1416,7 @@ function TaskListComponent({
       }
 
       return (
-        <View style={styles.sectionHeader}>
+        <View style={[styles.sectionHeader, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}>
           <Text style={[styles.sectionTitle, { color: item.muted ? themeColors.secondaryText : themeColors.text }]}>
             {item.title}
           </Text>
@@ -1427,7 +1427,7 @@ function TaskListComponent({
       );
     }
     return renderTask({ item: item.task });
-  }, [reduceMotion, renderTask, themeColors.secondaryText, themeColors.text, toggleSection]);
+  }, [reduceMotion, renderTask, themeColors.border, themeColors.cardBg, themeColors.secondaryText, themeColors.text, toggleSection]);
 
   const renderProjectReorderHeader = useCallback((group: ProjectTaskReorderGroup<Task>) => {
     const sectionIndex = typeof group.sectionId === 'string' ? projectSectionIds.indexOf(group.sectionId) : -1;
@@ -1438,7 +1438,7 @@ function TaskListComponent({
     const moveSectionDownLabel = tFallback(t, 'projects.moveSectionDown', 'Move section down');
 
     return (
-      <View style={styles.sectionHeader}>
+      <View style={[styles.sectionHeader, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}>
         <View style={styles.sectionHeaderTitleBlock}>
           <Text style={[styles.sectionTitle, { color: group.muted ? themeColors.secondaryText : themeColors.text }]} numberOfLines={1}>
             {group.title}
@@ -1482,6 +1482,7 @@ function TaskListComponent({
       </View>
     );
   }, [
+    themeColors.cardBg,
     handleProjectSectionMove,
     projectSectionIds,
     t,

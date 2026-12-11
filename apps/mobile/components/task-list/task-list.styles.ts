@@ -559,6 +559,8 @@ export const styles = StyleSheet.create({
     padding: 12,
   },
   sectionHeader: {
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
