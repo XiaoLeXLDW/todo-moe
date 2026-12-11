@@ -74,8 +74,10 @@ Obtainium 建议手动添加本 fork 的 GitHub Releases，关闭预发行，Rel
 
 `node scripts/moe/upstream.mjs prepare 1.3.x` 默认沿用 React Native 的 `1.3.x` 版本线，也接受显式稳定 tag 或对应 SHA。脚本 fetch 后核对 tag 的实际提交。main 已包含目标时返回 `no-update`。复用 `moe/upstream-sync` 前会沿 Git 第一父链核对每个额外提交。合并的侧父提交必须属于当前 main 或目标 SHA 的历史，合并树必须可由两父重建。单父提交只允许脚本生成的上游品牌追溯更新。遇到多出的上游父提交、人工冲突解决或其它无法证明的内容，脚本报告相应 SHA，保留远端候选供维护者审阅。通过核对且已包含 main、目标及匹配品牌记录时，返回 `candidate-ready` 和原 SHA。需要合并时在隔离 worktree 中以 `--no-ff` 保留历史并更新品牌，返回 `prepared`。冲突时中止本次 merge 并记录文件清单及双方 SHA。
 
-`moe-sync-upstream.yml` 启用后每日 03:23 UTC 以只读权限发现最新稳定版本并上传报告。手动运行默认也只发现。仅在 main 手动勾选 `apply` 才准备候选，用普通 push 更新单个 `moe/upstream-sync` 分支，复核远端分支 SHA，然后创建或更新同步 PR。若上次推送成功但建 PR 失败，用相同稳定 tag 或 SHA 重试即可复用候选补建 PR。新建与复用候选都会显式调用 `moe-check` 验证该候选 SHA 并生成 Dev APK，结果以 Actions 对应 run 为准。
+`moe-sync-upstream.yml` 启用后每日 03:23 UTC 以只读权限发现最新稳定版本并上传报告。手动运行默认也只发现。仅在 main 手动勾选 `apply` 才准备候选，用普通 push 更新 `moe/upstream-sync` 并创建或更新其 PR。若已推送但建 PR 失败，用相同 tag 或 SHA 重试即可补建。创建和编辑完成后都会回读 PR 编号与 `headRefOid`。只读验证 job 在当前 PR 的 `moe-check.yml` 运行中核对 `check`、`dev-apk / build` 均成功，并再次确认 PR 头、base 和测试合并 SHA。测试合并提交已有状态时，以该提交上的检查为准，否则核对候选头。Dev APK 从该 PR 的检查运行下载。
 
-手动检查可补偿定时失效。维护者每次看 Actions 最后成功时间与 report；网络故障重跑、冲突在隔离分支人工处理后重跑、检查失败先修复对应错误。已发布数据库不能靠旧 APK 回滚，应先导出测试/真实数据备份并按已验证恢复流程操作。
+维护者可在 Actions 摘要及 PR 的 Checks 页查看结果。`missing` 表示等待两分钟后仍缺少归属证据或所需检查。请在该 PR 的 Checks 页确认触发情况，需要时由维护者重新触发对应 PR 检查。`approval-required` 需维护者在 PR 页审阅待批准运行。`running` 表示运行已登记，最多跟踪 120 分钟。审批或缺失的检查补齐后，可单独重跑只读验证 job。`failed` 列出失败的运行或检查，先处理该失败。`moved` 表示 PR 身份或提交已变，重新核对候选并从 prepare 开始。
 
-平台参考（2026-09-11 查询）：[GitHub 工作流触发规则](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow) 当前说明 `GITHUB_TOKEN` 的 opened/synchronize/reopened PR 可能进入“需要批准”状态，因此这里保留显式调用链；[Expo app 配置](https://docs.expo.dev/versions/latest/config/app/) 给出包身份、scheme、updates 和 extra 的实际配置入口。这些文档不能替代本仓库首次远程演练。
+手动检查可补偿定时失效。维护者每次查看 Actions 最后成功时间与 report。网络故障可重跑，冲突在隔离分支人工处理并审阅，检查失败先修复对应错误。已发布数据库不能靠旧 APK 回滚，应先导出测试/真实数据备份并按已验证恢复流程操作。
+
+GitHub 对 `GITHUB_TOKEN` 触发的 opened、synchronize、reopened 事件保留审批，保护分支的检查取决于相应提交上的结果。[GitHub 工作流触发规则](https://docs.github.com/en/actions/concepts/security/github_token) · [GitHub 必需检查与测试合并提交](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)。Android 包身份、scheme、updates 和 extra 的配置入口见 [Expo app 配置](https://docs.expo.dev/versions/latest/config/app/)。

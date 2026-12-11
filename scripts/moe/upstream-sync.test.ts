@@ -8,7 +8,7 @@ import { parse } from 'yaml';
 const workflow = parse(readFileSync(new URL('../../.github/workflows/moe-sync-upstream.yml', import.meta.url), 'utf8'));
 
 test('scheduled and unapproved manual runs can only discover with read permissions', () => {
-    const jobs = Object.values(workflow.jobs).filter((job: any) => job.steps) as any[];
+    const jobs = Object.values(workflow.jobs).filter((job: any) => !job.needs) as any[];
     function active(event: string, apply: boolean, ref = 'refs/heads/main') {
         return jobs.filter(job => new Function('github', 'inputs', 'vars', `return (${job.if})`)(
             { repository: 'XiaoLeXLDW/todo-moe', event_name: event, ref }, { apply }, { MOE_UPSTREAM_SYNC_ENABLED: 'true' },
@@ -149,7 +149,7 @@ test('GitHub refs resolve annotated, nested and lightweight release tags to the 
 
 // Run the workflow's publication steps with real local git push and a fake gh CLI.
 // The fake persists one PR between attempts, including an initial failed create.
-function publish(candidate: ReturnType<typeof report>, failCreate = false) {
+function publish(candidate: ReturnType<typeof report>, failCreate = false, prHead = candidate.mergeSha) {
     const bash = process.platform === 'win32'
         ? resolve(git(fork, '--exec-path'), '../../../usr/bin/bash.exe') : 'bash';
     const fakeGh = `
@@ -159,8 +159,11 @@ function publish(candidate: ReturnType<typeof report>, failCreate = false) {
             "pr list") if [ -f build/moe/test-pr ]; then cat build/moe/test-pr; fi ;;
             "pr create") echo create >> build/moe/test-actions
                          if [ "$FAIL_CREATE" = true ]; then echo 'create unavailable' >&2; return 1; fi
-                         echo 7 > build/moe/test-pr ;;
+                         echo 7 > build/moe/test-pr
+                         echo https://github.com/XiaoLeXLDW/todo-moe/pull/7 ;;
             "pr edit") test "$3" = 7 && echo edit >> build/moe/test-actions ;;
+            "pr view") echo view >> build/moe/test-pr-reads
+                       printf '7\\t%s\\n' "$FAKE_PR_HEAD" ;;
             *) echo 'Unexpected gh command' >&2; return 1 ;;
           esac
         }
@@ -174,6 +177,7 @@ function publish(candidate: ReturnType<typeof report>, failCreate = false) {
         const published = spawnSync(bash, ['-e', '-o', 'pipefail', '-c', fakeGh + '\n' + step.run], {
             cwd: fork, encoding: 'utf8', env: {
                 ...env, SYNC_WORKTREE: candidate.worktree, UPSTREAM_TAG: candidate.tag, MERGE_SHA: candidate.mergeSha,
+                FAKE_PR_HEAD: prHead, GITHUB_OUTPUT: join(fork, 'build/moe/test-outputs'),
             },
         });
         if (published.status !== 0) throw new Error(published.stderr || String(published.error));
@@ -193,14 +197,16 @@ test('failed PR creation resumes the same pushed candidate and verifies its exac
     expect(retry.status).toBe('candidate-ready');
     expect(retry.mergeSha).toBe(prepared.mergeSha);
     expect(git(fork, 'worktree', 'list', '--porcelain')).toBe(worktrees);
+    expect(() => publish(retry, false, 'f'.repeat(40))).toThrow('PR head moved');
     publish(retry);
     publish(retry);
-    expect(readFileSync(join(fork, 'build/moe/test-actions'), 'utf8').trim().split(/\r?\n/)).toEqual(['create', 'create', 'edit']);
-    const verify = workflow.jobs['verify-merged-source'];
+    expect(readFileSync(join(fork, 'build/moe/test-actions'), 'utf8').trim().split(/\r?\n/)).toEqual(['create', 'create', 'edit', 'edit']);
+    expect(readFileSync(join(fork, 'build/moe/test-pr-reads'), 'utf8').trim().split(/\r?\n/)).toHaveLength(3);
+    expect(readFileSync(join(fork, 'build/moe/test-outputs'), 'utf8').trim().split(/\r?\n/)).toEqual(['number=7', 'number=7']);
+    const verify = workflow.jobs['verify-pr-checks'];
     const shouldVerify = (status: string) => new Function('needs', `return (${verify.if})`)({ prepare: { outputs: { status } } });
     expect(shouldVerify(prepared.status)).toBe(true);
     expect(shouldVerify(retry.status)).toBe(true);
-    expect(verify.with.source_sha).toBe('${{ needs.prepare.outputs.sha }}');
 
     git(fork, 'merge', '--ff-only', retry.mergeSha);
     const merged = report('prepare', 'v1.3.8');
