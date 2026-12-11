@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { tryOpenWithAndroidViewer, __openFileExternallyTestUtils } from './open-file-externally';
+
 const mocked = vi.hoisted(() => ({
     platformOS: 'android' as string,
     startActivityAsync: vi.fn(),
@@ -17,8 +19,6 @@ vi.mock('expo-intent-launcher', () => ({
 vi.mock('./file-system', () => ({
     getContentUriAsync: mocked.getContentUriAsync,
 }));
-
-import { tryOpenWithAndroidViewer, __openFileExternallyTestUtils } from './open-file-externally';
 
 beforeEach(() => {
     mocked.platformOS = 'android';

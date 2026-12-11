@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { download, ensure, ensureLocation, getPreferredModelUri, locate, locateSync, remove } from './whisper-model-store';
+
 // Two-set model of the filesystem: a uri is either a known directory, a known
 // file (with an optional recorded size), or absent from both. Mirrors the
 // mock shape used by speech-to-text.test.ts so directory-vs-file ambiguity
@@ -111,8 +113,6 @@ vi.mock('expo-file-system', () => ({
 }));
 
 vi.mock('./app-log', () => appLogMock);
-
-import { download, ensure, ensureLocation, getPreferredModelUri, locate, locateSync, remove } from './whisper-model-store';
 
 const TINY_ID = 'whisper-tiny';
 const TINY_SIZE = 77691713;

@@ -625,7 +625,7 @@ const extractWhisperText = (result: unknown): string => {
   if (typeof (result as { transcript?: unknown }).transcript === 'string') {
     return (result as { transcript: string }).transcript;
   }
-  const segments = (result as { segments?: Array<{ text?: string }> }).segments;
+  const segments = (result as { segments?: { text?: string }[] }).segments;
   if (Array.isArray(segments)) {
     const joined = segments.map((segment) => segment?.text ?? '').join(' ').trim();
     if (joined) return joined;

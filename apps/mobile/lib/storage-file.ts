@@ -188,7 +188,7 @@ const listDirectoryForSyncFile = async (directoryUri: string): Promise<string | 
     if (!StorageAccessFramework?.readDirectoryAsync) return null;
     try {
         const entries = await StorageAccessFramework.readDirectoryAsync(directoryUri);
-        const decoded: Array<{ entry: string; decoded: string }> = entries.map((entry: string) => ({
+        const decoded: { entry: string; decoded: string }[] = entries.map((entry: string) => ({
             entry,
             decoded: decodeUriSafe(entry),
         }));
@@ -207,7 +207,6 @@ const listDirectoryForSyncFile = async (directoryUri: string): Promise<string | 
 function sanitizeJsonText(raw: string): string {
     // Strip BOM and trailing NULs which can appear with partial/unsafe writes.
     let text = raw.replace(/^\uFEFF/, '').trim();
-    // eslint-disable-next-line no-control-regex
     text = text.replace(/\u0000+$/g, '').trim();
     return text;
 }

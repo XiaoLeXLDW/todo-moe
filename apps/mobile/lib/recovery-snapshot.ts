@@ -45,7 +45,7 @@ const buildSnapshotFileName = (date: Date = new Date(), collisionIndex = 0): str
     const collisionSuffix = collisionIndex > 0 ? `.${collisionIndex}` : '';
     return `data.${datePart}T${safeTime}${collisionSuffix}.snapshot.json`;
 };
-export const listSnapshotEntries = (directory: Directory): Array<{ name: string; uri: string }> => {
+export const listSnapshotEntries = (directory: Directory): { name: string; uri: string }[] => {
     if (isSandboxMode()) return [];
     if (!directory.exists) return [];
     return directory

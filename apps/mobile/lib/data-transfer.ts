@@ -1,14 +1,13 @@
 import { Buffer } from 'buffer';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from './file-system';
-import { Directory, File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import {
     addBreadcrumb,
     assertBackupSourceFileSize,
     assertImportSourceFileSize,
     BackupSourceFileError,
-    countActiveRecords,
     createBackupFileName,
     flushPendingSave,
     isSandboxMode,
@@ -52,7 +51,6 @@ import { serializeMindwtrCsv } from '@mindwtr/core/mindwtr-csv-export';
 import { buildTaskNotesExportZip } from '@mindwtr/core/tasknotes-export';
 import { logError, logInfo } from './app-log';
 import {
-    createMobileRecoverySnapshot,
     getLocalChangeAt,
     getSnapshotDirectory,
     listSnapshotEntries,

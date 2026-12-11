@@ -2,7 +2,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve, sep } from 'node:path';
+import { request as httpsRequest } from 'node:https';
+import { basename, extname, join, resolve, sep } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { releaseTag, validateReleaseRequest } from './release-policy.mjs';
 
@@ -12,6 +14,55 @@ const INTENT_MARKER = '<!-- todo-moe-publish-intent:v1:';
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const validHash = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 const normalizeBody = (value) => String(value ?? '').replaceAll('\r\n', '\n').replace(/\n+$/, '');
+class PendingReadback extends Error {}
+const serverError = (error) => error.httpStatus >= 500 && error.httpStatus < 600;
+
+async function isDuplicateAssetName(response) {
+    let body = '';
+    response.setEncoding('utf8');
+    try {
+        for await (const chunk of response) {
+            if (body.length + chunk.length > 65536) return false;
+            body += chunk;
+        }
+        const { errors } = JSON.parse(body);
+        return Array.isArray(errors) && errors.length > 0 && errors.every((error) =>
+            error?.resource === 'ReleaseAsset' && error.field === 'name' && error.code === 'already_exists');
+    } catch {
+        return false;
+    }
+}
+
+// A release upload is non-idempotent. Send the verified bytes on one fresh
+// connection to the verified release ID, then resolve uncertainty only by GET.
+async function postReleaseAssetOnce(releaseId, asset, { uploadRequest = httpsRequest, uploadToken = process.env.GH_TOKEN }) {
+    if (!uploadToken) throw new Error('GH_TOKEN is required for release asset uploads.');
+    const url = new URL(`https://uploads.github.com/repos/${REPOSITORY}/releases/${releaseId}/assets`);
+    url.searchParams.set('name', asset.name);
+    const mediaTypes = { '.json': 'application/json', '.md': 'text/markdown; charset=utf-8', '.apk': 'application/vnd.android.package-archive' };
+    const response = await new Promise((resolve) => {
+        const req = uploadRequest(url, {
+            method: 'POST', agent: false, signal: AbortSignal.timeout(180_000),
+            headers: {
+                Accept: 'application/vnd.github+json', Authorization: `Bearer ${uploadToken}`,
+                'User-Agent': 'Todo-Moe-release', 'X-GitHub-Api-Version': '2022-11-28',
+                'Content-Length': asset.size, 'Content-Type': mediaTypes[extname(asset.name)] ?? 'application/octet-stream',
+            },
+        }, resolve);
+        req.once('error', () => resolve(null));
+        req.end(asset.bytes);
+    });
+    if (!response) return 'No HTTP response to upload';
+    const status = response.statusCode;
+    try {
+        if (status === 201) return;
+        if (status >= 500 && status < 600) return `HTTP ${status}`;
+        if (status === 422 && await isDuplicateAssetName(response)) return 'HTTP 422 (asset name already exists)';
+        throw new Error(`Upload of ${asset.name} refused (HTTP ${status}).`);
+    } finally {
+        response.destroy();
+    }
+}
 
 /** No shell: tokens are argument-array entries; API bodies go through stdin. */
 export async function runGh(args, options = {}) {
@@ -21,14 +72,14 @@ export async function runGh(args, options = {}) {
             input: options.input,
             encoding: options.binary ? undefined : 'utf8',
             maxBuffer: options.maxBuffer ?? 256 * 1024 * 1024,
-            timeout: 180_000,
+            timeout: options.timeout ?? 180_000,
             env: { ...process.env, GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_DEBUG: '' },
             stdio: ['pipe', 'pipe', 'pipe'],
         });
     } catch (original) {
         const message = original.stderr?.toString() || original.message;
         const error = new Error(`GitHub operation failed: ${message}`);
-        error.httpStatus = Number(message.match(/\(HTTP (\d{3})\)/)?.[1]) || undefined;
+        error.httpStatus = Number(message.match(/\bHTTP (\d{3})\b/i)?.[1]) || undefined;
         throw error;
     }
 }
@@ -88,10 +139,47 @@ function loadSignedFiles(options) {
 export async function publishRelease(options, dependencies = {}) {
     const local = loadSignedFiles(options);
     const runner = dependencies.gh ?? runGh;
+    let readDeadline;
     const gh = (args, configuration) => {
-        if (options.preview && !(args[0] === 'api' && args[1] === '--method' && args[2] === 'GET')) throw new Error('Preview forbids GitHub writes.');
+        if ((options.preview || readDeadline !== undefined) && !(args[0] === 'api' && args[1] === '--method' && args[2] === 'GET')) throw new Error('Read-only GitHub verification forbids writes.');
+        if (readDeadline !== undefined) {
+            const remaining = readDeadline - Date.now();
+            if (remaining <= 0) throw new PendingReadback('Readback time limit reached.');
+            return runner(args, { ...configuration, timeout: remaining });
+        }
         return runner(args, configuration);
     };
+    // One observation can include several paginated or binary GETs. The whole
+    // observation and its retries share a wall-clock budget, including gh time.
+    async function readBack(observe) {
+        readDeadline = Date.now() + 60_000;
+        try {
+            for (let attempt = 0; ; attempt++) {
+                try { return await observe(); }
+                catch (error) {
+                    if (!(error instanceof PendingReadback) && !serverError(error)) throw error;
+                    const delay = 1000 * 2 ** attempt;
+                    if (attempt >= 5 || Date.now() + delay >= readDeadline) {
+                        throw new Error(`GitHub readback did not converge after ${attempt + 1} observation(s): ${error.message}`);
+                    }
+                    await (dependencies.sleep ?? sleep)(delay);
+                }
+            }
+        } finally {
+            readDeadline = undefined;
+        }
+    }
+    // A server error may arrive after the write committed. Reconcile by GET
+    // only; a failed observation must never replay the original mutation.
+    async function writeOnce(write, confirm) {
+        try { await write(); return true; }
+        catch (error) {
+            if (!serverError(error)) throw error;
+            try { await readBack(confirm); }
+            catch (readError) { throw new Error(`GitHub write returned HTTP ${error.httpStatus}. ${readError.message}`); }
+            return false;
+        }
+    }
     const source = await (dependencies.inspectSource ?? inspectApprovedSource)(options.repoDirectory, options.approvedSha, local.manifest.releaseNotes.versionRecord);
     if (source.head !== options.approvedSha || source.reachable !== true || source.version !== local.manifest.version || source.packageName !== PACKAGE || source.recordSha256 !== local.manifest.releaseNotes.versionRecordSha256) throw new Error('Approved commit/version record is not the verified main source.');
     if (options.reviewPlan !== undefined) {
@@ -131,12 +219,22 @@ export async function publishRelease(options, dependencies = {}) {
         if (tagged) return tagged;
         // GitHub's tag endpoint can omit drafts; the authenticated release list
         // includes them. Keep the exact-tag and immutable-content checks below.
-        const drafts = (await all('releases')).filter((item) => item.tag_name === local.tag && item.draft === true);
-        if (drafts.length > 1) throw new Error('Multiple drafts use the requested release tag.');
-        return drafts[0] ?? null;
+        const matching = (await all('releases')).filter((item) => item.tag_name === local.tag);
+        if (matching.length > 1) throw new Error('Multiple releases use the requested tag_name.');
+        return matching[0] ?? null;
     }
+    let releaseId;
     function assertRelease(release) {
-        if (!release || !Number.isSafeInteger(release.id) || release.id <= 0 || release.tag_name !== local.tag || release.prerelease !== false || typeof release.draft !== 'boolean' || release.name !== local.title || normalizeBody(release.body) !== normalizeBody(local.body)) throw new Error('Release draft/content belongs to a different immutable artifact set.');
+        const fields = [];
+        if (!Number.isSafeInteger(release.id) || release.id <= 0 || (releaseId !== undefined && release.id !== releaseId)) fields.push('id');
+        if (release.tag_name !== local.tag) fields.push('tag_name');
+        if (release.prerelease !== false) fields.push('prerelease');
+        if (typeof release.draft !== 'boolean') fields.push('draft');
+        if (release.name !== local.title) fields.push('name');
+        const body = normalizeBody(release.body);
+        if (body !== normalizeBody(local.body)) fields.push(`body.sha256 expected ${hash(normalizeBody(local.body))}, got ${hash(body)}`);
+        if (fields.length) throw new Error(`Release belongs to a different immutable artifact set. Mismatched fields: ${fields.join(', ')}`);
+        releaseId = release.id;
     }
     async function verifyAssets(release, requireAll) {
         assertRelease(release);
@@ -149,28 +247,49 @@ export async function publishRelease(options, dependencies = {}) {
             expected.set('LICENSE-AGPL-3.0.txt', { name: 'LICENSE-AGPL-3.0.txt', size: source.licenseBytes, sha256: source.licenseSha256 });
         }
         const seen = new Set();
+        const pending = [];
         for (const asset of assets) {
             const file = expected.get(asset.name);
             if (!file || seen.has(asset.name)) throw new Error(`Unexpected or duplicate remote asset: ${asset.name}`);
             seen.add(asset.name);
-            if (!Number.isSafeInteger(asset.id) || asset.id <= 0 || asset.state !== 'uploaded' || asset.size !== file.size) throw new Error(`Remote asset size/state mismatch: ${asset.name}`);
+            if (!Number.isSafeInteger(asset.id) || asset.id <= 0) throw new Error(`Invalid remote asset id: ${asset.name}`);
             const digest = typeof asset.digest === 'string' ? asset.digest.match(/^sha256:([a-f0-9]{64})$/i)?.[1]?.toLowerCase() : null;
-            if (digest) {
-                if (digest !== file.sha256) throw new Error(`Remote asset hash mismatch: ${asset.name}`);
-            } else {
-                const bytes = Buffer.from(await gh(['api', '--method', 'GET', `${base}/releases/assets/${asset.id}`, '-H', 'Accept: application/octet-stream'], { cwd: options.repoDirectory, binary: true, maxBuffer: file.size + 65536 }));
-                if (bytes.length !== file.size || hash(bytes) !== file.sha256) throw new Error(`Remote asset download hash mismatch: ${asset.name}`);
+            if (digest && digest !== file.sha256) throw new Error(`Remote asset hash mismatch: ${asset.name} digest expected ${file.sha256}, got ${digest}`);
+            const metadata = `${asset.name} state=${asset.state}, size=${asset.size}, expected uploaded/${file.size}`;
+            if (asset.state === 'starter' || asset.state === 'open') {
+                pending.push(metadata);
+                continue;
             }
+            if (asset.state !== 'uploaded' || !Number.isSafeInteger(asset.size) || asset.size < 0) throw new Error(`Remote asset metadata mismatch: ${metadata}`);
+            if (!digest) {
+                const bytes = Buffer.from(await gh(['api', '--method', 'GET', `${base}/releases/assets/${asset.id}`, '-H', 'Accept: application/octet-stream'], { cwd: options.repoDirectory, binary: true, maxBuffer: file.size + 65536 }));
+                const actual = hash(bytes);
+                if (bytes.length !== file.size || actual !== file.sha256) throw new Error(`Remote asset download hash mismatch: ${asset.name} expected ${file.sha256}, got ${actual} (${bytes.length} bytes)`);
+            }
+            // GitHub can update the listing after the uploaded bytes are ready.
+            if (asset.size !== file.size) pending.push(metadata);
         }
+        if (pending.length) throw new PendingReadback(`Pending remote assets: ${pending.join(', ')}`);
         const missing = local.assets.filter((asset) => !seen.has(asset.name));
-        if (requireAll && missing.length) throw new Error(`Remote release is incomplete: ${missing.map((asset) => asset.name).join(', ')}`);
+        if (requireAll && missing.length) throw new PendingReadback(`Remote release is incomplete: ${missing.map((asset) => asset.name).join(', ')}`);
         return missing;
     }
+    async function verifyTag() {
+        const sha = await tagSha();
+        if (!sha) throw new PendingReadback(`Tag ${local.tag} is not visible.`);
+        if (sha !== options.approvedSha) throw new Error(`Release tag conflicts with the approved SHA: expected ${options.approvedSha}, got ${sha}`);
+    }
     async function verifiedRelease(requireAll = false) {
-        if (await tagSha() !== options.approvedSha) throw new Error('Release tag conflicts with the approved SHA.');
+        await verifyTag();
         const release = await getRelease();
-        const missing = await verifyAssets(release, requireAll || release?.draft === false);
-        return { release, missing };
+        if (!release) throw new PendingReadback(`Release ${local.tag} is not visible in the tag lookup or release list.`);
+        try {
+            const missing = await verifyAssets(release, requireAll || release.draft === false);
+            return { release, missing };
+        } catch (error) {
+            if (error.httpStatus === 404) throw new PendingReadback(`Release ${release.id} asset listing or content is not visible (HTTP 404).`);
+            throw error;
+        }
     }
     async function assertNoNewerPublished() {
         const newer = (await all('releases')).some((item) => !item.draft && !item.prerelease && item.tag_name !== local.tag && /^moe-v\d+\.\d+\.\d+-vc\d+$/.test(item.tag_name) && Number(item.tag_name.match(/-vc(\d+)$/)[1]) >= options.versionCode);
@@ -188,65 +307,82 @@ export async function publishRelease(options, dependencies = {}) {
         };
     }
 
-    const existingSha = await tagSha();
-    const release = await getRelease();
-    if (existingSha && existingSha !== options.approvedSha) throw new Error('Existing tag conflicts with the approved SHA.');
-    if (existingSha && !release) throw new Error('Orphan tag has no verifiable draft; refusing to reuse its reserved versionCode.');
-    if (!existingSha && release) throw new Error('Existing release has no matching Git tag.');
-    if (!existingSha) {
-        const releases = await all('releases');
-        const tags = await all('tags');
+    let sawTag = false;
+    const release = await readBack(async () => {
+        const existingSha = await tagSha();
+        if (existingSha && existingSha !== options.approvedSha) throw new Error(`Existing tag conflicts with the approved SHA: expected ${options.approvedSha}, got ${existingSha}`);
+        if (existingSha) sawTag = true;
+        const found = await getRelease();
+        if (found) assertRelease(found);
+        if (sawTag && !found) throw new PendingReadback('Orphan tag has no verifiable draft; refusing to reuse its reserved versionCode.');
+        if (releaseId !== undefined && !existingSha) throw new PendingReadback(`Existing release ${releaseId} has no visible matching Git tag.`);
+        return found;
+    });
+    if (!release) {
+        const releases = await readBack(() => all('releases'));
+        const tags = await readBack(() => all('tags'));
         validateReleaseRequest({ sha: options.approvedSha, version: local.manifest.version, versionCode: options.versionCode, repository: options.repository, ref: options.ref, releases, tags });
         if (options.preview) return previewPlan('create-draft', local.assets);
-        await api('POST', 'git/refs', { ref: `refs/tags/${local.tag}`, sha: options.approvedSha });
+        // An ambiguous ref creation by itself proves no artifact intent. Only
+        // resume it when the matching release can already be verified as well.
+        const createdTag = await writeOnce(() => api('POST', 'git/refs', { ref: `refs/tags/${local.tag}`, sha: options.approvedSha }), () => verifiedRelease());
         changed = true;
+        if (createdTag) await createDraft();
+    }
+
+    async function createDraft() {
+        await readBack(verifyTag);
         const staging = mkdtempSync(join(local.directory, '.publish-notes-'));
         try {
             // Preserve the signed notes asset verbatim; only the release body
             // gets an immutable artifact-set commitment for partial-upload retry.
             const notesFile = join(staging, 'RELEASE-NOTES.md');
             writeFileSync(notesFile, local.body);
-            await gh(['release', 'create', local.tag, '--repo', REPOSITORY, '--verify-tag', '--target', options.approvedSha, '--title', local.title, '--notes-file', notesFile, '--draft'], { cwd: options.repoDirectory });
+            await writeOnce(() => gh(['release', 'create', local.tag, '--repo', REPOSITORY, '--verify-tag', '--target', options.approvedSha, '--title', local.title, '--notes-file', notesFile, '--draft'], { cwd: options.repoDirectory }), () => verifiedRelease());
         } finally {
             if (!staging.startsWith(local.directory + sep)) throw new Error('Invalid temporary release-notes directory.');
             rmSync(staging, { recursive: true, force: true });
         }
     }
 
-    let current = await verifiedRelease();
+    let current = await readBack(() => verifiedRelease());
     if (options.preview) {
-        if (current.release.draft && options.publish) await assertNoNewerPublished();
+        if (current.release.draft && options.publish) await readBack(assertNoNewerPublished);
         return previewPlan(current.release.draft ? 'resume-draft' : 'already-published', current.missing);
     }
     if (!current.release.draft) return { status: 'already-published', changed, tag: local.tag, intent: local.intent };
     for (const asset of local.assets) {
-        current = await verifiedRelease();
+        current = await readBack(() => verifiedRelease());
         if (!current.release.draft) return { status: 'already-published', changed, tag: local.tag, intent: local.intent };
         if (!current.missing.some((missing) => missing.name === asset.name)) continue;
-        // No --clobber: concurrent/conflicting names fail rather than replace.
-        await gh(['release', 'upload', local.tag, asset.name, '--repo', REPOSITORY], { cwd: local.directory });
+        const uploadStatus = await postReleaseAssetOnce(current.release.id, asset, dependencies);
+        await readBack(async () => {
+            const state = await verifiedRelease();
+            if (state.missing.some(({ name }) => name === asset.name)) throw new PendingReadback(`${uploadStatus ? uploadStatus + '. ' : ''}Uploaded asset is not visible: ${asset.name}`);
+        });
         changed = true;
     }
-    current = await verifiedRelease(true);
+    current = await readBack(() => verifiedRelease(true));
     if (!current.release.draft) return { status: 'already-published', changed, tag: local.tag, intent: local.intent };
     if (!options.publish) return { status: 'draft-ready', changed, tag: local.tag, intent: local.intent };
     // A recovered older draft must not become latest after a newer stable release.
-    await assertNoNewerPublished();
-    current = await verifiedRelease(true);
+    await readBack(assertNoNewerPublished);
+    current = await readBack(() => verifiedRelease(true));
     if (!current.release.draft) return { status: 'already-published', changed, tag: local.tag, intent: local.intent };
+    let editError;
     try {
         await gh(['release', 'edit', local.tag, '--repo', REPOSITORY, '--draft=false', '--latest'], { cwd: options.repoDirectory });
     } catch (error) {
-        // Reconcile a response lost after the server committed publication.
-        // Otherwise retain the draft and let the same job safely retry later.
-        let reconciled;
-        try { reconciled = await verifiedRelease(true); }
-        catch { throw new Error('Publication outcome is uncertain; rerun this same job with the original signed artifact to verify remote state.'); }
-        if (reconciled.release.draft) throw error;
+        editError = error;
     }
     // A successful CLI response alone does not prove publication or asset integrity.
-    current = await verifiedRelease(true);
-    if (current.release.draft) throw new Error('Publication readback is still draft; rerun this same job with the original signed artifact.');
+    await readBack(async () => {
+        const { release } = await verifiedRelease(true);
+        if (release.draft) {
+            if (editError && !serverError(editError)) throw editError;
+            throw new PendingReadback(`Publication readback is still draft (draft=true)${editError ? ` after HTTP ${editError.httpStatus}` : ''}.`);
+        }
+    });
     return { status: 'published', changed: true, tag: local.tag, intent: local.intent };
 }
 

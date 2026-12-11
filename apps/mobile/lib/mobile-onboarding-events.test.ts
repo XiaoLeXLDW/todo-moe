@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  MOBILE_ONBOARDING_STORAGE_KEY,
+  dispatchMobileOnboardingEvent,
+  readMobileOnboardingDismissed,
+  shouldOpenMobileFirstRunOnboarding,
+  subscribeMobileOnboardingEvent,
+  writeMobileOnboardingDismissed,
+} from './mobile-onboarding-events';
+
 const asyncStorageGetItem = vi.hoisted(() => vi.fn<() => Promise<string | null>>(async () => null));
 const asyncStorageSetItem = vi.hoisted(() => vi.fn<() => Promise<void>>(async () => undefined));
 
@@ -9,15 +18,6 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     setItem: asyncStorageSetItem,
   },
 }));
-
-import {
-  MOBILE_ONBOARDING_STORAGE_KEY,
-  dispatchMobileOnboardingEvent,
-  readMobileOnboardingDismissed,
-  shouldOpenMobileFirstRunOnboarding,
-  subscribeMobileOnboardingEvent,
-  writeMobileOnboardingDismissed,
-} from './mobile-onboarding-events';
 
 describe('mobile onboarding events', () => {
   beforeEach(() => {

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getSystemColorSchemeForWidget } from './system-color-scheme';
+
 const {
     mockAppearanceGetColorScheme,
     mockNativeAppearanceGetColorScheme,
@@ -18,8 +20,6 @@ vi.mock('react-native', () => ({
         },
     },
 }));
-
-import { getSystemColorSchemeForWidget } from './system-color-scheme';
 
 describe('system-color-scheme', () => {
     beforeEach(() => {

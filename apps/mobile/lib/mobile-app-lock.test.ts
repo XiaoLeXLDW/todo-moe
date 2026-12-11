@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  authenticateWithDeviceLock,
+  getMobileAppLockErrorKey,
+  shouldAttemptMobileAppLockAuthentication,
+} from './mobile-app-lock';
+
 const getEnrolledLevelAsyncMock = vi.hoisted(() => vi.fn());
 const authenticateAsyncMock = vi.hoisted(() => vi.fn());
 
@@ -13,12 +19,6 @@ vi.mock('expo-local-authentication', () => ({
   getEnrolledLevelAsync: getEnrolledLevelAsyncMock,
   authenticateAsync: authenticateAsyncMock,
 }));
-
-import {
-  authenticateWithDeviceLock,
-  getMobileAppLockErrorKey,
-  shouldAttemptMobileAppLockAuthentication,
-} from './mobile-app-lock';
 
 describe('mobile app lock authentication', () => {
   beforeEach(() => {

@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('expo-modules-core', () => ({
-  requireNativeModule: vi.fn(() => { throw new Error('native module unavailable'); }),
-}));
-
 import {
   renameSafTransitionDocument,
   setSyncFileTransitionCasNativeModuleForTests,
   SYNC_FILE_TRANSITION_CAS_UNAVAILABLE,
 } from './sync-file-transition-cas';
+
+vi.mock('expo-modules-core', () => ({
+  requireNativeModule: vi.fn(() => { throw new Error('native module unavailable'); }),
+}));
 
 afterEach(() => {
   setSyncFileTransitionCasNativeModuleForTests(undefined);

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { readQuickCaptureAddAnother, writeQuickCaptureAddAnother } from './quick-capture-preferences';
+
 const mockGetItem = vi.hoisted(() => vi.fn());
 const mockSetItem = vi.hoisted(() => vi.fn());
 const mockRemoveItem = vi.hoisted(() => vi.fn());
@@ -11,8 +13,6 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
         removeItem: mockRemoveItem,
     },
 }));
-
-import { readQuickCaptureAddAnother, writeQuickCaptureAddAnother } from './quick-capture-preferences';
 
 describe('quick-capture-preferences', () => {
     beforeEach(() => {

@@ -14,10 +14,25 @@ build/
 
 # Environment files
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.*.sample
+!.env.template
+!.env.*.template
+
+# Signing containers and PEM keys. Public PEMs use certificate/public-key names.
+*.jks
+*.p12
+*.keystore
+*.pem
+!cert.pem
+!chain.pem
+!fullchain.pem
+!*.cert.pem
+!*.crt.pem
+!*.pub.pem
 
 # Debug logs
 npm-debug.log*
