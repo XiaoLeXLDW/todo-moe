@@ -1848,6 +1848,25 @@ describe('runSharedSyncCycle', () => {
         expect(vi.mocked(io.writeRemote).mock.calls.length).toBe(writesAfterFirst);
     });
 
+    it('applies tombstone retention at the merge time supplied by the run clock', async () => {
+        // NOW is exactly 90 days after the cutoff.
+        const cutoff = '2026-04-14T10:00:00.000Z';
+        const justInside = '2026-04-14T10:00:00.001Z';
+        const deletedTask = (id: string, deletedAt: string): Task => ({
+            ...createTask(id, id),
+            createdAt: cutoff,
+            updatedAt: deletedAt,
+            deletedAt,
+        });
+        const { harness, run } = createHarness({
+            local: createData([deletedTask('expired', cutoff), deletedTask('retained', justInside)]),
+        });
+
+        expect((await run()).success).toBe(true);
+        expect(harness.remote?.tasks.map((task) => [task.id, task.deletedAt])).toEqual([['retained', justInside]]);
+        expect(harness.persisted.settings.lastSyncAt).toBe(NOW.toISOString());
+    });
+
     it('rewrites legacy full tombstones once before treating sync as unchanged', async () => {
         const local = createData([{
             id: 'purged-task',
@@ -2003,7 +2022,7 @@ describe('runSharedSyncCycle', () => {
     });
 
     it('skips the cycle while the pending-remote-write backoff is active and surfaces the deferred write', async () => {
-        const retryAt = new Date(Date.now() + 60_000).toISOString();
+        const retryAt = new Date(NOW.getTime() + 60_000).toISOString();
         const local = createData([createTask('t-local', 'Local task')], {
             pendingRemoteWriteAt: STAMP,
             pendingRemoteWriteRetryAt: retryAt,
@@ -3375,6 +3394,8 @@ describe('local-only upload fast path', () => {
         updatedAt,
     } as Task);
 
+    const expiredAt = '2026-04-01T00:00:00.000Z'; // Outside the retention window at NOW.
+
     /** Raw store output: an edit, an uncompacted purged tombstone, and an
      *  entity stamped in the future by a skewed clock. Deliberately NOT
      *  canonical — the storage codecs materialize the fields it omits. */
@@ -3382,8 +3403,10 @@ describe('local-only upload fast path', () => {
         editedTask('t-local', title, rev, updatedAt),
         {
             ...createTask('t-purged', 'Deleted and purged'),
-            deletedAt: '2026-06-01T00:00:00.000Z',
-            purgedAt: '2026-06-02T00:00:00.000Z',
+            createdAt: expiredAt,
+            updatedAt: expiredAt,
+            deletedAt: expiredAt,
+            purgedAt: expiredAt,
             description: 'body that compaction has to strip',
         } as Task,
         { ...createTask('t-skewed', 'Stamped in the future'), updatedAt: '2099-01-01T00:00:00.000Z' } as Task,
@@ -3399,7 +3422,7 @@ describe('local-only upload fast path', () => {
      *  (`pass(readLocal(x)) === readLocal(x)`), so a fixture standing in for a
      *  local read has to be a fixed point of the pass too. */
     const messyLocal = (title: string, rev?: number, updatedAt?: string): AppData =>
-        mergeAppData(rawLocal(title, rev, updatedAt), EMPTY_REMOTE);
+        mergeAppData(rawLocal(title, rev, updatedAt), EMPTY_REMOTE, { nowIso: NOW.toISOString() });
 
     /** One settled cycle, then a purely local edit. */
     const settleThenEditLocally = async (bundle: ReturnType<typeof createHarness>, title: string) => {
@@ -3469,13 +3492,11 @@ describe('local-only upload fast path', () => {
             .toBe(toStableSyncJson(toRemoteSyncDocument(full.harness.remote!)));
         // Discriminating: the uploaded document really went through the merge
         // normalizer (fields the fixture never sets are materialized, the
-        // purged tombstone lost its body), so this is not two unprocessed
+        // expired tombstone is gone), so this is not two unprocessed
         // copies of the same input compared against each other.
         const uploaded = fast.harness.remote!;
         expect(uploaded.tasks.find((task) => task.id === 't-local')?.suppressMindwtrReminders).toBe(false);
-        const purged = uploaded.tasks.find((task) => task.id === 't-purged');
-        expect(purged?.description).toBeUndefined();
-        expect(purged?.title).toBeUndefined();
+        expect(uploaded.tasks.find((task) => task.id === 't-purged')).toBeUndefined();
     });
 
     it('skips the empty-remote merge entirely', async () => {
@@ -3504,7 +3525,7 @@ describe('local-only upload fast path', () => {
         expect(uploaded?.isFocusedToday).toBeUndefined();
         // The tombstone purge and the validate step still run: the purged
         // tombstone is gone from the wire document, not merely uncompacted.
-        expect(bundle.harness.remote!.tasks.find((task) => task.id === 't-purged')?.description)
+        expect(bundle.harness.remote!.tasks.find((task) => task.id === 't-purged'))
             .toBeUndefined();
     });
 
