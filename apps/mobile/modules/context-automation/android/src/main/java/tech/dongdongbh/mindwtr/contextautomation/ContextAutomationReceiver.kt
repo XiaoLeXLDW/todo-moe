@@ -6,7 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import android.provider.Settings
 import com.facebook.react.HeadlessJsTaskService
+
+internal fun contextBroadcastBootCount(context: Context): Int = try {
+  Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
+} catch (_: RuntimeException) {
+  -1
+}
 
 internal fun contextBroadcastPermission(context: Context): ContextBroadcastPermission {
   val manager = context.packageManager
@@ -27,25 +34,23 @@ class ContextAutomationReceiver : BroadcastReceiver() {
       // Android can throw while unparcelling extras or reading an opaque URI.
       null
     } ?: return
-    if (!reserveWakeup(context, payload)) return
-    val serviceIntent = Intent(context, ContextAutomationHeadlessService::class.java).apply {
-      putExtra("action", payload.action)
-      putExtra("context", payload.context)
-      putExtra("source", "android_broadcast")
-    }
-
-    context.startService(serviceIntent)
-    HeadlessJsTaskService.acquireWakeLockNow(context)
-  }
-
-  private fun reserveWakeup(context: Context, payload: ContextAutomationPayload): Boolean {
     val preferences = context.getSharedPreferences("context_broadcasts", Context.MODE_PRIVATE)
     val previous = preferences.getStringSet("starts", emptySet()).orEmpty()
-    val next = reserveContextBroadcast(previous, payload.action, payload.context, SystemClock.elapsedRealtime()) ?: return false
-    // onReceive runs on the application's main thread; apply publishes the new
-    // state in memory before another delivery and writes it to disk asynchronously.
-    preferences.edit().putStringSet("starts", next).apply()
-    return true
+    val boot = contextBroadcastBootCount(context)
+    // An OEM that omits the boot counter must not compare uptimes from different boots.
+    val now = if (boot >= 0) SystemClock.elapsedRealtime() else System.currentTimeMillis()
+    val started = dispatchContextBroadcast(
+      previous, payload.action, payload.context, now, boot,
+      { preferences.edit().putStringSet("starts", it).apply() },
+    ) {
+      val serviceIntent = Intent(context, ContextAutomationHeadlessService::class.java).apply {
+        putExtra("action", payload.action)
+        putExtra("context", payload.context)
+        putExtra("source", "android_broadcast")
+      }
+      context.startService(serviceIntent) != null
+    }
+    if (started) HeadlessJsTaskService.acquireWakeLockNow(context)
   }
 }
 

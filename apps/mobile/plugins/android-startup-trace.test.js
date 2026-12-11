@@ -87,9 +87,9 @@ describe('android-startup-trace', () => {
     const receiver = readModuleFile('ContextAutomationReceiver.kt');
     const consent = receiver.indexOf('contextBroadcastPermission(context).acceptedAction(context.packageName, intent.action) ?: return');
     const parse = receiver.indexOf('ContextAutomationPayload.fromIntent(');
-    const limit = receiver.indexOf('if (!reserveWakeup(context, payload)) return');
+    const limit = receiver.indexOf('val started = dispatchContextBroadcast(');
     const start = receiver.indexOf('context.startService(serviceIntent)');
-    const wake = receiver.indexOf('HeadlessJsTaskService.acquireWakeLockNow(context)');
+    const wake = receiver.indexOf('if (started) HeadlessJsTaskService.acquireWakeLockNow(context)');
     expect(consent).toBeGreaterThanOrEqual(0);
     expect(parse).toBeGreaterThan(consent);
     expect(limit).toBeGreaterThan(parse);
