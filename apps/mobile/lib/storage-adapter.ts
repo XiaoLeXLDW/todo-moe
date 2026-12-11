@@ -864,9 +864,8 @@ type JsonMove = 'migrate' | 'reconcile' | 'recover';
 const isSettingsObject = (value: unknown): value is Record<string, unknown> =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
 
-// Both snapshots are local. A defined SQLite value (including false, null or
-// an empty list) is authoritative. Older builds may only have written part of
-// a nested settings object, so fill its missing leaves from the backup.
+// Keep defined values, including false, null and empty arrays, and fill only
+// leaves missing from the preferred local copy.
 const restoreMissingSettings = (stored: unknown, backup: unknown): unknown => {
     if (stored === undefined) return backup;
     if (!isSettingsObject(stored) || !isSettingsObject(backup)) return stored;
@@ -895,11 +894,19 @@ const moveJsonCopy = async (adapter: SqliteAdapter, copy: AppData, step: JsonMov
         }
         const merged = mergeAppDataWithStats(current, repaired.data);
         view = merged.data;
-        // This is the installation's private backup. A previous installation ID
-        // can supply missing fields without replacing SQLite's current identity.
-        const settings = restoreMissingSettings(current.settings, copy.settings) as AppData['settings'];
+        // The ahead marker records a successful JSON write that SQLite refused.
+        // An ordinary legacy copy only fills gaps in the current database.
+        const [preferred, older] = step === 'recover'
+            ? [copy.settings, current.settings] : [current.settings, copy.settings];
+        const settings = restoreMissingSettings(preferred, older) as AppData['settings'];
         view.settings = { ...stripSensitiveSettings(settings) };
-        if (settings.savedFilters !== undefined) view.settings.savedFilters = normalizeSavedFilters(settings.savedFilters);
+        if (current.settings.deviceId) view.settings.deviceId = current.settings.deviceId;
+        if (settings.savedFilters !== undefined) {
+            view.settings.savedFilters = normalizeSavedFilters([
+                ...(Array.isArray(older.savedFilters) ? older.savedFilters : []),
+                ...(Array.isArray(preferred.savedFilters) ? preferred.savedFilters : []),
+            ]);
+        }
         await adapter.saveData(view);
         // Publish the repaired, merged backup only AFTER the transaction commits.
         // On failure keep the original bytes intact for retry or export.

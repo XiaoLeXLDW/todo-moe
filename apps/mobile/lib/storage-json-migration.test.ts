@@ -77,10 +77,39 @@ describe('moving legacy JSON into SQLite', () => {
     for (const data of copies) expect(data.settings.ai.enabled).toBe(true);
   });
 
+  it('restores the newer lock and merges saved filters by ID after a SQLite failure and restart', async () => {
+    const filter = (id: string, name: string) => ({ id, name, view: 'focus' as const, criteria: {}, createdAt: at, updatedAt: at });
+    const sqliteCopy: AppData = { ...legacy, settings: {
+      ...legacy.settings, security: { mobileAppLockEnabled: false },
+      savedFilters: [filter('sql-only', 'SQL only'), filter('shared', 'Earlier')],
+    } };
+    await sql.saveData(sqliteCopy);
+    storage.setSqliteStateForTests({ adapter: sql, client });
+    db.exec('PRAGMA query_only = ON');
+    await mobileStorage.saveData({ ...legacy, settings: {
+      ...legacy.settings, security: { mobileAppLockEnabled: true },
+      savedFilters: [filter('json-only', 'JSON only'), filter('shared', 'Updated')],
+    } });
+    expect(stored.get(storage.jsonAheadOfSqliteKeyForTests)).toBe('1');
+    expect(JSON.parse(stored.get(key)!).settings.security.mobileAppLockEnabled).toBe(true);
+    db.exec('PRAGMA query_only = OFF');
+    storage.reset();
+    const restarted = new SqliteAdapter(client);
+    storage.setSqliteInitializerForTests(() => storage.prepareSqliteStateForTests(restarted, client));
+    const loaded = await mobileStorage.getData();
+    await storage.flushPendingStartupJsonBackup();
+    for (const copy of [loaded, await restarted.getData(), JSON.parse(stored.get(key)!) as AppData]) {
+      expect.soft(copy.settings.security?.mobileAppLockEnabled).toBe(true);
+      expect.soft(copy.settings.savedFilters?.map(({ id, name }) => [id, name]).sort()).toEqual([
+        ['json-only', 'JSON only'], ['shared', 'Updated'], ['sql-only', 'SQL only'],
+      ]);
+    }
+  });
+
   it.each([
     ['reconcile', 'same-device'], ['json-ahead', 'same-device'],
     ['reconcile', 'previous-id'], ['json-ahead', 'previous-id'],
-  ])('keeps missing same-device settings and SQLite choices during %s with backup ID %s', async (mode, backupDeviceId) => {
+  ])('keeps same-device settings from the authoritative copy during %s with backup ID %s', async (mode, backupDeviceId) => {
     const localSettings = {
       deviceId: 'same-device', language: 'en' as const, security: { mobileAppLockEnabled: false },
       filters: { areaIds: [] },
@@ -99,8 +128,10 @@ describe('moving legacy JSON into SQLite', () => {
     await storage.flushPendingStartupJsonBackup();
     for (const view of [loaded, await new SqliteAdapter(client).getData(), JSON.parse(stored.get(key)!) as AppData]) {
       expect(view.tasks.map((item) => item.id).sort()).toEqual(['from-sqlite', 'legacy']);
-      expect(view.settings).toMatchObject({ ...localSettings, diagnostics: { loggingEnabled: true },
-        filters: { areaIds: [], excludedAreaIds: ['legacy-area'] } });
+      const ahead = mode === 'json-ahead';
+      expect(view.settings).toMatchObject({ deviceId: 'same-device', language: ahead ? 'fr' : 'en',
+        security: { mobileAppLockEnabled: ahead }, diagnostics: { loggingEnabled: true },
+        filters: { areaIds: ahead ? ['stale'] : [], excludedAreaIds: ['legacy-area'] } });
     }
   });
 
