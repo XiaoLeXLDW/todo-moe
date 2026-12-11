@@ -9,6 +9,7 @@ import { MoeCelebrationVisual } from './MoeCelebrationVisual';
 import { MoeCelebrationLayerHost } from './MoeCelebrationLayer';
 
 const state = vi.hoisted(() => ({ motion: 'lively', reduced: false, listeners: new Set<(state: string) => void>() }));
+vi.mock('./haptics', () => ({ moeHaptic: vi.fn() }));
 vi.mock('./preferences', () => ({ useMoePreferences: () => ({ motion: state.motion, celebration: true }) }));
 vi.mock('../hooks/use-reduced-motion', () => ({ useReducedMotion: () => state.reduced }));
 vi.mock('../hooks/use-theme-colors', () => ({ useThemeColors: () => ({ text: '#111', secondaryText: '#555', success: '#187', tint: '#178', cardBg: '#fff', border: '#ccc' }) }));
@@ -45,13 +46,30 @@ it.each(['standard', 'lively', 'maximal', 'simple'])('clears the actual glyph af
   act(() => tree.update(<MoeMotionPreview />));
   for (let index = 0; index < 5; index++) {
     act(() => tree.root.findByType(MoeCheckButton).props.onPress());
-    expect(tree.root.findAllByType(MoeCompletionCheck)).toHaveLength(1);
+    expect(tree.root.findAllByType(MoeCompletionCheck)).toHaveLength(motion === 'simple' ? 0 : 1);
     if (index % 2) act(() => tree.root.findByType(MoeCheckButton).props.onPress());
     else act(() => buttons()[1].props.onPress());
     expect(tree.root.findAllByType(MoeCompletionCheck)).toHaveLength(0);
     act(() => buttons()[1].props.onPress());
     expect(tree.root.findAllByType(MoeCompletionCheck)).toHaveLength(0);
   }
+});
+it('promotes the next row on each finished reflow and resets the queue on Undo', () => {
+  const cycle = () => {
+    act(() => tree.root.findByType(MoeCheckButton).props.onPress());
+    const timing = vi.mocked(Animated.timing);
+    const index = timing.mock.calls.findLastIndex(([, config]) => config.duration === 180 && config.useNativeDriver);
+    const completion = vi.mocked(timing.mock.results[index].value.start).mock.calls.at(-1)?.[0];
+    expect(completion).toBeTypeOf('function');
+    act(() => completion?.({ finished: true }));
+    expect(tree.root.findByType(MoeCheckButton).props.checked).toBe(false);
+  };
+  for (const expected of ['整理明天的清单', '留一点时间散步']) {
+    cycle();
+    expect(tree.root.findByType(MoeCheckButton).parent?.findAllByType('Text' as never)[0].props.children).toBe(expected);
+  }
+  act(() => buttons()[1].props.onPress());
+  expect(tree.root.findByType(MoeCheckButton).parent?.findAllByType('Text' as never)[0].props.children).toBe('给今天一个小小的完成');
 });
 it('repeated list completion then Undo removes the decoration and pending expiry', () => {
   for (let n = 0; n < 8; n++) act(() => buttons()[0].props.onPress());
