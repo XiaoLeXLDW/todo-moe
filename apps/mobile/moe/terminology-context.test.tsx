@@ -54,4 +54,16 @@ describe('mobile language provider entity labels', () => {
     expect(language.t('settings.gettingStartedContentDesc')).toBe(en['settings.gettingStartedContentDesc']);
     expect(language.t(userTitle)).toBe(userTitle);
   });
+
+  it('shows recovery and conflict text in the selected language and uses the installed brand', async () => {
+    let language!: ReturnType<typeof useLanguage>;
+    function Probe() { language = useLanguage(); return null; }
+    await act(async () => { tree = create(<LanguageProvider><Probe /></LanguageProvider>); });
+    expect(language.t('storage.recoveryBanner')).toContain('重试');
+    expect(language.t('storage.editConflict')).toContain('保存');
+    await act(async () => { await language.setLanguage('zh-Hant'); });
+    expect(language.t('storage.recoveryBanner')).toContain('重試');
+    expect(language.t('storage.editConflict')).toContain('儲存');
+    expect(language.t('storage.recoveryRequired')).toContain('Todo Moe Dev');
+  });
 });

@@ -16,7 +16,7 @@ export const getMobileAppName = () => resolveMobileAppName(Constants.expoConfig)
 export const MOBILE_APP_NAME_KEYS = new Set([
   'app.name', 'onboarding.title', 'onboarding.startFreshTitle', 'sandbox.description',
   'appLock.title', 'appLock.description', 'appLock.prompt', 'appLock.enablePrompt', 'appLock.cancelled',
-  'settings.mobile.appLockDesc',
+  'settings.mobile.appLockDesc', 'storage.recoveryRequired',
   'quickAdd.audioQueued', 'obsidian.bringIntoMindwtrSuccess',
   'digest.morningBody', 'digest.eveningBody', 'digest.weeklyReviewBody',
 ]);

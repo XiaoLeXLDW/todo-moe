@@ -15,13 +15,26 @@ import {
 } from '@/lib/mobile-app-lock';
 
 type MobileAppLockGateProps = {
+  policyReady: boolean;
   enabled: boolean;
   children: React.ReactNode;
+  pending?: React.ReactNode;
 };
 
 const AUTHENTICATE_AFTER_ACTIVE_DELAY_MS = 250;
 
-export function MobileAppLockGate({ enabled, children }: MobileAppLockGateProps) {
+export function MobileAppLockGate({ policyReady, pending, enabled, children }: MobileAppLockGateProps) {
+  const [lastTrusted, setLastTrusted] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (policyReady) setLastTrusted(enabled);
+  }, [policyReady, enabled]);
+  // A preview cannot unlock a cold workspace or change an already verified policy.
+  const policy = policyReady ? enabled : lastTrusted;
+  if (policy === null) return <>{pending}</>;
+  return <ResolvedMobileAppLockGate enabled={policy}>{children}</ResolvedMobileAppLockGate>;
+}
+
+function ResolvedMobileAppLockGate({ enabled, children }: Pick<MobileAppLockGateProps, 'enabled' | 'children'>) {
   const tc = useThemeColors();
   const filledButton = useFilledButtonColors();
   const { t } = useLanguage();

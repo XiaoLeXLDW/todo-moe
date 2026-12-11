@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { Alert } from 'react-native';
 import Constants from 'expo-constants';
+import { getMobileRecoveryErrorKey } from '@/moe/recovery-text';
 import {
     createImportDiagnostic,
     createImportDiagnostics,
@@ -108,11 +109,14 @@ export function useSyncSettingsBackupActions({
         const diagnostic = diagnostics.find((item) => item.severity === 'error');
         return diagnostic ? formatImportDiagnostic(diagnostic, tr) : fallback;
     }, [tr]);
-    const formatThrownImportError = useCallback((error: unknown): string => formatImportDiagnostic(
-        createImportDiagnostic(error instanceof Error ? error.message : '', 'error'),
-        tr,
-    ), [tr]);
+    const formatThrownImportError = useCallback((error: unknown): string => {
+        const key = getMobileRecoveryErrorKey(error);
+        if (key) return tr(key);
+        return formatImportDiagnostic(createImportDiagnostic(error instanceof Error ? error.message : '', 'error'), tr);
+    }, [tr]);
     const formatThrownBackupError = useCallback((error: unknown): string => {
+        const key = getMobileRecoveryErrorKey(error);
+        if (key) return tr(key);
         const diagnostic = getBackupSourceFileDiagnostic(error);
         return diagnostic ? formatImportDiagnostic(diagnostic, tr) : String(error);
     }, [tr]);
