@@ -4741,7 +4741,7 @@ describe('TaskStore', () => {
         ]));
     });
 
-    it.each(['changed bytes', 'added attachment', 'deleted attachment', 'unchanged'] as const)(
+    it.each(['changed bytes', 'revision only', 'added attachment', 'deleted attachment', 'unchanged'] as const)(
         'uses synced attachment identity when undoing a recurring completion: %s', async (change) => {
             const now = '2026-10-01T10:00:00.000Z';
             vi.setSystemTime(new Date(now));
@@ -4761,9 +4761,9 @@ describe('TaskStore', () => {
             const remote = structuredClone(local);
             const attachments = remote.tasks.find(task => task.id === successor.id)!.attachments!;
             vi.setSystemTime(new Date('2026-10-01T10:00:08.000Z'));
-            if (change === 'changed bytes') {
+            if (change === 'changed bytes' || change === 'revision only') {
                 attachments[0].contentRev = 2;
-                attachments[0].fileHash = 'b'.repeat(64);
+                if (change === 'changed bytes') attachments[0].fileHash = 'b'.repeat(64);
             } else if (change === 'added attachment') {
                 attachments.push({ ...attachments[0], id: 'new-file' });
             } else if (change === 'deleted attachment') {
@@ -4778,6 +4778,7 @@ describe('TaskStore', () => {
                 status: successor.status, rev: successor.rev, revBy: successor.revBy, updatedAt: successor.updatedAt,
             });
             if (change === 'changed bytes') expect(loaded.attachments?.[0]).toMatchObject({ contentRev: 2, fileHash: 'b'.repeat(64) });
+            if (change === 'revision only') expect(loaded.attachments?.[0]).toMatchObject({ contentRev: 2, fileHash: 'a'.repeat(64) });
             if (change === 'added attachment') expect(loaded.attachments?.map(item => item.id)).toContain('new-file');
             if (change === 'deleted attachment') expect(loaded.attachments?.[0].deletedAt).toBeTruthy();
 
