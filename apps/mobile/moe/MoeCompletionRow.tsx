@@ -33,7 +33,7 @@ function useCompletionMotion() {
 
 /** The row exists only as long as the original list includes its task. Native
  * layout animations retain the departing visual node after React unmounts it. */
-export function useMoeCompletionRow(taskId: string, completed: boolean) {
+export function useMoeCompletionRow(taskId: string, completed: boolean, skipUnmeasuredExit = false) {
     const motion = useCompletionMotion();
     const navigation = useContext(NavigationContext);
     const mounted = useRef(true);
@@ -77,6 +77,9 @@ export function useMoeCompletionRow(taskId: string, completed: boolean) {
         const allowed = !motion.reduced && AppState.currentState === 'active' && navigation?.isFocused() !== false;
         const painted = Boolean(allowed && appearance && presentFeedback(taskId, operationId, appearance, motion.tailMs));
         feedbackOperation.current = painted ? operationId : null;
+        // Today's exit worklet always hides the card. Its measured check and
+        // particles can finish independently, even if the native gate is unavailable.
+        if (skipUnmeasuredExit) return;
         // Snapshot paint belongs to the stable host. Suppress this native old
         // row immediately on removal, rather than keeping two visual copies.
         if (!setVisual(operationId, allowed && !painted) && painted) {
@@ -84,7 +87,7 @@ export function useMoeCompletionRow(taskId: string, completed: boolean) {
             feedbackOperation.current = null;
             setVisual(operationId, allowed);
         }
-    }, [cancelFeedback, motion.reduced, motion.tailMs, navigation, presentFeedback, setVisual, taskId]);
+    }, [cancelFeedback, motion.reduced, motion.tailMs, navigation, presentFeedback, setVisual, skipUnmeasuredExit, taskId]);
     const settle = useCallback((operationId: number, succeeded: boolean) => {
         if (operation.current !== operationId || undoneOperation.current === operationId) return false;
         // A successful promise can settle before React commits the filter's
@@ -131,7 +134,7 @@ export function useMoeCompletionRow(taskId: string, completed: boolean) {
         const current = visual.value;
         // Reanimated merges these targets with an unfinished entering animation.
         // An empty object would keep that old fade-in alive after this row left.
-        if (!current.armed || motion.reduced) return { initialValues: { opacity: 0 }, animations: { opacity: 0 } };
+        if (skipUnmeasuredExit || !current.armed || motion.reduced) return { initialValues: { opacity: 0 }, animations: { opacity: 0 } };
         visual.value = { operationId: current.operationId, armed: false };
         return {
             initialValues: { opacity: 1, transform: [{ translateX: 0 }] },
@@ -142,7 +145,7 @@ export function useMoeCompletionRow(taskId: string, completed: boolean) {
             // No business or JS callbacks. A remounted row owns a different
             // SharedValue, so finishing this old node cannot affect the new row.
         };
-    }, [motion.reduced, motion.rowExitMs, motion.travel, visual]);
+    }, [motion.reduced, motion.rowExitMs, motion.travel, skipUnmeasuredExit, visual]);
     const entering = useMemo(() => {
         if (!restored.current || motion.reduced) return undefined;
         return () => {

@@ -71,6 +71,7 @@ export type TaskRowActions = {
 
 export interface SwipeableTaskItemProps {
     task: Task;
+    skipUnmeasuredExit?: boolean;
     checklistRowKey?: string;
     expandedChecklistRows?: Set<string>;
     isDark: boolean;
@@ -288,6 +289,7 @@ function SwipeableTaskItemInner({
     onTagPress,
     projectDeadlineLabel,
     footerContent,
+    skipUnmeasuredExit,
     checklistRowKey,
     expandedChecklistRows,
     rowContext,
@@ -319,7 +321,7 @@ function SwipeableTaskItemInner({
         && isTaskActionable(task);
     const [showStatusMenu, setShowStatusMenu] = useState(false);
     const [completionPending, setCompletionPending] = useState(false);
-    const rowTransition = useMoeCompletionRow(task.id, task.status === 'done');
+    const rowTransition = useMoeCompletionRow(task.id, task.status === 'done', skipUnmeasuredExit);
     const completionAppearance = useRef<FeedbackAppearance | null>(null);
     const { arm: armRowExit, cancel: cancelRowExit, settle: settleRowExit,
         beginUndo: beginRowUndo, finishUndo: finishRowUndo } = rowTransition;
@@ -645,7 +647,7 @@ function SwipeableTaskItemInner({
                     openProjectNextActionPromptIfNeeded(task.id);
                 }
             });
-    }, [armRowExit, cancelRowExit, completedAtPicker, interactionDisabled, navigation, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, task.id, task.status, task.title, timeSpentEnabled, updateTask]);
+    }, [armRowExit, cancelRowExit, completedAtPicker, interactionDisabled, navigation, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, task.id, task.status, timeSpentEnabled, updateTask]);
 
     const handlePromoteProjectNextAction = useCallback((nextTaskId: string) => {
         if (interactionDisabled || isProjectNextActionSubmitting) return;

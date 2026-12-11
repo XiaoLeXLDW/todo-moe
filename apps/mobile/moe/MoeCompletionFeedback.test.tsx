@@ -28,13 +28,13 @@ vi.mock('react-native', async (original) => ({ ...await original() as object, Ap
 const appearance: FeedbackAppearance = { textColor: '#111', checkColor: '#173', checkForeground: '#fff' };
 type Transition = ReturnType<typeof useMoeCompletionRow>;
 let transition: Transition; let feedbackActive = false; let tree: ReactTestRenderer | undefined;
-function Row({ done = false, focused = true }: { done?: boolean; focused?: boolean }) {
-    transition = useMoeCompletionRow('task-a', done);
+function Row({ done = false, focused = true, skipUnmeasuredExit = false }: { done?: boolean; focused?: boolean; skipUnmeasuredExit?: boolean }) {
+    transition = useMoeCompletionRow('task-a', done, skipUnmeasuredExit);
     return <MoeCompletionCell style={undefined} item={{ type: 'task', task: { id: 'task-a' } }}><MoeCompletionRow transition={transition}><Text testID="restore-star-state">{focused ? 'filled' : 'hollow'}</Text></MoeCompletionRow></MoeCompletionCell>;
 }
 function Active() { feedbackActive = useMoeCompletionFeedbackActive(); return null; }
-function layout({ row = true, done = false, focused = true, scope = '/focus', active = true } = {}) {
-    return <MoeCompletionFeedbackHost scopeKey={scope} active={active}><Active />{row ? <Row key={focused ? 'focus' : 'next'} done={done} focused={focused} /> : null}</MoeCompletionFeedbackHost>;
+function layout({ row = true, done = false, focused = true, scope = '/focus', active = true, skipUnmeasuredExit = false } = {}) {
+    return <MoeCompletionFeedbackHost scopeKey={scope} active={active}><Active />{row ? <Row key={focused ? 'focus' : 'next'} done={done} focused={focused} skipUnmeasuredExit={skipUnmeasuredExit} /> : null}</MoeCompletionFeedbackHost>;
 }
 function mount() {
     act(() => { tree = create(layout()); });
@@ -199,6 +199,43 @@ it('a failed native hide gate cancels the snapshot before falling back to the or
     expect(transition.exiting().initialValues.opacity).toBe(1); expect(vi.getTimerCount()).toBe(0);
 });
 
+it.each(['before host layout', 'without geometry', 'with an unavailable native hide gate'] as const)(
+    'removes the old Today card on the first exit frame %s', (condition) => {
+        act(() => { tree = create(layout({ skipUnmeasuredExit: true })); });
+        if (condition !== 'before host layout') {
+            act(() => tree!.root.findByProps({ testID: 'moe-completion-feedback-host' }).props.onLayout());
+        }
+        const sync = vi.mocked(runOnUISync);
+        const run = sync.getMockImplementation()!;
+        if (condition === 'with an unavailable native hide gate') {
+            geometry();
+            let failNextGate = true;
+            sync.mockImplementation((worklet, ...args) => {
+                if (failNextGate && typeof args[2] === 'boolean') {
+                    failNextGate = false;
+                    throw new Error('Cannot update the row exit gate');
+                }
+                return run(worklet, ...args);
+            });
+        } else {
+            vi.mocked(measure).mockReturnValue(null);
+        }
+        try {
+            const write = vi.fn();
+            act(() => { transition.arm(14, appearance); write(); tree!.update(layout({ row: false })); });
+            expect(write).toHaveBeenCalledOnce();
+            expect(transition.exiting()).toEqual({ initialValues: { opacity: 0 }, animations: { opacity: 0 } });
+            if (condition === 'with an unavailable native hide gate') {
+                expect(paints()).toHaveLength(1);
+                expect(paints()[0].props.pointerEvents).toBe('none');
+                expect(paints()[0].findAllByType(Text)).toHaveLength(0);
+            } else {
+                expect(paints()).toHaveLength(0);
+            }
+        } finally { sync.mockImplementation(run); }
+    },
+);
+
 const rowPaint = () => tree!.root.findByType(MoeCompletionRow).findAllByType('View' as unknown as React.ElementType)[0];
 const cellPaint = () => tree!.root.findByType(MoeCompletionCell).findAllByType('View' as unknown as React.ElementType)[0];
 const layoutValues = { currentOriginX: 0, currentOriginY: 100, currentWidth: 320, currentHeight: 64,
@@ -215,7 +252,7 @@ it.each([['lively', 160, 680], ['maximal', 420, 1250]] as const)(
         const operations = new Map<number, Transition>();
         let restore!: (id: number) => void;
         function SampleRow({ id, remove }: { id: number; remove: () => void }) {
-            const action = useMoeCompletionRow(String(id), false);
+            const action = useMoeCompletionRow(String(id), false, true);
             return <MoeCompletionCell style={undefined}><MoeCompletionRow transition={action}>
                 <Reanimated.View ref={action.measurementRefs.row} collapsable={false}
                     style={{ width: 320, height: 64, backgroundColor: '#fff' }}>
