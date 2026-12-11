@@ -18,7 +18,7 @@ import {
     undoTaskCompletion,
     useTaskStore,
 } from '@mindwtr/core';
-import type { Area, Project, ProjectSequenceTaskCue, Section, Task, TaskStatus } from '@mindwtr/core';
+import type { Area, Project, ProjectSequenceTaskCue, Section, StoreActionResult, Task, TaskStatus } from '@mindwtr/core';
 import { useLanguage } from '../contexts/language-context';
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Animated as NativeAnimated } from 'react-native';
@@ -541,7 +541,11 @@ function SwipeableTaskItemInner({
                     return;
                 }
                 if (status === 'done' && previousStatus !== 'done') {
-                    const recurringCompletion = task.recurrence ? getTaskRecurringCompletion(task.id) : undefined;
+                    // A refresh can replace the task object before the row receives the write result.
+                    // Older status callbacks return void, so keep their in-memory lookup as a fallback.
+                    const write = outcome.result as StoreActionResult | undefined;
+                    const recurringCompletion = write?.recurringCompletion
+                        ?? (task.recurrence ? getTaskRecurringCompletion(task.id) : undefined);
                     void emitMoeHaptic({
                         event: celebration ? 'listCompleted' : 'taskConfirmed',
                         interactionId: operation.id,

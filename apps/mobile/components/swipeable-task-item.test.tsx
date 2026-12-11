@@ -2049,9 +2049,10 @@ it('can keep the focus star without adding a redundant focus outline', () => {
   });
 
   it.each([
-    { lastStep: false, edited: true }, { lastStep: true, edited: true },
-    { lastStep: false, edited: false }, { lastStep: true, edited: false },
-  ])('undoes a recurring completion at 10s of an Android 15s action window (last step $lastStep, edited $edited)', async ({ lastStep, edited }) => {
+    { lastStep: false, edited: true, reload: false }, { lastStep: true, edited: true, reload: false },
+    { lastStep: false, edited: false, reload: false }, { lastStep: true, edited: false, reload: false },
+    { lastStep: false, edited: true, reload: true }, { lastStep: false, edited: false, reload: true },
+  ])('undoes a recurring completion at 10s of an Android 15s action window (last step $lastStep, edited $edited, reload $reload)', async ({ lastStep, edited, reload }) => {
     const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
     const { useTaskStore: store } = core;
     const originalState = store.getState();
@@ -2080,7 +2081,11 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       renderer.act(() => {
         tree = renderer.create(<ToastProvider><SwipeableTaskItem
           task={parent} isDark={false} tc={customTheme('#2563eb', false)} onPress={vi.fn()}
-          onStatusChange={status => store.getState().moveTask(parent.id, status)} onDelete={vi.fn()}
+          onStatusChange={async status => {
+            const result = await store.getState().moveTask(parent.id, status);
+            if (reload) store.setState({ _allTasks: structuredClone(store.getState()._allTasks) });
+            return result;
+          }} onDelete={vi.fn()}
         /></ToastProvider>);
       });
       const root = tree!.root;
