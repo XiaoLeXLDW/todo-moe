@@ -3,7 +3,8 @@ import { normalizeFocusTaskLimit } from './focus-utils';
 import { translateWithFallback } from './i18n';
 import { useTaskStore } from './store';
 import { getCompletionAttachmentIdentity, getRecurringCompletionReceipt } from './store-tasks';
-import type { RecurringCompletionReceipt } from './store-types';
+import { TASK_UNDO_EXPIRED, type RecurringCompletionReceipt, type StoreActionResult } from './store-types';
+import { isDeepJsonEqual } from './sync-helpers';
 import type { Task, TaskStatus } from './types';
 
 type TranslateFn = (key: string) => string;
@@ -13,6 +14,7 @@ export type TaskCompletionUndoExpectation = Pick<Task, 'status' | 'checklist'>;
 type UndoOptions = {
     restoreUpdates?: Partial<Task>;
     expectedCurrent?: TaskCompletionUndoExpectation;
+    expectedTask?: Task;
     recurringCompletion?: RecurringCompletionReceipt;
     onSuccessorPreserved?: () => void;
 };
@@ -86,6 +88,7 @@ async function undoAfterWriteLock(
     const completedTask = state._allTasks.find((task) => task.id === taskId);
     const receipt = options.recurringCompletion ?? getRecurringCompletionReceipt(completedTask);
     const stillMatchesCompletion = (task: Task | undefined) => {
+        if (options.expectedTask && !isDeepJsonEqual(task, options.expectedTask)) return false;
         if (!matchesUndoExpectation(task, options.expectedCurrent)) return false;
         if (!receipt) return true;
         const latest = getRecurringCompletionReceipt(task);
@@ -94,7 +97,7 @@ async function undoAfterWriteLock(
             && (latest ?? task).rev === receipt.rev && (latest ?? task).revBy === receipt.revBy;
     };
     if (!stillMatchesCompletion(completedTask)) {
-        throw new Error('Task changed after completion; undo is no longer available');
+        throw new Error(TASK_UNDO_EXPIRED);
     }
     const expected = receipt?.successor;
     const successor = expected && state._allTasks.find((task) => task.id === expected.id && !task.deletedAt);
@@ -122,23 +125,31 @@ async function undoAfterWriteLock(
         if (generatedOccurrence) {
             await Promise.resolve(currentState.restoreTask(generatedOccurrence.id));
         }
-        throw new Error('Task changed after completion; undo is no longer available');
+        throw new Error(TASK_UNDO_EXPIRED);
     }
-    const moveResult = options.restoreUpdates
-        ? await Promise.resolve(currentState.updateTask(taskId, {
-            ...restoreUpdates,
-            status: previousStatus,
-            isFocusedToday: false,
-            focusOrder: undefined,
-        }))
-        : await Promise.resolve(currentState.moveTask(taskId, previousStatus));
+    const restoreFocus = options.expectedTask !== undefined && wasFocusedToday
+        && currentState.getFocusedCount() < normalizeFocusTaskLimit(currentState.settings.gtd?.focusTaskLimit);
+    const updates: Partial<Task> = {
+        ...restoreUpdates,
+        status: previousStatus,
+        isFocusedToday: restoreFocus,
+        focusOrder: restoreFocus ? previousFocusOrder : undefined,
+    };
+    let moveResult: StoreActionResult;
+    if (options.expectedTask) {
+        moveResult = await currentState.updateTask(taskId, updates, { expectedTask: options.expectedTask });
+    } else if (options.restoreUpdates) {
+        moveResult = await currentState.updateTask(taskId, updates);
+    } else {
+        moveResult = await currentState.moveTask(taskId, previousStatus);
+    }
     if (!moveResult.success) {
         if (generatedOccurrence) {
             await Promise.resolve(useTaskStore.getState().restoreTask(generatedOccurrence.id));
         }
         throw new Error(moveResult.error || 'Failed to restore task status');
     }
-    if (wasFocusedToday) {
+    if (wasFocusedToday && !options.expectedTask) {
         const current = useTaskStore.getState();
         const focusTaskLimit = normalizeFocusTaskLimit(current.settings.gtd?.focusTaskLimit);
         if (current.getFocusedCount() < focusTaskLimit) {

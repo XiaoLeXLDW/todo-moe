@@ -226,8 +226,10 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     showToast({
       message,
       tone: 'info',
-      actionLabel: tFallback(t, 'common.undo', 'Undo'),
-      onAction: async () => { await undoDecision(undoReceipt, result.recurringCompletion); },
+      ...(committed === 'trash' || result.updatedTask ? {
+        actionLabel: tFallback(t, 'common.undo', 'Undo'),
+        onAction: async () => { await undoDecision(undoReceipt, result); },
+      } : {}),
       ...(committed === 'done' ? { replaceKey: TASK_COMPLETION_TOAST_KEY } : {}),
       durationMs: 5200,
     });

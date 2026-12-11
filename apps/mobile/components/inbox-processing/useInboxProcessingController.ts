@@ -35,13 +35,13 @@ import {
   startProcessInboxSession,
   sortViewSectionDefinitions,
   tFallback,
+  TASK_UNDO_EXPIRED,
   undoTaskCompletion,
   resolveAutoTextDirection,
   useTaskStore,
   type AIProviderId,
   type ProcessInboxDecision,
   type ProcessInboxSession,
-  type RecurringCompletionReceipt,
   type StoreActionResult,
   type Task,
   type TaskPriority,
@@ -746,7 +746,7 @@ export function useInboxProcessingController({
         processingSession,
         inboxTasks,
         prepared.event,
-        { deleteTask, updateTask },
+        { deleteTask, updateTask: (id, updates) => updateTask(id, updates, { captureUpdatedTask: true }) },
         { taskUpdates: prepared.taskUpdates, advance: options.advance },
       );
       if (isActionFailure(outcome.writeResult)) {
@@ -790,27 +790,43 @@ export function useInboxProcessingController({
     };
   }, [currentTask]);
 
-  const undoDecision = useCallback(async (receipt: InboxDecisionUndoReceipt, recurringCompletion?: RecurringCompletionReceipt) => {
+  const undoDecision = useCallback(async (receipt: InboxDecisionUndoReceipt, write: StoreActionResult) => {
+    const showUndoError = (message?: string) => {
+      if (message === TASK_UNDO_EXPIRED) {
+        message = receipt.kind === 'completed'
+          ? tFallback(t, 'task.undoExpired', 'This task changed after completion. Undo is no longer available.')
+          : tFallback(t, 'inbox.undoExpired', 'This task changed after processing. Your changes were kept.');
+      }
+      showProcessingError(message);
+    };
     try {
+      if (receipt.kind !== 'discarded' && !write.updatedTask) {
+        showUndoError(TASK_UNDO_EXPIRED);
+        return;
+      }
       if (receipt.kind === 'completed') {
         await undoTaskCompletion(
           receipt.taskId,
           receipt.previousStatus,
           receipt.wasFocusedToday,
-          { restoreUpdates: receipt.restoreUpdates, ...recurringUndoOptions(recurringCompletion, language, showToast) },
+          {
+            restoreUpdates: receipt.restoreUpdates,
+            expectedTask: write.updatedTask,
+            ...recurringUndoOptions(write.recurringCompletion, language, showToast),
+          },
         );
         return;
       }
       const result = receipt.kind === 'discarded'
         ? await restoreTask(receipt.taskId)
-        : await updateTask(receipt.taskId, receipt.restoreUpdates);
+        : await updateTask(receipt.taskId, receipt.restoreUpdates, { expectedTask: write.updatedTask });
       if (isActionFailure(result)) {
-        showProcessingError(getActionFailureMessage(result));
+        showUndoError(getActionFailureMessage(result));
       }
     } catch (error) {
-      showProcessingError(getUnknownErrorMessage(error));
+      showUndoError(getUnknownErrorMessage(error));
     }
-  }, [language, restoreTask, showProcessingError, showToast, updateTask]);
+  }, [language, restoreTask, showProcessingError, showToast, t, updateTask]);
 
   const buildSomedayFields = useCallback((): ProcessInboxWorkflowFields => ({
     viewSectionIds: setTaskViewSectionId(

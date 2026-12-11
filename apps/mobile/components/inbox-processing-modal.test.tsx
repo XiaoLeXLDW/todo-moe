@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InboxProcessingModal } from './inbox-processing-modal';
 
 const updateTask = vi.fn();
+const expectInboxDecisionWrite = (id: string, updates: unknown) =>
+  expect(updateTask).toHaveBeenCalledWith(id, updates, { captureUpdatedTask: true });
 const deleteTask = vi.fn();
 const restoreTask = vi.fn();
 const undoTaskCompletion = vi.hoisted(() => vi.fn());
@@ -42,6 +44,8 @@ const translate = (key: string) => ({
   'taskEdit.dateOnly': 'Date only',
   'viewSections.add': 'New section…',
   'viewSections.nameHint': 'Section name',
+  'task.undoExpired': '任务完成后已发生更改，无法再撤销。',
+  'inbox.undoExpired': '整理后任务已有更改，已保留当前内容。',
 }[key] ?? key);
 const mockSettings = { gtd: { inboxProcessing: {} }, ai: {} } as any;
 const baseInboxTask = {
@@ -335,7 +339,12 @@ describe('InboxProcessingModal', () => {
     storeState.projects = [];
     storeState.areas = [];
     updateTask.mockReset();
-    updateTask.mockResolvedValue({ success: true });
+    updateTask.mockImplementation(async (id, updates, options) => ({
+      success: true,
+      ...(options?.captureUpdatedTask ? {
+        updatedTask: { ...storeState.tasks.find(task => task.id === id), ...updates },
+      } : {}),
+    }));
     deleteTask.mockReset();
     deleteTask.mockResolvedValue({ success: true });
     restoreTask.mockReset();
@@ -776,7 +785,7 @@ describe('InboxProcessingModal', () => {
       skipButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         title: 'Renamed inbox task',
@@ -811,7 +820,7 @@ describe('InboxProcessingModal', () => {
     pressStep(root, 'File it');
     await flushAsyncActions();
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'next',
@@ -849,7 +858,7 @@ describe('InboxProcessingModal', () => {
     pressStep(root, 'File it');
     await flushAsyncActions();
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'someday',
@@ -1023,7 +1032,7 @@ describe('InboxProcessingModal', () => {
       skipButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'work-inbox',
       expect.objectContaining({
         title: 'Work inbox',
@@ -1125,7 +1134,7 @@ describe('InboxProcessingModal', () => {
       '#3b82f6',
       { areaId: workArea.id },
     );
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         title: 'Draft launch brief',
@@ -1222,7 +1231,7 @@ describe('InboxProcessingModal', () => {
       status: 'inbox',
       projectId: expectedProjectId,
     });
-    expect(updateTask).toHaveBeenCalledWith('inbox-1', expect.objectContaining({
+    expectInboxDecisionWrite('inbox-1', expect.objectContaining({
       title: 'Draft launch brief',
       status: 'next',
       projectId: expectedProjectId,
@@ -1326,7 +1335,7 @@ describe('InboxProcessingModal', () => {
       findPressableWithText(root, 'process.createProject').props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         title: 'Draft launch brief',
@@ -1413,7 +1422,7 @@ describe('InboxProcessingModal', () => {
       'Send invitations',
     ]);
     expect(updateTask).toHaveBeenCalledTimes(1);
-    expect(updateTask).toHaveBeenCalledWith('inbox-1', expect.objectContaining({
+    expectInboxDecisionWrite('inbox-1', expect.objectContaining({
       title: 'Draft launch brief',
       status: 'next',
       projectId: 'project-created',
@@ -1601,7 +1610,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'next',
@@ -1658,7 +1667,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'next',
@@ -1724,7 +1733,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'next',
@@ -1853,7 +1862,7 @@ describe('InboxProcessingModal', () => {
       skipButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         projectId: undefined,
@@ -1896,7 +1905,7 @@ describe('InboxProcessingModal', () => {
       skipButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         energyLevel: 'high',
@@ -1973,7 +1982,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'waiting',
@@ -2031,7 +2040,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'waiting',
@@ -2089,7 +2098,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'waiting',
@@ -2137,7 +2146,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'waiting',
@@ -2345,7 +2354,7 @@ describe('InboxProcessingModal', () => {
         recurrence,
         priority: 'high',
         timeEstimate: '30min',
-      }));
+      }), { expectedTask: expect.objectContaining({ status: 'reference' }) });
     });
 
     it('trashes from the first question and offers to put it back', async () => {
@@ -2386,7 +2395,9 @@ describe('InboxProcessingModal', () => {
         await Promise.resolve();
       });
 
-      expect(updateTask).toHaveBeenLastCalledWith('inbox-1', expect.objectContaining({ status: 'inbox' }));
+      expect(updateTask).toHaveBeenLastCalledWith('inbox-1', expect.objectContaining({ status: 'inbox' }), {
+        expectedTask: expect.objectContaining({ status: 'someday' }),
+      });
     });
 
     it('binds each queued Undo toast to the decision that created it', async () => {
@@ -2417,11 +2428,9 @@ describe('InboxProcessingModal', () => {
       expect(updateTask).toHaveBeenLastCalledWith(
         'inbox-a',
         expect.objectContaining({ status: 'inbox' }),
+        { expectedTask: expect.objectContaining({ id: 'inbox-a', status: 'someday' }) },
       );
-      expect(updateTask).not.toHaveBeenCalledWith(
-        'inbox-b',
-        expect.objectContaining({ status: 'inbox' }),
-      );
+      expect(updateTask.mock.calls.filter(([, updates]) => updates.status === 'inbox')).toHaveLength(1);
     });
 
     it('uses recurrence-aware completion undo for a recurring two-minute item', async () => {
@@ -2460,8 +2469,8 @@ describe('InboxProcessingModal', () => {
       const task = { ...baseInboxTask, status: 'inbox' as const, recurrence: 'daily' as const, dueDate: '2026-06-01' };
       storeState.tasks = [task];
       core.useTaskStore.setState({ _allTasks: [task] });
-      updateTask.mockImplementationOnce(async (id, updates) => {
-        const result = await core.useTaskStore.getState().updateTask(id, updates);
+      updateTask.mockImplementationOnce(async (id, updates, options) => {
+        const result = await core.useTaskStore.getState().updateTask(id, updates, options);
         core.useTaskStore.setState(state => ({ _allTasks: structuredClone(state._allTasks) }));
         return result;
       });
@@ -2483,6 +2492,140 @@ describe('InboxProcessingModal', () => {
       }
     });
 
+    it.each(['ordinary', 'recurring', 'filed'] as const)(
+      'preserves notes saved at eight seconds when a ten-second Inbox Undo runs (%s)',
+      async kind => {
+        const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+        const store = core.useTaskStore;
+        const original = store.getState();
+        const started = Date.parse('2026-06-01T08:00:00Z');
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(started);
+        const task = {
+          ...baseInboxTask, status: 'inbox' as const, rev: 1,
+          ...(kind === 'recurring' ? { recurrence: 'daily' as const, dueDate: '2026-06-01' } : {}),
+        };
+        storeState.tasks = [task];
+        store.setState({ _allTasks: [task], settings: { deviceId: 'local' } });
+        updateTask.mockImplementation(store.getState().updateTask);
+        undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+        try {
+          const root = await openFlow();
+          if (kind === 'filed') {
+            await pressAsync(root, 'nav.reference');
+          } else {
+            pressStep(root, 'inbox.yes');
+            await pressAsync(root, 'inbox.doneIt');
+          }
+          const toast = undoToast()!;
+          vi.setSystemTime(started + 8000);
+          await store.getState().updateTask(task.id, { description: 'Newly saved notes' });
+          const saved = structuredClone(store.getState()._allTasks);
+          expect(saved[0]).toMatchObject({ status: kind === 'filed' ? 'reference' : 'done', rev: 3 });
+          expect(saved).toHaveLength(kind === 'recurring' ? 2 : 1);
+
+          vi.setSystemTime(started + 10000);
+          await act(async () => { await toast.onAction(); });
+
+          expect(store.getState()._allTasks).toEqual(saved);
+          expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
+            tone: 'error', message: translate(kind === 'filed' ? 'inbox.undoExpired' : 'task.undoExpired'),
+          }));
+        } finally {
+          await core.flushPendingSave();
+          store.setState(original, true);
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it.each(['before Undo', 'at its final write'] as const)(
+      'preserves a waiting parent when an import enters the ten-second Inbox Undo barrier %s',
+      async overlap => {
+        const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+        const store = core.useTaskStore;
+        const original = store.getState();
+        const originalAdapter = core.getStorageAdapter();
+        const task = { ...baseInboxTask, status: 'inbox' as const, rev: 1 };
+        let document: import('@mindwtr/core').AppData = {
+          tasks: [task], projects: [], areas: [], sections: [], settings: { deviceId: 'local' },
+        };
+        const adapter = {
+          getData: async () => structuredClone(document),
+          saveData: async (data: typeof document) => { document = structuredClone(data); },
+        };
+        const started = Date.parse('2026-06-01T08:00:00Z');
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(started);
+        core.setStorageAdapter(adapter);
+        storeState.tasks = [task];
+        store.setState({ _allTasks: [task], settings: document.settings });
+        updateTask.mockImplementation(store.getState().updateTask);
+        undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+        let release!: () => void;
+        const allowImport = new Promise<void>(resolve => { release = resolve; });
+        let entered!: () => void;
+        const importing = new Promise<void>(resolve => { entered = resolve; });
+        try {
+          const root = await openFlow();
+          pressStep(root, 'inbox.yes');
+          await pressAsync(root, 'inbox.doneIt');
+          const toast = undoToast()!;
+          vi.setSystemTime(started + 8000);
+          let fileReady!: () => void;
+          const readingFile = new Promise<void>(resolve => { fileReady = resolve; });
+          const documentWrite = readingFile.then(() => core.runDataTransferTransactionWithoutSnapshot({
+            operation: 'Inbox parent import',
+            flushPendingSave: core.flushPendingSave,
+            getCurrentChangeAt: () => store.getState().lastDataChangeAt,
+            readCurrentData: adapter.getData,
+            apply: data => ({
+              data: { ...data, tasks: data.tasks.map(t => ({
+                ...t, status: 'waiting', rev: 44, revBy: 'remote', description: 'Imported notes',
+              })) },
+              result: undefined,
+            }),
+            persistData: async data => { entered(); await allowImport; await adapter.saveData(data); },
+            refreshData: () => store.getState().fetchData(),
+          }));
+          if (overlap === 'before Undo') {
+            fileReady();
+            await importing;
+          } else {
+            // Finish reading the import after Undo checks the parent, just before the
+            // nested updateTask reaches the real store's document-write barrier.
+            const write = store.getState().updateTask;
+            store.setState({ updateTask: async (...args) => {
+              fileReady();
+              await importing;
+              const updating = write(...args);
+              release();
+              return updating;
+            } });
+          }
+          vi.setSystemTime(started + 10000);
+          await act(async () => {
+            const undo = toast.onAction();
+            if (overlap === 'before Undo') release();
+            await Promise.all([undo, documentWrite]);
+          });
+
+          expect(store.getState()._tasksById.get(task.id)).toMatchObject({
+            status: 'waiting', rev: 44, revBy: 'remote', description: 'Imported notes',
+          });
+          expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
+            tone: 'error', message: translate('task.undoExpired'),
+          }));
+        } finally {
+          release();
+          await core.flushPendingSave();
+          core.setStorageAdapter(originalAdapter);
+          store.setState(original, true);
+          vi.useRealTimers();
+        }
+      },
+    );
+
     it('marks completing an item with semantic success feedback', async () => {
       const root = await openFlow();
 
@@ -2494,6 +2637,51 @@ describe('InboxProcessingModal', () => {
 
       expect(hapticsMock.notificationAsync).toHaveBeenCalledTimes(1);
       expect(hapticsMock.notificationAsync).toHaveBeenCalledWith('success');
+    });
+
+    it('keeps the storage error detail when a filed Inbox Undo fails', async () => {
+      const root = await openFlow();
+      await pressAsync(root, 'nav.reference');
+      updateTask.mockResolvedValueOnce({ success: false, error: 'Device storage is full' });
+      await act(async () => { await undoToast()!.onAction(); });
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
+        tone: 'error', message: 'Device storage is full',
+      }));
+    });
+
+    it('offers no Inbox Undo when a successful retry returns no committed task', async () => {
+      const root = await openFlow();
+      updateTask.mockResolvedValueOnce({ success: true });
+      await pressAsync(root, 'nav.reference');
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Inbox task moved to reference' }));
+      expect(undoToast()).toBeUndefined();
+    });
+
+    it.each([true, false])('restores the Inbox star when there is an available focus slot (%s)', async available => {
+      const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+      const store = core.useTaskStore;
+      const original = store.getState();
+      const task = { ...baseInboxTask, status: 'inbox' as const, isFocusedToday: true, focusOrder: 8, rev: 1 };
+      const other = { ...baseInboxTask, id: 'other', status: 'next' as const };
+      storeState.tasks = [task];
+      store.setState({ _allTasks: [task, other], settings: { deviceId: 'local', gtd: { focusTaskLimit: 1 } } });
+      updateTask.mockImplementation(store.getState().updateTask);
+      undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+      try {
+        const root = await openFlow();
+        pressStep(root, 'inbox.yes');
+        await pressAsync(root, 'inbox.doneIt');
+        if (!available) await store.getState().updateTask(other.id, { isFocusedToday: true });
+        await act(async () => { await undoToast()!.onAction(); });
+        const restored = store.getState()._tasksById.get(task.id);
+        // The upstream store promotes a starred Inbox task to Next.
+        expect(restored).toMatchObject({ status: available ? 'next' : 'inbox', rev: 3 });
+        expect(restored?.isFocusedToday === true).toBe(available);
+        expect(restored?.focusOrder).toBe(available ? 8 : undefined);
+      } finally {
+        await core.flushPendingSave();
+        store.setState(original, true);
+      }
     });
 
     it('does not buzz or offer Undo when the write fails', async () => {

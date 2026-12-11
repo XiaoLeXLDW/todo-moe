@@ -540,6 +540,7 @@ export const zhHant: Record<string, string> = {
         'inbox.skip': '跳過',
         'inbox.deferWhen': '什麼時候開始？',
         'inbox.movedToTrash': '{{title}} 已移至垃圾桶',
+        'inbox.undoExpired': '整理後任務已有變更，已保留目前內容。',
         'inbox.fileIt': '歸檔',
         'next.title': '下一步行動',
         'next.ready': '個任務準備就緒',

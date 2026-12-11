@@ -541,6 +541,7 @@ export const en: Record<string, string> = {
         'inbox.skip': 'Skip',
         'inbox.deferWhen': 'When should it start?',
         'inbox.movedToTrash': '{{title}} moved to Trash',
+        'inbox.undoExpired': 'This task changed after processing. Your changes were kept.',
         'inbox.fileIt': 'File it',
 
         // Next Actions (Mobile)

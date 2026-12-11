@@ -515,6 +515,7 @@ export const esOverrides: Record<string, string> = {
 'inbox.skip': "Omitir",
 'inbox.deferWhen': "¿Cuándo debería empezar?",
 'inbox.movedToTrash': "{{title}} se movió a la Papelera",
+'inbox.undoExpired': "La tarea cambió después de procesarla. Se conservaron tus cambios.",
 'inbox.fileIt': "Guardar como referencia",
 'next.title': "Siguientes acciones",
 'next.ready': "tareas listas para empezar",

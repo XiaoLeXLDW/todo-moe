@@ -526,6 +526,7 @@ export const faOverrides: Record<string, string> = {
         'inbox.skip': 'رد کردن',
         'inbox.deferWhen': 'چه زمانی شروع شود؟',
         'inbox.movedToTrash': '{{title}} به زباله‌دان منتقل شد',
+        'inbox.undoExpired': 'این کار پس از پردازش تغییر کرده است. تغییرات شما حفظ شد.',
         'inbox.fileIt': 'ثبت کن',
 
         'next.title': 'اقدامات بعدی',

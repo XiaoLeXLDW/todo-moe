@@ -526,6 +526,7 @@ export const svOverrides: Record<string, string> = {
         'inbox.skip': 'Hoppa över',
         'inbox.deferWhen': 'När ska den starta?',
         'inbox.movedToTrash': '{{title}} flyttad till Papperskorgen',
+        'inbox.undoExpired': 'Uppgiften ändrades efter att den behandlades. Dina ändringar har sparats.',
         'inbox.fileIt': 'Arkivera',
 
         'next.title': 'Nästa steg',

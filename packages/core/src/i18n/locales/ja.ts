@@ -549,6 +549,7 @@ export const jaOverrides: Record<string, string> = {
         'inbox.skip': 'スキップ',
         'inbox.deferWhen': 'いつ開始しますか？',
         'inbox.movedToTrash': '{{title}} をゴミ箱に移動しました',
+        'inbox.undoExpired': '整理後にタスクが変更されたため、現在の内容を保持しました。',
         'inbox.fileIt': '整理する',
 
         // Next Actions (Mobile)
