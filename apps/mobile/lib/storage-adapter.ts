@@ -72,6 +72,7 @@ type SqliteState = {
 let sqliteStatePromise: Promise<SqliteState> | null = null;
 let sqliteStateRetryAfter = 0;
 let recoveryState = { generation: 0, readOnly: false };
+let completedRecoveryRead: { state: SqliteState; data: AppData } | undefined;
 const recoveryListeners = new Set<() => void>();
 let sqliteReadGenerations = new WeakMap<AppData, number>();
 let readOnlySnapshots = new WeakSet<AppData>();
@@ -122,6 +123,7 @@ class SqliteWriteBlockedError extends Error {
 const setRecoveryState = (readOnly: boolean, applied?: AppData): void => {
     if (recoveryState.readOnly === readOnly) return;
     recoveryState = { generation: recoveryState.generation + 1, readOnly };
+    completedRecoveryRead = undefined;
     if (applied) sqliteReadGenerations.set(applied, recoveryState.generation);
     clearIdleSyncCycleSnapshot();
     for (const listener of recoveryListeners) listener();
@@ -1349,9 +1351,20 @@ const createStorage = (): StorageAdapter => {
                 }
                 const readStartedAt = Date.now();
                 const readGeneration = recoveryState.generation;
+                // The display or store timeout only ends that caller's wait.
+                // A later foreground retry can still accept a successful read
+                // from the same read-only generation. A hung read never owns the slot.
+                const sqliteRead = completedRecoveryRead?.state === state
+                    ? Promise.resolve(completedRecoveryRead.data)
+                    : adapter.getData().then((snapshot) => {
+                        if (recoveryState.readOnly && readGeneration === recoveryState.generation && !state.writeBlockedReason) {
+                            completedRecoveryRead = { state, data: snapshot };
+                        }
+                        return snapshot;
+                    });
                 const raw = await measureStartupPhase('mobile.storage.get_data.sqlite_read', async () =>
                     withOperationTimeout(
-                        adapter.getData(),
+                        sqliteRead,
                         readTimeoutMs,
                         'SQLite read timed out'
                     )
@@ -1705,6 +1718,7 @@ export const __mobileStorageTestUtils = {
         sqliteStatePromise = null;
         sqliteStateRetryAfter = 0;
         recoveryState = { generation: 0, readOnly: false };
+        completedRecoveryRead = undefined;
         recoveryListeners.clear();
         sqliteReadGenerations = new WeakMap<AppData, number>();
         readOnlySnapshots = new WeakSet<AppData>();

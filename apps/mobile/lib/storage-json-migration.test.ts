@@ -225,6 +225,46 @@ describe('moving legacy JSON into SQLite', () => {
     }
   }, 15_000);
 
+  it('accepts a SQLite read that finishes at 16 seconds during repeated recovery retries', async () => {
+    vi.useFakeTimers();
+    const a = { ...task, title: 'A' };
+    await sql.saveData({ ...legacy, tasks: [a, { ...task, id: 'sql-only', title: 'B' }] });
+    stored.set(key, JSON.stringify({ ...legacy, tasks: [a] }));
+    stored.set(key + ':startup-backup-version', '2');
+    stored.set(reconcileKey, '1');
+    storage.setSqliteStateForTests({ adapter: sql, client });
+    const read = sql.getData.bind(sql);
+    vi.spyOn(sql, 'getData').mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 16_000));
+      return read();
+    });
+    resetForTests();
+    useTaskStore.setState(useTaskStore.getInitialState());
+    setStorageAdapter(mobileStorage, { waitForInitialLoad: true });
+    try {
+      const applied = vi.fn();
+      const first = useTaskStore.getState().fetchData({ onApplied: applied });
+      await vi.advanceTimersByTimeAsync(16_010);
+      await first;
+      expect(applied).not.toHaveBeenCalled();
+      const capture = useTaskStore.getState().addTask('C');
+      void capture.catch(() => {});
+      for (let attempt = 0; attempt < 3 && !applied.mock.calls.length; attempt++) {
+        const retry = useTaskStore.getState().fetchData({ onApplied: applied });
+        await vi.advanceTimersByTimeAsync(16_010);
+        await retry;
+      }
+      expect(applied).toHaveBeenCalledOnce();
+      await capture;
+      await flushPendingSave();
+      expect((await read()).tasks.map((item) => item.title).sort()).toEqual(['A', 'B', 'C']);
+    } finally {
+      setStorageAdapter(noopStorage);
+      resetForTests();
+      await flushPendingSave();
+    }
+  });
+
   it('keeps the JSON-ahead copy read-only until the foreground applies both sources', async () => {
     vi.useFakeTimers();
     const sqliteOnly = { ...task, id: 'sql-only', title: 'B' };
@@ -393,6 +433,11 @@ describe('moving legacy JSON into SQLite', () => {
       const lateSql = await olderRequest;
       expect(mobileStorage.isReadOnlySnapshot?.(lateSql)).toBe(true);
       expect(mobileStorage.acknowledgeDataLoad?.(lateSql)).toBe(false);
+      let finishStalled!: (snapshot: AppData) => void;
+      vi.mocked(sql.getData).mockImplementationOnce(() => new Promise((resolve) => { finishStalled = resolve; }));
+      const stalled = mobileStorage.getData();
+      await vi.advanceTimersByTimeAsync(15_010);
+      expect(mobileStorage.acknowledgeDataLoad?.(await stalled)).toBe(false);
       const candidate = await mobileStorage.getData();
       expect(changes).toHaveLength(1);
       expect(mobileStorage.acknowledgeDataLoad?.({ ...candidate })).toBe(false);
@@ -403,6 +448,8 @@ describe('moving legacy JSON into SQLite', () => {
       expect(mobileStorage.acknowledgeDataLoad?.(old)).toBe(false);
       await expect(mobileStorage.saveData(old)).rejects.toMatchObject({ code: 'storage.recoveryRequired' });
       await expect(mobileStorage.saveData(candidate)).resolves.toBeUndefined();
+      finishStalled({ ...legacy, tasks: [] });
+      expect((await mobileStorage.getData()).tasks.map((item) => item.id)).toEqual(['legacy']);
     } finally { unsubscribe?.(); }
   });
 
