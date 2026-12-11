@@ -9,6 +9,7 @@ export const MOE_VISUAL = {
         pressMs: 110,
         settleMs: 180,
         keyboardMs: 220,
+        sheetSpring: { damping: 22, stiffness: 300, mass: 0.72 },
         lensSpring: { damping: 24, stiffness: 310, mass: 0.8 },
     },
 } as const;

@@ -50,6 +50,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   const width = useSharedValue(1);
   const center = useSharedValue(lensSlotCenter(selectedIndex, 1, TAB_COUNT, BAR.inset));
   const lensWidth = useSharedValue(1 / TAB_COUNT);
+  const capturePress = useSharedValue(0);
   const press = useSharedValue(0);
   const velocity = useSharedValue(0);
   const selected = useSharedValue(selectedIndex);
@@ -131,6 +132,10 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
       velocity.value = reduced ? 0 : withSpring(0, SPRING);
     }), [appActive, captureVisible, center, dragging, keyboardVisible, measuredWidth, press, reduced, selectTab, selected, suppressTap, velocity, width]);
 
+  const captureIconStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${reduced ? 0 : -12 * capturePress.value}deg` },
+      { scale: reduced ? 1 : 1 - 0.09 * capturePress.value }],
+  }));
   const shellStyle = useAnimatedStyle(() => ({
     opacity: 1 - hidden.value,
     transform: [{ translateY: hidden.value * (BAR.height + tabBarBottomInset + 24) }],
@@ -210,10 +215,15 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
           accessibilityLabel={defaultAutoRecord ? t('quickAdd.audioCaptureLabel') : t('nav.addTask')}
           accessibilityHint={defaultAutoRecord ? t('quickAdd.holdForText') : t('quickAdd.holdForVoice')}
           testID="moe-capture" style={[styles.capture, { backgroundColor: tc.tint, shadowColor: tc.tint }]}
-          onPressIn={() => { longPress.current = false; }}
+          onPressIn={() => {
+            longPress.current = false;
+            capturePress.value = reduced ? 0 : withSpring(1, MOE_VISUAL.motion.sheetSpring);
+          }}
+          onPressOut={() => { capturePress.value = reduced ? 0 : withSpring(0, { damping: 12, stiffness: 310, mass: 0.58 }); }}
           onPress={() => { if (!longPress.current) capture(defaultAutoRecord); }}
           onLongPress={() => { longPress.current = true; capture(!defaultAutoRecord); }}>
-          {defaultAutoRecord ? <Mic size={25} strokeWidth={1.9} color={tc.onTint} /> : <Plus size={29} strokeWidth={1.9} color={tc.onTint} />}
+          <View pointerEvents="none" style={styles.captureRim} />
+          <Animated.View style={captureIconStyle}>{defaultAutoRecord ? <Mic size={25} strokeWidth={1.9} color={tc.onTint} /> : <Plus size={29} strokeWidth={1.9} color={tc.onTint} />}</Animated.View>
         </AppPressable>
       </Animated.View>
     </View>
@@ -228,6 +238,8 @@ const styles = StyleSheet.create({
   lens: { position: 'absolute', left: 0, top: BAR.inset, height: BAR.height - BAR.inset * 2, borderRadius: BAR.height / 2, borderWidth: StyleSheet.hairlineWidth },
   tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', minWidth: 0 },
   label: { fontSize: 11, marginTop: 1, fontWeight: '500' },
+  captureRim: { ...StyleSheet.absoluteFillObject, borderRadius: BAR.captureSize / 2,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: '#FFFFFF40', borderTopColor: '#FFFFFFB3', borderTopWidth: 1.2 },
   capture: { height: BAR.captureSize, width: BAR.captureSize, borderRadius: BAR.captureSize / 2, alignItems: 'center', justifyContent: 'center',
-    shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.16, shadowRadius: 12, elevation: 3 },
+    shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.26, shadowRadius: 10, elevation: 5 },
 });

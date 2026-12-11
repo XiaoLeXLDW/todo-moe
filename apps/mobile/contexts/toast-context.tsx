@@ -14,6 +14,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContext } from '@react-navigation/native';
 
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { logError } from '@/lib/app-log';
 import { AppPressable } from '@/components/app-pressable';
@@ -296,10 +298,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 easing: Easing.out(Easing.cubic),
                 useNativeDriver: true,
             }),
-            Animated.timing(translateY, {
+            Animated.spring(translateY, {
                 toValue: 0,
-                duration: 220,
-                easing: Easing.out(Easing.cubic),
+                ...MOE_VISUAL.motion.sheetSpring,
                 useNativeDriver: true,
             }),
         ]).start();
@@ -385,6 +386,7 @@ function ToastOverlay({ respectBottomOffset = false }: { respectBottomOffset?: b
     const renderState = useContext(ToastRenderContext);
     const insets = useSafeAreaInsets();
     const tc = useThemeColors();
+    const reduced = useReducedMotion();
     if (!renderState?.toast) return null;
     const { toast, opacity, translateX, translateY, panHandlers, interactionBlocked, runToastAction } = renderState;
     // The registered offset (tab bar height) already contains the bottom safe
@@ -423,7 +425,9 @@ function ToastOverlay({ respectBottomOffset = false }: { respectBottomOffset?: b
                             backgroundColor: tc.cardBg,
                             borderColor: tc.border,
                             opacity,
-                            transform: [{ translateX }, { translateY }],
+                            transform: reduced ? [] : [{ translateX }, { translateY }, {
+                                scale: translateY.interpolate({ inputRange: [0, 18], outputRange: [1, 0.95] }),
+                            }],
                         },
                     ]}
                 >
@@ -444,9 +448,9 @@ function ToastOverlay({ respectBottomOffset = false }: { respectBottomOffset?: b
                             disabled={interactionBlocked}
                             accessibilityState={{ disabled: interactionBlocked }}
                             onPress={() => runToastAction(toast.id)}
-                            style={styles.actionButton}
+                            style={[styles.actionButton, { backgroundColor: tc.tint + '21' }]}
                         >
-                            <Text style={[styles.actionLabel, { color: accentColor }]}>
+                            <Text style={[styles.actionLabel, { color: tc.tint }]}>
                                 {toast.actionLabel}
                             </Text>
                         </AppPressable>
@@ -525,7 +529,7 @@ const styles = StyleSheet.create({
         width: '100%',
         maxWidth: 520,
         minHeight: 56,
-        borderRadius: 18,
+        borderRadius: 22,
         borderWidth: 1,
         paddingVertical: 14,
         paddingLeft: 16,
@@ -557,6 +561,7 @@ const styles = StyleSheet.create({
         lineHeight: 18,
     },
     actionButton: {
+        borderRadius: 22,
         marginLeft: 12,
         minWidth: 44,
         minHeight: 44,

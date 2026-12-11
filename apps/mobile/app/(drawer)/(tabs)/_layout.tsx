@@ -1,6 +1,6 @@
 import { Link, Tabs, useFocusEffect, useRouter } from 'expo-router';
 import { Search, Inbox, Calendar, Circle, ClipboardCheck, Folder, Menu, Settings, Target } from 'lucide-react-native';
-import { Animated, Dimensions, PanResponder, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from 'react-native';
+import { Animated, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -22,6 +22,11 @@ import {
   MOBILE_QUICK_ACCESS_STACK_ROUTE,
 } from '@/lib/mobile-quick-access-view';
 import { COMPACT_NAV_TEXT_MAX_SCALE } from '@/constants/text-scale';
+import { AppPressable } from '@/components/app-pressable';
+import { MOE_VISUAL } from '@/moe/visual-system';
+import { GlassSurface } from '@/moe/glass/GlassSurface';
+import { useMoePreferences } from '@/moe/preferences';
+import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { MoeTabBar } from '@/moe/MoeTabBar';
 import { moeTabLabel } from '@/moe/navigation';
 import { MoeCelebration } from '@/moe/MoeCelebration';
@@ -54,7 +59,7 @@ function MoreSheetTile({
   tc: ReturnType<typeof useThemeColors>;
 }) {
   return (
-    <Pressable
+    <AppPressable
       accessibilityRole="button"
       accessibilityLabel={item.label}
       onPress={() => {
@@ -72,7 +77,7 @@ function MoreSheetTile({
         },
       ]}
     >
-      <View style={[styles.moreTileIcon, { backgroundColor: tc.filterBg }]}>
+      <View style={[styles.moreTileIcon, { backgroundColor: item.iconColor + '24' }]}>
         <IconSymbol name={item.icon} size={24} color={item.iconColor} />
       </View>
       <Text
@@ -84,7 +89,7 @@ function MoreSheetTile({
       >
         {item.displayLabel ?? item.label}
       </Text>
-    </Pressable>
+    </AppPressable>
   );
 }
 
@@ -100,7 +105,7 @@ function MoreSheetCompactItem({
   tc: ReturnType<typeof useThemeColors>;
 }) {
   return (
-    <Pressable
+    <AppPressable
       accessibilityRole="button"
       accessibilityLabel={item.label}
       onPress={() => {
@@ -128,7 +133,7 @@ function MoreSheetCompactItem({
       >
         {item.displayLabel ?? item.label}
       </Text>
-    </Pressable>
+    </AppPressable>
   );
 }
 
@@ -154,9 +159,11 @@ function MoreNavigationSheet({
   quickAccessView: MobileQuickAccessView;
 }) {
   const reducedMotion = useReducedMotion();
-  const sheetTranslateY = useRef(new Animated.Value(Dimensions.get('window').height)).current;
+  const { glass } = useMoePreferences();
+  const { isDark } = useThemeTokens();
+  const sheetTranslateY = useRef(new Animated.Value(88)).current;
   const lastCloseRequestIdRef = useRef(closeRequestId);
-  const hiddenTranslateY = Dimensions.get('window').height;
+  const hiddenTranslateY = 88;
   const iconColors = {
     board: '#4F8CF7',
     review: '#22C55E',
@@ -181,10 +188,10 @@ function MoreNavigationSheet({
     }
     Animated.timing(sheetTranslateY, {
       toValue: hiddenTranslateY,
-      duration: 180,
+      duration: 150, easing: Easing.in(Easing.cubic),
       useNativeDriver: true,
-    }).start(() => {
-      onClose();
+    }).start(result => {
+      if (result?.finished !== false) onClose();
     });
   }, [hiddenTranslateY, onClose, reducedMotion, sheetTranslateY]);
   const animateOpen = useCallback(() => {
@@ -193,9 +200,8 @@ function MoreNavigationSheet({
       return;
     }
     sheetTranslateY.setValue(hiddenTranslateY);
-    Animated.timing(sheetTranslateY, {
-      toValue: 0,
-      duration: 220,
+    Animated.spring(sheetTranslateY, {
+      toValue: 0, ...MOE_VISUAL.motion.sheetSpring,
       useNativeDriver: true,
     }).start();
   }, [hiddenTranslateY, reducedMotion, sheetTranslateY]);
@@ -204,9 +210,8 @@ function MoreNavigationSheet({
       sheetTranslateY.setValue(0);
       return;
     }
-    Animated.timing(sheetTranslateY, {
-      toValue: 0,
-      duration: 140,
+    Animated.spring(sheetTranslateY, {
+      toValue: 0, ...MOE_VISUAL.motion.sheetSpring,
       useNativeDriver: true,
     }).start();
   }, [reducedMotion, sheetTranslateY]);
@@ -226,11 +231,11 @@ function MoreNavigationSheet({
       && gestureState.dy > Math.abs(gestureState.dx)
     ),
     onPanResponderMove: (_event, gestureState) => {
-      sheetTranslateY.setValue(Math.max(0, gestureState.dy));
+      if (!reducedMotion) sheetTranslateY.setValue(88 * (1 - Math.exp(-Math.max(0, gestureState.dy) / 95)));
     },
     onPanResponderRelease: (_event, gestureState) => settleSheetGesture(gestureState),
     onPanResponderTerminate: (_event, gestureState) => settleSheetGesture(gestureState),
-  }), [settleSheetGesture, sheetTranslateY]);
+  }), [reducedMotion, settleSheetGesture, sheetTranslateY]);
 
   useEffect(() => {
     if (visible) animateOpen();
@@ -288,10 +293,13 @@ function MoreNavigationSheet({
   return (
     <>
       <View pointerEvents="box-none" style={[styles.moreOverlayContainer, { bottom: tabBarHeight }]}>
+        <Animated.View style={[styles.moreBackdrop, { opacity: sheetTranslateY.interpolate({
+          inputRange: [0, hiddenTranslateY], outputRange: [1, 0], extrapolate: 'clamp',
+        }) }]} pointerEvents="none" />
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('common.close')}
-          style={styles.moreBackdrop}
+          style={StyleSheet.absoluteFill}
           onPress={closeSheet}
         />
         <Animated.View
@@ -299,14 +307,17 @@ function MoreNavigationSheet({
           style={[
             styles.moreSheet,
             {
-              backgroundColor: tc.cardBg,
               borderColor: tc.border,
-              bottom: 0,
+              bottom: 8,
+              opacity: sheetTranslateY.interpolate({ inputRange: [0, hiddenTranslateY], outputRange: [1, 0], extrapolate: 'clamp' }),
               transform: [{ translateY: sheetTranslateY }],
             },
           ]}
           {...sheetPanResponder.panHandlers}
         >
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <GlassSurface mode={glass} dark={isDark} reducedMotion={reducedMotion} cornerRadius={MOE_VISUAL.panelRadius} style={StyleSheet.absoluteFill} />
+          </View>
           <View style={[styles.moreSheetHandle, { backgroundColor: tc.border }]} />
           <ScrollView
             showsVerticalScrollIndicator={false}
@@ -689,12 +700,11 @@ const styles = StyleSheet.create({
   },
   moreSheet: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    left: 12,
+    right: 12,
+    borderRadius: MOE_VISUAL.panelRadius,
+    overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: 0,
     maxHeight: '82%',
     paddingTop: 10,
     paddingHorizontal: 18,
@@ -716,8 +726,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   moreTile: {
-    borderRadius: 8,
-    borderWidth: 1,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
     flexBasis: '31%',
@@ -729,7 +739,7 @@ const styles = StyleSheet.create({
   moreTileIcon: {
     width: 44,
     height: 44,
-    borderRadius: 8,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
@@ -755,7 +765,7 @@ const styles = StyleSheet.create({
     paddingRight: 2,
   },
   moreCompactItem: {
-    borderRadius: 8,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 58,

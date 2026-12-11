@@ -51,6 +51,8 @@ vi.mock('react-native', async () => {
             this._value = value;
         }
 
+        interpolate(config: unknown) { return config; }
+
         stopAnimation() {
             return undefined;
         }

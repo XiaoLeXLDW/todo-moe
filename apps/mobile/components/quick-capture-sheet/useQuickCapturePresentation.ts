@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, AppState } from 'react-native';
+import { Animated, AppState, Easing } from 'react-native';
 import { MOE_VISUAL } from '../../moe/visual-system';
 
 /** Retain the existing modal for its exit, never a second draft. Closing remains
@@ -26,11 +26,9 @@ export function useQuickCapturePresentation(visible: boolean, reduced: boolean, 
       finish();
       return;
     }
-    const animation = Animated.timing(progress, {
-      toValue: visible ? 1 : 0,
-      duration: visible ? MOE_VISUAL.motion.keyboardMs : MOE_VISUAL.motion.settleMs,
-      useNativeDriver: true,
-    });
+    const animation = visible
+      ? Animated.spring(progress, { toValue: 1, ...MOE_VISUAL.motion.sheetSpring, useNativeDriver: true })
+      : Animated.timing(progress, { toValue: 0, duration: 150, easing: Easing.in(Easing.cubic), useNativeDriver: true });
     animation.start((result) => { if (result?.finished !== false) finish(); });
     return () => { cancelled = true; animation.stop(); };
   }, [active, progress, reduced, visible]);

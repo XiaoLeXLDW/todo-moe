@@ -315,7 +315,11 @@ export function QuickCaptureSheetBody({
           <Animated.View style={[styles.sheetMotion, {
             maxHeight: sheetMaxHeight,
             opacity: presentation.progress,
-            transform: [{ translateY: presentation.progress.interpolate({ inputRange: [0, 1], outputRange: [MOE_VISUAL.bar.height / 2, 0] }) }, { translateY: dismissGesture.offset }],
+            transform: reduced ? [] : [
+              { translateY: presentation.progress.interpolate({ inputRange: [0, 1], outputRange: [56, 0] }) },
+              { translateY: dismissGesture.offset },
+              { scale: presentation.progress.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) },
+            ],
           }]}>
           <GlassSurface mode={preferences.glass} dark={dark} reducedMotion={reduced}
             samplingEnabled={presentation.samplingEnabled} cornerRadius={MOE_VISUAL.panelRadius}

@@ -1,6 +1,9 @@
 package io.github.xiaolexldw.todomoe.glass
 
 import android.os.Build
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -58,8 +61,8 @@ internal fun LiquidTabBarContent(host: MoeLiquidTabBarView) {
         props.labels.forEachIndexed { index, label ->
           FloatingBottomBarItem(onClick = { host.select(index) }, enabled = props.samplingEnabled && host.activeWindow,
             modifier = Modifier.semantics { selected = props.selectedIndex == index }) {
-            TabIcon(index, LocalContentColor.current)
-            BasicText(label, style = TextStyle(color = LocalContentColor.current, fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+            TabIcon(index, LocalContentColor.current, props.selectedIndex == index, props.reducedMotion)
+            BasicText(label, style = TextStyle(color = LocalContentColor.current, fontSize = 12.sp, fontWeight = if (props.selectedIndex == index) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1)
           }
         }
       }
@@ -70,8 +73,8 @@ internal fun LiquidTabBarContent(host: MoeLiquidTabBarView) {
           Column(Modifier.weight(1f).fillMaxHeight().background(if (active) accent.copy(alpha = 0.15f) else Color.Transparent, CircleShape)
             .selectable(selected = active, enabled = props.samplingEnabled && host.activeWindow, role = Role.Tab, onClick = { host.select(index) }),
             verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
-            TabIcon(index, if (active) accent else content)
-            BasicText(label, style = TextStyle(color = if (active) accent else content, fontSize = 12.sp, fontWeight = FontWeight.Medium), maxLines = 1)
+            TabIcon(index, if (active) accent else content, active, props.reducedMotion)
+            BasicText(label, style = TextStyle(color = if (active) accent else content, fontSize = 12.sp, fontWeight = if (props.selectedIndex == index) FontWeight.SemiBold else FontWeight.Medium), maxLines = 1)
           }
         }
       }
@@ -82,8 +85,12 @@ internal fun LiquidTabBarContent(host: MoeLiquidTabBarView) {
 /** Todo Moe calendar/folder/inbox line glyphs. Both original tab copies read the
  * same upstream LocalContentColor, so the lens gets the accented copy too. */
 @Composable
-private fun TabIcon(index: Int, color: Color) {
-  Canvas(Modifier.size(24.dp)) {
+private fun TabIcon(index: Int, color: Color, selected: Boolean, reducedMotion: Boolean) {
+  val zoom = if (reducedMotion) null else animateFloatAsState(
+    targetValue = if (selected) 1.12f else 1f,
+    animationSpec = spring(dampingRatio = .64f, stiffness = 440f), label = "tab icon"
+  )
+  Canvas(Modifier.size(24.dp).graphicsLayer { scaleX = zoom?.value ?: 1f; scaleY = scaleX }) {
     scale(size.width / 24f, size.height / 24f, Offset.Zero) {
       val stroke = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)
       when (index) {
