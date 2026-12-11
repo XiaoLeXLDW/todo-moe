@@ -313,6 +313,8 @@ describe('ArchivedScreen', () => {
 
     const swipeable = tree.root.findByType('Swipeable' as unknown as React.ElementType);
     expect(swipeable.props.renderLeftActions).toBeUndefined();
+    expect(swipeButton(swipeable, 'Restore')).toBeUndefined();
+    renderer.act(() => { swipeable.props.releaseLeftSwipe(); });
     expect(swipeButton(swipeable, 'Restore')).toBeDefined();
     expect(mocks.deleteTask).not.toHaveBeenCalled();
 
@@ -633,6 +635,7 @@ describe('ArchivedScreen', () => {
 
     const swipeable = tree.root.findByType('Swipeable' as unknown as React.ElementType);
     expect(swipeable.props.renderLeftActions).toBeUndefined();
+    renderer.act(() => { swipeable.props.releaseLeftSwipe(); });
     expect(mocks.updateProject).not.toHaveBeenCalled();
     renderer.act(() => {
       swipeButton(swipeable, 'Restore').props.onPress();
@@ -651,6 +654,7 @@ describe('ArchivedScreen', () => {
     switchToProjects(tree);
 
     const swipeable = tree.root.findByType('Swipeable' as unknown as React.ElementType);
+    renderer.act(() => { swipeable.props.releaseLeftSwipe(); });
     renderer.act(() => {
       swipeButton(swipeable, 'Delete').props.onPress();
     });

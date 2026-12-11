@@ -137,10 +137,8 @@ describe('DeferredProjectsSection', () => {
     const row = tree.root.findByType('Swipeable' as never);
     expect(row.props.renderLeftActions).toBeUndefined();
     expect(row.props).toMatchObject({ friction: 1.25, rightThreshold: 72, dragOffsetFromRightEdge: 28, overshootRight: false });
-    act(() => {
-      row.props.onSwipeableOpen?.('right');
-      row.props.onSwipeableRightOpen?.();
-    });
+    expect(swipeButton(row, 'projects.reactivate')).toBeUndefined();
+    act(() => { row.props.releaseLeftSwipe(); });
     expect(onActivateProject).not.toHaveBeenCalled();
     act(() => { swipeButton(row, 'projects.reactivate').props.onPress(); });
     expect(onActivateProject).toHaveBeenCalledExactlyOnceWith(project.id);

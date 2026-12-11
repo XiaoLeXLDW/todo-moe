@@ -50,8 +50,8 @@ export function MoeStatusSwipeRow({ children, tc, restore, remove, disabled, row
       rightThreshold={MOE_SWIPE_OPEN_THRESHOLD}
       dragOffsetFromRightEdge={MOE_SWIPE_DRAG_OFFSET}
       overshootRight={false}
-      renderRightActions={(progress, dragX) => (
-        <MoeSwipeActionsTrack progress={progress} dragX={dragX} rowMarginBottom={rowMarginBottom}>
+      renderRightActions={(progress) => (
+        <MoeSwipeActionsTrack progress={progress} rowMarginBottom={rowMarginBottom}>
           {button(restore, RotateCcw, false)}
           {remove && button(remove, Trash2, true)}
         </MoeSwipeActionsTrack>

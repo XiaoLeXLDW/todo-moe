@@ -158,6 +158,7 @@ describe('TrashScreen', () => {
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => { tree = renderer.create(<TrashScreen />); });
     const row = tree.root.findAllByType('Swipeable' as never)[0];
+    renderer.act(() => { row.props.releaseLeftSwipe(); });
     expectSwipeButtonContrast(swipeButton(row, 'Restore'), 'Icon', customTheme('#FFFFFF', true).onTint);
     expectSwipeButtonContrast(swipeButton(row, 'Delete'), 'Icon');
   });
@@ -172,13 +173,20 @@ describe('TrashScreen', () => {
     const id = kind === 'task' ? 'recent-task' : 'older-project';
 
     expect(row.props.renderLeftActions).toBeUndefined();
+    expect(swipeButton(row, 'Delete')).toBeUndefined();
+    renderer.act(() => { row.props.releaseLeftSwipe(); });
     expect(swipeButton(row, 'Restore')).toBeDefined();
     expect(alert).not.toHaveBeenCalled();
     renderer.act(() => { swipeButton(row, 'Delete').props.onPress(); });
     expect(purge).not.toHaveBeenCalled();
-    const buttons = alert.mock.calls[0][2]!;
-    expect(buttons.some((button) => button.style === 'cancel')).toBe(true);
-    renderer.act(() => { buttons.find((button) => button.style === 'destructive')!.onPress!(); });
+    const cancel = alert.mock.calls[0][2]!.find((button) => button.style === 'cancel');
+    expect(cancel).toBeDefined();
+    renderer.act(() => { cancel!.onPress?.(); });
+    expect(purge).not.toHaveBeenCalled();
+    renderer.act(() => { row.props.releaseLeftSwipe(); });
+    renderer.act(() => { swipeButton(row, 'Delete').props.onPress(); });
+    const confirm = alert.mock.calls[1][2]!.find((button) => button.style === 'destructive');
+    renderer.act(() => { confirm!.onPress!(); });
     expect(purge).toHaveBeenCalledExactlyOnceWith(id);
   });
 
