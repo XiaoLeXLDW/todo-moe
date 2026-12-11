@@ -10,7 +10,7 @@ export type RecurringCompletionReceipt = {
     completedAt: string;
     rev: Task['rev'];
     revBy: Task['revBy'];
-    successor?: Pick<Task, 'id' | 'status' | 'rev' | 'revBy' | 'updatedAt'>;
+    successor?: Pick<Task, 'id' | 'status' | 'rev' | 'revBy' | 'updatedAt'> & { attachmentIdentity?: string };
 };
 
 export type StoreActionResult = {

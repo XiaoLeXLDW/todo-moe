@@ -2,7 +2,7 @@ import { runAfterStoreWriteLock } from './data-transfer-transaction';
 import { normalizeFocusTaskLimit } from './focus-utils';
 import { translateWithFallback } from './i18n';
 import { useTaskStore } from './store';
-import { getRecurringCompletionReceipt } from './store-tasks';
+import { getCompletionAttachmentIdentity, getRecurringCompletionReceipt } from './store-tasks';
 import type { RecurringCompletionReceipt } from './store-types';
 import type { Task, TaskStatus } from './types';
 
@@ -100,6 +100,7 @@ async function undoAfterWriteLock(
     const successor = expected && state._allTasks.find((task) => task.id === expected.id && !task.deletedAt);
     const generatedOccurrence = successor && expected && successor.status === expected.status
         && successor.rev === expected.rev && successor.revBy === expected.revBy && successor.updatedAt === expected.updatedAt
+        && getCompletionAttachmentIdentity(successor.attachments) === expected.attachmentIdentity
         ? successor
         : undefined;
 

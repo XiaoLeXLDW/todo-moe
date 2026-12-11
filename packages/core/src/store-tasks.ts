@@ -7,6 +7,7 @@ import {
 import type { AppData, PendingRemoteAttachmentDelete, Section, Task, TaskStatus } from './types';
 import type { StorageAdapter, TaskQueryOptions } from './storage';
 import { taskMatchesQuery } from './task-query';
+import { toStableSyncJson } from './sync-helpers';
 import type { RecurringCompletionReceipt, StoreActionResult, TaskStore } from './store-types';
 import {
     applyTaskProjectReactivationTransition,
@@ -62,6 +63,19 @@ const SLOW_TASK_UPDATE_LOG_THRESHOLD_MS = 500;
 const recurringCompletions = new WeakMap<Task, RecurringCompletionReceipt>();
 export const getRecurringCompletionReceipt = (task: Task | undefined) => task && recurringCompletions.get(task);
 
+// A merge may change attachment records without advancing their owner's revision.
+// File paths, transfer progress and cached file stats belong to the local device.
+export const getCompletionAttachmentIdentity = (attachments: Task['attachments']): string | undefined => {
+    if (!attachments?.length) return undefined;
+    return toStableSyncJson(attachments.map(attachment => ({
+        id: attachment.id, kind: attachment.kind, title: attachment.title,
+        createdAt: attachment.createdAt, updatedAt: attachment.updatedAt, deletedAt: attachment.deletedAt,
+        uri: attachment.kind === 'link' ? attachment.uri : undefined,
+        mimeType: attachment.mimeType, size: attachment.size, cloudKey: attachment.cloudKey,
+        fileHash: attachment.fileHash, contentRev: attachment.contentRev ?? 0,
+    })));
+};
+
 const recordRecurringCompletion = (previous: Task, task: Task, successor: Task | null) => {
     if (task.status !== 'done' || !task.completedAt) return;
     if (previous.status === 'done') {
@@ -78,7 +92,7 @@ const recordRecurringCompletion = (previous: Task, task: Task, successor: Task |
     };
     if (successor) {
         const { id, status, rev, revBy, updatedAt } = successor;
-        receipt.successor = { id, status, rev, revBy, updatedAt };
+        receipt.successor = { id, status, rev, revBy, updatedAt, attachmentIdentity: getCompletionAttachmentIdentity(successor.attachments) };
     }
     recurringCompletions.set(task, receipt);
     return receipt;

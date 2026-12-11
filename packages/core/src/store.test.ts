@@ -4741,6 +4741,62 @@ describe('TaskStore', () => {
         ]));
     });
 
+    it.each(['changed bytes', 'added attachment', 'deleted attachment', 'unchanged'] as const)(
+        'uses synced attachment identity when undoing a recurring completion: %s', async (change) => {
+            const now = '2026-10-01T10:00:00.000Z';
+            vi.setSystemTime(new Date(now));
+            const parent = createStoreTask('daily-report', {
+                status: 'next', recurrence: 'daily', attachments: [{
+                    id: 'report-file', kind: 'file', title: 'Report', uri: 'file:///report.pdf',
+                    cloudKey: 'attachments/report.pdf', fileHash: 'a'.repeat(64), contentRev: 1,
+                    createdAt: now, updatedAt: now,
+                }],
+            });
+            useTaskStore.setState({ _allTasks: [parent], settings: { deviceId: 'device-a' } });
+            const completion = await useTaskStore.getState().moveTask(parent.id, 'done');
+            await flushPendingSave();
+            const state = useTaskStore.getState();
+            const successor = state.tasks.find(task => task.id !== parent.id)!;
+            const local: AppData = { tasks: state._allTasks, projects: [], sections: [], areas: [], settings: state.settings };
+            const remote = structuredClone(local);
+            const attachments = remote.tasks.find(task => task.id === successor.id)!.attachments!;
+            vi.setSystemTime(new Date('2026-10-01T10:00:08.000Z'));
+            if (change === 'changed bytes') {
+                attachments[0].contentRev = 2;
+                attachments[0].fileHash = 'b'.repeat(64);
+            } else if (change === 'added attachment') {
+                attachments.push({ ...attachments[0], id: 'new-file' });
+            } else if (change === 'deleted attachment') {
+                attachments[0].deletedAt = new Date().toISOString();
+                attachments[0].updatedAt = attachments[0].deletedAt;
+            }
+            const merged = mergeAppData(local, remote, { nowIso: new Date().toISOString() });
+            vi.mocked(mockStorage.getData).mockResolvedValue(merged);
+            await state.fetchData({ silent: true });
+            const loaded = useTaskStore.getState()._tasksById.get(successor.id)!;
+            expect(loaded).toMatchObject({
+                status: successor.status, rev: successor.rev, revBy: successor.revBy, updatedAt: successor.updatedAt,
+            });
+            if (change === 'changed bytes') expect(loaded.attachments?.[0]).toMatchObject({ contentRev: 2, fileHash: 'b'.repeat(64) });
+            if (change === 'added attachment') expect(loaded.attachments?.map(item => item.id)).toContain('new-file');
+            if (change === 'deleted attachment') expect(loaded.attachments?.[0].deletedAt).toBeTruthy();
+
+            vi.setSystemTime(new Date('2026-10-01T10:00:10.000Z'));
+            const onSuccessorPreserved = vi.fn();
+            await undoTaskCompletion(parent.id, 'next', false, { recurringCompletion: completion.recurringCompletion, onSuccessorPreserved });
+            const { _tasksById } = useTaskStore.getState();
+            expect(_tasksById.get(parent.id)?.status).toBe('next');
+            if (change === 'unchanged') {
+                expect(_tasksById.get(successor.id)?.deletedAt).toBeTruthy();
+                expect(onSuccessorPreserved).not.toHaveBeenCalled();
+            } else {
+                expect(_tasksById.get(successor.id)?.deletedAt).toBeFalsy();
+                expect(_tasksById.get(successor.id)?.attachments).toEqual(loaded.attachments);
+                expect(onSuccessorPreserved).toHaveBeenCalledOnce();
+            }
+        },
+    );
+
     it('stamps a recurring follow-up task with revision metadata', async () => {
         vi.setSystemTime(new Date('2026-07-01T12:00:00.000Z'));
         const { addTask, moveTask } = useTaskStore.getState();
