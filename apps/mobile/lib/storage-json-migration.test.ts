@@ -89,6 +89,25 @@ describe('moving legacy JSON into SQLite', () => {
     expect(stored.get('gtd-data')).toBe(JSON.stringify(oldCopy));
   });
 
+  it.each(['saveData', 'saveTask'])('keeps committed settings when an oversized %s fallback is skipped', async (method) => {
+    const committed: AppData = { ...legacy, settings: { language: 'fr', security: { mobileAppLockEnabled: true } } };
+    await sql.saveData(committed);
+    storage.setSqliteStateForTests({ adapter: sql, client });
+    stored.set(key, JSON.stringify({ ...legacy, settings: { language: 'en', security: { mobileAppLockEnabled: false } } }));
+    stored.set(key + ':startup-backup-version', '2');
+    const large = { ...task, description: '字'.repeat(500_001) };
+    const snapshot = { ...committed, tasks: [large] };
+    db.exec('PRAGMA query_only = ON');
+    await expect(method === 'saveData' ? mobileStorage.saveData(snapshot) : mobileStorage.saveTask!(large, snapshot)).rejects.toThrow('too large');
+    expect(stored.has(storage.jsonAheadOfSqliteKeyForTests)).toBe(false);
+    db.exec('PRAGMA query_only = OFF');
+    storage.reset();
+    const reopened = new SqliteAdapter(client);
+    storage.setSqliteInitializerForTests(() => storage.prepareSqliteStateForTests(reopened, client));
+    expect((await mobileStorage.getData()).settings).toMatchObject(committed.settings);
+    expect((await reopened.getData()).settings).toMatchObject(committed.settings);
+  });
+
   it('restores the newer lock and merges saved filters by ID after a SQLite failure and restart', async () => {
     const filter = (id: string, name: string) => ({ id, name, view: 'focus' as const, criteria: {}, createdAt: at, updatedAt: at });
     const sqliteCopy: AppData = { ...legacy, settings: {

@@ -727,9 +727,15 @@ const jsonBackupCoalescer = createCoalescingWriter<AppData, { sizeChars: number;
 // Only for the paths where the JSON copy IS the durable one (SQLite write
 // failed). An oversized library writes no backup, so the save must fail loudly
 // instead of reporting success with nothing persisted anywhere (#766).
-const assertJsonFallbackLanded = (): void => {
-    if (isJsonBackupUsable()) return;
-    throw new Error('SQLite is unavailable and the library is too large for the JSON backup, so this change could not be saved.');
+const persistJsonFallback = async (data: AppData, phase: string, startedAt: number, generation: number): Promise<void> => {
+    await flushPendingStartupJsonBackup();
+    assertSqliteWritesAllowed(generation, data);
+    const result = await saveStartupJsonBackup(AsyncStorage, data, phase, startedAt);
+    if (result.skipped) {
+        throw new Error('SQLite is unavailable and the library is too large for the JSON backup, so this change could not be saved.');
+    }
+    await markJsonAheadOfSqlite();
+    scheduleWidgetRefresh(data, phase);
 };
 
 const flushPendingStartupJsonBackup = (): Promise<void> => jsonBackupCoalescer.flush();
@@ -1561,16 +1567,7 @@ const createStorage = (): StorageAdapter => {
                         logStorageWarn('[Storage] SQLite save failed, keeping JSON backup', error);
                     }
                     try {
-                        // Persist the recovery intent first: if the process dies
-                        // after the backup lands, the next launch must not serve
-                        // stale SQLite rows (#964).
-                        await markJsonAheadOfSqlite();
-                        assertSqliteWritesAllowed(generation, data);
-                        // With SQLite down the JSON backup IS the durable copy; it
-                        // must land before this save reports success.
-                        scheduleStartupJsonBackup(data, 'mobile.storage.save_data.json_fallback', queuedWriteStartedAtMs);
-                        await flushPendingStartupJsonBackup();
-                        assertJsonFallbackLanded();
+                        await persistJsonFallback(data, 'mobile.storage.save_data.json_fallback', queuedWriteStartedAtMs, generation);
                         markStartupPhase('mobile.storage.save_data.end');
                     } catch (e) {
                         if (e instanceof SqliteWriteBlockedError) throw e;
@@ -1630,13 +1627,7 @@ const createStorage = (): StorageAdapter => {
                     }
 
                     try {
-                        await markJsonAheadOfSqlite();
-                        assertSqliteWritesAllowed(generation, snapshot);
-                        // With SQLite down the JSON backup IS the durable copy; it
-                        // must land before this save reports success.
-                        scheduleStartupJsonBackup(snapshot, 'mobile.storage.save_task.json_fallback', queuedWriteStartedAtMs);
-                        await flushPendingStartupJsonBackup();
-                        assertJsonFallbackLanded();
+                        await persistJsonFallback(snapshot, 'mobile.storage.save_task.json_fallback', queuedWriteStartedAtMs, generation);
                     } catch (fallbackError) {
                         if (fallbackError instanceof SqliteWriteBlockedError) throw fallbackError;
                         logStorageError('Failed to save task fallback data', fallbackError);
