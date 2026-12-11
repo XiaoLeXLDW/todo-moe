@@ -77,6 +77,7 @@ const storageMocks = vi.hoisted(() => ({
   saveData: vi.fn(),
   isReadOnlySnapshot: vi.fn(),
   isReloadRequired: vi.fn(),
+  getRecoveryState: vi.fn(),
 }));
 
 const attachmentSyncMocks = vi.hoisted(() => ({
@@ -213,6 +214,7 @@ vi.mock('./storage-adapter', () => ({
     getData: storageMocks.getData,
     saveData: storageMocks.saveData,
     isReadOnlySnapshot: storageMocks.isReadOnlySnapshot,
+    getRecoveryState: storageMocks.getRecoveryState,
   },
 }));
 
@@ -355,6 +357,7 @@ describe('mobile sync-service runtime', () => {
     storageMocks.saveData.mockResolvedValue(undefined);
     storageMocks.isReadOnlySnapshot.mockReturnValue(false);
     storageMocks.isReloadRequired.mockReturnValue(false);
+    storageMocks.getRecoveryState.mockImplementation(() => ({ generation: 0, readOnly: storageMocks.isReloadRequired() }));
     storageFileMocks.readSyncFile.mockResolvedValue(null);
     storageFileMocks.readSyncFileVersioned.mockResolvedValue({
       data: emptyData,
@@ -514,6 +517,49 @@ describe('mobile sync-service runtime', () => {
     const result = await syncServiceModule.performMobileSync();
     expect(storageMocks.saveData).not.toHaveBeenCalled();
     expect(coreMocks.webdavPutJson).not.toHaveBeenCalled();
+    expect(result.success).toBe(false);
+  });
+
+  it.each(['quarantined', 'recovered'])('stops the actual WebDAV retry when the source was %s during backoff', async (phase) => {
+    const transient = new Error('Network request failed');
+    const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    coreMocks.performSyncCycle.mockImplementation(core.performSyncCycle);
+    storageMocks.getData.mockResolvedValue(remoteChangedData);
+    coreMocks.getInMemoryAppDataSnapshot.mockReturnValue(remoteChangedData);
+    coreMocks.webdavGetJson.mockResolvedValue(null);
+    coreMocks.webdavPutSyncDocument.mockRejectedValueOnce(transient).mockResolvedValueOnce(undefined);
+    coreMocks.withRetry.mockImplementation(async (operation: () => Promise<unknown>) => {
+      try {
+        return await operation();
+      } catch (error) {
+        if (error !== transient) throw error;
+        storageMocks.isReloadRequired.mockReturnValue(phase === 'quarantined');
+        storageMocks.getRecoveryState.mockReturnValue({ generation: phase === 'quarantined' ? 1 : 2, readOnly: phase === 'quarantined' });
+        return operation();
+      }
+    });
+    const result = await syncServiceModule.performMobileSync(undefined, { manual: true });
+    expect(coreMocks.webdavPutSyncDocument).toHaveBeenCalledTimes(1);
+    expect(result.success).toBe(false);
+  });
+
+  it('checks the source again between two writes in the same attachment batch', async () => {
+    attachmentSyncMocks.hasPendingAttachmentSyncWork.mockResolvedValue(true);
+    coreMocks.webdavGetJson.mockResolvedValue(remoteChangedData);
+    const sent: string[] = [];
+    attachmentSyncMocks.syncWebdavAttachments.mockImplementation(async (
+      _data: AppData, _config: unknown, _base: string, _signal: AbortSignal,
+      options: { assertRemoteMutationFenceHeld?: () => Promise<void> },
+    ) => {
+      for (const id of ['first', 'second']) {
+        await options.assertRemoteMutationFenceHeld?.();
+        sent.push(id);
+        storageMocks.getRecoveryState.mockReturnValue({ generation: 2, readOnly: false });
+      }
+      return false;
+    });
+    const result = await syncServiceModule.performMobileSync(undefined, { manual: true });
+    expect(sent).toEqual(['first']);
     expect(result.success).toBe(false);
   });
 
