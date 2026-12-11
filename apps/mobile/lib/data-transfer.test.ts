@@ -14,6 +14,8 @@ const emptyData: AppData = {
 const storageMocks = vi.hoisted(() => ({
   getData: vi.fn(),
   saveData: vi.fn(),
+  isReadOnlySnapshot: vi.fn(),
+  getRecoveryState: vi.fn(),
 }));
 
 const storeStateRef = vi.hoisted(() => ({
@@ -119,6 +121,8 @@ vi.mock('./storage-adapter', () => ({
   mobileStorage: {
     getData: storageMocks.getData,
     saveData: storageMocks.saveData,
+    isReadOnlySnapshot: storageMocks.isReadOnlySnapshot,
+    getRecoveryState: storageMocks.getRecoveryState,
   },
 }));
 
@@ -167,6 +171,37 @@ describe('mobile data transfer', () => {
     coreMocks.useTaskStoreGetState.mockImplementation(() => storeStateRef.current);
     storageMocks.getData.mockResolvedValue(emptyData);
     storageMocks.saveData.mockResolvedValue(undefined);
+    storageMocks.isReadOnlySnapshot.mockReturnValue(false);
+    storageMocks.getRecoveryState.mockReturnValue({ generation: 0, readOnly: false });
+  });
+
+  it.each(['read-only source', 'recovered during read', 'database refuses commit'])(
+    'preserves five existing snapshots after five failed imports: %s', async (failure) => {
+      for (let i = 1; i <= 5; i += 1) {
+        fileSystemMocks.fileContents.set(`file://document/snapshots/data.2026-01-0${i}T00-00-00.000.snapshot.json`, `original ${i}`);
+      }
+      const originals = new Map(fileSystemMocks.fileContents);
+      let generation = 0;
+      storageMocks.getRecoveryState.mockImplementation(() => ({ generation, readOnly: false }));
+      storageMocks.isReadOnlySnapshot.mockImplementation((data) => failure === 'read-only source' && data === emptyData);
+      storageMocks.getData.mockImplementation(async () => {
+        if (failure === 'recovered during read') generation += 2;
+        return emptyData;
+      });
+      storageMocks.saveData.mockRejectedValue(new Error('write blocked'));
+      for (let i = 0; i < 5; i += 1) await expect(importTodoistData(parsedProjects)).rejects.toThrow();
+      expect(fileSystemMocks.fileContents).toEqual(originals);
+      if (failure !== 'database refuses commit') {
+        expect(storageMocks.saveData).not.toHaveBeenCalled();
+        expect(fileSystemMocks.fileWrites).toHaveLength(0);
+      }
+    },
+  );
+
+  it('refuses a manual recovery snapshot made from a read-only view', async () => {
+    storageMocks.isReadOnlySnapshot.mockReturnValue(true);
+    await expect(createMobileRecoverySnapshot()).rejects.toThrow();
+    expect(fileSystemMocks.fileWrites).toHaveLength(0);
   });
 
   it('aborts Todoist import without creating a snapshot when local data changes', async () => {

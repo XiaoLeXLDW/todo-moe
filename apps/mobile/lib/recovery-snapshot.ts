@@ -11,6 +11,7 @@ import {
 import * as FileSystem from './file-system';
 import { logInfo } from './app-log';
 import { mobileStorage } from './storage-adapter';
+import { captureMobileStorageReadGuard } from './storage-read-guard';
 
 /**
  * The recovery-snapshot cluster, split out of data-transfer.ts so the capture path can reach
@@ -21,6 +22,9 @@ import { mobileStorage } from './storage-adapter';
 const SNAPSHOT_DIR_NAME = 'snapshots';
 export const SNAPSHOT_FILE_PATTERN = /^data\.(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})(?:\.(\d{3})(?:\.(\d+))?)?\.snapshot\.json$/u;
 const MAX_LOCAL_SNAPSHOTS = 5;
+// A transfer records a durable before-image before replacing the database. Only
+// committed transfers rotate history, even if the snapshot list is opened mid-write.
+const uncommittedSnapshots = new Set<string>();
 const SNAPSHOT_PENDING_FILE_NAME = 'data.pending.snapshot.tmp';
 const MAX_SNAPSHOT_NAME_COLLISIONS = 100;
 
@@ -54,7 +58,7 @@ export const listSnapshotEntries = (directory: Directory): Array<{ name: string;
             const uri = String(entry.uri || '');
             const name = uri.split('/').pop() || '';
             const match = name.match(SNAPSHOT_FILE_PATTERN);
-            if (!match) return null;
+            if (!match || uncommittedSnapshots.has(name)) return null;
             return {
                 name,
                 uri,
@@ -93,7 +97,7 @@ export const toCountExtra = (data: AppData): Record<string, string> => {
         people: String(counts.people),
     };
 };
-export const saveCurrentDataSnapshot = async (data: AppData): Promise<string> => {
+export const saveCurrentDataSnapshot = async (data: AppData, provisional = false): Promise<string> => {
     if (isSandboxMode()) throw new Error('Unavailable in sandbox');
     void logInfo('Recovery snapshot started', {
         scope: 'transfer',
@@ -134,7 +138,8 @@ export const saveCurrentDataSnapshot = async (data: AppData): Promise<string> =>
         }
         throw error;
     }
-    pruneSnapshots(directory);
+    if (provisional) uncommittedSnapshots.add(fileName);
+    else pruneSnapshots(directory);
     void logInfo('Recovery snapshot complete', {
         scope: 'transfer',
         extra: {
@@ -145,17 +150,38 @@ export const saveCurrentDataSnapshot = async (data: AppData): Promise<string> =>
     });
     return fileName;
 };
+export const settleRecoverySnapshot = (name: string | null, committed: boolean): void => {
+    if (!name || !uncommittedSnapshots.has(name)) return;
+    const directory = getSnapshotDirectory();
+    if (!directory) return;
+    if (!committed) {
+        const file = new File(`${directory.uri}/${name}`);
+        if (file.exists) file.delete();
+    }
+    uncommittedSnapshots.delete(name);
+    if (committed) pruneSnapshots(directory);
+};
 export const createMobileRecoverySnapshot = async (): Promise<string> => {
     if (isSandboxMode()) throw new Error('Unavailable in sandbox');
+    const assertReadable = captureMobileStorageReadGuard();
+    assertReadable();
     await flushPendingSave();
     const localSnapshotChangeAt = getLocalChangeAt();
     const currentData = await mobileStorage.getData();
+    assertReadable(currentData);
     if (getLocalChangeAt() !== localSnapshotChangeAt) {
         throw new Error('Local data changed while creating the recovery snapshot. Try again.');
     }
-    const snapshotName = await saveCurrentDataSnapshot(currentData);
-    if (getLocalChangeAt() !== localSnapshotChangeAt) {
-        throw new Error('Local data changed while creating the recovery snapshot. Try again.');
+    const snapshotName = await saveCurrentDataSnapshot(currentData, true);
+    try {
+        assertReadable(currentData);
+        if (getLocalChangeAt() !== localSnapshotChangeAt) {
+            throw new Error('Local data changed while creating the recovery snapshot. Try again.');
+        }
+    } catch (error) {
+        settleRecoverySnapshot(snapshotName, false);
+        throw error;
     }
+    settleRecoverySnapshot(snapshotName, true);
     return snapshotName;
 };

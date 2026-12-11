@@ -71,6 +71,8 @@ export type ImportSourceParseResultMap = {
 
 export type DataTransferBoundaries = {
     createRecoverySnapshot: (currentData: AppData) => Promise<string | null>;
+    captureReadGuard?: () => (source?: AppData) => void;
+    settleRecoverySnapshot?: (snapshot: string | null, committed: boolean) => void;
     flushPendingSave: () => Promise<void>;
     getCurrentChangeAt: () => number;
     onStale?: (details: DataTransferStaleDetails) => void;

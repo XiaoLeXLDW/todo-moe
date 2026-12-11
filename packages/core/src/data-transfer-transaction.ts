@@ -39,12 +39,13 @@ export const runSerializedSyncDocumentOperation = <T>(
 export const waitForSyncDocumentOperationsIdle = (): Promise<void> =>
     syncDocumentOperationQueue.run(() => undefined);
 
-export const runAfterStoreWriteLock = <T>(operation: () => Promise<T>): Promise<T> => {
+export function runAfterStoreWriteLock<T>(operation: () => Promise<T>): Promise<T>;
+export function runAfterStoreWriteLock<T>(operation: () => T | Promise<T>): T | Promise<T>;
+export function runAfterStoreWriteLock<T>(operation: () => T | Promise<T>): T | Promise<T> {
     const initialLoad = getPendingInitialStoreLoad();
-    if (initialLoad) return initialLoad.then(() => runAfterStoreWriteLock(operation));
-    const barrier = activeDataTransferBarrier;
-    return barrier ? barrier.then(operation) : operation();
-};
+    const barrier = initialLoad ?? activeDataTransferBarrier;
+    return barrier ? barrier.then<T>(() => runAfterStoreWriteLock<T>(operation)) : operation();
+}
 
 const runWithStoreWriteLock = <T>(operation: () => Promise<T>): Promise<T> => {
     // The serialized queue already invokes this callback from a promise turn.
@@ -109,6 +110,7 @@ export type DataTransferTransactionOptions<TResult> = {
     flushPendingSave: () => Promise<void>;
     getCurrentChangeAt: () => number;
     readCurrentData: () => Promise<AppData>;
+    captureReadGuard?: () => (source?: AppData) => void;
     apply: (
         currentData: AppData
     ) => DataTransferApplication<TResult> | Promise<DataTransferApplication<TResult>>;
@@ -120,6 +122,7 @@ export type DataTransferTransactionOptions<TResult> = {
 export type DataTransferTransactionWithSnapshotOptions<TResult, TSnapshot> =
     DataTransferTransactionOptions<TResult> & {
         createRecoverySnapshot: (currentData: AppData) => Promise<TSnapshot>;
+        settleRecoverySnapshot?: (snapshot: TSnapshot, committed: boolean) => void;
     };
 
 export class DataTransferRefreshError extends Error {
@@ -138,14 +141,19 @@ export class DataTransferRefreshError extends Error {
 export async function runDataTransferTransaction<TResult, TSnapshot>(
     options: DataTransferTransactionWithSnapshotOptions<TResult, TSnapshot>
 ): Promise<{ result: TResult; snapshot: TSnapshot }> {
+    const assertReadable = options.captureReadGuard?.();
+    assertReadable?.();
     return runSerializedSyncDocumentWriteOperation(async () => {
+        assertReadable?.();
         await options.flushPendingSave();
         const localSnapshotChangeAt = options.getCurrentChangeAt();
         const currentData = await options.readCurrentData();
+        assertReadable?.(currentData);
         const recoveryData = cloneAppData(currentData);
         const application = await options.apply(currentData);
 
         const ensureFresh = () => {
+            assertReadable?.();
             ensureFreshLocalSyncSnapshot({
                 localSnapshotChangeAt,
                 getCurrentChangeAt: options.getCurrentChangeAt,
@@ -162,9 +170,14 @@ export async function runDataTransferTransaction<TResult, TSnapshot>(
 
         ensureFresh();
         const snapshot = await options.createRecoverySnapshot(recoveryData);
-        ensureFresh();
-
-        await options.persistData(application.data);
+        try {
+            ensureFresh();
+            await options.persistData(application.data);
+        } catch (error) {
+            options.settleRecoverySnapshot?.(snapshot, false);
+            throw error;
+        }
+        options.settleRecoverySnapshot?.(snapshot, true);
         try {
             // The document on disk is now the one we just wrote, not the one the
             // store still holds; tell the load which guard applies.

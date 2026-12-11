@@ -29,6 +29,9 @@ export interface StorageAdapter {
     getData(): Promise<AppData>;
     /** A recovery copy may be displayed, but must never seed a save or sync. */
     isReadOnlySnapshot?: (data: AppData) => boolean;
+    /** The generation changes whenever storage enters or leaves recovery. */
+    getRecoveryState?: () => { generation: number; readOnly: boolean };
+    subscribeRecoveryState?: (listener: () => void) => () => void;
     /** Return false if recovery invalidated this exact snapshot before the store applied it. */
     acknowledgeDataLoad?: (data: AppData) => void | boolean;
     /** Returns the authoritative persisted snapshot when the backend can provide it. */
