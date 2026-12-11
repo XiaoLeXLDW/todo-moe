@@ -829,7 +829,10 @@ async function runRescheduleCycle(api: AlarmNotificationsApi): Promise<void> {
 }
 
 function enqueueReschedule(api: AlarmNotificationsApi): Promise<void> {
-  const cycle = rescheduleQueue.then(() => runRescheduleCycle(api));
+  const subscription = storeSubscription;
+  const cycle = rescheduleQueue.then(() => {
+    if (subscription && subscription === storeSubscription) return runRescheduleCycle(api);
+  });
   // Startup needs its own result for rollback; later requests must still run after a failure.
   rescheduleQueue = cycle.catch((error) => logNotificationError('Failed to reschedule local notifications', error));
   return cycle;

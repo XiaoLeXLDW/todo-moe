@@ -550,7 +550,8 @@ describe('notification-service-local', () => {
     try {
       const firstStart = expect(startLocalMobileNotifications()).rejects.toThrow('Native scheduling failed');
       await bothStarted.promise;
-      publishTasks([slow, failing, { ...other, title: 'Edited' }]);
+      const added = { ...other, dueDate: '2026-12-11T12:35:00.000Z' };
+      publishTasks([slow, failing, added]);
       await vi.advanceTimersByTimeAsync(2500);
       failingReceipt.reject(new Error('Native scheduling failed'));
       await vi.advanceTimersByTimeAsync(0);
@@ -558,6 +559,10 @@ describe('notification-service-local', () => {
 
       slowReceipt.resolve();
       await firstStart;
+      await vi.advanceTimersByTimeAsync(0);
+      expect([...nativeAlarms.values()]).not.toContain(added.dueDate);
+      // The failed start has unsubscribed. Completing this task emits no notification callback.
+      mockStoreState.tasks = [slow, failing, { ...added, status: 'done' }];
       await startLocalMobileNotifications();
       expect.soft([...nativeAlarms.values()].sort()).toEqual([slow.dueDate, failing.dueDate]);
       publishTasks([{ ...slow, status: 'done' }, { ...failing, status: 'done' }, other]);
