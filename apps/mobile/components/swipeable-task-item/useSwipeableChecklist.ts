@@ -25,8 +25,8 @@ export type CommitChecklistItemMutation = (
 ) => Promise<ChecklistWriteCommitResult>;
 
 /**
- * Owns only row-local presentation state. Business persistence is delegated to
- * the row so the final list item can share the parent's completion/Undo chain.
+ * A virtualized list may remember expansion for each displayed copy. Business
+ * writes use the original task so the final step shares its completion/Undo chain.
  * Writes are started without a debounce and kept in click order; optimistic
  * state therefore never jumps around when several items are tapped quickly.
  */
@@ -34,10 +34,13 @@ export function useSwipeableChecklist(
     task: Task,
     commitMutation: CommitChecklistItemMutation,
     writeDisabled = false,
+    checklistRowKey?: string,
+    expandedChecklistRows?: Set<string>,
 ) {
+    const rowKey = checklistRowKey ?? task.id;
     const initialChecklist = getChecklistWriteSnapshot(task.id)?.checklist
         ?? (task.checklist || []) as ChecklistItems;
-    const [showChecklist, setShowChecklist] = useState(false);
+    const [showChecklist, setShowChecklist] = useState(() => expandedChecklistRows?.has(rowKey) ?? false);
     const [localChecklist, setLocalChecklist] = useState<ChecklistItems>(initialChecklist);
     const localChecklistRef = useRef<ChecklistItems>(initialChecklist);
     const taskIdRef = useRef(task.id);
@@ -58,10 +61,11 @@ export function useSwipeableChecklist(
     }, []);
 
     useEffect(() => {
-        if (taskIdRef.current !== task.id) {
-            taskIdRef.current = task.id;
-            setShowChecklist(false);
-        }
+        taskIdRef.current = task.id;
+        setShowChecklist(expandedChecklistRows?.has(rowKey) ?? false);
+    }, [expandedChecklistRows, rowKey, task.id]);
+
+    useEffect(() => {
         // A store echo must not replace a newer accepted sequence. A remounted
         // row reads the same task-level optimistic snapshot until the queue is
         // fully durable (or rolls back to its last durable snapshot).
@@ -82,9 +86,16 @@ export function useSwipeableChecklist(
         publishLocalChecklist(acceptedSnapshot?.checklist ?? (task.checklist || []) as ChecklistItems);
     }, [publishLocalChecklist, task.checklist, task.id, writeDisabled]);
 
+    const setChecklistExpanded = useCallback((expanded: boolean) => {
+        if (expanded) expandedChecklistRows?.add(rowKey);
+        else expandedChecklistRows?.delete(rowKey);
+        setShowChecklist(expanded);
+    }, [expandedChecklistRows, rowKey]);
+
     const toggleChecklist = useCallback(() => {
-        setShowChecklist((value) => !value);
-    }, []);
+        if (expandedChecklistRows) setChecklistExpanded(!expandedChecklistRows.has(rowKey));
+        else setShowChecklist((value) => !value);
+    }, [expandedChecklistRows, rowKey, setChecklistExpanded]);
 
     const toggleChecklistItem = useCallback((itemId: string) => {
         if (writeDisabledRef.current) return;
@@ -121,6 +132,7 @@ export function useSwipeableChecklist(
         checklistProgress,
         localChecklist,
         showChecklist,
+        setChecklistExpanded,
         toggleChecklist,
         toggleChecklistItem,
     };

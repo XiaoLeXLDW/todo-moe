@@ -4,6 +4,7 @@ import { getTranslations } from '@mindwtr/core';
 import {
   __localNotificationTestUtils,
   cancelLocalPomodoroCompletionNotification,
+  getLocalNotificationPermissionStatus,
   rescheduleLocalAlarmsAsExact,
   scheduleLocalPomodoroCompletionNotification,
   sendLocalMobileNotification,
@@ -39,6 +40,7 @@ const {
   mockAlarmScheduleAlarm,
   mockAlarmGetScheduledAlarms,
   mockEnsureReminderNotificationChannel,
+  mockNotificationsEnabled,
   mockRestorePersistentCaptureNotification,
   mockPostContextEventNotification,
   mockIsLoggingEnabled,
@@ -72,9 +74,10 @@ const {
   mockAlarmRemoveFiredNotification: vi.fn(),
   mockAlarmRequestPermissions: vi.fn(async () => ({ alert: true })),
   mockAlarmSendNotification: vi.fn(),
-  mockAlarmScheduleAlarm: vi.fn(async () => ({ id: 99 })),
+  mockAlarmScheduleAlarm: vi.fn<(details: { fire_date: string }) => Promise<{ id: number }>>(),
   mockAlarmGetScheduledAlarms: vi.fn(async () => [] as Record<string, unknown>[]),
   mockEnsureReminderNotificationChannel: vi.fn(async () => undefined),
+  mockNotificationsEnabled: vi.fn((): boolean | null => true),
   mockRestorePersistentCaptureNotification: vi.fn(),
   mockPostContextEventNotification: vi.fn(),
   mockIsLoggingEnabled: vi.fn(() => true),
@@ -178,6 +181,7 @@ vi.mock('./app-log', () => ({
 }));
 
 vi.mock('@/modules/notification-open-intents', () => ({
+  areSystemNotificationsEnabled: mockNotificationsEnabled,
   ensureReminderNotificationChannel: mockEnsureReminderNotificationChannel,
   restorePersistentCaptureNotification: mockRestorePersistentCaptureNotification,
 }));
@@ -214,6 +218,7 @@ describe('notification-service-local', () => {
     mockPermissionsAndroidRequest.mockResolvedValue('granted');
     mockPlatform.OS = 'android';
     mockPlatform.Version = 34;
+    mockNotificationsEnabled.mockReset().mockReturnValue(true);
     __localNotificationTestUtils.resetForTests();
   });
 
@@ -235,14 +240,13 @@ describe('notification-service-local', () => {
     expect(__localNotificationTestUtils.getAlarmMapSnapshot().get('task:1')).toEqual({ id: 42 });
   });
 
-  it('clears the notification open handler when the service stops', async () => {
+  it('keeps the notification open handler until its owner unregisters it', async () => {
     const handler = vi.fn();
     setLocalNotificationOpenHandler(handler);
-
+    await stopLocalMobileNotifications();
     expect(__localNotificationTestUtils.getNotificationOpenHandler()).toBe(handler);
 
-    await stopLocalMobileNotifications();
-
+    setLocalNotificationOpenHandler(null);
     expect(__localNotificationTestUtils.getNotificationOpenHandler()).toBeNull();
   });
 
@@ -282,6 +286,61 @@ describe('notification-service-local', () => {
     );
   });
 
+  it('keeps a permanent refusal on a passive Android check and observes a later system grant', async () => {
+    mockPermissionsAndroidCheck.mockResolvedValue(false);
+    mockPermissionsAndroidRequest.mockResolvedValue('never_ask_again');
+    expect(await requestLocalNotificationPermission()).toEqual({ granted: false, canAskAgain: false });
+    expect(await getLocalNotificationPermissionStatus()).toEqual({ granted: false, canAskAgain: false });
+    expect(await requestLocalNotificationPermission()).toEqual({ granted: false, canAskAgain: false });
+    expect(mockPermissionsAndroidRequest).toHaveBeenCalledOnce();
+    mockPermissionsAndroidCheck.mockResolvedValue(true);
+    expect((await getLocalNotificationPermissionStatus()).granted).toBe(true);
+  });
+
+  it('reads disabled system notifications on Android 12 without requesting the Android 13 permission', async () => {
+    mockPlatform.Version = 32;
+    mockNotificationsEnabled.mockReturnValueOnce(false).mockReturnValueOnce(false);
+    expect(await getLocalNotificationPermissionStatus()).toEqual({ granted: false, canAskAgain: false });
+    expect(await requestLocalNotificationPermission()).toEqual({ granted: false, canAskAgain: false });
+    expect(mockPermissionsAndroidRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['missing', (): null => null],
+    ['throwing', (): boolean | null => { throw new Error('bridge temporarily unavailable'); }],
+  ] as const)('preserves alarms when the Android 12 permission bridge is %s and subscribes on recovery', async (_, read) => {
+    mockPlatform.Version = 32;
+    mockNotificationsEnabled.mockImplementation(read);
+    const existing = JSON.stringify({ id: 41, fireAtMs: Date.now() + 3_600_000 });
+    const storage = installPomodoroStorage(existing);
+    expect(await getLocalNotificationPermissionStatus()).toEqual({ granted: null, canAskAgain: false });
+    await startLocalMobileNotifications();
+    await scheduleLocalPomodoroCompletionNotification('Focus done', 'Break', new Date(Date.now() + 600_000));
+    expect(storage.getPomodoro()).toBe(existing);
+    expect(mockAlarmDeleteAlarm).not.toHaveBeenCalled();
+    expect(mockStoreSubscribe).not.toHaveBeenCalled();
+    expect(mockAlarmRemoveAllFiredNotifications).not.toHaveBeenCalled();
+    expect(mockAlarmScheduleAlarm).not.toHaveBeenCalled();
+    expect(mockPermissionsAndroidRequest).not.toHaveBeenCalled();
+
+    mockNotificationsEnabled.mockReturnValue(true);
+    await Promise.all([startLocalMobileNotifications(), startLocalMobileNotifications()]);
+    expect(mockStoreSubscribe).toHaveBeenCalledOnce();
+    const listener = (mockStoreSubscribe.mock.calls as unknown[][])[0][0] as (state: unknown, prevState: unknown) => void;
+    const previous = { ...mockStoreState };
+    mockStoreState.tasks = [{ id: 'new-after-recovery', title: 'New reminder', dueDate: new Date(Date.now() + 600_000).toISOString() }];
+    vi.useFakeTimers();
+    try {
+      listener(mockStoreState, previous);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(mockAlarmScheduleAlarm).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ taskId: 'new-after-recovery' }),
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('ensures the Android reminder notification channel after permission is granted from the runtime prompt', async () => {
     mockPermissionsAndroidCheck.mockResolvedValue(false);
     mockPermissionsAndroidRequest.mockResolvedValue('granted');
@@ -292,6 +351,13 @@ describe('notification-service-local', () => {
       'mindwtr_reminders_v2',
       'Todo Moe reminders'
     );
+  });
+
+  it('retries initialization after the initial task subscription throws', async () => {
+    mockStoreSubscribe.mockImplementationOnce(() => { throw new Error('store not ready'); });
+    await expect(startLocalMobileNotifications()).rejects.toThrow('store not ready');
+    await startLocalMobileNotifications();
+    expect(mockStoreSubscribe).toHaveBeenCalledTimes(2);
   });
 
   it('schedules task reminders with a labelled message body and snooze action', async () => {
@@ -376,6 +442,141 @@ describe('notification-service-local', () => {
     const snapshot = __localNotificationTestUtils.getAlarmMapSnapshot();
     expect(snapshot.has('task:task-1:r1')).toBe(false);
     expect(snapshot.has('task:task-1:r2')).toBe(false);
+  });
+
+  function publishTasks(tasks: typeof mockStoreState.tasks) {
+    const previous = { ...mockStoreState };
+    mockStoreState.tasks = tasks;
+    const calls = mockStoreSubscribe.mock.calls as unknown[][];
+    const listener = calls[calls.length - 1][0] as (state: unknown, prev: unknown) => void;
+    listener(mockStoreState, previous);
+  }
+
+  function delayFirstNativeAlarmReceipt() {
+    const registered = deferred<void>();
+    const receipt = deferred<void>();
+    const nativeAlarms = new Map<number, string>();
+    let nextId = 0;
+    mockAlarmScheduleAlarm.mockImplementation(async ({ fire_date }) => {
+      if ([...nativeAlarms.values()].includes(fire_date)) throw new Error('Duplicate alarm set at date');
+      const id = ++nextId;
+      nativeAlarms.set(id, fire_date);
+      if (id === 1) {
+        registered.resolve();
+        await receipt.promise;
+      }
+      return { id };
+    });
+    mockAlarmDeleteAlarm.mockImplementation((id: number) => nativeAlarms.delete(id));
+    return { registered, receipt, nativeAlarms };
+  }
+
+  it('keeps a single native reminder when a store change arrives before the first scheduling receipt', async () => {
+    vi.useFakeTimers();
+    const { registered, receipt, nativeAlarms } = delayFirstNativeAlarmReceipt();
+    const task = { id: 'due', title: 'Due task', dueDate: new Date(Date.now() + 600_000).toISOString() };
+    const other = { id: 'other', title: 'Other task' };
+    mockStoreState.tasks = [task, other];
+    try {
+      const starting = startLocalMobileNotifications();
+      await registered.promise;
+      publishTasks([task, { ...other, title: 'Edited' }]);
+      await vi.advanceTimersByTimeAsync(2500);
+      receipt.resolve();
+      await starting;
+      await vi.advanceTimersByTimeAsync(0);
+      expect.soft([...nativeAlarms.values()]).toHaveLength(1);
+
+      publishTasks([{ ...task, status: 'done' }, mockStoreState.tasks[1]]);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect([...nativeAlarms.values()]).toHaveLength(0);
+    } finally {
+      receipt.resolve();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels a pending native registration before restoring permission and completing the task', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-11T12:00:00Z') });
+    mockPlatform.Version = 32;
+    const { registered, receipt, nativeAlarms } = delayFirstNativeAlarmReceipt();
+    const task = { id: 'due', title: 'Due task', dueDate: '2026-12-11T12:10:00.000Z' };
+    try {
+      await startLocalMobileNotifications();
+      publishTasks([task]);
+      await vi.advanceTimersByTimeAsync(2500);
+      await registered.promise;
+
+      mockNotificationsEnabled.mockReturnValue(false);
+      const stopping = stopLocalMobileNotifications();
+      await vi.advanceTimersByTimeAsync(0);
+      mockNotificationsEnabled.mockReturnValue(true);
+      const restarting = startLocalMobileNotifications();
+      await vi.advanceTimersByTimeAsync(0);
+      receipt.resolve();
+      await Promise.all([stopping, restarting]);
+      expect.soft([...nativeAlarms.values()]).toEqual([task.dueDate]);
+
+      publishTasks([{ ...task, status: 'done' }]);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect([...nativeAlarms.values()]).toEqual([]);
+    } finally {
+      receipt.resolve();
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for every native receipt in a failed batch before retrying reminders', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-11T12:00:00Z') });
+    const slow = { id: 'slow', title: 'Slow receipt', dueDate: '2026-12-11T12:10:00.000Z' };
+    const failing = { id: 'failing', title: 'Fails once', dueDate: '2026-12-11T12:25:00.000Z' };
+    const other = { id: 'other', title: 'Other task' };
+    mockStoreState.tasks = [slow, failing, other];
+    const bothStarted = deferred<void>();
+    const slowReceipt = deferred<void>();
+    const failingReceipt = deferred<void>();
+    const nativeAlarms = new Map<number, string>();
+    let nextId = 0;
+    let shouldFail = true;
+    mockAlarmScheduleAlarm.mockImplementation(async ({ fire_date }) => {
+      if (fire_date === failing.dueDate && shouldFail) {
+        shouldFail = false;
+        bothStarted.resolve();
+        await failingReceipt.promise;
+      }
+      if ([...nativeAlarms.values()].includes(fire_date)) throw new Error('Duplicate alarm set at date');
+      const id = ++nextId;
+      nativeAlarms.set(id, fire_date);
+      if (id === 1) await slowReceipt.promise;
+      return { id };
+    });
+    mockAlarmDeleteAlarm.mockImplementation((id: number) => nativeAlarms.delete(id));
+
+    try {
+      const firstStart = expect(startLocalMobileNotifications()).rejects.toThrow('Native scheduling failed');
+      await bothStarted.promise;
+      const added = { ...other, dueDate: '2026-12-11T12:35:00.000Z' };
+      publishTasks([slow, failing, added]);
+      await vi.advanceTimersByTimeAsync(2500);
+      failingReceipt.reject(new Error('Native scheduling failed'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect.soft([...nativeAlarms.values()]).toEqual([slow.dueDate]);
+
+      slowReceipt.resolve();
+      await firstStart;
+      await vi.advanceTimersByTimeAsync(0);
+      expect([...nativeAlarms.values()]).not.toContain(added.dueDate);
+      // The failed start has unsubscribed. Completing this task emits no notification callback.
+      mockStoreState.tasks = [slow, failing, { ...added, status: 'done' }];
+      await startLocalMobileNotifications();
+      expect.soft([...nativeAlarms.values()].sort()).toEqual([slow.dueDate, failing.dueDate]);
+      publishTasks([{ ...slow, status: 'done' }, { ...failing, status: 'done' }, other]);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect([...nativeAlarms.values()]).toEqual([]);
+    } finally {
+      slowReceipt.resolve();
+      vi.useRealTimers();
+    }
   });
 
   it('skips reschedules for store updates that leave tasks, projects, and settings untouched', async () => {

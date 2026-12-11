@@ -1,12 +1,12 @@
 import React from 'react';
 import type { RefObject } from 'react';
-import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from 'react-native';
+import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { AtSign, CalendarDays, ChevronDown, ChevronUp, Clock, FileText, Flag, Folder, Layers, Mic, SlidersHorizontal, Square, X } from 'lucide-react-native';
 import { formatQuickAddHelp, tFallback, TASK_PRIORITY_COLORS, type TaskPriority } from '@mindwtr/core';
 import { ToastViewport } from '@/contexts/toast-context';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
-import { CompactText, CompactTextInput } from '@/components/compact-text';
+import { CompactText } from '@/components/compact-text';
 import { ThemedAlertHost } from '@/components/themed-alert';
 import { SandboxWorkspaceCue } from '@/components/sandbox-workspace-cue';
 import { QuickDateChips } from '../QuickDateChips';
@@ -34,15 +34,29 @@ const QUICK_CAPTURE_DATE_PRESETS = ['today', 'tomorrow'] as const;
 // stay OUTSIDE this container, because UIKit auto-scrolls a focused TextInput inside a
 // UIScrollView above the keyboard, which double-counts against KeyboardAvoidingView and
 // flings the title off the top on every refocus (the regression the first #887 fix shipped).
-function SheetScrollArea({ children }: { children: React.ReactNode }) {
+function SheetScrollArea({ children, enabled }: { children: React.ReactNode; enabled: boolean }) {
   return (
     <ScrollView
       style={styles.scrollArea}
       contentContainerStyle={styles.scrollContent}
       keyboardShouldPersistTaps="handled"
+      scrollEnabled={enabled}
+      nestedScrollEnabled
       showsVerticalScrollIndicator
       testID="quick-capture-scroll"
     >
+      {children}
+    </ScrollView>
+  );
+}
+
+function AndroidFormScroll({ children, enabled, maxHeight }: { children: React.ReactNode; enabled: boolean; maxHeight: number }) {
+  if (Platform.OS !== 'android') return <>{children}</>;
+  // Keep the same native input mounted as the IME opens. Normally only options
+  // scroll. In a wide, short IME viewport the entire form needs to be reachable.
+  return (
+    <ScrollView style={styles.scrollArea} contentContainerStyle={enabled ? undefined : { maxHeight }}
+      keyboardShouldPersistTaps="handled" scrollEnabled={enabled}>
       {children}
     </ScrollView>
   );
@@ -191,6 +205,15 @@ export function QuickCaptureSheetBody({
   const androidKeyboardOverlap = Platform.OS === 'android'
     ? hasNativeKeyboardInsets ? getDialogKeyboardOverlap(dialogKeyboardFrame) : legacyKeyboardInset
     : 0;
+  const window = useWindowDimensions();
+  const dialogHeight = dialogKeyboardFrame && dialogKeyboardFrame.density > 0
+    ? dialogKeyboardFrame.hostHeightPx / dialogKeyboardFrame.density
+    : window.height;
+  const visibleHeight = dialogHeight - androidKeyboardOverlap - Math.max(0, insetsTop);
+  const scrollWholeForm = Platform.OS === 'android' && visibleHeight < window.width
+    && (dialogKeyboardFrame?.imeVisible === true || legacyKeyboardInset > 0);
+  const bottomPadding = Math.max(12, insetsBottom + 6);
+  const formMaxHeight = Math.max(0, Math.min(sheetMaxHeight, visibleHeight) - styles.sheet.paddingTop - bottomPadding);
   React.useEffect(() => { if (!presentation.presented) { setDialogKeyboardFrame(null); setSyntaxHelpVisible(false); } }, [presentation.presented]);
   const optionsToggleLabel = optionsExpanded ? t('taskEdit.hideOptions') : tFallback(t, 'common.more', 'More');
   const defaultProjectLabel = tFallback(t, 'taskEdit.projectLabel', 'Project');
@@ -299,11 +322,12 @@ export function QuickCaptureSheetBody({
             style={[
               styles.sheet,
               {
-                paddingBottom: Math.max(12, insetsBottom + 6),
+                paddingBottom: bottomPadding,
                 maxHeight: sheetMaxHeight,
               },
             ]}
           >
+            <AndroidFormScroll enabled={scrollWholeForm} maxHeight={formMaxHeight}>
             <SandboxWorkspaceCue />
             <View style={styles.headerRow}>
               <View {...dismissGesture.panHandlers} pointerEvents="box-only" style={styles.dragHandleArea} testID="quick-capture-drag-handle">
@@ -328,7 +352,7 @@ export function QuickCaptureSheetBody({
             </View>
 
             <View style={styles.inputRow}>
-              <CompactTextInput
+              <TextInput
                 ref={inputRef}
                 style={[styles.input, { backgroundColor: tc.inputBg, borderColor: tc.border, color: tc.text }]}
                 placeholder={t('quickAdd.inputLabel')}
@@ -348,6 +372,8 @@ export function QuickCaptureSheetBody({
                 }}
                 returnKeyType="done"
                 multiline
+                maxFontSizeMultiplier={0}
+                scrollEnabled
                 // Return still submits (and keeps focus in add-another mode)
                 // instead of inserting a newline; pasted multi-line text keeps
                 // its newlines so handleSave's bulk-create path engages.
@@ -437,7 +463,7 @@ export function QuickCaptureSheetBody({
               </TouchableOpacity>
             </View>
 
-            <SheetScrollArea>
+            <SheetScrollArea enabled={!scrollWholeForm}>
                 <QuickDateChips
                   t={t}
                   tc={tc}
@@ -642,6 +668,7 @@ export function QuickCaptureSheetBody({
                 </TouchableOpacity>
               </View>
             </View>
+            </AndroidFormScroll>
           </GlassSurface>
           </Animated.View>
           {/* Toasts fired from inside the sheet (e.g. the speech-not-configured notice)

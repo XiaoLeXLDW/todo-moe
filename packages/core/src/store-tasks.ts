@@ -7,7 +7,7 @@ import {
 import type { AppData, PendingRemoteAttachmentDelete, Section, Task, TaskStatus } from './types';
 import type { StorageAdapter, TaskQueryOptions } from './storage';
 import { taskMatchesQuery } from './task-query';
-import type { StoreActionResult, TaskCompletionReceipt, TaskStore } from './store-types';
+import { TASK_UNDO_EXPIRED, type StoreActionResult, type TaskCompletionReceipt, type TaskStore } from './store-types';
 import {
     applyTaskProjectReactivationTransition,
     applyTaskUpdates,
@@ -691,13 +691,14 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
      * @param id Task ID
      * @param updates Properties to update
      */
-    updateTask: async (id: string, updates: Partial<Task>) => {
+    updateTask: async (id, updates, options) => {
         const updateStartedAt = Date.now();
         const changeAt = Date.now();
         const now = new Date().toISOString();
         const currentState = get();
         const existingTask = currentState._tasksById.get(id);
         if (!existingTask) {
+            if (options?.expectedTask) return actionFail(TASK_UNDO_EXPIRED);
             const message = 'Task not found';
             logWarn('updateTask skipped: task not found', {
                 scope: 'store',
@@ -720,7 +721,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             [{ task: existingTask, updates }],
             currentState,
         );
-        if (optimisticRetryProjectIds.length > 0) {
+        if (optimisticRetryProjectIds.length > 0 && !options?.expectedTask) {
             try {
                 await get().persistSnapshot();
                 await flushPendingSave();
@@ -776,7 +777,9 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             set((state) => {
                 const producerStartedAt = Date.now();
                 const oldTask = state._tasksById.get(id);
-                if (!oldTask) {
+                // A document replacement can arrive after the UI checks its receipt.
+                // Compare inside the same store write that restores the prior fields.
+                if (!oldTask || (options?.expectedTask && !isDeepJsonEqual(oldTask, options.expectedTask))) {
                     setProducerMs = Date.now() - producerStartedAt;
                     return state;
                 }
@@ -839,6 +842,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
         } finally {
             if (notifyProfilingEnabled) notifyProfile = endNotifyProfile();
         }
+        if (options?.expectedTask && !incrementalPersistence.task) return actionFail(TASK_UNDO_EXPIRED);
         const setStateMs = Date.now() - setStateStartedAt;
         const persistenceStartedAt = Date.now();
         const storage = getStorage();
@@ -919,7 +923,9 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             logTaskProjectReactivationSaved(incrementalPersistence.reactivatedProjectIds.length);
         }
         const { completion } = incrementalPersistence;
-        return actionOk(completion ? { completion, ...(existingTask.recurrence ? { recurringCompletion: completion } : {}) } : undefined);
+        const result = actionOk(completion ? { completion, ...(existingTask.recurrence ? { recurringCompletion: completion } : {}) } : undefined);
+        if (options?.captureUpdatedTask) result.updatedTask = incrementalPersistence.task;
+        return result;
     },
 
     /** Archive a task as cancelled without completing or advancing recurrence. */

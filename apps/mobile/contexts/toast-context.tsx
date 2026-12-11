@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
+    AccessibilityInfo,
     Animated,
     Easing,
     PanResponder,
+    Platform,
     StyleSheet,
     Text,
     View,
@@ -15,6 +17,7 @@ import { NavigationContext } from '@react-navigation/native';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { logError } from '@/lib/app-log';
 import { AppPressable } from '@/components/app-pressable';
+import { useLanguage } from '@/contexts/language-context';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -91,6 +94,7 @@ const getToastSwipeExitTranslateX = (gestureState: PanResponderGestureState): nu
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+    const { t } = useLanguage();
     const [queue, setQueue] = useState<ToastState[]>([]);
     const [interactionBlocked, setInteractionBlocked] = useState(false);
     // Lift the root overlay above a persistent bottom bar (the tab bar) so an
@@ -111,6 +115,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const activeToastRef = useRef<ToastState | null>(null);
     const claimedActionIdRef = useRef<number | null>(null);
     const latestReplaceIdRef = useRef(new Map<string, number>());
+    const announcedActions = useRef(new WeakSet<ToastState>());
     const toast = queue[0] ?? null;
 
     useEffect(() => {
@@ -265,12 +270,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             void logError(error, { scope: 'toast', extra: { message: 'Toast action failed' } });
             dismissToast(0, toastId);
             showToast({
-                title: 'Action failed',
-                message: error instanceof Error && error.message.trim() ? error.message : 'Please try again.',
+                title: t('common.error'),
+                message: error instanceof Error && error.message.trim() ? error.message : t('settings.feedback.actionFailed'),
                 tone: 'error',
             });
         }
-    }, [dismissToast, showToast]);
+    }, [dismissToast, showToast, t]);
 
     useEffect(() => {
         if (!toast) return undefined;
@@ -299,11 +304,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             }),
         ]).start();
 
-        timerRef.current = setTimeout(() => {
-            dismissToast();
-        }, toast.durationMs ?? TOAST_DEFAULT_DURATION_MS);
+        if (toast.actionLabel && !announcedActions.current.has(toast)) {
+            announcedActions.current.add(toast);
+            if (Platform.OS === 'ios' || Platform.OS === 'android') {
+                AccessibilityInfo.announceForAccessibility([toast.title, toast.message, toast.actionLabel].filter(Boolean).join('. '));
+            }
+        }
 
-        return clearTimer;
+        let cancelled = false;
+        const duration = toast.durationMs ?? TOAST_DEFAULT_DURATION_MS;
+        const startTimer = (milliseconds: number) => {
+            if (cancelled || isDismissingRef.current) return;
+            timerRef.current = setTimeout(() => dismissToast(0, toast.id), milliseconds);
+        };
+        if (Platform.OS === 'android' && toast.actionLabel) {
+            AccessibilityInfo.getRecommendedTimeoutMillis(duration)
+                .then((recommended) => startTimer(Math.max(duration, recommended)), () => startTimer(duration));
+        } else {
+            startTimer(duration);
+        }
+        return () => { cancelled = true; clearTimer(); };
     }, [clearTimer, dismissToast, opacity, toast, translateX, translateY]);
 
     useEffect(() => () => {

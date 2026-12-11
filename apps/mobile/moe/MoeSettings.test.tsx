@@ -2,6 +2,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MoeAppearanceSettings, MoeMotionSettings } from './MoeSettings';
+import { findSettingsMenuMatch } from '../components/settings/settings.constants';
 import { getMoePreferences, setMoePreferences } from './preferences';
 const mocks = vi.hoisted(() => ({ setItem: vi.fn(), getItem: vi.fn().mockResolvedValue(null), haptic: vi.fn() }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: mocks }));
@@ -20,6 +21,18 @@ const textOf = (node: any): string => typeof node === 'string' ? node : (node.ch
 beforeEach(async () => { mocks.haptic.mockClear(); mocks.setItem.mockReset().mockResolvedValue(undefined); await setMoePreferences({ appearance: 'system', colorSource: 'dynamic', customColor: '#6750A4', glass: 'liquid', motion: 'lively', haptics: 'crisp', celebration: true, nextActionPrompt: true }); });
 afterEach(() => { if (tree) act(() => tree.unmount()); });
 describe('single appearance and motion pages', () => {
+  it('finds the actual glass and custom accent controls from Chinese settings search', async () => {
+    await act(async () => { tree = create(<MoeAppearanceSettings />); });
+    const search = (query: string) => findSettingsMenuMatch('appearance', '外观', key => key, query, 'zh');
+    const crystal = search('晶体');
+    expect(crystal?.title).toBe('晶体');
+    expect(buttons().some(node => textOf(node) === crystal!.title)).toBe(true);
+    await act(async () => { buttons().find(node => textOf(node) === '自定义颜色')!.props.onPress(); });
+    const accent = search('主色');
+    expect(accent?.title).toContain('主色');
+    expect(tree.root.findAll(node =>
+      node.props.accessibilityLabel === accent!.title || node.props.children === accent!.title).length).toBeGreaterThan(0);
+  });
   it('changes mode independently from custom color and removes family choices', async () => {
     await act(async () => { tree = create(<MoeAppearanceSettings />); });
     await act(async () => { buttons().find((node) => textOf(node) === '深色')!.props.onPress(); });

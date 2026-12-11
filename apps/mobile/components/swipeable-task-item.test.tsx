@@ -1,29 +1,30 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import renderer from 'react-test-renderer';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert, Platform } from 'react-native';
 import type { AppData, Task } from '@mindwtr/core';
 
 import { SwipeableTaskItem, readTaskRowRenderCount, type TaskRowActions } from './swipeable-task-item';
 import { MoeSwipeActionsTrack } from '@/moe/MoeSwipeActionsTrack';
+import { customTheme } from '@/moe/themes';
+import { expectSwipeButtonContrast } from '@/tests/swipe-button-contrast';
 import { MoeCheckButton } from '../moe/MoeCheckButton';
 import { subscribeListCompleted } from '../moe/completion';
 import { ToastProvider } from '../contexts/toast-context';
 
 const promptPreference = vi.hoisted(() => ({ enabled: false }));
-const toastMode = vi.hoisted(() => ({ realProvider: false }));
-const beginInteractiveListLayout = vi.hoisted(() => vi.fn());
+const toastMode = vi.hoisted(() => ({ realProvider: false, readStore: undefined as (() => unknown) | undefined }));
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal() as any;
-  return { ...actual, Easing: { ...actual.Easing, out: (value: unknown) => value, quad: 'quad', cubic: 'cubic' } };
+  return {
+    ...actual,
+    AccessibilityInfo: { ...actual.AccessibilityInfo, announceForAccessibility: vi.fn(), getRecommendedTimeoutMillis: vi.fn(async (ms: number) => ms) },
+    Easing: { ...actual.Easing, out: (value: unknown) => value, quad: 'quad', cubic: 'cubic' },
+  };
 });
 vi.mock('../moe/preferences', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../moe/preferences')>();
   return { ...actual, getMoePreferences: () => ({ ...actual.getMoePreferences(), nextActionPrompt: promptPreference.enabled }) };
-});
-vi.mock('../moe/MoeCompletionFeedback', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../moe/MoeCompletionFeedback')>();
-  return { ...actual, useMoeInteractiveListLayout: () => beginInteractiveListLayout };
 });
 
 const { addTask, updateTask, restoreTask, undoTaskCompletion, showToast, getChecklistProgress, getTaskAgeLabel, getTaskStaleness, safeFormatDate, safeParseDate, storeState } = vi.hoisted(() => ({
@@ -136,7 +137,7 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
   // Only display formatters are doubled, so rendered text stays deterministic.
   // Everything else is real core on purpose: the stubs this replaced included a
   // `getTaskDateCoherenceIssues` hardcoded to one fixture's dates.
-  return mockCore(importOriginal, () => storeState, {
+  return mockCore(importOriginal, () => toastMode.readStore?.() ?? storeState, {
     getChecklistProgress,
     getTaskAgeLabel,
     getTaskStaleness,
@@ -598,8 +599,6 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     });
 
     expect(onDelete).toHaveBeenCalledTimes(1);
-    expect(beginInteractiveListLayout).toHaveBeenCalledTimes(1);
-    expect(beginInteractiveListLayout.mock.invocationCallOrder[0]).toBeLessThan(onDelete.mock.invocationCallOrder[0]);
     expect(hapticsMocks.impactAsync).toHaveBeenCalledWith('rigid');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       message: 'Pay rent moved to Trash',
@@ -1981,14 +1980,15 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     }));
   });
 
-  it('does not expose a task status mutation as a right-swipe action', () => {
+  it.each(['#FFFFFF', '#6750A4'])('reveals legible task actions for dark accent %s without a right-swipe mutation', (accent) => {
     let tree!: renderer.ReactTestRenderer;
+    const theme = customTheme(accent, true);
     renderer.act(() => {
       tree = renderer.create(
         <SwipeableTaskItem
           task={{ id: 'task-1', title: 'Plan release', status: 'next', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as any}
-          isDark={false}
-          tc={{ taskItemBg: '#fff', border: '#ddd', text: '#111', secondaryText: '#666', tint: '#2563eb', warning: '#f59e0b' } as any}
+          isDark
+          tc={theme}
           onPress={vi.fn()}
           onStatusChange={vi.fn()}
           onDelete={vi.fn()}
@@ -1999,6 +1999,9 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(tree.root.findAll((node) => node.props.accessibilityLabel === 'Done action')).toHaveLength(0);
     expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(1);
     const moreAction = tree.root.find((node) => node.props.accessibilityLabel === 'More' && typeof node.props.onPress === 'function');
+    const deleteAction = tree.root.find((node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function');
+    expectSwipeButtonContrast(moreAction, 'MoreHorizontal', theme.onTint);
+    expectSwipeButtonContrast(deleteAction, 'Trash2');
     expect(flattenStyle(moreAction.props.style)).toEqual(expect.objectContaining({
       alignSelf: 'stretch',
       width: 78,
@@ -2052,6 +2055,88 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       message: 'Buy eggs moved to Trash',
       replaceKey: 'task-undo',
     }));
+  });
+
+  it.each([
+    { lastStep: false, edited: true, reload: false }, { lastStep: true, edited: true, reload: false },
+    { lastStep: false, edited: false, reload: false }, { lastStep: true, edited: false, reload: false },
+    { lastStep: false, edited: true, reload: true }, { lastStep: false, edited: false, reload: true },
+  ])('undoes a recurring completion at 10s of an Android 15s action window (last step $lastStep, edited $edited, reload $reload)', async ({ lastStep, edited, reload }) => {
+    const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    const { useTaskStore: store } = core;
+    const originalState = store.getState();
+    const os = Platform.OS;
+    const started = '2026-10-01T10:00:00.000Z';
+    const parent: import('@mindwtr/core').Task = {
+      id: 'daily-packing', title: 'Pack samples', status: 'next', recurrence: 'daily',
+      checklist: lastStep ? [{ id: 'seal', title: 'Seal box', isCompleted: false }] : [],
+      taskMode: lastStep ? 'list' : 'task', tags: [], contexts: [], createdAt: started, updatedAt: started,
+    };
+    let tree: renderer.ReactTestRenderer | undefined;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(started));
+    try {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+      vi.mocked(AccessibilityInfo.getRecommendedTimeoutMillis).mockResolvedValue(15_000);
+      core.setStorageAdapter({
+        getData: async () => ({ tasks: [], projects: [], sections: [], areas: [], settings: {} }),
+        saveData: async () => {},
+      });
+      store.setState({ _allTasks: [parent] });
+      toastMode.realProvider = true;
+      toastMode.readStore = store.getState;
+      undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+      getChecklistProgress.mockImplementation(core.getChecklistProgress);
+      renderer.act(() => {
+        tree = renderer.create(<ToastProvider><SwipeableTaskItem
+          task={parent} isDark={false} tc={customTheme('#2563eb', false)} onPress={vi.fn()}
+          onStatusChange={async status => {
+            const result = await store.getState().moveTask(parent.id, status);
+            if (reload) store.setState({ _allTasks: structuredClone(store.getState()._allTasks) });
+            return result;
+          }} onDelete={vi.fn()}
+        /></ToastProvider>);
+      });
+      const root = tree!.root;
+      if (lastStep) {
+        renderer.act(() => root.find(node => node.props.accessibilityLabel === 'checklist.progress').props.onPress());
+        await renderer.act(async () => { root.find(node => node.props.accessibilityLabel === 'Seal box').props.onPress(); });
+      } else {
+        await renderer.act(async () => { root.findByType(MoeCheckButton).props.onPress(); });
+      }
+      const successor = store.getState().tasks.find(task => task.id !== parent.id)!;
+      expect(successor).toBeDefined();
+      expect(store.getState()._tasksById.get(parent.id)?.status).toBe('done');
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+      if (edited) {
+        await store.getState().updateTask(successor.id, { title: 'Edited on another device' });
+      }
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      const undoButton = root.find(node => node.props.accessibilityRole === 'button' && flattenText(node.props.children) === 'Undo');
+      await renderer.act(async () => { await undoButton.props.onPress(); });
+      expect(undoTaskCompletion).toHaveBeenCalledTimes(1);
+      expect(store.getState()._tasksById.get(parent.id)?.status).toBe('next');
+      if (lastStep) expect(store.getState()._tasksById.get(parent.id)?.checklist).toEqual(parent.checklist);
+      const next = store.getState()._tasksById.get(successor.id)!;
+      if (edited) {
+        expect(next.deletedAt).toBeFalsy();
+        expect(next.title).toBe('Edited on another device');
+        await renderer.act(async () => { await vi.advanceTimersByTimeAsync(200); });
+        expect(JSON.stringify(tree!.toJSON())).toContain('The changed next occurrence was kept.');
+      } else {
+        expect(next.deletedAt).toBeTruthy();
+      }
+    } finally {
+      renderer.act(() => tree?.unmount());
+      toastMode.realProvider = false;
+      toastMode.readStore = undefined;
+      await core.flushPendingSave();
+      core.resetForTests();
+      store.setState(originalState);
+      vi.mocked(AccessibilityInfo.getRecommendedTimeoutMillis).mockImplementation(async ms => ms);
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the real completion toast claimed until the real row Undo promise settles', async () => {
@@ -2316,23 +2401,27 @@ it('can keep the focus star without adding a redundant focus outline', () => {
 
   it('uses the body of a list-mode task to expand checklist execution and keeps editing explicit', () => {
     translate.overrides = { 'taskEdit.addItem': 'Add Item' };
+    const expandedRows = new Set(['tag-B/list-task']);
     const onPress = vi.fn();
     const task = {
       id: 'list-task',
       title: 'Pack samples',
       status: 'next',
       taskMode: 'list',
-      checklist: [{ id: 'item-1', title: 'Seal box', isCompleted: false }],
+      checklist: ['Label envelope', 'Count samples', 'Seal box', 'Post', 'File receipt']
+        .map((title, i) => ({ id: String(i), title, isCompleted: i < 2 })),
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     } as any;
     storeState._allTasks = [task];
-    getChecklistProgress.mockReturnValue({ completed: 0, total: 1, percent: 0 });
+    getChecklistProgress.mockReturnValue({ completed: 2, total: 5, percent: 0.4 });
 
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
       tree = renderer.create(<SwipeableTaskItem
         task={task}
+        checklistRowKey="tag-A/list-task"
+        expandedChecklistRows={expandedRows}
         isDark={false}
         tc={{ taskItemBg: '#111', border: '#222', text: '#fff', secondaryText: '#999', tint: '#3b82f6', success: '#16a34a', onTint: '#fff', warning: '#f59e0b' } as any}
         onPress={onPress}
@@ -2346,7 +2435,27 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       && node.props.accessibilityLabel.startsWith('Pack samples')
       && typeof node.props.onPress === 'function'
     ));
-    renderer.act(() => row.props.onPress());
+    expect(row.props.accessibilityState?.expanded).toBe(false);
+    expect(row.props.accessibilityHint).toBe('Double-tap to expand checklist steps.');
+    const actionNames = () => row.props.accessibilityActions.map((action: { name: string }) => action.name);
+    const perform = (name: string) => row.props.onAccessibilityAction({ nativeEvent: { actionName: name } });
+    expect(actionNames()).toContain('expand');
+    expect(actionNames()).not.toContain('collapse');
+    renderer.act(() => { perform('expand'); perform('expand'); });
+    expect([...expandedRows]).toEqual(['tag-B/list-task', 'tag-A/list-task']);
+    expect(row.props.accessibilityState.expanded).toBe(true);
+    expect(tree.root.find(node => node.props.accessibilityLabel === 'Seal box')).toBeTruthy();
+    expect(actionNames()).toContain('collapse');
+    expect(actionNames()).not.toContain('expand');
+    renderer.act(() => { perform('collapse'); perform('collapse'); });
+    expect([...expandedRows]).toEqual(['tag-B/list-task']);
+    expect(row.props.accessibilityState.expanded).toBe(false);
+    expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Seal box')).toHaveLength(0);
+    const progress = tree.root.find(node => node.props.accessibilityLabel === 'checklist.progress');
+    expect(progress.props.accessibilityValue?.text).toBe('2/5');
+    renderer.act(() => row.props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
+    expect(row.props.accessibilityState.expanded).toBe(true);
+    expect(row.props.accessibilityHint).toBe('Double-tap to collapse checklist steps.');
 
     expect(onPress).not.toHaveBeenCalled();
     expect(tree.root.find(node => node.props.accessibilityLabel === 'Seal box')).toBeTruthy();
@@ -2589,7 +2698,8 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       && node.props.accessibilityLabel.startsWith('Archived release')
       && typeof node.props.onPress === 'function'
     ));
-    renderer.act(() => row.props.onPress());
+    expect(row.props.accessibilityActions.map((action: { name: string }) => action.name)).toEqual(['activate', 'expand']);
+    renderer.act(() => row.props.onAccessibilityAction({ nativeEvent: { actionName: 'expand' } }));
     const item = tree.root.find(node => node.props.accessibilityLabel === 'Build');
     expect(item.props.accessibilityState).toEqual({ checked: true, disabled: true });
     expect(item.props.onPress).toBeUndefined();

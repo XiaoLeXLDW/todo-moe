@@ -19,7 +19,7 @@ import {
     undoTaskCompletion,
     useTaskStore,
 } from '@mindwtr/core';
-import type { Area, Project, ProjectSequenceTaskCue, Section, Task, TaskStatus } from '@mindwtr/core';
+import type { Area, Project, ProjectSequenceTaskCue, Section, StoreActionResult, Task, TaskStatus } from '@mindwtr/core';
 import { useLanguage } from '../contexts/language-context';
 import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Animated as NativeAnimated } from 'react-native';
@@ -56,7 +56,6 @@ import {
 } from './swipeable-task-item/useSwipeableChecklist';
 import { settleStoreAction } from './store-action-result';
 import { deleteTaskWithUndoToast } from './task-trash-undo';
-import { useMoeInteractiveListLayout } from '../moe/MoeCompletionFeedback';
 
 /**
  * Everything a row can mutate, on one object whose identity never changes
@@ -74,6 +73,9 @@ export type TaskRowActions = {
 
 export interface SwipeableTaskItemProps {
     task: Task;
+    skipUnmeasuredExit?: boolean;
+    checklistRowKey?: string;
+    expandedChecklistRows?: Set<string>;
     isDark: boolean;
     /** Theme colors object from useThemeColors hook */
     tc: ThemeColors;
@@ -289,6 +291,9 @@ function SwipeableTaskItemInner({
     onTagPress,
     projectDeadlineLabel,
     footerContent,
+    skipUnmeasuredExit,
+    checklistRowKey,
+    expandedChecklistRows,
     rowContext,
 }: SwipeableTaskItemInnerProps) {
     const swipeableRef = useRef<Swipeable>(null);
@@ -318,7 +323,7 @@ function SwipeableTaskItemInner({
         && isTaskActionable(task);
     const [showStatusMenu, setShowStatusMenu] = useState(false);
     const [completionPending, setCompletionPending] = useState(false);
-    const rowTransition = useMoeCompletionRow(task.id, task.status === 'done');
+    const rowTransition = useMoeCompletionRow(task.id, task.status === 'done', skipUnmeasuredExit);
     const completionAppearance = useRef<FeedbackAppearance | null>(null);
     const { arm: armRowExit, cancel: cancelRowExit, settle: settleRowExit,
         beginUndo: beginRowUndo, finishUndo: finishRowUndo } = rowTransition;
@@ -431,9 +436,7 @@ function SwipeableTaskItemInner({
         const previousStatus = latest.status;
         const wasFocusedToday = latest.isFocusedToday === true;
         setCompletionPending(true);
-        armRowExit(operation.id, completionAppearance.current
-            ? { title: latest.title, appearance: completionAppearance.current }
-            : undefined);
+        armRowExit(operation.id, completionAppearance.current ?? undefined);
         const outcome = await settleStoreAction(() => updateTask(mutation.taskId, {
             checklist: nextChecklist,
             status: 'done',
@@ -523,14 +526,10 @@ function SwipeableTaskItemInner({
         checklistProgress,
         localChecklist,
         showChecklist,
+        setChecklistExpanded,
         toggleChecklist,
         toggleChecklistItem,
-    } = useSwipeableChecklist(task, commitChecklistMutation, checklistWriteDisabled);
-    const beginInteractiveListLayout = useMoeInteractiveListLayout();
-    const toggleChecklistWithFastLayout = useCallback(() => {
-        beginInteractiveListLayout();
-        toggleChecklist();
-    }, [beginInteractiveListLayout, toggleChecklist]);
+    } = useSwipeableChecklist(task, commitChecklistMutation, checklistWriteDisabled, checklistRowKey, expandedChecklistRows);
 
     const handleStatusChange = useCallback(async (status: TaskStatus) => {
         if (mutationBlockedRef.current) return;
@@ -557,7 +556,7 @@ function SwipeableTaskItemInner({
         const previous = latest ?? task;
         const previousStatus = previous.status;
         const wasFocusedToday = previous.isFocusedToday === true;
-        if (status === 'done') armRowExit(operation.id, completionAppearance.current ? { title: previous.title, appearance: completionAppearance.current } : undefined);
+        if (status === 'done') armRowExit(operation.id, completionAppearance.current ?? undefined);
         else cancelRowExit();
         void settleStoreAction(() => onStatusChange(status))
             .then((outcome) => {
@@ -571,7 +570,11 @@ function SwipeableTaskItemInner({
                     return;
                 }
                 if (status === 'done' && previousStatus !== 'done') {
-                    const recurringCompletion = previous.recurrence ? getTaskRecurringCompletion(task.id) : undefined;
+                    // A refresh can replace the task object before the row receives the write result.
+                    // Older status callbacks return void, so keep their in-memory lookup as a fallback.
+                    const write = outcome.result as StoreActionResult | undefined;
+                    const recurringCompletion = write?.completion ?? write?.recurringCompletion
+                        ?? (previous.recurrence ? getTaskRecurringCompletion(task.id) : undefined);
                     void emitMoeHaptic({
                         event: celebration ? 'listCompleted' : 'taskConfirmed',
                         interactionId: operation.id,
@@ -642,7 +645,7 @@ function SwipeableTaskItemInner({
         if (!mode || interactionDisabled) return;
         const operation = beginMoeCompletion(task.id, moeCompletionSnapshot(), mode === 'complete');
         if (!operation) return;
-        if (mode === 'complete') armRowExit(operation.id, completionAppearance.current ? { title: task.title, appearance: completionAppearance.current } : undefined);
+        if (mode === 'complete') armRowExit(operation.id, completionAppearance.current ?? undefined);
         else cancelRowExit();
         const updates: Partial<Task> = mode === 'complete'
             ? { status: 'done', completedAt: iso }
@@ -671,7 +674,7 @@ function SwipeableTaskItemInner({
                     openProjectNextActionPromptIfNeeded(task.id);
                 }
             });
-    }, [armRowExit, cancelRowExit, completedAtPicker, interactionDisabled, navigation, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, task.id, task.status, task.title, timeSpentEnabled, updateTask]);
+    }, [armRowExit, cancelRowExit, completedAtPicker, interactionDisabled, navigation, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, task.id, task.status, timeSpentEnabled, updateTask]);
 
     const handlePromoteProjectNextAction = useCallback((nextTaskId: string) => {
         if (interactionDisabled || isProjectNextActionSubmitting) return;
@@ -775,17 +778,38 @@ function SwipeableTaskItemInner({
 
     const leftAction = getLeftAction();
     const recurrenceLabel = formatRecurrenceLabel({ recurrence: task.recurrence, t });
-    const swipeAccessibilityHint = interactionDisabled
-        ? (allowInspectionWhenDisabled
-            ? tFallback(t, 'projects.archivedTaskInspectionHint', 'Double-tap to inspect this task. Reactivate the project to edit it.')
-            : tFallback(t, 'projects.taskOrder', 'Task order'))
-        : selectionMode
-            ? tFallback(t, 'task.aria.selectionHint', 'Double-tap to toggle task selection.')
-            : tFallback(
-                t,
-                'task.aria.actionsHint',
-                'Double-tap to edit task details. More actions are available in the accessibility actions menu.',
-            );
+    const body = (() => {
+        const hasSteps = canExecuteTaskChecklist(task, checklistProgress);
+        if (interactionDisabled && !allowInspectionWhenDisabled && !hasSteps) {
+            return { action: 'disabled', label: '', hint: tFallback(t, 'projects.taskOrder', 'Task order'), state: { disabled: true } };
+        }
+        if (selectionMode && onToggleSelect) {
+            return {
+                action: 'select',
+                label: isMultiSelected ? tFallback(t, 'task.deselect', 'Deselect task') : tFallback(t, 'task.select', 'Select task'),
+                hint: tFallback(t, 'task.aria.selectionHint', 'Double-tap to toggle task selection.'),
+                state: { selected: isMultiSelected },
+            };
+        }
+        if (hasSteps) {
+            return {
+                action: 'checklist',
+                label: showChecklist ? tFallback(t, 'markdown.collapse', 'Collapse') : tFallback(t, 'markdown.expand', 'Expand'),
+                hint: showChecklist
+                    ? tFallback(t, 'task.aria.collapseChecklistHint', 'Double-tap to collapse checklist steps.')
+                    : tFallback(t, 'task.aria.expandChecklistHint', 'Double-tap to expand checklist steps.'),
+                state: { expanded: showChecklist },
+            };
+        }
+        return {
+            action: 'details',
+            label: interactionDisabled ? tFallback(t, 'common.view', 'View') : tFallback(t, 'common.edit', 'Edit'),
+            hint: interactionDisabled
+                ? tFallback(t, 'projects.archivedTaskInspectionHint', 'Double-tap to inspect this task. Reactivate the project to edit it.')
+                : tFallback(t, 'task.aria.actionsHint', 'Double-tap to edit task details. More actions are available in the accessibility actions menu.'),
+            state: undefined,
+        };
+    })();
 
     const renderRightActions = (progress: NativeAnimated.AnimatedInterpolation<number>, dragX: NativeAnimated.AnimatedInterpolation<number>) => (
       <MoeSwipeActionsTrack progress={progress} dragX={dragX}>
@@ -801,8 +825,8 @@ function SwipeableTaskItemInner({
             accessibilityLabel={tFallback(t, 'common.more', 'More')}
             accessibilityRole="button"
         >
-            <MoreHorizontal size={20} color="#FFFFFF" />
-            <CompactText style={moeSwipeActionStyles.label} numberOfLines={1}>
+            <MoreHorizontal size={20} color={tc.onTint} />
+            <CompactText style={[moeSwipeActionStyles.label, { color: tc.onTint }]} numberOfLines={1}>
                 {tFallback(t, 'common.more', 'More')}
             </CompactText>
         </AppPressable>
@@ -850,20 +874,14 @@ function SwipeableTaskItemInner({
     ].filter(Boolean).join('. ');
 
     const handlePress = () => {
-        if (Date.now() < ignorePressUntil.current) return;
-        if (selectionMode && onToggleSelect) {
-            onToggleSelect();
+        if (Date.now() < ignorePressUntil.current || body.action === 'disabled') return;
+        if (body.action === 'select') {
+            onToggleSelect?.();
             return;
         }
-        const executesChecklist = canExecuteTaskChecklist(task, checklistProgress);
-        if (interactionDisabled) {
-            if (executesChecklist) toggleChecklistWithFastLayout();
-            else if (allowInspectionWhenDisabled) onPress();
-            return;
-        }
-        if (executesChecklist) {
-            swipeableRef.current?.close();
-            toggleChecklistWithFastLayout();
+        if (body.action === 'checklist') {
+            if (!interactionDisabled) swipeableRef.current?.close();
+            toggleChecklist();
             return;
         }
         onPress();
@@ -877,10 +895,8 @@ function SwipeableTaskItemInner({
         deletePendingRef.current = true;
         const deleteOccurredAt = Date.now();
         cancelRowExit();
-        beginInteractiveListLayout();
         void deleteTaskWithUndoToast(t, task, onDelete, async () => {
             const undoOccurredAt = Date.now();
-            beginInteractiveListLayout();
             const restored = await settleStoreAction(() => restoreTask(task.id));
             if (!restored.ok) {
                 showActionFailure(restored.message);
@@ -919,32 +935,10 @@ function SwipeableTaskItemInner({
         if (onToggleSelect) onToggleSelect();
     };
 
-    const checklistInspectable = canExecuteTaskChecklist(task, checklistProgress);
-    const accessibilityActions = interactionDisabled
-        ? (allowInspectionWhenDisabled || checklistInspectable
-            ? [{
-                name: 'activate',
-                label: checklistInspectable
-                    ? showChecklist
-                        ? tFallback(t, 'markdown.collapse', 'Collapse')
-                        : tFallback(t, 'markdown.expand', 'Expand')
-                    : tFallback(t, 'common.view', 'View'),
-            }]
-            : [])
-        : [
-        {
-            name: 'activate',
-            label: selectionMode
-                ? isMultiSelected
-                    ? tFallback(t, 'task.deselect', 'Deselect task')
-                    : tFallback(t, 'task.select', 'Select task')
-                : checklistInspectable
-                    ? showChecklist
-                        ? tFallback(t, 'markdown.collapse', 'Collapse')
-                        : tFallback(t, 'markdown.expand', 'Expand')
-                    : tFallback(t, 'common.edit', 'Edit'),
-        },
-        ...(!selectionMode
+    const accessibilityActions = [
+        ...(body.action === 'disabled' ? [] : [{ name: 'activate', label: body.label }]),
+        ...(body.action === 'checklist' ? [{ name: showChecklist ? 'collapse' : 'expand', label: body.label }] : []),
+        ...(!interactionDisabled && !selectionMode
             ? [
                 { name: 'changeStatus', label: leftAction.label },
                 ...(onLongPressAction && onLongPressActionLabel
@@ -957,15 +951,16 @@ function SwipeableTaskItemInner({
 
     const handleAccessibilityAction = (event: { nativeEvent: { actionName: string } }) => {
         const { actionName } = event.nativeEvent;
-        if (interactionDisabled) {
-            if ((allowInspectionWhenDisabled || checklistInspectable) && actionName === 'activate') handlePress();
-            return;
-        }
         if (actionName === 'activate') {
             handlePress();
             return;
         }
-        if (selectionMode) return;
+        if (body.action === 'checklist' && (actionName === 'expand' || actionName === 'collapse')) {
+            if (!interactionDisabled) swipeableRef.current?.close();
+            setChecklistExpanded(actionName === 'expand');
+            return;
+        }
+        if (interactionDisabled || selectionMode) return;
         if (actionName === 'changeStatus') {
             handleStatusChange(leftAction.action);
             return;
@@ -982,8 +977,9 @@ function SwipeableTaskItemInner({
     const content = (
         <SwipeableTaskItemContent
             accessibilityActions={accessibilityActions}
-            accessibilityHint={swipeAccessibilityHint}
+            accessibilityHint={body.hint}
             accessibilityLabel={accessibilityLabel}
+            accessibilityState={body.state}
             areas={areas}
             canShowFocusToggle={canShowFocusToggle}
             checklistProgress={checklistProgress}
@@ -998,7 +994,6 @@ function SwipeableTaskItemInner({
             isMultiSelected={isMultiSelected}
             showFocusHighlight={showFocusHighlight}
             interactionDisabled={interactionDisabled}
-            allowInspectionWhenDisabled={allowInspectionWhenDisabled}
             language={language}
             localChecklist={localChecklist}
             checklistWriteDisabled={checklistWriteDisabled}
@@ -1022,7 +1017,7 @@ function SwipeableTaskItemInner({
             projectDeadlineLabel={projectDeadlineLabel}
             footerContent={footerContent}
             recurrenceLabel={recurrenceLabel}
-            onToggleChecklist={toggleChecklistWithFastLayout}
+            onToggleChecklist={toggleChecklist}
             onToggleChecklistItem={toggleChecklistItem}
             onToggleFocus={toggleFocus}
             focusToggleDisabledLabel={task.isFocusedToday ? undefined : focusToggleDisabledLabel}

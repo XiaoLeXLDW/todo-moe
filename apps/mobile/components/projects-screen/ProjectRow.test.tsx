@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectRow } from './ProjectRow';
 import { MoeSwipeActionsTrack } from '@/moe/MoeSwipeActionsTrack';
+import { customTheme } from '@/moe/themes';
+import { expectSwipeButtonContrast } from '@/tests/swipe-button-contrast';
 
 const hapticsMocks = vi.hoisted(() => ({
   impactAsync: vi.fn().mockResolvedValue(undefined),
@@ -60,6 +62,7 @@ const tc = {
   secondaryText: '#94a3b8',
   text: '#f8fafc',
   tint: '#3b82f6',
+  onTint: '#000000',
 };
 
 const statusPalette = {
@@ -214,14 +217,15 @@ describe('ProjectRow', () => {
     expect(onDeleteProject).toHaveBeenCalledWith('project-1');
   });
 
-  it('reveals duplicate and delete together through the shared task-row action track', () => {
+  it.each(['#FFFFFF', '#6750A4'])('reveals legible duplicate and delete actions with dark accent %s', (accent) => {
     const onDuplicateProject = vi.fn();
+    const theme = customTheme(accent, true);
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
       tree = renderer.create(
         <ProjectRow
           project={project}
-          tc={tc}
+          tc={theme}
           focusedCount={0}
           statusPalette={statusPalette as any}
           t={(key) => ({ 'projects.duplicate': 'Duplicate' }[key] ?? key)}
@@ -239,6 +243,8 @@ describe('ProjectRow', () => {
 
     expect(duplicateButton.props.accessibilityLabel).toBe('Duplicate');
     expect(deleteButton.props.accessibilityLabel).toBe('common.delete');
+    expectSwipeButtonContrast(duplicateButton, 'Copy', theme.onTint);
+    expectSwipeButtonContrast(deleteButton, 'Trash2');
 
     renderer.act(() => {
       duplicateButton.props.onPress();

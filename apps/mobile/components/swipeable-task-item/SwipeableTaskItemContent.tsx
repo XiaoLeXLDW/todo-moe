@@ -1,5 +1,5 @@
 import React, { type ReactNode, useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type AccessibilityState, type ViewStyle } from 'react-native';
 import { CircleDot, History, Hourglass, Pencil, Repeat } from 'lucide-react-native';
 import { MOE_VISUAL } from '../../moe/visual-system';
 import { useStatusColors } from '../../hooks/use-status-colors';
@@ -41,6 +41,7 @@ interface SwipeableTaskItemContentProps {
     accessibilityActions: { label: string; name: string }[];
     accessibilityHint: string;
     accessibilityLabel: string;
+    accessibilityState?: AccessibilityState;
     canShowFocusToggle: boolean;
     /** When set, the star renders disabled with this as its label. */
     focusToggleDisabledLabel?: string;
@@ -61,7 +62,6 @@ interface SwipeableTaskItemContentProps {
     localChecklist: Task['checklist'];
     checklistWriteDisabled?: boolean;
     interactionDisabled?: boolean;
-    allowInspectionWhenDisabled?: boolean;
     onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => void;
     onContextPress?: (context: string) => void;
     onEditCompletedAt?: () => void;
@@ -112,6 +112,7 @@ export function SwipeableTaskItemContent({
     accessibilityActions,
     accessibilityHint,
     accessibilityLabel,
+    accessibilityState,
     areas,
     canShowFocusToggle,
     focusToggleDisabledLabel,
@@ -127,7 +128,6 @@ export function SwipeableTaskItemContent({
     isMultiSelected,
     showFocusHighlight,
     interactionDisabled = false,
-    allowInspectionWhenDisabled = false,
     language,
     localChecklist,
     checklistWriteDisabled = false,
@@ -175,7 +175,6 @@ export function SwipeableTaskItemContent({
     const resolvedDirection = resolveTaskTextDirection(task);
     const editChecklistLabel = `${tFallback(t, 'common.edit', 'Edit')}: ${tFallback(t, 'taskEdit.checklist', 'Checklist')}`;
     const canInspectChecklist = hasInspectableTaskChecklist(task, checklistProgress);
-    const executesChecklistFromBody = canExecuteTaskChecklist(task, checklistProgress);
     const textDirection = resolvedDirection === 'rtl' ? 'rtl' : 'ltr';
     const textAlign = resolvedDirection === 'rtl' ? 'right' : 'left';
     const timeEstimateLabel = (() => {
@@ -502,11 +501,7 @@ export function SwipeableTaskItemContent({
                 selectionMode && { borderWidth: 2, borderColor: isMultiSelected ? tc.tint : tc.border },
             ]);
     if (completionAppearanceRef) completionAppearanceRef.current = {
-        backgroundColor: String(cardStyle.backgroundColor ?? tc.taskItemBg), borderColor: String(cardStyle.borderColor ?? tc.border),
-        borderWidth: typeof cardStyle.borderWidth === 'number' ? cardStyle.borderWidth : 0,
-        borderRadius: typeof cardStyle.borderRadius === 'number' ? cardStyle.borderRadius : MOE_VISUAL.cardRadius,
-        textColor: tc.text, fontSize: styles.taskTitle.fontSize ?? 15, lineHeight: styles.taskTitle.lineHeight ?? 20,
-        fontWeight: '500', textAlign, writingDirection: textDirection, checkColor: tc.success, checkForeground: tc.onTint,
+        textColor: tc.text, checkColor: tc.success, checkForeground: tc.onTint,
     };
     return (
         <AppPressable
@@ -514,16 +509,11 @@ export function SwipeableTaskItemContent({
             onPress={onPress}
             onLongPress={onLongPress}
             delayLongPress={300}
-            disabled={interactionDisabled && !allowInspectionWhenDisabled && !executesChecklistFromBody}
+            disabled={accessibilityState?.disabled}
             accessibilityLabel={accessibilityLabel}
             accessibilityHint={accessibilityHint}
             accessibilityRole="button"
-            accessibilityState={(interactionDisabled && !allowInspectionWhenDisabled && !executesChecklistFromBody) || selectionMode
-                ? {
-                    ...(interactionDisabled && !allowInspectionWhenDisabled && !executesChecklistFromBody ? { disabled: true } : {}),
-                    ...(selectionMode ? { selected: isMultiSelected } : {}),
-                }
-                : undefined}
+            accessibilityState={accessibilityState}
             accessibilityActions={accessibilityActions}
             onAccessibilityAction={onAccessibilityAction}
         >
@@ -563,7 +553,6 @@ export function SwipeableTaskItemContent({
             <View style={styles.taskContent}>
                 <View style={styles.titleRow}>
                     <MoeCompletionTitle
-                        measurementRef={completionMeasureRefs?.title}
                         completed={task.status === 'done' || completionPending}
                         style={[
                             styles.taskTitle,

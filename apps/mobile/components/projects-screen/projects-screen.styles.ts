@@ -837,6 +837,17 @@ export const projectsScreenStyles = StyleSheet.create({
     sectionManagerIconButtonDisabled: {
         opacity: 0.4,
     },
+    areaManagerFrame: {
+        flexShrink: 1,
+        maxHeight: '100%',
+    },
+    areaManagerCard: {
+        flexShrink: 1,
+        padding: 0,
+    },
+    areaManagerForm: {
+        padding: MOE_VISUAL.pageGutter,
+    },
     areaManagerList: {
         paddingBottom: 8,
     },

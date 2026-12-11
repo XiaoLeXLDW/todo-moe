@@ -1132,12 +1132,7 @@ describe('large-store mobile interaction performance', () => {
                   key={row.project.id}
                   project={row.project}
                   taskSummary={projectTaskSummaryById.get(row.project.id)}
-                  tc={{
-                    cardBg: '#111827',
-                    secondaryText: '#94a3b8',
-                    text: '#f8fafc',
-                    tint: '#3b82f6',
-                  }}
+                  tc={themeColors}
                   focusedCount={0}
                   statusPalette={{
                     active: { text: '#3b82f6', bg: '#3b82f622', border: '#3b82f6' },

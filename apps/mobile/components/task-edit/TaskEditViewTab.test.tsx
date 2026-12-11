@@ -3,7 +3,11 @@ import renderer from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TaskEditViewTab } from './TaskEditViewTab';
+import { brandMobileText } from '@/moe/brand-text';
+import { zhHans } from '../../../../packages/core/src/i18n/locales/zh-Hans';
 import { styles as taskEditStyles } from './task-edit-modal.styles';
+
+vi.mock('expo-constants', () => ({ default: { expoConfig: { name: 'Todo Moe Dev' } } }));
 
 function MockTaskStatusBadge(props: any) {
   return React.createElement('TaskStatusBadge', props);
@@ -44,12 +48,12 @@ describe('TaskEditViewTab', () => {
     });
   });
 
-  it('shows the full task title as a wrapping field at the top of the read-only preview', () => {
+  it('preserves the full task title and uses the installed name for the read-only reminder status', () => {
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
       tree = renderer.create(
         <TaskEditViewTab
-          t={(key) => ({ 'taskEdit.titleLabel': 'Title' }[key] ?? key)}
+          t={(key) => brandMobileText(key, zhHans[key] ?? key, 'Todo Moe Dev')}
           tc={{
             text: '#fff',
             secondaryText: '#aaa',
@@ -61,7 +65,9 @@ describe('TaskEditViewTab', () => {
           styles={taskEditStyles as any}
           mergedTask={{
             id: 'task-1',
-            title: 'A very long task title that would otherwise be truncated in the header',
+            title: 'Mindwtr — A very long task title that would otherwise be truncated in the header',
+            dueDate: '2026-04-02T15:00:00.000Z',
+            suppressMindwtrReminders: true,
             status: 'next',
             tags: [],
             contexts: [],
@@ -90,9 +96,10 @@ describe('TaskEditViewTab', () => {
     });
 
     const titleNode = tree.root.findByProps({
-      children: 'A very long task title that would otherwise be truncated in the header',
+      children: 'Mindwtr — A very long task title that would otherwise be truncated in the header',
     });
     expect(titleNode.props.numberOfLines).toBeUndefined();
+    expect(tree.root.findByProps({ children: '已关闭 Todo Moe Dev 提醒' })).toBeTruthy();
   });
 
   it('labels a cancelled read-only task as Cancelled instead of Archived', () => {

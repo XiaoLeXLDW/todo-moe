@@ -34,6 +34,14 @@ const PROJECT_KEYS = new Set([
   'trash.emptyHintWithProjects', 'trash.clearAllConfirmBodyWithProjects', 'trash.restoreProject', 'trash.projectType',
   'keybindings.goProjects', 'markdown.referenceDeletedProject',
   'onboarding.subtitle', 'onboarding.startFreshDesc', 'onboarding.toastReady',
+  'settings.backupMobile.backupPreviewCounts', 'settings.backupMobile.importedTaskProjectCounts',
+  'settings.backupMobile.importedTodoistTasksIntoProjects', 'settings.backupMobile.importedTaskProjectAreaCounts',
+  'settings.backupMobile.importedTaskProjectSectionAreaCounts', 'settings.backupMobile.moreProjects',
+  'settings.backupMobile.ticktickProjectsWillBeCreated', 'settings.backupMobile.projectsWillBeCreated',
+  'settings.backupMobile.projectsWillBeCreatedWhenNeeded', 'settings.backupMobile.tasksStayedOutsideProjects',
+  'settings.backupMobile.tasksWillStayOutsideProjects', 'settings.syncMobile.importDgtGtdJsonOrZipExportsIntoMindwtrAreas',
+  'settings.syncMobile.importOmnifocusCsvJsonOrZipExportsIntoMindwtrProjects', 'settings.syncMobile.importTodoistCsvOrZipExportsIntoMindwtrProjects',
+  'settings.syncMobile.importMindwtrCsvFileIntoMindwtrAreasProjectsAndTasks', 'settings.syncMobile.importTicktickCsvOrZipBackupsIntoMindwtrAreas',
 ]);
 
 const AREA_KEYS = new Set([
@@ -47,6 +55,11 @@ const AREA_KEYS = new Set([
   'settings.unassignedAreaColorDesc', 'settings.appSearchDesc', 'focus.group.area', 'search.areaFilterFailed',
   // Here "selected item" is generic, so only Area is changed, not 项目/項目.
   'search.switchedToAllAreas', 'keybindings.clearAreaFilter', 'keybindings.switchArea',
+  'settings.backupMobile.importedTaskProjectAreaCounts', 'settings.backupMobile.importedTaskProjectSectionAreaCounts',
+  'settings.backupMobile.omnifocusAreasCreated', 'settings.backupMobile.omnifocusAreasWillBeCreated',
+  'settings.backupMobile.dgtAreasWillBeCreated', 'settings.backupMobile.mindwtrCsvAreasWillBeCreated',
+  'settings.backupMobile.ticktickAreasWillBeCreated', 'settings.syncMobile.importDgtGtdJsonOrZipExportsIntoMindwtrAreas',
+  'settings.syncMobile.importMindwtrCsvFileIntoMindwtrAreasProjectsAndTasks', 'settings.syncMobile.importTicktickCsvOrZipBackupsIntoMindwtrAreas',
 ]);
 
 const SECTION_KEYS = new Set([
@@ -64,15 +77,23 @@ const SECTION_KEYS = new Set([
 const INBOX_KEYS = new Set([
   'nav.inbox', 'tab.inbox', 'list.inbox', 'status.inbox', 'keybindings.goInbox',
   'inbox.title', 'inbox.processButton', 'inbox.addPlaceholder', 'inbox.empty', 'inbox.emptyAddHint',
-  'archived.restoreToInbox', 'taskEdit.duplicateDoneBody',
+  'inbox.emptyAddHintVoice', 'agenda.emptyStart', 'archived.restoreToInbox', 'trash.restoreToInbox', 'taskEdit.duplicateDoneBody',
+  'keybindings.list.setStatus', 'mobileHelp.swipeLeft', 'next.noTasks', 'dailyReview.inboxStep', 'dailyReview.openInbox',
+  'review.inboxStep', 'review.inboxStepDesc', 'review.inboxZero', 'review.inboxZeroDesc', 'review.inboxEmpty', 'review.inboxGuide',
+  'process.btn', 'process.quickApplyHint', 'process.quickMoveHint', 'settings.inboxProcessing', 'settings.inboxProcessingDesc',
+  'settings.feedbackWhereInbox', 'settings.backupMobile.importedTasksStayInInboxSoYouCanProcessThem',
+  'settings.appleRemindersImport.deleteAfterImportDescription', 'settings.appleRemindersImport.importedCount',
+  'settings.appleRemindersImport.importIncompleteDeleteDescription', 'settings.appleRemindersImport.importIncompleteDescription',
+  'settings.syncMobile.importOmnifocusCsvJsonOrZipExportsIntoMindwtrProjects', 'mindSweep.intro', 'mindSweep.summaryCount',
+  'mindSweep.summaryHint', 'onboarding.captureAction', 'onboarding.startFreshDesc',
 ]);
 
 export function adaptMobileEntityTerminology(key: string, template: string, language: string): string {
   // Core uses zh at runtime and zh-Hans as its locale source filename.
   if (language !== 'zh' && language !== 'zh-Hans' && language !== 'zh-Hant') return template;
   // Here the second 项目 translates inbox "items", not another Project.
-  if (key === 'settings.gettingStartedContentDesc' && language !== 'zh-Hant') {
-    return template.replace('项目和示例收集箱项目', '清单和示例收件箱任务');
+  if (['settings.gettingStartedContentDesc', 'settings.gettingStartedContentConfirmDesc', 'settings.gettingStartedContentContinueDesc'].includes(key) && language !== 'zh-Hant') {
+    return template.replaceAll('“快速上手”项目', '“快速上手”清单').replace('示例收集箱项目', '示例收件箱任务');
   }
   const project = PROJECT_KEYS.has(key);
   const area = AREA_KEYS.has(key);

@@ -64,6 +64,7 @@ export function MoeChecklistProgress({ disabled = false, expanded, label, onPres
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled, expanded }}
+      accessibilityValue={{ text: `${progress.completed}/${progress.total}` }}
       disabled={disabled}
       hitSlop={4}
       onPress={(event) => {

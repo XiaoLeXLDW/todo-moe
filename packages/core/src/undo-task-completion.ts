@@ -5,7 +5,7 @@ import { getStorageAdapter, useTaskStore } from './store';
 import { syncedAttachmentMetadata } from './synced-attachment-metadata';
 import { isDeepJsonEqual } from './sync-helpers';
 import { getRecurringCompletionReceipt, hasRecordedTaskCompletion } from './store-tasks';
-import type { RecurringCompletionReceipt } from './store-types';
+import { TASK_UNDO_EXPIRED, type RecurringCompletionReceipt } from './store-types';
 import type { Task, TaskStatus } from './types';
 
 type TranslateFn = (key: string) => string;
@@ -15,6 +15,7 @@ export type TaskCompletionUndoExpectation = Pick<Task, 'status' | 'checklist'>;
 type UndoOptions = {
     restoreUpdates?: Partial<Task>;
     expectedCurrent?: TaskCompletionUndoExpectation;
+    expectedTask?: Task;
     recurringCompletion?: RecurringCompletionReceipt;
     onSuccessorPreserved?: () => void;
 };
@@ -97,8 +98,9 @@ async function undoAfterWriteLock(
             && revision?.rev === receipt.rev && revision?.revBy === receipt.revBy
         : !hasRecordedTaskCompletion(taskId, storage);
     if (!completedTask || completedTask.status !== 'done' || completedTask.deletedAt
+        || (options.expectedTask && !isDeepJsonEqual(completedTask, options.expectedTask))
         || !sameCompletion || !matchesUndoExpectation(completedTask, options.expectedCurrent)) {
-        throw new Error('Task changed after completion; undo is no longer available');
+        throw new Error(TASK_UNDO_EXPIRED);
     }
     const expected = receipt?.successor;
     const successor = expected && state._allTasks.find((task) => task.id === expected.id && !task.deletedAt);

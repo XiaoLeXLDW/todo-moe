@@ -3,6 +3,7 @@ import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useRootLayoutSyncEffects } from '@/hooks/root-layout/use-root-layout-sync-effects';
+import { getNotificationPermissionStatus, startMobileNotifications, stopMobileNotifications } from '@/lib/notification-service';
 
 const {
   abortMobileSync,
@@ -182,6 +183,28 @@ describe('useRootLayoutSyncEffects', () => {
     expect(appStateListeners.size).toBe(0);
 
     await act(async () => tree.unmount());
+  });
+
+  it('preserves reminders on an unknown foreground permission and retries on the next resume', async () => {
+    hasActiveMobileNotificationFeature.mockReturnValue(true);
+    vi.mocked(getNotificationPermissionStatus).mockResolvedValueOnce({ granted: null, canAskAgain: false });
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<TestHarness />); });
+    const resume = () => act(async () => {
+      appStateListeners.forEach(listener => listener('background'));
+      appStateListeners.forEach(listener => listener('active'));
+    });
+    try {
+      vi.mocked(stopMobileNotifications).mockClear();
+      vi.mocked(startMobileNotifications).mockClear();
+      await resume();
+      expect(stopMobileNotifications).not.toHaveBeenCalled();
+      expect(startMobileNotifications).not.toHaveBeenCalled();
+      await resume();
+      expect(startMobileNotifications).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => tree.unmount());
+    }
   });
 
   it('aborts the in-flight mobile sync through the AppState background transition', async () => {

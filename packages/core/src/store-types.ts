@@ -4,6 +4,8 @@ import type { TaskQueryOptions } from './storage';
 import type { TaskDateCoherenceIssue } from './task-date-coherence';
 import type { TaskTokenUsage } from './task-token-usage';
 
+export const TASK_UNDO_EXPIRED = 'Task changed after completion; undo is no longer available';
+
 /** Local undo evidence. A completion that reused a scheduled occurrence owns no successor. */
 export type TaskCompletionReceipt = {
     taskId: string;
@@ -26,6 +28,8 @@ export type StoreActionResult = {
     ids?: string[];
     completion?: TaskCompletionReceipt;
     recurringCompletion?: RecurringCompletionReceipt;
+    /** Local receipt for an update that requested its committed task for Undo. */
+    updatedTask?: Task;
     /** For promoteTaskToProject: true when an existing same-named project was reused instead of created. */
     reused?: boolean;
 };
@@ -105,8 +109,10 @@ export interface TaskStore {
         captureId?: string;
     }>) => Promise<StoreActionResult>;
     /** Update an existing task */
-    /** An optimistic checklist editor can supply the list its previous gesture left on screen. */
-    updateTask: (id: string, updates: Partial<Task>, editingBase?: Pick<Task, 'checklist'>) => Promise<StoreActionResult>;
+    updateTask: (id: string, updates: Partial<Task>, options?: Pick<Task, 'checklist'> & {
+        captureUpdatedTask?: boolean;
+        expectedTask?: Task;
+    }) => Promise<StoreActionResult>;
     /** Archive a task as cancelled without completing it */
     cancelTask: (id: string) => Promise<StoreActionResult>;
     /** Soft-delete a task */

@@ -156,6 +156,38 @@ describe('completion-only native row configuration (not a Fabric animation simul
         act(() => tree.unmount());
         expect(callbacks.size).toBe(0); expect(mocks.appListeners.size).toBe(0); expect(vi.getTimerCount()).toBe(0);
     });
+    it.each([false, true])('60 idle rows (completed=%s) do not synchronize with UI on mount, blur, or background', (completed) => {
+        const blurListeners = new Set<() => void>();
+        const navigation = { isFocused: () => true, addListener: (name: string, listener: () => void) => {
+            if (name === 'blur') blurListeners.add(listener);
+            return () => blurListeners.delete(listener);
+        } };
+        let activeRow!: Transition;
+        let tree!: ReactTestRenderer;
+        act(() => { tree = create(<NavigationContext.Provider value={navigation as any}>
+            {Array.from({ length: 60 }, (_, index) => <Harness key={index} id={`visible-${index}`} completed={completed}
+                capture={(value) => { if (index === 0) activeRow = value; }} />)}
+        </NavigationContext.Provider>); });
+        mounted.push(tree);
+        expect(blurListeners.size).toBe(60);
+        expect.soft(runOnUISync).not.toHaveBeenCalled();
+        vi.mocked(runOnUISync).mockClear();
+        act(() => blurListeners.forEach((listener) => listener()));
+        expect.soft(runOnUISync).not.toHaveBeenCalled();
+        vi.mocked(runOnUISync).mockClear();
+        act(() => mocks.appListeners.forEach((listener) => listener('background')));
+        expect.soft(runOnUISync).not.toHaveBeenCalled();
+
+        // A completion that is still armed must hide synchronously on blur.
+        act(() => activeRow.arm(120));
+        vi.mocked(runOnUISync).mockClear();
+        act(() => blurListeners.forEach((listener) => listener()));
+        expect.soft(runOnUISync).toHaveBeenCalledTimes(1);
+        expect(activeRow.exiting().animations).toEqual({ opacity: 0 });
+        vi.mocked(runOnUISync).mockClear();
+        act(() => mocks.appListeners.forEach((listener) => listener('background')));
+        expect(runOnUISync).not.toHaveBeenCalled();
+    });
     it('honors Simple/system reduction and keeps the lively row and feedback lifetime aligned', () => {
         mocks.preference = 'simple'; const simple = mount('simple'); act(() => simple.handle.current.arm(12));
         expect(simple.handle.current.exiting().animations).toEqual({ opacity: 0 });
@@ -177,6 +209,7 @@ describe('completion-only native row configuration (not a Fabric animation simul
         let tree!: ReactTestRenderer;
         act(() => { tree = create(<MoeCompletionTitle completed={false}>Visible task text</MoeCompletionTitle>); });
         mounted.push(tree);
+        expect(timing).not.toHaveBeenCalled();
         act(() => tree.update(<MoeCompletionTitle completed>Visible task text</MoeCompletionTitle>));
         expect(timing).toHaveBeenLastCalledWith(expect.anything(), { toValue: 0.5, duration: 180, useNativeDriver: true });
         act(() => tree.update(<MoeCompletionTitle completed={false}>Visible task text</MoeCompletionTitle>));

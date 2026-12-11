@@ -150,6 +150,7 @@ export function SomedayView() {
         ListHeaderComponent={(
           <View>
             <DeferredProjectsSection
+              selectionMode={selection.selectionMode}
               projects={deferredProjects}
               areaById={areaById}
               themeColors={tc}

@@ -753,11 +753,12 @@ const wrapStoreWriteActions = (get: () => TaskStore, actions: TaskStore): TaskSt
             return { success: false, error: error.message, code: error.code };
         }
     });
-    wrapped.updateTask = (id, updates, editingBase) => {
-        if (!editingBase && !getPendingInitialStoreLoad()) return runWrite(() => actions.updateTask(id, updates));
+    wrapped.updateTask = (id, updates, options) => {
+        const editingBase = options && "checklist" in options ? { checklist: options.checklist } : undefined;
+        if (!editingBase && !getPendingInitialStoreLoad()) return runWrite(() => actions.updateTask(id, updates, options));
         const before = get()._tasksById.get(id);
         const base = before && editingBase ? { ...before, ...editingBase } : before;
-        return runStartupEdit(() => actions.updateTask(id, replayStartupEntityEdit(base, get()._tasksById.get(id), updates)));
+        return runStartupEdit(() => actions.updateTask(id, replayStartupEntityEdit(base, get()._tasksById.get(id), updates), options));
     };
     wrapped.batchUpdateTasks = (updates) => {
         if (!getPendingInitialStoreLoad()) return runWrite(() => actions.batchUpdateTasks(updates));

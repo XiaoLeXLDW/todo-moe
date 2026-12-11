@@ -378,7 +378,7 @@ export function useRootLayoutSyncEffects({
                 if (Platform.OS === 'android' && hasActiveMobileNotificationFeature(useTaskStore.getState().settings)) {
                     getNotificationPermissionStatus()
                         .then((permission) => {
-                            if (!isActive.current) return;
+                            if (!isActive.current || permission.granted === null) return;
                             if (!permission.granted) {
                                 stopMobileNotifications().catch(logAppError);
                                 if (!notificationPermissionWarningShown.current) {

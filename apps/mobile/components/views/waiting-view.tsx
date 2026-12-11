@@ -209,6 +209,7 @@ export function WaitingView() {
         contentContainerStyle={taskListContentStyle}
         ListHeaderComponent={(
           <DeferredProjectsSection
+            selectionMode={selection.selectionMode}
             projects={deferredProjects}
             areaById={areaById}
             themeColors={tc}

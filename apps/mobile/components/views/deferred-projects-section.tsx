@@ -1,11 +1,11 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Folder } from 'lucide-react-native';
-import { Swipeable } from 'react-native-gesture-handler';
 import { projectMatchesAreaFilterSelection, tFallback } from '@mindwtr/core';
 import type { Area, AreaFilterSelection, Project } from '@mindwtr/core';
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
+import { MoeStatusSwipeRow } from '@/moe/MoeStatusSwipeRow';
 
 /**
  * Projects parked in the same bucket as the screen's tasks. Someday and Waiting
@@ -36,6 +36,7 @@ export interface DeferredProjectsSectionProps {
   projects: Project[];
   areaById: Map<string, Area>;
   themeColors: ThemeColors;
+  selectionMode?: boolean;
   t: (key: string) => string;
   onActivateProject: (projectId: string) => void;
   onOpenProject: (projectId: string) => void;
@@ -46,6 +47,7 @@ export function DeferredProjectsSection({
   projects,
   areaById,
   themeColors: tc,
+  selectionMode,
   t,
   onActivateProject,
   onOpenProject,
@@ -60,14 +62,11 @@ export function DeferredProjectsSection({
       {projects.map((project) => {
         const projectArea = project.areaId ? areaById.get(project.areaId) : undefined;
         return (
-          <Swipeable
+          <MoeStatusSwipeRow
             key={project.id}
-            renderLeftActions={() => (
-              <View style={[styles.activateAction, { backgroundColor: tc.tint, borderColor: tc.border }]}>
-                <Text style={[styles.activateActionText, { color: tc.onTint }]}>{t('projects.reactivate')}</Text>
-              </View>
-            )}
-            onSwipeableLeftOpen={() => onActivateProject(project.id)}
+            tc={tc}
+            disabled={selectionMode}
+            restore={{ label: t('projects.reactivate'), onPress: () => onActivateProject(project.id) }}
           >
             <TouchableOpacity
               style={[styles.projectRow, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
@@ -85,7 +84,7 @@ export function DeferredProjectsSection({
                 )}
               </View>
             </TouchableOpacity>
-          </Swipeable>
+          </MoeStatusSwipeRow>
         );
       })}
     </View>
@@ -125,15 +124,5 @@ const styles = StyleSheet.create({
   projectMeta: {
     fontSize: 12,
     marginTop: 2,
-  },
-  activateAction: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    borderRadius: 10,
-    borderWidth: 1,
-  },
-  activateActionText: {
-    fontWeight: '600',
   },
 });

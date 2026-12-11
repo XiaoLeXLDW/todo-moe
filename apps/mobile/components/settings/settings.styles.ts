@@ -96,9 +96,6 @@ export const styles = StyleSheet.create({
     },
     settingRowColumn: { padding: 16 },
     sectionHeaderText: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: 16, marginTop: 12, marginBottom: 4 },
-    taskEditorPresetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 16 },
-    taskEditorPresetButton: { flexBasis: 112, flexGrow: 1, flexShrink: 1, minHeight: 38, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-    taskEditorPresetButtonText: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
     taskEditorSectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
     taskEditorSectionHeaderMain: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, marginRight: 12 },
     taskEditorSectionCountBadge: {
@@ -122,9 +119,6 @@ export const styles = StyleSheet.create({
         justifyContent: 'center',
         marginRight: 12,
     },
-    taskEditorSectionChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-    taskEditorSectionChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1 },
-    taskEditorSectionChipText: { fontSize: 12, fontWeight: '600' },
     taskEditorSheetOverlay: {
         flex: 1,
         backgroundColor: 'rgba(0,0,0,0.35)',

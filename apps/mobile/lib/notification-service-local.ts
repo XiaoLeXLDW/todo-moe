@@ -19,7 +19,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 
 import { isLoggingEnabled, logInfo, logWarn } from './app-log';
-import { ensureReminderNotificationChannel, restorePersistentCaptureNotification } from '@/modules/notification-open-intents';
+import { areSystemNotificationsEnabled, ensureReminderNotificationChannel, restorePersistentCaptureNotification } from '@/modules/notification-open-intents';
 import { getDuplicateAlarmRetryFireAt } from './notification-service-local-utils';
 import { brandMobileTranslations, getMobileAppName } from '../moe/brand-text';
 
@@ -34,10 +34,12 @@ type NotificationOpenPayload = {
 
 type NotificationOpenHandler = (payload: NotificationOpenPayload) => void;
 
-type NotificationPermissionResult = {
-  granted: boolean;
+export type NotificationPermissionResult = {
+  granted: boolean | null;
   canAskAgain: boolean;
 };
+
+export type NotificationSubmission = 'submitted' | 'unavailable' | 'permission-denied' | 'permission-unknown' | 'failed';
 
 type AlarmId = number;
 
@@ -111,7 +113,10 @@ const STORE_RESCHEDULE_DEBOUNCE_MS = 2_500;
 const TASK_REMINDER_SNOOZE_MINUTES = 10;
 const POMODORO_ALERT_DELIVERY_RELEASE_CHECK = 'v1.3.0/pomodoro-alert-delivery';
 
-let started = false;
+let serviceChanges: Promise<void> = Promise.resolve();
+// Android's passive check reports only the grant. Keep the runtime prompt's
+// stronger refusal until a later check observes a grant in system settings.
+let androidPromptBlocked = false;
 let alarmApi: AlarmNotificationsApi | null = null;
 let notificationOpenHandler: NotificationOpenHandler | null = null;
 let storeSubscription: (() => void) | null = null;
@@ -210,7 +215,6 @@ function resetRuntimeState(): void {
   configByKey.clear();
   lastSavedAlarmMapJson = null;
   rescheduleQueue = Promise.resolve();
-  notificationOpenHandler = null;
   alarmMapLoadPromise = null;
   clearOneShotTopUpTimer();
   clearNotificationEventRescheduleTimer();
@@ -241,16 +245,16 @@ function getMaxPendingOneShotReminderAlarms(): number {
 }
 
 async function getAndroidNotificationPermissionStatus(): Promise<NotificationPermissionResult> {
-  if (Number(Platform.Version) < 33) {
-    return { granted: true, canAskAgain: true };
-  }
-
   try {
+    if (Number(Platform.Version) < 33) {
+      return { granted: areSystemNotificationsEnabled(), canAskAgain: false };
+    }
     const granted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
-    return { granted, canAskAgain: !granted };
+    if (granted) androidPromptBlocked = false;
+    return { granted, canAskAgain: !androidPromptBlocked };
   } catch (error) {
     logNotificationError('Failed to read Android notification permission', error);
-    return { granted: false, canAskAgain: false };
+    return { granted: null, canAskAgain: false };
   }
 }
 
@@ -629,7 +633,12 @@ async function scheduleAlarmForKey(api: AlarmNotificationsApi, key: string, conf
 async function scheduleAlarmRequests(api: AlarmNotificationsApi, requests: AlarmScheduleRequest[]): Promise<void> {
   for (let index = 0; index < requests.length; index += ALARM_SCHEDULE_BATCH_SIZE) {
     const batch = requests.slice(index, index + ALARM_SCHEDULE_BATCH_SIZE);
-    await Promise.all(batch.map((request) => scheduleAlarmForKey(api, request.key, request.config)));
+    // Let successful native calls record their IDs before a failed batch releases the queue.
+    const results = await Promise.allSettled(
+      batch.map((request) => scheduleAlarmForKey(api, request.key, request.config)),
+    );
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
   }
 }
 
@@ -673,7 +682,7 @@ function scheduleOneShotTopUp(api: AlarmNotificationsApi, sortedFireAtMs: number
   const delayMs = Math.min(MAX_SETTIMEOUT_DELAY_MS, rawDelayMs);
   oneShotTopUpTimer = setTimeout(() => {
     oneShotTopUpTimer = null;
-    enqueueReschedule(api);
+    if (storeSubscription) enqueueReschedule(api);
   }, delayMs);
 }
 
@@ -819,13 +828,14 @@ async function runRescheduleCycle(api: AlarmNotificationsApi): Promise<void> {
   });
 }
 
-function enqueueReschedule(api: AlarmNotificationsApi): void {
-  rescheduleQueue = rescheduleQueue
-    .catch(() => undefined)
-    .then(async () => {
-      await runRescheduleCycle(api);
-    })
-    .catch((error) => logNotificationError('Failed to reschedule local notifications', error));
+function enqueueReschedule(api: AlarmNotificationsApi): Promise<void> {
+  const subscription = storeSubscription;
+  const cycle = rescheduleQueue.then(() => {
+    if (subscription && subscription === storeSubscription) return runRescheduleCycle(api);
+  });
+  // Startup needs its own result for rollback; later requests must still run after a failure.
+  rescheduleQueue = cycle.catch((error) => logNotificationError('Failed to reschedule local notifications', error));
+  return cycle;
 }
 
 function enqueueNotificationEventReschedule(api: AlarmNotificationsApi): void {
@@ -851,6 +861,7 @@ export async function requestLocalNotificationPermission(): Promise<Notification
       await ensureLocalReminderNotificationChannel();
       return currentStatus;
     }
+    if (!currentStatus.canAskAgain) return currentStatus;
 
     try {
       const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
@@ -860,12 +871,13 @@ export async function requestLocalNotificationPermission(): Promise<Notification
         return { granted: true, canAskAgain: true };
       }
       if (result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+        androidPromptBlocked = true;
         return { granted: false, canAskAgain: false };
       }
       return { granted: false, canAskAgain: true };
     } catch (error) {
       logNotificationError('Failed to request Android notification permission', error);
-      return { granted: false, canAskAgain: false };
+      return { granted: null, canAskAgain: false };
     }
   }
 
@@ -888,9 +900,9 @@ export async function sendLocalMobileNotification(
   title: string,
   message?: string,
   data?: Record<string, string>
-): Promise<void> {
+): Promise<NotificationSubmission> {
   const trimmedTitle = String(title || '').trim();
-  if (!trimmedTitle) return;
+  if (!trimmedTitle) return 'failed';
 
   if (Platform.OS === 'android' && data?.kind === 'context-automation' && data.contextEventId) {
     const permission = await requestLocalNotificationPermission();
@@ -904,12 +916,18 @@ export async function sendLocalMobileNotification(
   }
 
   const api = await loadAlarmApi();
-  if (!api) return;
-
-  const permission = await requestLocalNotificationPermission();
-  if (!permission.granted) return;
-
-  await sendLocalMobileNotificationWithApi(api, trimmedTitle, message, data);
+  if (!api) return 'unavailable';
+  const isTest = data?.kind === 'test';
+  // The JS library exports sendNotification even when its native binding is absent.
+  if (isTest && (typeof api.sendNotification !== 'function' || typeof NativeModules.RNAlarmNotification?.sendNotification !== 'function')) {
+    return 'unavailable';
+  }
+  const permission = isTest ? await getLocalNotificationPermissionStatus() : await requestLocalNotificationPermission();
+  if (permission.granted === null) return 'permission-unknown';
+  if (!permission.granted) return 'permission-denied';
+  if (isTest && Platform.OS === 'android') await ensureLocalReminderNotificationChannel();
+  const submitted = await sendLocalMobileNotificationWithApi(api, trimmedTitle, message, data);
+  return submitted ? 'submitted' : 'failed';
 }
 
 async function sendLocalMobileNotificationWithApi(
@@ -934,10 +952,7 @@ async function sendLocalMobileNotificationWithApi(
       play_sound: true,
       use_big_text: true,
       vibrate: false,
-      data: {
-        kind: 'pomodoro',
-        ...(data ?? {}),
-      },
+      data: data ?? {},
     };
 
     if (typeof api.sendNotification === 'function') {
@@ -1148,6 +1163,10 @@ export async function scheduleLocalPomodoroCompletionNotification(
     }
 
     const permission = await requestLocalNotificationPermission();
+    if (permission.granted === null) {
+      logNotificationWarn('Pomodoro alarm unchanged; notification permission unavailable');
+      return;
+    }
     if (!permission.granted) {
       logNotificationWarn('Pomodoro alarm skipped; notification permission not granted');
       await cancelLocalPomodoroCompletionNotificationUnlocked(
@@ -1173,8 +1192,8 @@ export async function scheduleLocalPomodoroCompletionNotification(
 
     if (fireAtMs <= Date.now() + 1000) {
       logNotificationInfo('Pomodoro completion already due; notifying immediately');
-      const delivered = await sendLocalMobileNotificationWithApi(api, trimmedTitle, message, data);
-      if (!delivered) return;
+      const submitted = await sendLocalMobileNotificationWithApi(api, trimmedTitle, message, { kind: 'pomodoro', ...data });
+      if (!submitted) return;
       const saved = await savePomodoroAlarmEntry({
         fireAtMs,
         ...(phase ? { phase } : {}),
@@ -1252,16 +1271,25 @@ export async function scheduleLocalPomodoroCompletionNotification(
   });
 }
 
-export async function startLocalMobileNotifications(): Promise<void> {
-  if (started) {
+function queueServiceChange(change: () => Promise<void>): Promise<void> {
+  const result = serviceChanges.then(change);
+  serviceChanges = result.catch(() => undefined);
+  return result;
+}
+
+export function startLocalMobileNotifications(): Promise<void> {
+  return queueServiceChange(startNotificationService);
+}
+
+async function startNotificationService(): Promise<void> {
+  if (storeSubscription) {
     logNotificationInfo('Start requested while service is already running; rescheduling current reminders');
     const api = await loadAlarmApi();
     if (api) {
-      await runRescheduleCycle(api);
+      await enqueueReschedule(api);
     }
     return;
   }
-  started = true;
   logNotificationInfo('Start requested', {
     platform: Platform.OS,
     platformVersion: String(Platform.Version),
@@ -1270,23 +1298,21 @@ export async function startLocalMobileNotifications(): Promise<void> {
   const api = await loadAlarmApi();
   if (!api) {
     logNotificationInfo('Start aborted; alarm API unavailable');
-    started = false;
     return;
   }
 
   const permission = await requestLocalNotificationPermission();
+  if (permission.granted === null) {
+    logNotificationWarn('Start deferred; notification permission unavailable');
+    return;
+  }
   if (!permission.granted) {
     logNotificationInfo('Start aborted; notification permission not granted', permission);
     await clearScheduledAlarms(api, { cancelPomodoro: true });
-    started = false;
     return;
   }
 
   attachNativeEventListeners();
-  await runRescheduleCycle(api);
-  logNotificationInfo('Service started');
-
-  storeSubscription?.();
   storeSubscription = useTaskStore.subscribe(nameNotifyListener('notification-reschedule', (state, prevState) => {
     // Reschedule cycles only read tasks, projects, and a handful of settings
     // fields. tasks/projects re-arm on any identity change (cheap reference
@@ -1305,6 +1331,15 @@ export async function startLocalMobileNotifications(): Promise<void> {
       enqueueReschedule(api);
     }, STORE_RESCHEDULE_DEBOUNCE_MS);
   }));
+  try {
+    await enqueueReschedule(api);
+  } catch (error) {
+    storeSubscription();
+    storeSubscription = null;
+    clearRescheduleTimer();
+    throw error;
+  }
+  logNotificationInfo('Service started');
 }
 
 // AlarmManager decides exact vs inexact when the alarm is *created*, so alarms
@@ -1314,9 +1349,10 @@ export async function startLocalMobileNotifications(): Promise<void> {
 // stale alarm instead of re-creating it. Cancel first, then run the one
 // existing cycle so it rebuilds them all as exact.
 export async function rescheduleLocalAlarmsAsExact(): Promise<void> {
-  if (!started) return;
+  await serviceChanges;
+  if (!storeSubscription) return;
   const api = await loadAlarmApi();
-  if (!api) return;
+  if (!api || !storeSubscription) return;
   logNotificationInfo('Rebuilding alarms as exact after exact-alarm permission grant');
   rescheduleQueue = rescheduleQueue
     .catch(() => undefined)
@@ -1331,7 +1367,11 @@ export async function rescheduleLocalAlarmsAsExact(): Promise<void> {
   await rescheduleQueue;
 }
 
-export async function stopLocalMobileNotifications(): Promise<void> {
+export function stopLocalMobileNotifications(): Promise<void> {
+  return queueServiceChange(stopNotificationService);
+}
+
+async function stopNotificationService(): Promise<void> {
   logNotificationInfo('Stop requested');
   clearRescheduleTimer();
   clearNotificationEventRescheduleTimer();
@@ -1344,12 +1384,13 @@ export async function stopLocalMobileNotifications(): Promise<void> {
 
   dismissSubscription?.remove();
   dismissSubscription = null;
-  notificationOpenHandler = null;
+  // The root keeps its action handler registered across permission and settings changes.
 
   const api = await loadAlarmApi();
+  // A native alarm can already be live while its cancellable ID is still on the way.
+  await rescheduleQueue;
   await clearScheduledAlarms(api, { cancelPomodoro: false });
   resetRuntimeState();
-  started = false;
   logNotificationInfo('Service stopped');
 }
 
@@ -1366,6 +1407,7 @@ export const __localNotificationTestUtils = {
   getNotificationOpenHandler: () => notificationOpenHandler,
   isAlarmMapLoaded: () => loadedAlarmMap,
   resetForTests: () => {
+    androidPromptBlocked = false;
     clearRescheduleTimer();
     storeSubscription?.();
     storeSubscription = null;
@@ -1373,7 +1415,8 @@ export const __localNotificationTestUtils = {
     openSubscription = null;
     dismissSubscription?.remove();
     dismissSubscription = null;
-    started = false;
+    notificationOpenHandler = null;
+    serviceChanges = Promise.resolve();
     alarmApi = null;
     alarmMap = new Map<string, LocalAlarmMapEntry>();
     loadedAlarmMap = false;

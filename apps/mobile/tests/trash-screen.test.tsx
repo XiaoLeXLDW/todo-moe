@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreActionResult } from '@mindwtr/core';
 
 import TrashScreen from '../app/(drawer)/trash';
+import { swipeButton } from './status-swipe-host';
+import { customTheme } from '@/moe/themes';
+import { expectSwipeButtonContrast } from './swipe-button-contrast';
 
 const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
@@ -97,22 +100,15 @@ vi.mock('@/hooks/use-mobile-area-filter', () => ({
 }));
 
 vi.mock('@/hooks/use-theme-colors', () => ({
-  useThemeColors: () => ({
-    bg: '#000000',
-    border: '#222222',
-    cardBg: '#111111',
-    taskItemBg: '#111111',
-    text: '#ffffff',
-    secondaryText: '#999999',
-    tint: '#3b82f6',
-  }),
+  useThemeColors: () => customTheme('#FFFFFF', true),
 }));
 
-vi.mock('react-native-gesture-handler', () => ({
+vi.mock('@/components/app-pressable', () => ({ AppPressable: 'Pressable' }));
+vi.mock('react-native-gesture-handler', async () => ({
   GestureHandlerRootView: ({ children, ...props }: any) => (
     React.createElement('GestureHandlerRootView', props, children)
   ),
-  Swipeable: ({ children }: any) => React.createElement('Swipeable', {}, children),
+  Swipeable: (await import('./status-swipe-host')).Swipeable,
 }));
 
 describe('TrashScreen', () => {
@@ -156,6 +152,42 @@ describe('TrashScreen', () => {
     ));
 
     expect(itemIds).toEqual(['recent-task', 'older-project']);
+  });
+
+  it('keeps the restore and delete icons and labels legible with a white accent', () => {
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    const row = tree.root.findAllByType('Swipeable' as never)[0];
+    renderer.act(() => { row.props.releaseLeftSwipe(); });
+    expectSwipeButtonContrast(swipeButton(row, 'Restore'), 'Icon', customTheme('#FFFFFF', true).onTint);
+    expectSwipeButtonContrast(swipeButton(row, 'Delete'), 'Icon');
+  });
+
+  it.each(['task', 'project'] as const)('only purges a %s after tapping Delete on the right rail and confirming', (kind) => {
+    const alert = vi.spyOn(Alert, 'alert');
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    const rows = tree.root.findAllByType('Swipeable' as never);
+    const row = rows[kind === 'task' ? 0 : 1];
+    const purge = kind === 'task' ? mocks.storeState.purgeTask : mocks.storeState.purgeProject;
+    const id = kind === 'task' ? 'recent-task' : 'older-project';
+
+    expect(row.props.renderLeftActions).toBeUndefined();
+    expect(swipeButton(row, 'Delete')).toBeUndefined();
+    renderer.act(() => { row.props.releaseLeftSwipe(); });
+    expect(swipeButton(row, 'Restore')).toBeDefined();
+    expect(alert).not.toHaveBeenCalled();
+    renderer.act(() => { swipeButton(row, 'Delete').props.onPress(); });
+    expect(purge).not.toHaveBeenCalled();
+    const cancel = alert.mock.calls[0][2]!.find((button) => button.style === 'cancel');
+    expect(cancel).toBeDefined();
+    renderer.act(() => { cancel!.onPress?.(); });
+    expect(purge).not.toHaveBeenCalled();
+    renderer.act(() => { row.props.releaseLeftSwipe(); });
+    renderer.act(() => { swipeButton(row, 'Delete').props.onPress(); });
+    const confirm = alert.mock.calls[1][2]!.find((button) => button.style === 'destructive');
+    renderer.act(() => { confirm!.onPress!(); });
+    expect(purge).toHaveBeenCalledExactlyOnceWith(id);
   });
 
   const timelineIds = (tree: renderer.ReactTestRenderer) => tree.root
