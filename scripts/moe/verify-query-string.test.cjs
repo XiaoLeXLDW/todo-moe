@@ -15,17 +15,16 @@ test('all actual mobile/router/navigation consumers decode encoded Chinese and r
         fromNavigation.resolve('@react-navigation/core/package.json'),
         fromMobile.resolve('expo-router/package.json'),
     ].map(dirname);
-    assert.deepEqual(new Set(patchAllQueryStringConsumers()), new Set(directories));
     const before = directories.map((directory) => {
         const entry = require.resolve('query-string', { paths: [directory] });
         const source = readFileSync(entry, 'utf8');
-        assert.ok(hasCompatibleImport(source), entry);
+        assert.ok(hasCompatibleImport(source), `Missing postinstall repair for ${directory}: ${entry}`);
         const decoder = require.resolve('decode-uri-component', { paths: [dirname(entry)] });
         assert.equal(JSON.parse(readFileSync(join(dirname(decoder), 'package.json'), 'utf8')).version, '0.5.1');
         assert.deepEqual({ ...require(entry).parse('title=%E6%94%B6%E4%BB%B6%E7%AE%B1&space=a%20b&plus=a%2Bb') }, { title: '收件箱', space: 'a b', plus: 'a+b' });
         assert.deepEqual({ ...require(entry).parse('note=50%25&invalid=%GG&title=%E6%97%A9') }, { note: '50%', invalid: '%GG', title: '早' });
         return source;
     });
-    patchAllQueryStringConsumers();
+    assert.deepEqual(new Set(patchAllQueryStringConsumers()), new Set(directories));
     directories.forEach((directory, index) => assert.equal(readFileSync(require.resolve('query-string', { paths: [directory] }), 'utf8'), before[index]));
 });
