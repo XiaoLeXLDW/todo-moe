@@ -66,7 +66,7 @@ import { useTaskEditDerivedState } from './task-edit/use-task-edit-derived-state
 import { useTaskTokenSuggestions } from './task-edit/use-task-token-suggestions';
 import { createSomedaySection } from '../lib/someday-section-actions';
 import { SandboxWorkspaceCue } from './sandbox-workspace-cue';
-
+import { resolveMobileRecoveryMessage } from '../moe/recovery-text';
 
 const EMPTY_COPILOT_TAGS: string[] = [];
 const EMPTY_COPILOT_PARTS: CopilotPart[] = [];
@@ -174,10 +174,10 @@ function TaskEditModalInner({
     const canMutate = useCallback(() => !readOnlyRef.current, []);
     const showTaskWriteError = useCallback((message?: string) => showToast({
         title: tFallback(t, 'common.error', 'Error'),
-        message: message || tFallback(t, 'task.updateFailed', 'Could not update task.'),
+        message: resolveMobileRecoveryMessage(message, language) ?? (message || tFallback(t, 'task.updateFailed', 'Could not update task.')),
         tone: 'error',
         durationMs: 4200,
-    }), [showToast, t]);
+    }), [language, showToast, t]);
     const {
         aiModal,
         contextInputDraft,

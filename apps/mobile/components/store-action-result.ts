@@ -24,6 +24,12 @@ export function getActionFailureMessage(result: unknown): string | undefined {
     return typeof error === 'string' && error.trim().length > 0 ? error.trim() : undefined;
 }
 
+export function getActionErrorCode(value: unknown): string | undefined {
+    if (value && typeof value === 'object' && 'code' in value
+        && (value.code === 'STARTUP_EDIT_CONFLICT' || value.code === 'storage.recoveryRequired')) return value.code;
+    return undefined;
+}
+
 /** The message carried by a value thrown out of a store action, if it has one. */
 export function getUnknownErrorMessage(error: unknown): string | undefined {
     if (error instanceof Error) return error.message;
@@ -33,7 +39,7 @@ export function getUnknownErrorMessage(error: unknown): string | undefined {
 
 export type StoreActionOutcome<T> =
     | { ok: true; result: T }
-    | { ok: false; message?: string; cause?: unknown };
+    | { ok: false; message?: string; cause?: unknown; code?: string };
 
 /** Settle every store action failure channel without discarding successful payloads. */
 export async function settleStoreAction<T>(
@@ -42,7 +48,8 @@ export async function settleStoreAction<T>(
     try {
         const result = await action();
         if (isActionFailure(result)) {
-            return { ok: false, message: getActionFailureMessage(result) };
+            const code = getActionErrorCode(result);
+            return { ok: false, message: getActionFailureMessage(result), ...(code ? { code } : {}) };
         }
         return { ok: true, result };
     } catch (cause) {
