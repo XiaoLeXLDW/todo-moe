@@ -2387,6 +2387,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
 
   it('uses the body of a list-mode task to expand checklist execution and keeps editing explicit', () => {
     translate.overrides = { 'taskEdit.addItem': 'Add Item' };
+    const expandedRows = new Set(['tag-B/list-task']);
     const onPress = vi.fn();
     const task = {
       id: 'list-task',
@@ -2405,6 +2406,8 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     renderer.act(() => {
       tree = renderer.create(<SwipeableTaskItem
         task={task}
+        checklistRowKey="tag-A/list-task"
+        expandedChecklistRows={expandedRows}
         isDark={false}
         tc={{ taskItemBg: '#111', border: '#222', text: '#fff', secondaryText: '#999', tint: '#3b82f6', success: '#16a34a', onTint: '#fff', warning: '#f59e0b' } as any}
         onPress={onPress}
@@ -2420,6 +2423,20 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     ));
     expect(row.props.accessibilityState?.expanded).toBe(false);
     expect(row.props.accessibilityHint).toBe('Double-tap to expand checklist steps.');
+    const actionNames = () => row.props.accessibilityActions.map((action: { name: string }) => action.name);
+    const perform = (name: string) => row.props.onAccessibilityAction({ nativeEvent: { actionName: name } });
+    expect(actionNames()).toContain('expand');
+    expect(actionNames()).not.toContain('collapse');
+    renderer.act(() => { perform('expand'); perform('expand'); });
+    expect([...expandedRows]).toEqual(['tag-B/list-task', 'tag-A/list-task']);
+    expect(row.props.accessibilityState.expanded).toBe(true);
+    expect(tree.root.find(node => node.props.accessibilityLabel === 'Seal box')).toBeTruthy();
+    expect(actionNames()).toContain('collapse');
+    expect(actionNames()).not.toContain('expand');
+    renderer.act(() => { perform('collapse'); perform('collapse'); });
+    expect([...expandedRows]).toEqual(['tag-B/list-task']);
+    expect(row.props.accessibilityState.expanded).toBe(false);
+    expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Seal box')).toHaveLength(0);
     const progress = tree.root.find(node => node.props.accessibilityLabel === 'checklist.progress');
     expect(progress.props.accessibilityValue?.text).toBe('2/5');
     renderer.act(() => row.props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
@@ -2585,7 +2602,8 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       && node.props.accessibilityLabel.startsWith('Archived release')
       && typeof node.props.onPress === 'function'
     ));
-    renderer.act(() => row.props.onPress());
+    expect(row.props.accessibilityActions.map((action: { name: string }) => action.name)).toEqual(['activate', 'expand']);
+    renderer.act(() => row.props.onAccessibilityAction({ nativeEvent: { actionName: 'expand' } }));
     const item = tree.root.find(node => node.props.accessibilityLabel === 'Build');
     expect(item.props.accessibilityState).toEqual({ checked: true, disabled: true });
     expect(item.props.onPress).toBeUndefined();

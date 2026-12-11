@@ -511,6 +511,7 @@ function SwipeableTaskItemInner({
         checklistProgress,
         localChecklist,
         showChecklist,
+        setChecklistExpanded,
         toggleChecklist,
         toggleChecklistItem,
     } = useSwipeableChecklist(task, commitChecklistMutation, checklistWriteDisabled, checklistRowKey, expandedChecklistRows);
@@ -912,6 +913,7 @@ function SwipeableTaskItemInner({
 
     const accessibilityActions = [
         ...(body.action === 'disabled' ? [] : [{ name: 'activate', label: body.label }]),
+        ...(body.action === 'checklist' ? [{ name: showChecklist ? 'collapse' : 'expand', label: body.label }] : []),
         ...(!interactionDisabled && !selectionMode
             ? [
                 { name: 'changeStatus', label: leftAction.label },
@@ -927,6 +929,11 @@ function SwipeableTaskItemInner({
         const { actionName } = event.nativeEvent;
         if (actionName === 'activate') {
             handlePress();
+            return;
+        }
+        if (body.action === 'checklist' && (actionName === 'expand' || actionName === 'collapse')) {
+            if (!interactionDisabled) swipeableRef.current?.close();
+            setChecklistExpanded(actionName === 'expand');
             return;
         }
         if (interactionDisabled || selectionMode) return;
