@@ -8,6 +8,7 @@ const routerPushMock = vi.hoisted(() => vi.fn());
 const setHighlightTaskMock = vi.hoisted(() => vi.fn());
 const taskEditModalPropsSpy = vi.hoisted(() => vi.fn());
 const updateTaskMock = vi.hoisted(() => vi.fn());
+const undoCompletion = vi.hoisted(() => vi.fn());
 const routeParams = vi.hoisted(() => ({ q: 'Launch' as string | undefined }));
 const storageAdapterState = vi.hoisted(() => ({
     searchAll: undefined as undefined | ((query: string) => Promise<any>),
@@ -37,6 +38,7 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@mindwtr/core')>();
     return {
         ...actual,
+        undoTaskCompletion: undoCompletion,
         getStorageAdapter: () => (storageAdapterState.searchAll ? { searchAll: storageAdapterState.searchAll } : {}),
         shallow: Object.is,
         useTaskStore: (selector: (state: typeof storeState) => unknown) => selector(storeState),
@@ -193,7 +195,8 @@ describe('SearchScreen task results', () => {
 
     it('completes a task from the search row check icon with an undo toast', async () => {
         // #1051: the check icon is a real completion toggle, not decoration.
-        updateTaskMock.mockResolvedValue({ success: true });
+        const completion = { taskId: 'task-1', before: { status: 'waiting', isFocusedToday: true } };
+        updateTaskMock.mockResolvedValue({ success: true, completion });
         let tree!: ReturnType<typeof create>;
         act(() => {
             tree = trackTree(create(<SearchScreen />));
@@ -223,6 +226,8 @@ describe('SearchScreen task results', () => {
             actionLabel: expect.any(String),
             onAction: expect.any(Function),
         }));
+        await act(async () => { await showToastMock.mock.lastCall![0].onAction(); });
+        expect(undoCompletion).toHaveBeenCalledWith('task-1', 'waiting', true, expect.objectContaining({ recurringCompletion: completion }));
         // Completing from the icon must not open the editor.
         expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({
             visible: false,

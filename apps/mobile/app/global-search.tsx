@@ -339,22 +339,23 @@ export default function SearchScreen() {
     const completeTaskFromSearch = (result: SearchTaskResult) => {
         const task = _allTasks.find((item) => item.id === result.id && !item.deletedAt);
         if (!task || isTaskFinished(task)) return;
-        const previousStatus = task.status;
-        const wasFocusedToday = task.isFocusedToday === true;
         void settleStoreAction(() => updateTask(task.id, { status: 'done' }))
             .then((outcome) => {
                 if (!outcome.ok) {
                     showTaskActionFailure(outcome.message);
                     return;
                 }
+                const completion = outcome.result?.completion;
+                if (!completion?.before) return;
+                const { status, isFocusedToday } = completion.before;
                 showToast({
                     message: formatTaskMarkedDoneMessage(t, task.title),
                     tone: 'info',
                     actionLabel: tFallback(t, 'common.undo', 'Undo'),
                     onAction: async () => {
                         const undoOutcome = await settleStoreAction(() => (
-                            undoTaskCompletion(task.id, previousStatus, wasFocusedToday,
-                                recurringUndoOptions(outcome.result?.recurringCompletion, language, showToast))
+                            undoTaskCompletion(task.id, status, isFocusedToday === true,
+                                recurringUndoOptions(completion, language, showToast))
                         ));
                         if (!undoOutcome.ok) showTaskActionFailure(undoOutcome.message);
                     },

@@ -335,7 +335,10 @@ describe('InboxProcessingModal', () => {
     storeState.projects = [];
     storeState.areas = [];
     updateTask.mockReset();
-    updateTask.mockResolvedValue({ success: true });
+    updateTask.mockImplementation(async (id: string, patch: Partial<typeof baseInboxTask>) => ({
+      success: true,
+      ...(patch.status === 'done' ? { completion: { taskId: id, before: { status: 'next', isFocusedToday: true } } } : {}),
+    }));
     deleteTask.mockReset();
     deleteTask.mockResolvedValue({ success: true });
     restoreTask.mockReset();
@@ -2443,13 +2446,10 @@ describe('InboxProcessingModal', () => {
 
       expect(undoTaskCompletion).toHaveBeenCalledWith(
         'inbox-1',
-        'inbox',
+        'next',
         true,
         expect.objectContaining({
-          restoreUpdates: expect.objectContaining({
-            status: 'inbox',
-            recurrence: recurringTask.recurrence,
-          }),
+          recurringCompletion: expect.objectContaining({ taskId: 'inbox-1', before: { status: 'next', isFocusedToday: true } }),
         }),
       );
     });
