@@ -409,10 +409,19 @@ const getLegacyJson = async (AsyncStorage: any): Promise<string | null> => {
     for (const legacyKey of LEGACY_DATA_KEYS) {
         const legacyValue = await AsyncStorage.getItem(legacyKey);
         if (legacyValue != null) {
+            let promoted = legacyValue;
+            try {
+                const original = JSON.parse(legacyValue) as AppData;
+                const sanitized = withoutSensitiveSettings(original);
+                if (sanitized !== original) promoted = JSON.stringify(sanitized);
+            } catch {
+                // The migration path preserves unparseable bytes from their original key.
+                return legacyValue;
+            }
             // The original key still holds the only copy if promotion runs out of space.
-            try { await AsyncStorage.setItem(DATA_KEY, legacyValue); }
+            try { await AsyncStorage.setItem(DATA_KEY, promoted); }
             catch (error) { logStorageWarn('[Storage] Failed to promote legacy JSON', error); }
-            return legacyValue;
+            return promoted;
         }
     }
     return null;

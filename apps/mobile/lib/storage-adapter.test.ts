@@ -179,6 +179,25 @@ describe('mobile storage adapter', () => {
     }
   }, 30_000);
 
+  it('reads a legacy JSON-only library and saves its next edit without promoting private AI settings', async () => {
+    const { NativeModules } = await import('react-native');
+    const installed = NativeModules.OPSQLite;
+    NativeModules.OPSQLite = null;
+    const original = { ...makeWidgetSnapshot(makeWidgetTask('old')), settings: { ai: { apiKey: 'synthetic-private-value', enabled: true } } };
+    const entries = new Map([['gtd-data', JSON.stringify(original)]]);
+    asyncStorageMock.getItem.mockImplementation(async (name) => entries.get(name) ?? null);
+    asyncStorageMock.setItem.mockImplementation(async (name, value) => { entries.set(name, value); });
+    try {
+      const { mobileStorage } = await import('./storage-adapter');
+      const data = await mobileStorage.getData();
+      expect(data.tasks[0].id).toBe('old');
+      expect(JSON.parse(entries.get('mindwtr-data')!).settings.ai).toEqual({ enabled: true });
+      await mobileStorage.saveData({ ...data, tasks: [...data.tasks, makeWidgetTask('new')] });
+      expect(JSON.parse(entries.get('mindwtr-data')!).tasks.map((item: Task) => item.id)).toEqual(['old', 'new']);
+      expect(entries.get('gtd-data')).toBe(JSON.stringify(original));
+    } finally { NativeModules.OPSQLite = installed; }
+  });
+
   it('logs the archive metadata release proof only after a successful SQLite load', async () => {
     const now = '2026-09-05T12:00:00.000Z';
     const sqliteData: AppData = {

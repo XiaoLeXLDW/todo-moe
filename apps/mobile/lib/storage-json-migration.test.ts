@@ -77,6 +77,18 @@ describe('moving legacy JSON into SQLite', () => {
     for (const data of copies) expect(data.settings.ai.enabled).toBe(true);
   });
 
+  it('never promotes legacy AI credentials into the startup key when SQLite rejects migration', async () => {
+    const oldCopy = { ...legacy, settings: { ai: { apiKey: 'synthetic-private-value' } } };
+    stored.set('gtd-data', JSON.stringify(oldCopy));
+    db.exec('PRAGMA query_only = ON');
+    const readOnly = await mobileStorage.getData();
+    expect(mobileStorage.isReadOnlySnapshot?.(readOnly)).toBe(true);
+    expect(readOnly.tasks[0].id).toBe(task.id);
+    const startupCopy = stored.get(key);
+    expect(Boolean(startupCopy && JSON.parse(startupCopy).settings.ai?.apiKey)).toBe(false);
+    expect(stored.get('gtd-data')).toBe(JSON.stringify(oldCopy));
+  });
+
   it('restores the newer lock and merges saved filters by ID after a SQLite failure and restart', async () => {
     const filter = (id: string, name: string) => ({ id, name, view: 'focus' as const, criteria: {}, createdAt: at, updatedAt: at });
     const sqliteCopy: AppData = { ...legacy, settings: {
