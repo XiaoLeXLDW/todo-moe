@@ -434,6 +434,7 @@ describe('task-driven project reactivation persistence', () => {
     });
 
     it('batch-reactivates every final parent and waits for the multi-entity snapshot to persist', async () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date(REOPENED_AT) });
         let persisted: AppData = {
             tasks: [
                 task('task-1', {
@@ -508,15 +509,21 @@ describe('task-driven project reactivation persistence', () => {
             settled = true;
             return result;
         });
-        await vi.waitFor(() => expect(storage.saveData).toHaveBeenCalledTimes(1));
-        expect(settled).toBe(false);
-        releaseSave?.();
+        try {
+            await vi.waitFor(() => expect(storage.saveData).toHaveBeenCalledTimes(1));
+            expect(settled).toBe(false);
+        } finally {
+            releaseSave?.();
+        }
 
         await expect(resultPromise).resolves.toEqual({ success: true });
         expect(storage.saveTask).not.toHaveBeenCalled();
         expect(persisted.projects.map((item) => item.status)).toEqual(['active', 'active']);
         expect(persisted.projects[1]?.cancelledAt).toBeUndefined();
-        expect(persisted.sections.every((item) => !item.deletedAt)).toBe(true);
+        expect(persisted.sections.map(({ id, deletedAt }) => [id, deletedAt])).toEqual([
+            ['section-1', undefined],
+            ['section-2', undefined],
+        ]);
         expect(persisted.tasks.map((item) => item.status)).toEqual(['inbox', 'someday']);
     });
 
@@ -565,7 +572,7 @@ describe('task-driven project reactivation persistence', () => {
     });
 
     it('returns a failed durable save and retries the unchanged optimistic state without revision churn', async () => {
-        vi.useFakeTimers();
+        vi.useFakeTimers({ now: new Date(REOPENED_AT) });
         const logs: LogPayload[] = [];
         setLogger((payload) => logs.push(payload));
         const initial: AppData = {

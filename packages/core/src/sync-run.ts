@@ -1710,6 +1710,7 @@ class SharedSyncRunMachine {
 
     private buildSyncCycleIO(): SyncCycleIO {
         return {
+            now: () => this.nowIso(),
             readLocal: async () => {
                 const localData = await this.readLocalDataForSyncCycle();
                 // Retry metadata belongs to the currently proven transport.
