@@ -96,6 +96,7 @@ import { projectMatchesAreaFilterSelection } from '@mindwtr/core';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import {
   buildFocusListLayoutFrames,
+  focusItemIdentity,
   focusItemKey,
   focusItemLayoutKey,
   focusSectionHeaderLayoutKey,
@@ -1157,6 +1158,7 @@ export default function FocusScreen() {
   // mixed row heights (group headers vs task rows) make Android's scroll
   // corrections oscillate at the bottom of the list (#826).
   const focusItemHeightsRef = useRef<Record<string, number>>({});
+  const expandedChecklistRows = useRef(new Set<string>());
   const [focusLayoutVersion, setFocusLayoutVersion] = useState(0);
   const registerFocusItemHeight = useCallback((itemKey: string, height: number) => {
     const rounded = Math.round(height);
@@ -1174,11 +1176,15 @@ export default function FocusScreen() {
     wasPullRefreshingRef.current = pullSync.refreshing;
   }, [pullSync.refreshing]);
   useEffect(() => {
-    const { heights, changed } = reconcileFocusListMeasuredHeights(
+    const { heights, changed, activeKeyByIdentity } = reconcileFocusListMeasuredHeights(
       sections,
       firstVisibleSectionType,
       focusItemHeightsRef.current,
     );
+    // Virtualized cells can unmount while their data still belongs to this screen.
+    for (const rowKey of expandedChecklistRows.current) {
+      if (!activeKeyByIdentity.has(rowKey)) expandedChecklistRows.current.delete(rowKey);
+    }
     if (changed) {
       focusItemHeightsRef.current = heights;
       setFocusLayoutVersion((prev) => prev + 1);
@@ -1437,6 +1443,8 @@ export default function FocusScreen() {
       >
         <SwipeableTaskItem
           task={item.task}
+          checklistRowKey={focusItemIdentity(section.type, item)}
+          expandedChecklistRows={expandedChecklistRows.current}
           isDark={isDark}
           tc={tc}
           actions={rowActions}

@@ -1184,16 +1184,19 @@ describe('FocusScreen', () => {
     // Keep the entire SectionList data and getItemLayout contract, mounting
     // only the two copies whose native measurements this window supplies.
     const renderWindow = nativeTestShim.SectionList;
+    let showCopies = true;
     vi.spyOn(nativeTestShim, 'SectionList').mockImplementation((props) => renderWindow({
       ...props,
       sections: props.sections.map((section: FocusLayoutSection) => ({
-        ...section, data: section.data.filter((item) => item.type === 'task' && item.task.id === 'checklist-0'),
+        ...section, data: showCopies ? section.data.filter((item) => item.type === 'task' && item.task.id === 'checklist-0') : [],
       })),
     }));
     const commitStep = vi.fn();
     const rows = await import('@/components/swipeable-task-item');
     vi.spyOn(rows, 'SwipeableTaskItem').mockImplementation(function WindowChecklist(props) {
-      const { showChecklist, toggleChecklist } = useSwipeableChecklist(props.task, commitStep);
+      const { showChecklist, toggleChecklist } = useSwipeableChecklist(
+        props.task, commitStep, false, props.checklistRowKey, props.expandedChecklistRows,
+      );
       return React.createElement('WindowChecklist', {
         ...props, testID: 'measured-checklist', expanded: showChecklist, onPress: toggleChecklist,
       });
@@ -1231,8 +1234,29 @@ describe('FocusScreen', () => {
     expect(next.data.map((_, index) => frame(index).offset)).toEqual(
       initialOffsets.map((offset, index) => index > copies[0] ? offset + 206 : offset),
     );
-    await act(async () => { await displayed[1].props.actions.changeStatus(displayed[1].props.task, 'done'); });
+    showCopies = false;
+    act(() => tree.update(<FocusScreen />));
+    expect(tree.root.findAllByProps({ testID: 'measured-checklist' })).toHaveLength(0);
+    expect(frame(copies[0]).length).toBe(300);
+    expect(frame(copies[1]).length).toBe(94);
+    showCopies = true;
+    act(() => tree.update(<FocusScreen />));
+    const remounted = tree.root.findAllByProps({ testID: 'measured-checklist' });
+    // No second native onLayout has arrived yet.
+    expect(remounted.map((row) => row.props.expanded)).toEqual([true, false]);
+    expect(next.data.map((_, index) => frame(index).offset)).toEqual(
+      initialOffsets.map((offset, index) => index > copies[0] ? offset + 206 : offset),
+    );
+    await act(async () => { await remounted[1].props.actions.changeStatus(remounted[1].props.task, 'done'); });
     expect(storeState.updateTask).toHaveBeenCalledWith('checklist-0', { status: 'done' });
+    const allTasks = storeState.tasks;
+    storeState.tasks = allTasks.filter((task) => task.id !== 'checklist-0');
+    act(() => tree.update(<FocusScreen />));
+    expect(tree.root.findAllByProps({ testID: 'measured-checklist' })).toHaveLength(0);
+    storeState.tasks = allTasks;
+    act(() => tree.update(<FocusScreen />));
+    expect(tree.root.findAllByProps({ testID: 'measured-checklist' }).map((row) => row.props.expanded)).toEqual([false, false]);
+    expect(copies.map((index) => frame(index).length)).toEqual([94, 94]);
     act(() => tree.unmount());
   });
 

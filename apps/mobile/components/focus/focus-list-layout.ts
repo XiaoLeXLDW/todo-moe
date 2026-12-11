@@ -47,8 +47,12 @@ export function focusItemKey(item: FocusLayoutListItem): string {
   return JSON.stringify([item.type, item.type === 'project' ? item.project.id : item.id]);
 }
 
+export function focusItemIdentity(sectionType: string, item: FocusLayoutListItem): string {
+  return `${sectionType}:${focusItemKey(item)}`;
+}
+
 export function focusItemLayoutKey(sectionType: string, item: FocusLayoutListItem): string {
-  const prefix = `${sectionType}:${focusItemKey(item)}${FOCUS_LAYOUT_REVISION_SEPARATOR}`;
+  const prefix = `${focusItemIdentity(sectionType, item)}${FOCUS_LAYOUT_REVISION_SEPARATOR}`;
   if (item.type === 'groupHeader') return `${prefix}${item.count}`;
   const entity = item.type === 'task' ? item.task : item.project;
   return `${prefix}${entity.rev ?? entity.updatedAt ?? ''}`;
@@ -119,7 +123,7 @@ export function reconcileFocusListMeasuredHeights(
   sections: readonly FocusLayoutSection[],
   firstVisibleSectionType: string | null,
   measuredHeights: Readonly<Record<string, number>>,
-): { heights: Record<string, number>; changed: boolean } {
+) {
   const activeKeys = collectFocusListLayoutKeys(sections, firstVisibleSectionType);
   const activeKeyByIdentity = new Map<string, string>();
   activeKeys.forEach((key) => {
@@ -142,5 +146,5 @@ export function reconcileFocusListMeasuredHeights(
       heights[successor] = height;
     }
   }
-  return { heights, changed };
+  return { heights, changed, activeKeyByIdentity };
 }
