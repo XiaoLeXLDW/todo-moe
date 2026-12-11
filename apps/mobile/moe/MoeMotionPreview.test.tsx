@@ -25,7 +25,7 @@ const buttons = () => tree.root.findAll(node => String(node.type) === 'Pressable
 beforeEach(() => {
   state.motion = 'lively'; state.reduced = false;
   vi.useFakeTimers();
-  vi.spyOn(Animated, 'timing').mockReturnValue({ start: vi.fn(), stop: vi.fn() } as any);
+  vi.spyOn(Animated, 'timing').mockImplementation(() => ({ start: vi.fn(), stop: vi.fn() } as any));
   act(() => { tree = create(<MoeMotionPreview />); });
 });
 afterEach(() => {

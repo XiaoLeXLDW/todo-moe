@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
-import { mixColor } from './themes';
+import { colorContrast, mixColor } from './themes';
 import { createCompletionParticles, type CompletionParticleProfile, type CompletionParticleVariant } from './completion-particles';
 
 export interface MoeCompletionParticlesProps {
@@ -34,8 +34,10 @@ export const MoeCompletionParticles = React.memo(function MoeCompletionParticles
   if (reduced) return null;
   // Light themes use much darker success/accent tokens for text contrast.
   // Blend the actual theme channels into brighter chromatic shard faces.
-  const primary = mixColor(color, '#32EF92', 0.48);
-  const secondary = mixColor(secondaryColor, '#9A88FF', 0.36);
+  const brightSuccess = colorContrast(color, '#000000') > 7;
+  const primary = mixColor(color, '#32EF92', brightSuccess ? 0.34 : 0.67);
+  const secondary = mixColor(secondaryColor, '#AA91FF', brightSuccess ? 0.30 : 0.55);
+  const amber = brightSuccess ? '#FFDA72' : '#FFB52E';
   const flareEnd = Math.min(1, 80 / durationMs);
   return (
     <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.origin}>
@@ -46,7 +48,7 @@ export const MoeCompletionParticles = React.memo(function MoeCompletionParticles
         <View style={styles.flashAcross} /><View style={styles.flashUp} />
       </Animated.View>}
       {animatedParticles.map(({ particle, opacity, x, y, rotate, scale, squash }) => {
-        const fill = particle.tone === 'highlight' ? '#FFFFFF' : particle.tone === 'amber' ? '#FFCA54' : particle.tone === 'secondary' ? secondary : primary;
+        const fill = particle.tone === 'highlight' ? '#FFFFFF' : particle.tone === 'amber' ? amber : particle.tone === 'secondary' ? secondary : primary;
         return (
           <Animated.View key={particle.id} style={[
             styles.particle,

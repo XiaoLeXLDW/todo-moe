@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ThemeColors } from '../hooks/use-theme-colors';
 import { MoeChecklistItem } from './MoeChecklistItem';
 
-const controls = vi.hoisted(() => ({ reduced: false }));
+const controls = vi.hoisted(() => ({ reduced: false, motion: 'lively' }));
+vi.mock('./preferences', () => ({ useMoePreferences: () => ({ motion: controls.motion }) }));
 vi.mock('../hooks/use-reduced-motion', () => ({ useReducedMotion: () => controls.reduced }));
 vi.mock('./MoeCompletionParticles', () => ({
   MoeCompletionParticles: (props: any) => React.createElement('MoeCompletionParticles', props),
@@ -17,7 +18,7 @@ const tc = {
 } as ThemeColors;
 let tree: ReactTestRenderer | undefined;
 
-beforeEach(() => { controls.reduced = false; });
+beforeEach(() => { controls.reduced = false; controls.motion = 'lively'; });
 afterEach(() => {
   if (tree) act(() => tree?.unmount());
   tree = undefined;
@@ -56,6 +57,17 @@ describe('checklist item feedback', () => {
     expect(timing.mock.calls.filter(([, config]) => config.toValue === 0).length).toBeGreaterThanOrEqual(2);
     expect(tree!.root.findAll((node) => node.props.pointerEvents === 'none').length).toBeGreaterThan(0);
     expect(tree!.root.findByType('Pressable' as any).props.accessibilityState.checked).toBe(false);
+  });
+
+  it.each(['standard', 'lively', 'maximal'])('keeps step particles tied to the %s profile', motion => {
+    controls.motion = motion;
+    vi.spyOn(Animated, 'parallel').mockReturnValue({ start: vi.fn(), stop: vi.fn() } as any);
+    const props = { disabled: false, label: 'Step', onPress: vi.fn(), tc };
+    act(() => { tree = create(<MoeChecklistItem {...props} checked={false} />); });
+    act(() => tree!.update(<MoeChecklistItem {...props} checked />));
+    const particles = tree!.root.findAllByType('MoeCompletionParticles' as never);
+    if (motion === 'standard') expect(particles).toHaveLength(0);
+    else expect(particles[0].props).toMatchObject({ variant: 'checklist', profile: motion, secondaryColor: tc.tint });
   });
 
   it('snaps under reduced motion and never dispatches a disabled item', () => {

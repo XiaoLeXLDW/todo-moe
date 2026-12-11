@@ -32,14 +32,25 @@ import { MoeCheckButton } from '../../moe/MoeCheckButton';
 import { MoeCompletionTitle } from '../../moe/MoeCompletionRow';
 import { useReducedMotion } from '../../hooks/use-reduced-motion';
 import { cubicRelease } from '../../moe/completion-motion';
-import Reanimated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Reanimated, { withTiming } from 'react-native-reanimated';
 import type { CompletionMeasureRefs } from '../../moe/MoeCompletionFeedback';
 import type { FeedbackAppearance } from '../../moe/MoeCompletionFeedbackState';
 import { MoeChecklistItem } from '../../moe/MoeChecklistItem';
 import { MoeChecklistProgress } from '../../moe/MoeChecklistProgress';
 
-const checklistEnter = FadeIn.duration(175).easing(cubicRelease);
-const checklistExit = FadeOut.duration(160).easing(cubicRelease);
+// Keep the final Yoga height available to the cell's reflow animation.
+function checklistEnter() {
+    'worklet';
+    const config = { duration: 175, easing: cubicRelease };
+    return { initialValues: { opacity: 0, transform: [{ translateY: -5 }] },
+        animations: { opacity: withTiming(1, config), transform: [{ translateY: withTiming(0, config) }] } };
+}
+function checklistExit() {
+    'worklet';
+    const config = { duration: 160, easing: cubicRelease };
+    return { initialValues: { opacity: 1, transform: [{ translateY: 0 }] },
+        animations: { opacity: withTiming(0, config), transform: [{ translateY: withTiming(-4, config) }] } };
+}
 
 interface SwipeableTaskItemContentProps {
     accessibilityActions: { label: string; name: string }[];
@@ -498,7 +509,7 @@ export function SwipeableTaskItemContent({
                 {
                     borderWidth: StyleSheet.hairlineWidth,
                     borderColor: isDark ? '#FFFFFF22' : tc.border,
-                    borderTopColor: isDark ? '#FFFFFF36' : tc.border,
+                    borderTopColor: isDark ? '#FFFFFF36' : '#FFFFFFB3',
                 },
                 isAvailableNextAction && !selectionMode && {
                     backgroundColor: isDark ? 'rgba(59, 130, 246, 0.08)' : 'rgba(59, 130, 246, 0.05)',

@@ -5,7 +5,6 @@ import { Check } from 'lucide-react-native';
 import type { ThemeColors } from '../hooks/use-theme-colors';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { MoeCompletionParticles } from './MoeCompletionParticles';
-
 import { useMoePreferences } from './preferences';
 import { resolveMoeCompletionMotion } from './completion-motion';
 
@@ -151,7 +150,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
         </Animated.Text>
         {sweeping ? <Animated.View pointerEvents="none" style={[
           styles.strike,
-          { backgroundColor: tc.secondaryText, transform: [{ scaleX: strike }] },
+          { backgroundColor: tc.tint, transform: [{ scaleX: strike }] },
         ]} /> : null}
       </View>
     </Pressable>

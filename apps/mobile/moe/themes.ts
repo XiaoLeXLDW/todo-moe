@@ -3,7 +3,9 @@ import type { MoePreferences } from './preference-model';
 
 export type SystemPalette = { supported: boolean; light?: ThemeColors; dark?: ThemeColors };
 export const DEFAULT_SEED = '#6750A4';
-const rgb = (hex: string) => [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16));
+const rgb = (hex: string) => hex.length === 4
+  ? [1, 2, 3].map(offset => parseInt(hex[offset], 16) * 17)
+  : [1, 3, 5].map(offset => parseInt(hex.slice(offset, offset + 2), 16));
 const hex = (channels: number[]) => '#' + channels.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('').toUpperCase();
 export function mixColor(a: string, b: string, weight: number): string {
   const aa = rgb(a), bb = rgb(b);
