@@ -63,6 +63,10 @@ const SLOW_TASK_UPDATE_LOG_THRESHOLD_MS = 500;
 // its JS object even when only an attachment's independent revision changed.
 type CompletionEntry = Pick<Task, 'rev' | 'revBy'> & { receipt: TaskCompletionReceipt };
 const completions = new WeakMap<StorageAdapter, Map<string, CompletionEntry>>();
+export function hasRecordedTaskCompletion(taskId: string, storage: StorageAdapter): boolean {
+    return completions.get(storage)?.has(taskId) ?? false;
+}
+
 export function getRecurringCompletionReceipt(task: Task | undefined, storage: StorageAdapter) {
     if (!task || task.status !== 'done' || task.deletedAt) return;
     const entry = completions.get(storage)?.get(task.id);

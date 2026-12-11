@@ -210,6 +210,30 @@ describeSqlite('SqliteAdapter', () => {
             expect(preserved).toHaveBeenCalledTimes(owner === 'successor' ? 1 : 0);
         });
 
+        it('rejects the desktop three-argument undo after a remote parent rename without reopening both occurrences', async () => {
+            await useTaskStore.getState().moveTask('parent', 'done');
+            await flushPendingSave();
+            const local = await adapter.getData();
+            const remote = structuredClone(local);
+            const parent = remote.tasks.find((task) => task.id === 'parent')!;
+            const successor = local.tasks.find((task) => task.id !== 'parent')!;
+            const completedAt = parent.completedAt;
+            const renamedAt = new Date(Date.parse(parent.updatedAt) + 60_000).toISOString();
+            Object.assign(parent, { title: 'Renamed remotely', rev: (parent.rev ?? 0) + 1, revBy: 'peer', updatedAt: renamedAt });
+            await adapter.saveData(mergeAppDataWithStats(local, remote, { nowIso: renamedAt }).data);
+            await useTaskStore.getState().fetchData();
+            expect(useTaskStore.getState()._tasksById.get('parent')).toMatchObject({ title: 'Renamed remotely', status: 'done', completedAt });
+            await flushPendingSave();
+            const beforeUndo = await adapter.getData();
+
+            const rejection = await undoTaskCompletion('parent', 'next', true).catch((error: Error) => error);
+            await flushPendingSave();
+            const saved = (await adapter.getData()).tasks;
+            expect(saved.filter((task) => !task.deletedAt && task.status === 'next').map((task) => task.id)).toEqual([successor.id]);
+            expect(saved).toEqual(beforeUndo.tasks);
+            expect(rejection).toBeInstanceOf(Error);
+        });
+
         it.each(['search', 'inbox'])('restores the values at the %s completion, preserving later unrelated changes', async (surface) => {
             const { updateTask } = useTaskStore.getState();
             await updateTask('parent', { recurrence: undefined });

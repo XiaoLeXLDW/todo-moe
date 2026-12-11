@@ -4,7 +4,7 @@ import { translateWithFallback } from './i18n';
 import { getStorageAdapter, useTaskStore } from './store';
 import { syncedAttachmentMetadata } from './synced-attachment-metadata';
 import { isDeepJsonEqual } from './sync-helpers';
-import { getRecurringCompletionReceipt } from './store-tasks';
+import { getRecurringCompletionReceipt, hasRecordedTaskCompletion } from './store-tasks';
 import type { RecurringCompletionReceipt } from './store-types';
 import type { Task, TaskStatus } from './types';
 
@@ -90,8 +90,12 @@ async function undoAfterWriteLock(
     const latest = getRecurringCompletionReceipt(completedTask, storage);
     const receipt = options.recurringCompletion ?? latest;
     const revision = latest ?? completedTask;
-    const sameCompletion = !receipt || (completedTask?.id === receipt.taskId && completedTask.completedAt === receipt.completedAt
-        && revision?.rev === receipt.rev && revision?.revBy === receipt.revBy);
+    // A legacy callback has no receipt of its own. If its recorded completion
+    // no longer matches the row, restoring only the parent would duplicate it.
+    const sameCompletion = receipt
+        ? completedTask?.id === receipt.taskId && completedTask.completedAt === receipt.completedAt
+            && revision?.rev === receipt.rev && revision?.revBy === receipt.revBy
+        : !hasRecordedTaskCompletion(taskId, storage);
     if (!completedTask || completedTask.status !== 'done' || completedTask.deletedAt
         || !sameCompletion || !matchesUndoExpectation(completedTask, options.expectedCurrent)) {
         throw new Error('Task changed after completion; undo is no longer available');
