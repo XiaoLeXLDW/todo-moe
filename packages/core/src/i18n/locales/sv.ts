@@ -104,6 +104,8 @@ export const svOverrides: Record<string, string> = {
         'quickAdd.bulkImportTextFileLabel': 'Importera textfil',
         'quickAdd.bulkImportError': 'Kunde inte läsa textfilen.',
         'quickAdd.bulkCreateError': 'Kunde inte skapa alla uppgifter.',
+        'quickAdd.previousSaveFailed': 'Det gick inte att spara den föregående snabbregistreringen',
+        'quickAdd.restoreDraft': 'Återställ utkast',
         'quickAdd.saveAndEdit': 'Spara och redigera',
 
         'checklist.progress': 'Checklistans förlopp',

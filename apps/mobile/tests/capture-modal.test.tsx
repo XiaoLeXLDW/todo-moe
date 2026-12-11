@@ -13,10 +13,13 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAIProvider, type AppData } from '@mindwtr/core';
 import { getAttachmentsDir } from '@/lib/attachment-sync-utils';
+import { resolveHref } from 'expo-router/build/link/href';
+import { logError } from '@/lib/app-log';
+import type { ToastOptions } from '@/contexts/toast-context';
 
 import CaptureScreen, { sanitizeCaptureReturnToParam } from '@/app/capture-modal';
 
-const { hardwareBack, openTaskScreen, parseQuickAdd, returnToPreviousApp, routerMocks, routeParams, stashPendingCaptureTaskOpen, storeState } = vi.hoisted(() => {
+const { hardwareBack, openTaskScreen, parseQuickAdd, returnToPreviousApp, routerMocks, routeParams, showToast, stashPendingCaptureTaskOpen, storeState } = vi.hoisted(() => {
   const parseQuickAdd = vi.fn<(value: string) => any>((value: string) => ({ title: value, props: {}, invalidDateCommands: [] }));
   return {
     hardwareBack: {
@@ -24,12 +27,14 @@ const { hardwareBack, openTaskScreen, parseQuickAdd, returnToPreviousApp, router
       remove: vi.fn(),
     },
     openTaskScreen: vi.fn(),
+    showToast: vi.fn<(options: ToastOptions) => void>(),
     returnToPreviousApp: vi.fn(),
     stashPendingCaptureTaskOpen: vi.fn(),
     parseQuickAdd,
     routerMocks: {
       back: vi.fn(),
       canGoBack: vi.fn(),
+      push: vi.fn(),
       replace: vi.fn(),
     },
     routeParams: {
@@ -84,6 +89,7 @@ vi.mock('@mindwtr/core', async () => {
   },
   getUsedTaskTokens: vi.fn(() => []),
   isSandboxMode: () => false,
+  normalizeTimeEstimate: actual.normalizeTimeEstimate,
   isNaturalLanguageDatesEnabled: (settings?: { gtd?: { naturalLanguageDates?: boolean } } | null) =>
     settings?.gtd?.naturalLanguageDates !== false,
   isSelectableProjectForTaskAssignment: vi.fn((project: any) => (
@@ -150,7 +156,7 @@ vi.mock('@/hooks/use-theme-colors', () => ({
 vi.mock('@/contexts/toast-context', () => ({
   ToastViewport: () => null,
   useToast: () => ({
-    showToast: vi.fn(),
+    showToast,
     dismissToast: vi.fn(),
   }),
 }));
@@ -314,6 +320,35 @@ describe('CaptureScreen', () => {
     act(() => tree.unmount());
   });
 
+  it.each(['focus', 'unmount'])('keeps a hidden failed draft recoverable on %s', async next => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+    let fail!: () => void;
+    const pending = new Promise<void>(resolve => { fail = resolve; });
+    storeState.addTask.mockImplementationOnce(() => pending.then(() => ({ success: false, error: 'offline' })));
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+    routeParams.focused = false;
+    act(() => tree.update(<CaptureScreen />));
+    await act(async () => { fail(); });
+    expect(showToast).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+    if (next === 'unmount') {
+      act(() => tree.unmount());
+      expect(alert).toHaveBeenCalledTimes(1);
+    } else {
+      routeParams.focused = true;
+      act(() => tree.update(<CaptureScreen />));
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(alert).not.toHaveBeenCalled();
+      await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+      expect(storeState.addTask).toHaveBeenCalledTimes(2);
+      act(() => tree.unmount());
+    }
+    expect(routerMocks.push).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
   it('requires the bulk confirmation to belong to the focused route before accepting a queued tap', async () => {
     routeParams.current = { text: 'First\nSecond' };
     let tree!: ReturnType<typeof create>;
@@ -328,6 +363,70 @@ describe('CaptureScreen', () => {
     await act(async () => { confirm(); });
     expect(storeState.addTasks).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
+  });
+
+  it.each(['single', 'bulk'])('can restore a replaced %s draft after its write fails without taking over the new share', async mode => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const originalText = mode === 'bulk' ? 'First line\nSecond line' : 'Edited %20 title';
+    const editedNote = mode === 'bulk' ? '' : 'Edited note';
+    const attachment = { kind: 'file', id: 'first-file', uri: 'file:///data/mindwtr/attachments/a%20b.jpg' };
+    storeState.projects = [{ id: 'original-project', title: 'Launch', status: 'active' }];
+    routeParams.current = { text: 'Prefill', initialProps: JSON.stringify({
+      description: 'Prefill note', projectId: 'original-project', attachments: [attachment],
+    }) };
+    let fail!: () => void;
+    const deferred = new Promise<void>(resolve => { fail = resolve; });
+    const write = mode === 'bulk' ? storeState.addTasks : storeState.addTask;
+    write.mockImplementationOnce(async () => {
+      await deferred;
+      if (mode === 'bulk') throw new Error('bulk write refused');
+      return { success: false, error: 'write refused' };
+    });
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    act(() => {
+      tree.root.findByProps({ placeholder: 'Quick add' }).props.onChangeText(originalText);
+      tree.root.findByProps({ placeholder: 'Add notes...' }).props.onChangeText(editedNote);
+    });
+    await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+    if (mode === 'bulk') await act(async () => { findTouchableByText(tree, 'Create tasks').props.onPress(); });
+    const newShare = { text: 'New share' };
+    routeParams.current = newShare;
+    act(() => tree.update(<CaptureScreen />));
+    act(() => tree.root.findByProps({ placeholder: 'Quick add' }).props.onChangeText('New unsaved edits'));
+    await act(async () => { fail(); });
+    expect(logError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ scope: 'capture' }));
+    expect(alert).toHaveBeenCalledWith('quickAdd.previousSaveFailed', originalText, expect.any(Array), { cancelable: false });
+    expect(routerMocks.push).not.toHaveBeenCalled();
+    act(() => { alert.mock.lastCall?.[2]?.find(button => button.text === 'quickAdd.restoreDraft')?.onPress?.(); });
+    expect(routerMocks.push).toHaveBeenCalledTimes(1);
+    expect(routerMocks.replace).not.toHaveBeenCalled();
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    expect(tree.root.findByProps({ placeholder: 'Quick add' }).props.value).toBe('New unsaved edits');
+    const href = resolveHref(routerMocks.push.mock.lastCall![0]);
+    // Expo parses the URL query, then useLocalSearchParams decodes each route value.
+    const query = new URL(href, 'https://example.test').searchParams;
+    routeParams.current = Object.fromEntries(Array.from(query, ([name, raw]) => [name, decodeURIComponent(raw)]));
+    let recovery!: ReturnType<typeof create>;
+    act(() => { recovery = create(<CaptureScreen />); });
+    expect(recovery.root.findByProps({ placeholder: 'Quick add' }).props.value).toBe(originalText);
+    expect(recovery.root.findByProps({ placeholder: 'Add notes...' }).props.value).toBe(editedNote);
+    write.mockResolvedValueOnce({ success: true, id: 'recovered' });
+    routerMocks.canGoBack.mockReturnValue(true);
+    await act(async () => { findTouchableByText(recovery, 'Save').props.onPress(); });
+    if (mode === 'bulk') await act(async () => { findTouchableByText(recovery, 'Create tasks').props.onPress(); });
+    const props = mode === 'bulk' ? write.mock.lastCall![0][0].initialProps : write.mock.lastCall![1];
+    expect(props).toMatchObject({ projectId: 'original-project', attachments: [attachment] });
+    expect(props.description).toBe(editedNote || undefined);
+    if (mode === 'bulk') expect(write.mock.lastCall![0][1].initialProps.attachments).toBeUndefined();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(routerMocks.back).toHaveBeenCalledTimes(1);
+    act(() => recovery.unmount());
+    routeParams.current = newShare;
+    act(() => tree.update(<CaptureScreen />));
+    expect(tree.root.findByProps({ placeholder: 'Quick add' }).props.value).toBe('New unsaved edits');
+    act(() => tree.unmount());
+    alert.mockRestore();
   });
 
   it('retains the draft after a failed save and lets the user retry once', async () => {

@@ -175,6 +175,8 @@ export const zhHant: Record<string, string> = {
         'quickAdd.bulkImportTextFileLabel': '匯入文字檔案',
         'quickAdd.bulkImportError': '無法讀取該文字檔案。',
         'quickAdd.bulkCreateError': '無法建立全部任務。',
+        'quickAdd.previousSaveFailed': '上一則快速記錄儲存失敗',
+        'quickAdd.restoreDraft': '找回草稿',
         'checklist.progress': '清單進度',
         'keybindings.helpTitle': '快捷鍵',
         'keybindings.helpSubtitle': '按 Esc 關閉',

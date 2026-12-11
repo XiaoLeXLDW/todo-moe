@@ -103,6 +103,8 @@ export const esOverrides: Record<string, string> = {
 'quickAdd.bulkImportTextFileLabel': "Importar archivo de texto",
 'quickAdd.bulkImportError': "No se pudo leer ese archivo de texto.",
 'quickAdd.bulkCreateError': "No se pudieron crear todas las tareas.",
+'quickAdd.previousSaveFailed': "No se pudo guardar la captura anterior",
+'quickAdd.restoreDraft': "Recuperar borrador",
 'quickAdd.saveAndEdit': "Guardar y editar",
 'checklist.progress': "Progreso de la lista de verificación",
 'keybindings.helpTitle': "Atajos de teclado",

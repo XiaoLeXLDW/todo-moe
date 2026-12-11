@@ -104,6 +104,8 @@ export const faOverrides: Record<string, string> = {
         'quickAdd.bulkImportTextFileLabel': 'وارد کردن فایل متنی',
         'quickAdd.bulkImportError': 'این فایل متنی خوانده نشد.',
         'quickAdd.bulkCreateError': 'همه کارها ایجاد نشدند.',
+        'quickAdd.previousSaveFailed': 'ثبت سریع قبلی ذخیره نشد',
+        'quickAdd.restoreDraft': 'بازیابی پیش‌نویس',
         'quickAdd.saveAndEdit': 'ذخیره و ویرایش',
 
         'checklist.progress': 'پیشرفت چک‌لیست',

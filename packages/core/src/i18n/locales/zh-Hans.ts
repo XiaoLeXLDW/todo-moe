@@ -175,6 +175,8 @@ export const zhHans: Record<string, string> = {
         'quickAdd.bulkImportTextFileLabel': '导入文本文件',
         'quickAdd.bulkImportError': '无法读取该文本文件。',
         'quickAdd.bulkCreateError': '无法创建全部任务。',
+        'quickAdd.previousSaveFailed': '上一条快记保存失败',
+        'quickAdd.restoreDraft': '找回草稿',
         'checklist.progress': '清单进度',
         'keybindings.helpTitle': '快捷键',
         'keybindings.helpSubtitle': '按 Esc 关闭',

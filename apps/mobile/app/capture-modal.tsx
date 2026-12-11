@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -23,6 +24,7 @@ import {
   getUsedTaskTokens,
   isSandboxMode,
   isSelectableProjectForTaskAssignment,
+  normalizeTimeEstimate,
   parseQuickAdd,
   resolveDefaultNewTaskAreaId,
   formatQuickAddHelp,
@@ -62,6 +64,7 @@ type CaptureSearchParams = {
   /** 'system' when a widget, tile, shortcut or notification opened this route (#1169). */
   origin?: string;
   project?: string;
+  recoveredDraft?: string;
   returnTo?: string;
   text?: string;
   title?: string;
@@ -97,8 +100,11 @@ export const sanitizeCaptureReturnToParam = (value: string | string[] | undefine
   return decoded;
 };
 
-const parseInitialPropsJson = (value: string | string[] | undefined): Record<string, unknown> => {
-  const decoded = decodeSearchParam(value);
+const parseCaptureObject = (value: string | string[] | undefined): Record<string, unknown> => {
+  const raw = firstSearchParam(value);
+  // Expo can already have decoded the query. Percent escapes inside JSON strings
+  // belong to the draft itself (including managed file URIs).
+  const decoded = raw.trimStart().startsWith('{') ? raw : decodeSearchParam(raw);
   if (!decoded) return {};
   try {
     const parsed = JSON.parse(decoded);
@@ -177,7 +183,7 @@ const sanitizeInitialPropsParam = (
   projects: Project[],
   areas: Array<{ id: string; deletedAt?: string | null }>,
 ): Partial<Task> => {
-  const parsed = parseInitialPropsJson(value);
+  const parsed = parseCaptureObject(value);
   const next: Partial<Task> = {};
 
   const attachments = isSandboxMode() ? undefined : sanitizeInitialAttachments(parsed.attachments);
@@ -216,6 +222,7 @@ export default function CaptureScreen() {
   // Replacing this route with a new share also replaces its private draft.
   const draftKey = JSON.stringify([
     params.initialValue, params.text, params.title, params.initialProps, params.project, params.returnTo, params.origin,
+    params.recoveredDraft,
   ]);
   return <CaptureForm key={draftKey} params={params} />;
 }
@@ -237,7 +244,8 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   const tc = useThemeColors();
   const { showToast } = useToast();
   const { t } = useLanguage();
-  const initialText = (
+  const [draft] = useState(() => parseCaptureObject(params.recoveredDraft));
+  const initialText = typeof draft.initialText === 'string' ? draft.initialText : (
     decodeSearchParam(params.initialValue)
     || decodeSearchParam(params.text)
     || decodeSearchParam(params.title)
@@ -252,20 +260,25 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
     [params.returnTo]
   );
   const initialDescription = String(initialProps.description ?? '');
-  const initialProjectTitle = decodeSearchParam(params.project).trim();
-  const [value, setValue] = useState(initialText);
+  const initialProjectTitle = typeof draft.project === 'string' ? draft.project.trim() : decodeSearchParam(params.project).trim();
+  const [value, setValue] = useState(typeof draft.value === 'string' ? draft.value : initialText);
   const [confirmation, setConfirmation] = useState<CaptureConfirmation | null>(null);
   const confirmationRef = useRef<CaptureConfirmation | null>(null);
   const [coordinator] = useState(() => new CaptureSessionCoordinator());
   const [session, setSession] = useState<CaptureSessionId | null>(null);
-  const deferredResult = useRef<{ onFocus: () => void } | null>(null);
+  const deferredResult = useRef<{ onFocus: () => void; onUnmount?: () => void } | null>(null);
   const [saving, setSaving] = useState(false);
-  const [descriptionValue, setDescriptionValue] = useState(initialDescription);
+  const [descriptionValue, setDescriptionValue] = useState(
+    typeof draft.description === 'string' ? draft.description : initialDescription
+  );
   const [copilotSuggestion, setCopilotSuggestion] = useState<{ context?: string; timeEstimate?: TimeEstimate; tags?: string[] } | null>(null);
   const [aiKey, setAiKey] = useState('');
-  const [copilotContext, setCopilotContext] = useState<string | undefined>(undefined);
-  const [copilotEstimate, setCopilotEstimate] = useState<TimeEstimate | undefined>(undefined);
-  const [copilotTags, setCopilotTags] = useState<string[]>([]);
+  const [copilotContext, setCopilotContext] = useState(() => normalizeInitialTokenList([draft.context], '@')?.[0]);
+  const [copilotEstimate, setCopilotEstimate] = useState<TimeEstimate | undefined>(() => {
+    const estimate = typeof draft.estimate === 'string' ? normalizeTimeEstimate(draft.estimate) : undefined;
+    return typeof estimate === 'string' ? estimate as TimeEstimate : undefined;
+  });
+  const [copilotTags, setCopilotTags] = useState(() => normalizeInitialTokenList(draft.tags, '#') ?? []);
   const [showHelp, setShowHelp] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const inputRef = useRef<TextInput>(null);
@@ -278,7 +291,9 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
     return () => {
       coordinator.invalidateSession(current);
       confirmationRef.current = null;
+      const result = deferredResult.current;
       deferredResult.current = null;
+      result?.onUnmount?.();
     };
   }, [coordinator]);
 
@@ -558,6 +573,8 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
     // best-effort fallback, not a typed +Project token: resolve a selectable
     // match up front, and simply skip it when it names an archived project.
     const surfaceProps: Partial<Task> = { ...initialProps };
+    // The editable note is applied below together with any description parsed from the input.
+    delete surfaceProps.description;
     if (surfaceProps.attachments?.length) {
       const managed = await filterManagedAttachments(surfaceProps.attachments);
       if (managed.length > 0) {
@@ -614,6 +631,31 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
     return { input, options };
   };
 
+  const presentFailure = (session: CaptureSessionId, showOnDraft: () => void) => {
+    const offerRecovery = () => {
+      // The app-level alert queues failures from replaced routes until the user responds.
+      // Opening a separate form keeps the current route and its unsubmitted edits underneath.
+      let answered = false;
+      Alert.alert(t('quickAdd.previousSaveFailed'), value, [
+        { text: t('common.discard'), style: 'destructive', onPress: () => { answered = true; } },
+        { text: t('quickAdd.restoreDraft'), onPress: () => {
+          if (answered) return;
+          answered = true;
+          router.push({ pathname: '/capture-modal', params: {
+            initialProps: encodeURIComponent(JSON.stringify(initialProps)),
+            recoveredDraft: encodeURIComponent(JSON.stringify({
+              initialText, project: initialProjectTitle, value, description: descriptionValue,
+              context: copilotContext, estimate: copilotEstimate, tags: copilotTags,
+            })),
+          } });
+        } },
+      ], { cancelable: false });
+    };
+    if (!coordinator.isCurrent(session)) offerRecovery();
+    else if (navigation.isFocused()) showOnDraft();
+    else deferredResult.current = { onFocus: showOnDraft, onUnmount: offerRecovery };
+  };
+
   const createTaskFromInput = async (
     inputValue: string,
     session: CaptureSessionId,
@@ -626,12 +668,11 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
       { addProject, addTask },
       request.options,
     );
-    if (!coordinator.isCurrent(session)) return;
     if (!result.success) {
       if (result.reason === 'invalid-date-command') {
-        showInvalidDateCommandToast(showToast, t, result.invalidDateCommands);
-      } else if ('error' in result) {
-        throw new Error(result.error);
+        presentFailure(session, () => showInvalidDateCommandToast(showToast, t, result.invalidDateCommands));
+      } else {
+        throw new Error('error' in result ? result.error : result.reason);
       }
       return;
     }
@@ -648,11 +689,10 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
       if (!request) return;
       const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
       if (!prepared.success) {
-        if (!coordinator.isCurrent(session)) return;
         if (prepared.reason === 'invalid-date-command') {
-          showInvalidDateCommandToast(showToast, t, prepared.invalidDateCommands);
-        } else if ('error' in prepared) {
-          throw new Error(prepared.error);
+          presentFailure(session, () => showInvalidDateCommandToast(showToast, t, prepared.invalidDateCommands));
+        } else {
+          throw new Error('error' in prepared ? prepared.error : prepared.reason);
         }
         return;
       }
@@ -676,13 +716,12 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
       if (lines) await createBulkTasks(lines, session);
       else await createTaskFromInput(value, session, openAfterSave);
     } catch (error) {
-      if (!coordinator.isCurrent(session)) return;
       void logError(error, { scope: 'capture' });
-      showToast({
+      presentFailure(session, () => showToast({
         title: t('common.error'),
         message: lines ? t('quickAdd.bulkCreateError') : t('calendar.saveFailed'),
         tone: 'error',
-      });
+      }));
     } finally {
       if (coordinator.finishSubmission(session)) setSaving(false);
     }

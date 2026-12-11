@@ -108,6 +108,8 @@ export const en: Record<string, string> = {
         'quickAdd.bulkImportTextFileLabel': 'Import text file',
         'quickAdd.bulkImportError': 'Could not read that text file.',
         'quickAdd.bulkCreateError': 'Could not create all tasks.',
+        'quickAdd.previousSaveFailed': 'Could not save the previous capture',
+        'quickAdd.restoreDraft': 'Restore draft',
         'quickAdd.saveAndEdit': 'Save & edit',
 
         // Checklist
