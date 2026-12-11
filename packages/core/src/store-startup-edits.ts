@@ -36,6 +36,7 @@ function retainConflict(error: unknown, recovery: RecoveryRevision | undefined, 
     recovery.conflicts.push({
         id: typeof row.id === 'string' ? row.id : undefined,
         title: typeof row.id === 'string' && typeof title === 'string' ? title : undefined,
+        description: typeof row.id === 'string' && typeof row.description === 'string' ? row.description : undefined,
     });
 }
 

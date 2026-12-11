@@ -32,6 +32,7 @@ export function PersistenceFailureBannerView({ failure, conflict, onRetry, onDis
         <Text selectable={Boolean(draft)} style={[styles.message, { color: tc.text }]}>
           {t(draft ? 'storage.editConflict' : 'persistence.failureMessage')}
           {draft?.title && '\n'}{draft?.title}
+          {draft?.description && '\n'}{draft?.description}
         </Text>
         <TouchableOpacity
           accessibilityRole="button"

@@ -38,7 +38,7 @@ export type PersistenceFailure = {
 };
 
 /** Recoverable wording from one rejected edit. Kept only in the current workspace's UI. */
-export type RecoveryConflictDraft = { id?: string; title?: string };
+export type RecoveryConflictDraft = { id?: string; title?: string; description?: string };
 
 /**
  * Core application state interface.

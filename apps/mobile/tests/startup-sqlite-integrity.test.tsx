@@ -310,7 +310,7 @@ describe('mobile captures during SQLite startup', () => {
   it.each([true, false])('saves independent captures after recovery (edited checklist item removed: %s)', async (removed) => {
     const sqlite = new SqliteAdapter(client(db));
     const item = (id: string, title: string) => ({ id, title, isCompleted: false });
-    await sqlite.saveData({ ...data, tasks: [{ ...task('A'), checklist: [item('X', 'Original')] }] });
+    await sqlite.saveData({ ...data, tasks: [{ ...task('A'), checklist: [item('X', 'Original')] }, task('B')] });
     let recovery = { generation: 0, readOnly: false };
     const listeners = new Set<() => void>();
     const transition = (readOnly: boolean) => {
@@ -328,6 +328,7 @@ describe('mobile captures during SQLite startup', () => {
     await store.fetchData();
     await flushPendingSave();
     expect((await store.updateTask('A', { checklist: [item('X', 'Unsaved local draft')] })).success).toBe(true);
+    expect((await store.updateTask('B', { description: 'Typed note for missing task' })).success).toBe(true);
     expect((await store.addTask('Before quarantine')).success).toBe(true);
     const disk = await sqlite.getData();
     const recoveredChecklist = [...(removed ? [] : [item('X', 'Original')]), item('Y', 'Recovered')];
@@ -350,13 +351,14 @@ describe('mobile captures during SQLite startup', () => {
       const saved = await sqlite.getData();
       expect(saved.tasks.map((row) => row.title).sort()).toEqual(['A', 'After recovery', 'Before quarantine', 'During quarantine']);
       const savedTask = saved.tasks.find((row) => row.id === 'A');
+      const noteDraft = { id: 'B', title: 'B', description: 'Typed note for missing task' };
       if (removed) {
         expect(savedTask).toMatchObject({ rev: 9, revBy: 'peer', checklist: [item('Y', 'Recovered')] });
         expect(JSON.stringify(saved)).not.toContain('Unsaved local draft');
-        expect(useTaskStore.getState().recoveryConflictDrafts).toEqual([{ id: 'X', title: 'Unsaved local draft' }]);
+        expect(useTaskStore.getState().recoveryConflictDrafts).toEqual([{ id: 'X', title: 'Unsaved local draft' }, noteDraft]);
       } else {
         expect(savedTask).toMatchObject({ rev: 10, revBy: 'test', checklist: [item('X', 'Unsaved local draft'), item('Y', 'Recovered')] });
-        expect(useTaskStore.getState().recoveryConflictDrafts).toEqual([]);
+        expect(useTaskStore.getState().recoveryConflictDrafts).toEqual([noteDraft]);
       }
     } finally {
       if (recovery.readOnly) {
