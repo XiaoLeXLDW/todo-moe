@@ -1,4 +1,5 @@
 import { isDeepJsonEqual as equal } from './sync-helpers';
+import { nextRevision, normalizeRevision } from './sync-revision';
 import type { AppData, AppSettings, Project, Task } from './types';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -23,9 +24,11 @@ const indexItems = (items: unknown[]) => {
     return indexed;
 };
 
+type RecoveryRevision = { deviceId?: string; updatedAt: string };
+
 // Only the submitted field is reconciled. Preserve unrelated rows, including
 // ones missing from the preview. Never revive an item another writer deleted.
-function replayList(before: unknown[], edited: unknown[], current: unknown[]): unknown[] {
+function replayList(before: unknown[], edited: unknown[], current: unknown[], recovery?: RecoveryRevision): unknown[] {
     const base = indexItems(before);
     const draft = indexItems(edited);
     const live = indexItems(current);
@@ -36,7 +39,7 @@ function replayList(before: unknown[], edited: unknown[], current: unknown[]): u
             result.delete(id);
         } else if (!equal(previous, draft.get(id))) {
             if (!live.has(id)) throw new StartupEditConflict();
-            result.set(id, replayValue(previous, draft.get(id), live.get(id)));
+            result.set(id, replayValue(previous, draft.get(id), live.get(id), recovery));
         }
     }
     for (const [id, item] of draft) {
@@ -68,20 +71,28 @@ function replayList(before: unknown[], edited: unknown[], current: unknown[]): u
     return ordered.map((id) => result.get(id));
 }
 
-function replayValue(before: unknown, edited: unknown, current: unknown): unknown {
+function replayValue(before: unknown, edited: unknown, current: unknown, recovery?: RecoveryRevision): unknown {
     if (equal(edited, before)) return current;
     if (equal(current, edited)) return edited;
     if (!isRecord(edited) && equal(current, before)) return edited;
     if (Array.isArray(edited)) {
-        return replayList(Array.isArray(before) ? before : [], edited, Array.isArray(current) ? current : []);
+        return replayList(Array.isArray(before) ? before : [], edited, Array.isArray(current) ? current : [], recovery);
     }
     if (isRecord(edited)) {
         if (before && !isRecord(current)) throw new StartupEditConflict();
         const previous = isRecord(before) ? before : {};
         const live = isRecord(current) ? current : {};
         const changes = Object.entries(edited).map(([key, value]) =>
-            [key, replayValue(previous[key], value, live[key])]);
-        return { ...live, ...Object.fromEntries(changes) };
+            [key, replayValue(previous[key], value, live[key], recovery)]);
+        const merged = { ...live, ...Object.fromEntries(changes) };
+        // updateTask stamps queued commands itself. A recovered save is already
+        // a document: merging a local edit with a newer synced row needs a new
+        // revision or a subsequent sync can discard the user's recovered edit.
+        if (recovery && typeof edited.id === 'string' && typeof live.rev === 'number'
+            && normalizeRevision(merged.rev) <= live.rev && !equal(merged, live)) {
+            return { ...merged, rev: nextRevision(live.rev), revBy: recovery.deviceId ?? edited.revBy, updatedAt: recovery.updatedAt };
+        }
+        return merged;
     }
     if (Array.isArray(before) || isRecord(before)) throw new StartupEditConflict();
     return edited;
@@ -106,5 +117,5 @@ export function replayStartupSettingsEdit(before: AppSettings, current: AppSetti
 // A full save may already be queued when storage enters quarantine. Carry
 // only changes made since that write began onto the newly read document.
 export function rebasePendingStoreSave(before: AppData, edited: AppData, disk: AppData): AppData {
-    return replayValue(before, edited, disk) as AppData;
+    return replayValue(before, edited, disk, { deviceId: edited.settings.deviceId, updatedAt: new Date().toISOString() }) as AppData;
 }
