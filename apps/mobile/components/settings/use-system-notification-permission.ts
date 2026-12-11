@@ -8,6 +8,7 @@ type Permission = Awaited<ReturnType<typeof getNotificationPermissionStatus>>;
 export function useSystemNotificationPermission(enabled: boolean) {
     const [permission, setPermission] = useState<Permission | null>(null);
     const pending = useRef<Promise<Permission> | null>(null);
+    const observing = useRef(false);
     const trackPermission = useCallback(async (request: Promise<Permission>) => {
         pending.current = request;
         const result = await request;
@@ -18,23 +19,26 @@ export function useSystemNotificationPermission(enabled: boolean) {
         return result;
     }, []);
 
+    const refreshPermission = useCallback(async () => {
+        if (observing.current) await trackPermission(getNotificationPermissionStatus()).catch(console.error);
+    }, [trackPermission]);
+
     useEffect(() => {
         if (!enabled) {
             setPermission(null);
             return;
         }
-        const refresh = () => {
-            void trackPermission(getNotificationPermissionStatus()).catch(console.error);
-        };
-        refresh();
+        observing.current = true;
+        void refreshPermission();
         const subscription = AppState.addEventListener('change', state => {
-            if (state === 'active') refresh();
+            if (state === 'active') void refreshPermission();
         });
         return () => {
+            observing.current = false;
             pending.current = null;
             subscription.remove();
         };
-    }, [enabled, trackPermission]);
+    }, [enabled, refreshPermission]);
 
-    return { permission: enabled ? permission : null, trackPermission };
+    return { permission: enabled ? permission : null, trackPermission, refreshPermission };
 }

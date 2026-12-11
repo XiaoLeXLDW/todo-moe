@@ -12,6 +12,7 @@ import { areDueDateRemindersEnabled,
     resolveDateLocaleTag,
     useTaskStore, tFallback, } from '@mindwtr/core';
 
+import { useToast } from '@/contexts/toast-context';
 import { requestNotificationPermission, sendMobileImmediateNotification, startMobileNotifications } from '@/lib/notification-service';
 import {
     applyPersistentCaptureNotification,
@@ -29,6 +30,13 @@ import { styles } from './settings.styles';
 import { useSystemNotificationPermission } from './use-system-notification-permission';
 
 const ANDROID_NOTIFICATION_SETTINGS_ACTION = 'android.settings.APP_NOTIFICATION_SETTINGS';
+const testNotificationMessages = {
+    submitted: 'settings.testNotificationSubmitted',
+    unavailable: 'settings.testNotificationUnavailable',
+    'permission-denied': 'settings.testNotificationPermissionDenied',
+    'permission-unknown': 'settings.permissionStatusUnavailable',
+    failed: 'settings.testNotificationFailed',
+} as const;
 
 async function openSystemNotificationSettings() {
     if (Number(Platform.Version) >= 26) {
@@ -50,6 +58,7 @@ async function openSystemNotificationSettings() {
 export function NotificationsSettingsScreen() {
     const tc = useThemeColors();
     const { language, t } = useSettingsLocalization();
+    const { showToast } = useToast();
     const { settings, updateSettings } = useTaskStore();
     const scrollContentStyle = useSettingsScrollContent();
     const [digestTimePicker, setDigestTimePicker] = useState<'morning' | 'evening' | null>(null);
@@ -61,7 +70,16 @@ export function NotificationsSettingsScreen() {
     const notificationsEnabled = areTaskRemindersEnabled(settings);
     const showSystemPermissions = Platform.OS === 'android' && !isSandboxMode();
     const { allowed: exactAlarmAllowed, showNotice: showExactAlarmNotice } = useExactAlarmPermission(showSystemPermissions);
-    const { permission, trackPermission } = useSystemNotificationPermission(showSystemPermissions);
+    const { permission, trackPermission, refreshPermission } = useSystemNotificationPermission(showSystemPermissions);
+    const sendTestNotification = async () => {
+        const title = t('settings.testNotification');
+        const result = await sendMobileImmediateNotification(title, t('settings.testImmediateNotificationOnly'), { kind: 'test' })
+            .catch(() => 'failed' as const);
+        showToast({ title, message: t(testNotificationMessages[result]), tone: result === 'submitted' ? 'info' : 'warning' });
+        if (result === 'permission-denied' || result === 'permission-unknown') {
+            await refreshPermission();
+        }
+    };
     const permissionDescription = permission?.granted === null
         ? t('settings.permissionStatusUnavailable')
         : permission?.granted
@@ -306,7 +324,7 @@ export function NotificationsSettingsScreen() {
                     )}
                     {showSystemPermissions && permission?.granted && (
                         <SettingRow divider label={t('settings.sendTestNotification')} description={t('settings.testImmediateNotificationOnly')}
-                            onPress={() => sendMobileImmediateNotification(t('settings.testNotification'), t('settings.testImmediateNotificationOnly')).catch(console.error)}
+                            onPress={sendTestNotification}
                         />
                     )}
 

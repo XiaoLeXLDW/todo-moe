@@ -12,7 +12,8 @@ const native = vi.hoisted(() => ({
     exact: vi.fn(async (): Promise<boolean | null> => false),
     openExact: vi.fn(async () => undefined),
     start: vi.fn(async () => undefined),
-    send: vi.fn(async () => undefined),
+    send: vi.fn(async (): Promise<Awaited<ReturnType<typeof import('@/lib/notification-service').sendMobileImmediateNotification>>> => 'submitted'),
+    toast: vi.fn(),
     update: vi.fn(async () => undefined),
     listeners: new Set<(state: string) => void>(),
 }));
@@ -36,6 +37,7 @@ vi.mock('@mindwtr/core', async (importOriginal) => ({
 vi.mock('@react-native-community/datetimepicker', () => ({ default: () => null }));
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: ({ children }: React.PropsWithChildren) => children }));
 vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ language: 'zh', t: (key: string) => key }) }));
+vi.mock('@/contexts/toast-context', () => ({ useToast: () => ({ showToast: native.toast }) }));
 vi.mock('@/hooks/use-theme-colors', () => ({ useThemeColors: () => ({}) }));
 vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 vi.mock('./settings.shell', () => ({ SettingsTopBar: () => null }));
@@ -66,6 +68,7 @@ describe('Android reminder permission recovery', () => {
         native.permission.mockResolvedValue({ granted: false, canAskAgain: true });
         native.request.mockResolvedValue({ granted: false, canAskAgain: false });
         native.exact.mockResolvedValue(false);
+        native.send.mockResolvedValue('submitted');
     });
 
     it('opens app-specific notification settings after permanent denial, then refreshes both independent permissions on return', async () => {
@@ -93,7 +96,8 @@ describe('Android reminder permission recovery', () => {
             const testNotification = tree.root.findAllByType(SettingRow).find(row => row.props.label === '发送测试通知')!;
             expect(testNotification.props.description).toBe('仅测试即时通知。');
             await act(async () => { await testNotification.props.onPress(); });
-            expect(native.send).toHaveBeenCalledWith('测试通知', '仅测试即时通知。');
+            expect(native.send).toHaveBeenCalledWith('测试通知', '仅测试即时通知。', { kind: 'test' });
+            expect(native.toast).toHaveBeenCalledWith(expect.objectContaining({ message: '已提交通知请求，请查看系统通知栏。' }));
             expect(buttons('允许').length).toBeGreaterThan(0);
             await act(async () => { await buttons('允许')[0].props.onPress(); });
             expect(native.openExact).toHaveBeenCalledOnce();
@@ -106,6 +110,29 @@ describe('Android reminder permission recovery', () => {
             act(() => tree.unmount());
         }
         expect(native.listeners.size).toBe(0);
+    });
+
+    it.each([
+        ['unavailable', '即时通知模块不可用。'],
+        ['permission-denied', '系统通知权限已关闭，请查看系统设置。'],
+        ['permission-unknown', '无法读取权限状态'],
+        ['failed', '未能提交通知请求，请重试。'],
+    ] as const)('explains the %s test notification result and refreshes stale permission', async (result, message) => {
+        native.permission.mockResolvedValue({ granted: true, canAskAgain: true });
+        let tree!: ReactTestRenderer;
+        await act(async () => { tree = create(<NotificationsSettingsScreen />); });
+        try {
+            const row = () => tree.root.findAllByType(SettingRow).find(node => node.props.label === '发送测试通知');
+            const permissionChanged = result === 'permission-denied' || result === 'permission-unknown';
+            if (permissionChanged) native.permission.mockResolvedValue({ granted: result === 'permission-denied' ? false : null, canAskAgain: false });
+            native.send.mockResolvedValue(result);
+            await act(async () => { await row()!.props.onPress(); });
+            expect(native.toast).toHaveBeenCalledWith(expect.objectContaining({ title: '测试通知', message }));
+            expect(Boolean(row())).toBe(!permissionChanged);
+            expect(native.request).not.toHaveBeenCalled();
+        } finally {
+            act(() => tree.unmount());
+        }
     });
 
     it('offers system settings when ordinary permission is unknown and refreshes to a grant on return', async () => {
@@ -126,6 +153,23 @@ describe('Android reminder permission recovery', () => {
         } finally {
             act(() => tree.unmount());
         }
+    });
+
+    it('does not start another permission read if a submission finishes after leaving settings', async () => {
+        type Result = Awaited<ReturnType<typeof native.send>>;
+        let finish!: (result: Result) => void;
+        native.send.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        native.permission.mockResolvedValue({ granted: true, canAskAgain: true });
+        let tree!: ReactTestRenderer;
+        await act(async () => { tree = create(<NotificationsSettingsScreen />); });
+        const row = tree.root.findAllByType(SettingRow).find(node => node.props.label === '发送测试通知')!;
+        const submission: Promise<void> = row.props.onPress();
+        act(() => tree.unmount());
+        await act(async () => {
+            finish('permission-denied');
+            await submission;
+        });
+        expect(native.permission).toHaveBeenCalledOnce();
     });
 
     it('keeps a newer permission request visible when startup and foreground reads finish late', async () => {

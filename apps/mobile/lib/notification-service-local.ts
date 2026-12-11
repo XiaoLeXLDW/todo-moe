@@ -39,6 +39,8 @@ export type NotificationPermissionResult = {
   canAskAgain: boolean;
 };
 
+export type NotificationSubmission = 'submitted' | 'unavailable' | 'permission-denied' | 'permission-unknown' | 'failed';
+
 type AlarmId = number;
 
 type AlarmScheduleResult = {
@@ -893,17 +895,23 @@ export async function sendLocalMobileNotification(
   title: string,
   message?: string,
   data?: Record<string, string>
-): Promise<void> {
+): Promise<NotificationSubmission> {
   const trimmedTitle = String(title || '').trim();
-  if (!trimmedTitle) return;
+  if (!trimmedTitle) return 'failed';
 
   const api = await loadAlarmApi();
-  if (!api) return;
-
-  const permission = await requestLocalNotificationPermission();
-  if (!permission.granted) return;
-
-  await sendLocalMobileNotificationWithApi(api, trimmedTitle, message, data);
+  if (!api) return 'unavailable';
+  const isTest = data?.kind === 'test';
+  // The JS library exports sendNotification even when its native binding is absent.
+  if (isTest && (typeof api.sendNotification !== 'function' || typeof NativeModules.RNAlarmNotification?.sendNotification !== 'function')) {
+    return 'unavailable';
+  }
+  const permission = isTest ? await getLocalNotificationPermissionStatus() : await requestLocalNotificationPermission();
+  if (permission.granted === null) return 'permission-unknown';
+  if (!permission.granted) return 'permission-denied';
+  if (isTest && Platform.OS === 'android') await ensureLocalReminderNotificationChannel();
+  const submitted = await sendLocalMobileNotificationWithApi(api, trimmedTitle, message, data);
+  return submitted ? 'submitted' : 'failed';
 }
 
 async function sendLocalMobileNotificationWithApi(
@@ -928,10 +936,7 @@ async function sendLocalMobileNotificationWithApi(
       play_sound: true,
       use_big_text: true,
       vibrate: false,
-      data: {
-        kind: 'pomodoro',
-        ...(data ?? {}),
-      },
+      data: data ?? {},
     };
 
     if (typeof api.sendNotification === 'function') {
@@ -1171,8 +1176,8 @@ export async function scheduleLocalPomodoroCompletionNotification(
 
     if (fireAtMs <= Date.now() + 1000) {
       logNotificationInfo('Pomodoro completion already due; notifying immediately');
-      const delivered = await sendLocalMobileNotificationWithApi(api, trimmedTitle, message, data);
-      if (!delivered) return;
+      const submitted = await sendLocalMobileNotificationWithApi(api, trimmedTitle, message, { kind: 'pomodoro', ...data });
+      if (!submitted) return;
       const saved = await savePomodoroAlarmEntry({
         fireAtMs,
         ...(phase ? { phase } : {}),

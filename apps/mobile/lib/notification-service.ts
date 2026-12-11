@@ -11,6 +11,7 @@ import {
   startLocalMobileNotifications,
   stopLocalMobileNotifications,
   type NotificationPermissionResult,
+  type NotificationSubmission,
 } from './notification-service-local';
 
 type NotificationOpenPayload = {
@@ -58,9 +59,9 @@ export async function sendMobileImmediateNotification(
   title: string,
   message?: string,
   data?: Record<string, string>
-): Promise<void> {
-  if (isSandboxMode()) return;
-  await sendLocalMobileNotification(title, message, data);
+): Promise<NotificationSubmission> {
+  if (isSandboxMode()) return 'unavailable';
+  return sendLocalMobileNotification(title, message, data);
 }
 
 export async function scheduleMobilePomodoroCompletionNotification(
