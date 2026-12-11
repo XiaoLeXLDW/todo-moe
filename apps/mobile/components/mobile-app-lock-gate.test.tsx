@@ -45,3 +45,19 @@ it('releases a confirmed unlocked workspace without requesting device authentica
   expect(PrivateRoutes).toHaveBeenCalledTimes(1);
   expect(authenticateWithDeviceLock).not.toHaveBeenCalled();
 });
+
+it('allows a read-only recovery view before policy loads only after explicit device verification', async () => {
+  const PrivateRecoveryView = vi.fn(() => null);
+  act(() => {
+    tree = create(<MobileAppLockGate policyReady={false} enabled={false} verifyRecoveryView>
+      <PrivateRecoveryView />
+    </MobileAppLockGate>);
+  });
+  expect(PrivateRecoveryView).not.toHaveBeenCalled();
+  vi.mocked(authenticateWithDeviceLock).mockResolvedValueOnce({ success: false, reason: 'cancelled' });
+  await act(async () => { await tree.root.findByType(TouchableOpacity).props.onPress(); });
+  expect(PrivateRecoveryView).not.toHaveBeenCalled();
+  vi.mocked(authenticateWithDeviceLock).mockResolvedValueOnce({ success: true });
+  await act(async () => { await tree.root.findByType(TouchableOpacity).props.onPress(); });
+  expect(PrivateRecoveryView).toHaveBeenCalledTimes(1);
+});

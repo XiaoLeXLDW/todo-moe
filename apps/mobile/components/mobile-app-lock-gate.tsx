@@ -16,6 +16,7 @@ import {
 
 type MobileAppLockGateProps = {
   policyReady: boolean;
+  verifyRecoveryView?: boolean;
   enabled: boolean;
   children: React.ReactNode;
   pending?: React.ReactNode;
@@ -23,13 +24,13 @@ type MobileAppLockGateProps = {
 
 const AUTHENTICATE_AFTER_ACTIVE_DELAY_MS = 250;
 
-export function MobileAppLockGate({ policyReady, pending, enabled, children }: MobileAppLockGateProps) {
+export function MobileAppLockGate({ policyReady, pending, verifyRecoveryView, enabled, children }: MobileAppLockGateProps) {
   const [lastTrusted, setLastTrusted] = useState<boolean | null>(null);
   useEffect(() => {
     if (policyReady) setLastTrusted(enabled);
   }, [policyReady, enabled]);
   // A preview cannot unlock a cold workspace or change an already verified policy.
-  const policy = policyReady ? enabled : lastTrusted;
+  const policy = policyReady ? enabled : lastTrusted ?? (verifyRecoveryView ? true : null);
   if (policy === null) return <>{pending}</>;
   return <ResolvedMobileAppLockGate enabled={policy}>{children}</ResolvedMobileAppLockGate>;
 }

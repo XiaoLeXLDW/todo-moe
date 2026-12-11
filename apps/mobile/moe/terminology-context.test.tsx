@@ -65,5 +65,7 @@ describe('mobile language provider entity labels', () => {
     expect(language.t('storage.recoveryBanner')).toContain('重試');
     expect(language.t('storage.editConflict')).toContain('儲存');
     expect(language.t('storage.recoveryRequired')).toContain('Todo Moe Dev');
+    await act(async () => { await language.setLanguage('en'); });
+    expect(language.t('persistence.failureMessage')).toContain('Todo Moe Dev');
   });
 });

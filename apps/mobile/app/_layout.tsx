@@ -358,6 +358,7 @@ function RootLayoutContent() {
     isExpoGo, isFossBuild: parseBool(extra?.isFossBuild), language, sandboxMode, storageInitError: null,
   });
   const enabled = useTaskStore((state) => state.settings?.security?.mobileAppLockEnabled === true);
+  const [verifyRecoveryView, setVerifyRecoveryView] = useState(false);
   const draft = useRef('');
   const takeDraft = useCallback(() => {
     const value = draft.current;
@@ -394,9 +395,15 @@ function RootLayoutContent() {
   if (!isFirstPaintReady) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: tc.bg }}>
-      <MobileAppLockGate policyReady={startup.canonicalDataReady} enabled={enabled} pending={
+      {startup.loadFailed && (
+        <SafeAreaView style={{ backgroundColor: tc.cardBg }}><RecoveryRetry onPress={startup.retryLoad} /></SafeAreaView>
+      )}
+      <MobileAppLockGate policyReady={startup.canonicalDataReady} enabled={enabled} verifyRecoveryView={verifyRecoveryView} pending={
         <SafeAreaView style={{ flex: 1, backgroundColor: tc.bg }}>
-          {startup.loadFailed && <RecoveryRetry onPress={startup.retryLoad} />}
+          {startup.loadFailed && (
+            <Text accessibilityRole="button" onPress={() => setVerifyRecoveryView(true)}
+              style={{ color: tc.tint, padding: 12, minHeight: 44 }}>{t('storage.viewRecovery')}</Text>
+          )}
           <TextInput accessibilityLabel={t('quickAdd.placeholder')} placeholder={t('quickAdd.placeholder')}
             placeholderTextColor={tc.secondaryText} style={{ color: tc.text, padding: 16 }}
             onChangeText={(value) => { draft.current = value; }} />
@@ -510,7 +517,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
     }
   }, []);
 
-  const { dataReady, canonicalDataReady, loadFailed, retryLoad } = startup;
+  const { dataReady, canonicalDataReady } = startup;
   const { requestSync } = useRootLayoutSyncEffects({
     disabled: sandboxMode || !canonicalDataReady,
     resolveText,
@@ -1165,11 +1172,6 @@ function RootLayoutContentInner({ startup, takeDraft }: {
     >
       <NavigationThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
           <StartupReadinessContext.Provider value={startupReadiness}>
-            {loadFailed && (
-              <SafeAreaView style={{ backgroundColor: tc.cardBg }}>
-                <RecoveryRetry onPress={retryLoad} />
-              </SafeAreaView>
-            )}
             <PersistenceFailureBanner />
           <SandboxWorkspaceBanner />
           <MobileWorkspaceSwitchOverlay />
