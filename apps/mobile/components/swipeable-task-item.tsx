@@ -416,9 +416,7 @@ function SwipeableTaskItemInner({
         const previousStatus = latest.status;
         const wasFocusedToday = latest.isFocusedToday === true;
         setCompletionPending(true);
-        armRowExit(operation.id, completionAppearance.current
-            ? { title: latest.title, appearance: completionAppearance.current }
-            : undefined);
+        armRowExit(operation.id, completionAppearance.current ?? undefined);
         const outcome = await settleStoreAction(() => updateTask(mutation.taskId, {
             checklist: nextChecklist,
             status: 'done',
@@ -522,7 +520,7 @@ function SwipeableTaskItemInner({
         setCompletionPending(status === 'done');
         const previousStatus = task.status;
         const wasFocusedToday = task.isFocusedToday === true;
-        if (status === 'done') armRowExit(operation.id, completionAppearance.current ? { title: task.title, appearance: completionAppearance.current } : undefined);
+        if (status === 'done') armRowExit(operation.id, completionAppearance.current ?? undefined);
         else cancelRowExit();
         void settleStoreAction(() => onStatusChange(status))
             .then((outcome) => {
@@ -605,7 +603,7 @@ function SwipeableTaskItemInner({
         if (!mode || interactionDisabled) return;
         const operation = beginMoeCompletion(task.id, moeCompletionSnapshot(), mode === 'complete');
         if (!operation) return;
-        if (mode === 'complete') armRowExit(operation.id, completionAppearance.current ? { title: task.title, appearance: completionAppearance.current } : undefined);
+        if (mode === 'complete') armRowExit(operation.id, completionAppearance.current ?? undefined);
         else cancelRowExit();
         const updates: Partial<Task> = mode === 'complete'
             ? { status: 'done', completedAt: iso }
