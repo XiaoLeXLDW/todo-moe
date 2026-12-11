@@ -30,13 +30,19 @@ class MoeHapticsModule : Module() {
     }
     val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return false
     if (!vibrator.hasVibrator()) return false
-    val pulses = hapticPulses(pattern, strength == "strong", maximal) { primitive ->
-      vibrator.areAllPrimitivesSupported(primitive)
-    } ?: return root.performHapticFeedback(systemFeedback(pattern))
+    val pulses = hapticPulses(pattern, strength == "strong", maximal)
+    val supported = supportedPulses(pulses) { vibrator.areAllPrimitivesSupported(it) }
     val scale = if (strength == "strong") 1f else 0.68f
-    val builder = VibrationEffect.startComposition()
-    for (pulse in pulses) builder.addPrimitive(pulse.primitive, pulse.amplitude * scale, pulse.delayMs)
-    val effect = builder.compose()
+    val effect = if (supported != null) {
+      val builder = VibrationEffect.startComposition()
+      for (pulse in supported) builder.addPrimitive(pulse.primitive, pulse.amplitude * scale, pulse.delayMs)
+      builder.compose()
+    } else if (vibrator.hasAmplitudeControl()) {
+      val (timings, amplitudes) = pulseWaveform(pulses, scale)
+      VibrationEffect.createWaveform(timings, amplitudes, -1)
+    } else {
+      return root.performHapticFeedback(systemFeedback(pattern))
+    }
     if (Build.VERSION.SDK_INT >= 33) {
       val attributes = VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_TOUCH).build()
       vibrator.vibrate(effect, attributes)

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMoeHapticIdentitiesForTests, emitMoeHaptic } from './haptics';
 
 const state = vi.hoisted(() => ({
-  mode: 'crisp',
+  mode: 'crisp', motion: 'standard',
   appState: 'active',
   nativeResult: true,
   native: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock('react-native', () => ({
 vi.mock('expo-modules-core', () => ({
   requireOptionalNativeModule: () => ({ performPatternAsync: state.native }),
 }));
-vi.mock('./preferences', () => ({ getMoePreferences: () => ({ haptics: state.mode }) }));
+vi.mock('./preferences', () => ({ getMoePreferences: () => ({ haptics: state.mode, motion: state.motion }) }));
 vi.mock('expo-haptics', () => ({
   AndroidHaptics: { Confirm: 'confirm', Gesture_End: 'gesture-end', Drag_Start: 'drag-start', Long_Press: 'long-press', Reject: 'reject', Segment_Tick: 'segment-tick' },
   ImpactFeedbackStyle: { Heavy: 'heavy', Rigid: 'rigid' },
@@ -27,7 +27,7 @@ vi.mock('expo-haptics', () => ({
 }));
 
 beforeEach(() => {
-  state.mode = 'crisp'; state.appState = 'active'; state.nativeResult = true;
+  state.mode = 'crisp'; state.motion = 'standard'; state.appState = 'active'; state.nativeResult = true;
   state.native.mockReset().mockImplementation(async () => state.nativeResult);
   state.android.mockReset().mockResolvedValue(undefined);
   clearMoeHapticIdentitiesForTests();
@@ -77,6 +77,12 @@ describe('semantic haptic ownership', () => {
       ['auditionTriple', 'strong', false],
       ['undoReleased', 'system', false],
     ]);
+  });
+
+  it('requests the task aftershock in Maximal while preserving the selected strength', async () => {
+    state.motion = 'maximal';
+    await emitMoeHaptic({ event: 'taskConfirmed' });
+    expect(state.native).toHaveBeenCalledWith('taskConfirmed', 'crisp', true);
   });
 
   it('falls back to the system semantic event when the native adapter throws', async () => {

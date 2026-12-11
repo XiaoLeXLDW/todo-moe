@@ -3,11 +3,12 @@ package io.github.xiaolexldw.todomoe.glass
 import android.os.VibrationEffect.Composition.PRIMITIVE_CLICK as CLICK
 import android.os.VibrationEffect.Composition.PRIMITIVE_THUD as THUD
 import android.os.VibrationEffect.Composition.PRIMITIVE_TICK as TICK
+import kotlin.math.roundToInt
 
 internal data class Pulse(val primitive: Int, val amplitude: Float, val delayMs: Int = 0)
 
-internal fun hapticPulses(pattern: String, strong: Boolean, maximal: Boolean, supported: (Int) -> Boolean): List<Pulse>? {
-  val pulses = when (pattern) {
+internal fun hapticPulses(pattern: String, strong: Boolean, maximal: Boolean): List<Pulse> =
+  when (pattern) {
     "taskConfirmed" -> buildList {
       add(Pulse(TICK, .45f))
       add(Pulse(CLICK, 1f, 22))
@@ -22,6 +23,8 @@ internal fun hapticPulses(pattern: String, strong: Boolean, maximal: Boolean, su
     "selectionTick", "checklistStepReopened", "undoReleased", "dragStarted", "tabSelected" -> listOf(Pulse(TICK, 1f))
     else -> listOf(Pulse(CLICK, 1f))
   }
+
+internal fun supportedPulses(pulses: List<Pulse>, supported: (Int) -> Boolean): List<Pulse>? {
   val replacements = mutableMapOf<Int, Int>()
   return pulses.map { pulse ->
     val primitive = replacements.getOrPut(pulse.primitive) {
@@ -29,4 +32,26 @@ internal fun hapticPulses(pattern: String, strong: Boolean, maximal: Boolean, su
     }
     pulse.copy(primitive = primitive)
   }
+}
+
+// Some amplitude-controlled HALs expose predefined effects but no composition
+// primitives. Encode the same accents and inter-pulse rests in one native call.
+internal fun pulseWaveform(pulses: List<Pulse>, scale: Float): Pair<LongArray, IntArray> {
+  val timings = LongArray(3 * pulses.size)
+  val amplitudes = IntArray(timings.size)
+  pulses.forEachIndexed { index, pulse ->
+    val at = 3 * index
+    val duration = when (pulse.primitive) {
+      TICK -> 9L
+      THUD -> 24L
+      else -> 16L
+    }
+    timings[at] = pulse.delayMs.toLong()
+    timings[at + 1] = duration / 2
+    timings[at + 2] = duration - duration / 2
+    val attack = (255 * scale * pulse.amplitude).roundToInt().coerceIn(1, 255)
+    amplitudes[at + 1] = attack
+    amplitudes[at + 2] = (attack * .58f).roundToInt().coerceAtLeast(1)
+  }
+  return timings to amplitudes
 }
