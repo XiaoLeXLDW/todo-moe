@@ -4,6 +4,7 @@ import {
   type AppData, type SqliteClient, type Task,
 } from '@mindwtr/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { __mobileStorageTestUtils as storage, getMobileStartupSnapshotFromBackup, mobileStorage } from './storage-adapter';
 
 const stored = vi.hoisted(() => new Map<string, string>());
 vi.mock('@react-native-async-storage/async-storage', () => ({
@@ -20,8 +21,6 @@ vi.mock('react-native', async (importOriginal) => ({
 vi.mock('expo-constants', () => ({ default: { appOwnership: 'standalone' } }));
 vi.mock('./widget-service', () => ({ updateMobileWidgetFromData: vi.fn() }));
 vi.mock('./app-log', () => ({ logError: vi.fn(), logWarn: vi.fn(), logInfo: vi.fn() }));
-
-import { __mobileStorageTestUtils as storage, getMobileStartupSnapshotFromBackup, mobileStorage } from './storage-adapter';
 
 const key = 'mindwtr-data';
 const reconcileKey = key + ':sqlite-json-reconcile-v1';

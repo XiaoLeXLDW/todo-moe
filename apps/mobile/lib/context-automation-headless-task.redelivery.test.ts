@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { __resetContextAutomationDedupeForTests } from './context-automation-handler';
+import { runContextAutomationHeadlessTask } from './context-automation-headless-task';
 
 const { delivered, mobileStorage, send, finishEvent, fetchData, quiesce } = vi.hoisted(() => ({
   delivered: new Map<string, string>(),
@@ -24,9 +26,6 @@ vi.mock('./storage-adapter', () => ({ mobileStorage, quiesceMobileStorage: quies
 vi.mock('./sandbox-workspace', () => ({ getMobileWorkspaceBootstrap: () => null }));
 vi.mock('./notification-service', () => ({ sendMobileImmediateNotification: send }));
 vi.mock('@/modules/context-automation', () => ({ default: { finishEvent } }));
-
-import { __resetContextAutomationDedupeForTests } from './context-automation-handler';
-import { runContextAutomationHeadlessTask } from './context-automation-headless-task';
 
 describe('Android context service redelivery', () => {
   const event = { action: 'activate', context: '@parents', eventId: 'd1898d74-9bce-46bd-802a-cd0dc83b2c9d' };

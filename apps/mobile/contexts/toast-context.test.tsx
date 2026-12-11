@@ -3,13 +3,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { NavigationContext } from '@react-navigation/native';
 import { AccessibilityInfo, Platform, View } from 'react-native';
+import { ToastProvider, ToastViewport, useToast, useToastBottomOffset, type ToastOptions } from './toast-context';
 
 vi.mock('@/contexts/language-context', async () => {
     const { zhHans } = await import('../../../packages/core/src/i18n/locales/zh-Hans');
     return { useLanguage: () => ({ t: (key: string) => zhHans[key] ?? key }) };
 });
-
-import { ToastProvider, ToastViewport, useToast, useToastBottomOffset, type ToastOptions } from './toast-context';
 
 vi.mock('@react-navigation/native', async () => {
     const ReactModule = await import('react');

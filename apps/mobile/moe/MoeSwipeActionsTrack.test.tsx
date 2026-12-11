@@ -2,15 +2,13 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import renderer from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../hooks/use-reduced-motion', () => ({ useReducedMotion: () => false }));
-
 import { moeHaptic } from './haptics';
-vi.mock('./haptics', () => ({ moeHaptic: vi.fn() }));
-
 import { projectsScreenStyles } from '../components/projects-screen/projects-screen.styles';
 import { styles as taskRowStyles } from '../components/swipeable-task-item/swipeable-task-item.styles';
 import { MoeSwipeActionsTrack, moeSwipeActionStyles } from './MoeSwipeActionsTrack';
+
+vi.mock('../hooks/use-reduced-motion', () => ({ useReducedMotion: () => false }));
+vi.mock('./haptics', () => ({ moeHaptic: vi.fn() }));
 
 describe('MoeSwipeActionsTrack', () => {
   it.each([[1, 86], [2, 172]])('fully exposes %i actions at the measured %i dp width', (count, width) => {
