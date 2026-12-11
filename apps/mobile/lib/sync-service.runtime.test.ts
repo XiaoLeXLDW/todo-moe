@@ -159,6 +159,7 @@ const coreMocks = vi.hoisted(() => ({
   webdavHeadFile: vi.fn(),
   webdavPutJson: vi.fn(),
   webdavPutSyncDocument: vi.fn(),
+  idleSnapshotCleared: vi.fn(),
   cloudGetJson: vi.fn(),
   cloudHeadJson: vi.fn(),
   cloudPutJson: vi.fn(),
@@ -285,6 +286,10 @@ vi.mock('@mindwtr/core', async () => {
   const actual = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
   return {
     ...actual,
+    clearIdleSyncCycleSnapshot: () => {
+      coreMocks.idleSnapshotCleared();
+      return actual.clearIdleSyncCycleSnapshot();
+    },
     acquireSyncRemoteMutationFence: coreMocks.acquireSyncRemoteMutationFence,
     createDropboxSyncRemoteMutationFencePort: coreMocks.createDropboxSyncRemoteMutationFencePort,
     createWebdavSyncRemoteMutationFencePort: coreMocks.createWebdavSyncRemoteMutationFencePort,
@@ -540,6 +545,7 @@ describe('mobile sync-service runtime', () => {
     });
     const result = await syncServiceModule.performMobileSync(undefined, { manual: true });
     expect(coreMocks.webdavPutSyncDocument).toHaveBeenCalledTimes(1);
+    expect(coreMocks.idleSnapshotCleared).toHaveBeenCalled();
     expect(result.success).toBe(false);
   });
 

@@ -747,7 +747,11 @@ class MobileSyncRun {
       unsubscribeRecovery?.();
       fileSyncLockCleanupDeferred = await this.releaseResources();
     }
-    if (this.sourceIsRecovering()) return { success: false, error: STORAGE_RECOVERY_SYNC_ERROR };
+    if (this.sourceIsRecovering()) {
+      // The shared cycle can publish an idle snapshot after the recovery event.
+      clearIdleSyncCycleSnapshot();
+      return { success: false, error: STORAGE_RECOVERY_SYNC_ERROR };
+    }
     return result.success && fileSyncLockCleanupDeferred
       ? { ...result, fileSyncLockDeferred: 'cleanup' }
       : result;
