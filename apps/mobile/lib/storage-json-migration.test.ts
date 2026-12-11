@@ -190,6 +190,42 @@ describe('moving legacy JSON into SQLite', () => {
     expect(stored.get(reconcileKey)).toBe('1');
   });
 
+  it.each([
+    ['{"tasks":[{"title":"旧副本💾"', false],
+    ['{"tasks":[{"title":"旧副本💾"', true],
+    ['null', false],
+  ] as const)('preserves a damaged reconciled v2 JSON %s before its first refresh (retention fails: %s)', async (original, fail) => {
+    await sql.saveData(legacy);
+    stored.set(key, original);
+    stored.set(key + ':startup-backup-version', '2');
+    stored.set(reconcileKey, '1');
+    const write = stored.set.bind(stored);
+    let refuseRetention = fail;
+    const writes = vi.spyOn(stored, 'set').mockImplementation((name, value) => {
+      if (refuseRetention && name === key + ':unparsed-legacy-json') throw new Error('disk full');
+      return write(name, value);
+    });
+    try {
+      const initial = await mobileStorage.getData();
+      await storage.flushPendingStartupJsonBackup().catch(() => {});
+      if (fail) {
+        expect(stored.get(key)).toBe(original);
+        expect(mobileStorage.getRecoveryState?.().readOnly).toBe(true);
+        expect(mobileStorage.acknowledgeDataLoad?.(initial)).toBe(false);
+        await expect(mobileStorage.saveData(legacy)).rejects.toThrow();
+        refuseRetention = false;
+        vi.useFakeTimers();
+        await vi.advanceTimersByTimeAsync(60_001);
+        const retried = await mobileStorage.getData();
+        mobileStorage.acknowledgeDataLoad?.(retried);
+        await storage.flushPendingStartupJsonBackup();
+        expect(mobileStorage.getRecoveryState?.().readOnly).toBe(false);
+      }
+      expect(stored.get(key + ':unparsed-legacy-json')).toBe(original);
+      expect(JSON.parse(stored.get(key)!).tasks[0].id).toBe(task.id);
+    } finally { writes.mockRestore(); }
+  });
+
   it('releases the queued capture after another slow SQLite success even with a readable preview', async () => {
     vi.useFakeTimers();
     await sql.saveData({ ...legacy, tasks: [task, { ...task, id: 'sql-only', title: 'B' }] });

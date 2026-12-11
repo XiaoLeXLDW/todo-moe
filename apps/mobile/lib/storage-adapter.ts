@@ -77,6 +77,7 @@ const recoveryListeners = new Set<() => void>();
 let sqliteReadGenerations = new WeakMap<AppData, number>();
 let readOnlySnapshots = new WeakSet<AppData>();
 let jsonCopyReconciled = false;
+let checkReconciledBackupBeforeRefresh = false;
 let sqliteOpenMode = 'unknown';
 let sqliteDbPath: string | null = null;
 let sqliteJournalDiagnostics: Record<string, string> | null = null;
@@ -512,6 +513,14 @@ const saveStartupJsonBackup = async (
     jsonBackupOversizeAtMs = 0;
     jsonBackupOversizeChars = 0;
     const updatedAtMs = Math.max(Date.now(), minimumUpdatedAtMs);
+    if (checkReconciledBackupBeforeRefresh) {
+        try { await preserveReconciledBackup(jsonValue); }
+        catch (error) {
+            sqliteStatePromise = null;
+            requireCanonicalReload();
+            throw error;
+        }
+    }
     await measureStartupPhase(`${phasePrefix}.json_backup_set`, async () =>
         AsyncStorage.setItem(DATA_KEY, jsonValue)
     );
@@ -884,6 +893,20 @@ const retainUnparsedLegacyJson = async (raw: string, parseError: unknown): Promi
     logStorageWarn('[Storage] Retained an unparseable legacy JSON copy', parseError);
 };
 
+const preserveReconciledBackup = async (replacement?: string): Promise<void> => {
+    let raw: string | null;
+    try { raw = await AsyncStorage.getItem(DATA_KEY); }
+    catch (error) {
+        if (!isPermanentJsonBackupReadError(error)) throw error;
+        raw = null;
+    }
+    if (raw !== null && raw !== replacement) {
+        try { parseStoredAppDataJson(raw); }
+        catch (error) { await retainUnparsedLegacyJson(raw, error); }
+    }
+    checkReconciledBackupBeforeRefresh = false;
+};
+
 const moveJsonCopy = async (adapter: SqliteAdapter, copy: AppData, step: JsonMove, currentSnapshot?: AppData) => {
     let view: AppData | undefined;
     try {
@@ -934,7 +957,13 @@ const reconcileJsonBackupIntoSqlite = async (
         AsyncStorage.getItem(STARTUP_BACKUP_VERSION_KEY),
     ]);
     const currentBackup = backupVersion === STARTUP_BACKUP_VERSION;
-    if (reconciled != null && currentBackup) return;
+    if (reconciled != null && currentBackup) {
+        // Keep the cold read cheap. Inspect the old bytes before their first
+        // replacement, or before releasing a failed preservation on retry.
+        checkReconciledBackupBeforeRefresh = true;
+        if (recoveryState.readOnly) await preserveReconciledBackup();
+        return;
+    }
     let jsonValue: string | null = null;
     try {
         // Older builds marked unversioned backups reconciled without checking
@@ -1723,6 +1752,7 @@ export const __mobileStorageTestUtils = {
         sqliteReadGenerations = new WeakMap<AppData, number>();
         readOnlySnapshots = new WeakSet<AppData>();
         jsonCopyReconciled = false;
+        checkReconciledBackupBeforeRefresh = false;
         latestQueuedWriteStartedAtMs = 0;
         jsonBackupCoalescer.reset();
         jsonBackupSkippedOversize = false;
