@@ -59,6 +59,55 @@ const createProps = (overrides: Partial<ProjectAreaModalsProps> = {}): ProjectAr
 });
 
 describe('folder management from the lists screen', () => {
+  it('brings the first folder into the name editor and saves the rename to the original store ID', async () => {
+    const folders = Array.from({ length: 12 }, (_, order) => ({
+      id: `area-${order}`, name: '跨城市旅行的票据与路线备忘'.repeat(6) + order, order, color: '#234',
+      createdAt: '2026-09-15T00:00:00.000Z', updatedAt: '2026-09-15T00:00:00.000Z',
+    }));
+    const previousState = useTaskStore.getState();
+    useTaskStore.setState({ _allAreas: folders });
+    const focus = vi.fn(), scrollTo = vi.fn();
+    const updateArea = vi.fn(previousState.updateArea);
+    const props = createProps({ standalone: true, showAreaManager: true, sortedAreas: folders, updateArea });
+    function Manager() {
+      const [name, setName] = React.useState('');
+      return <ProjectAreaModals {...props} newAreaName={name} onSetNewAreaName={setName} />;
+    }
+    let tree!: ReturnType<typeof create>;
+    try {
+      act(() => {
+        tree = create(<Manager />, { createNodeMock: element => {
+          if (element.type === 'TextInput') return { focus, isFocused: () => focus.mock.calls.length > 0 };
+          if (element.type === 'ScrollView') return { scrollTo };
+          return null;
+        } });
+      });
+      const scroll = tree.root.findByProps({ keyboardShouldPersistTaps: 'handled' });
+      const input = scroll.findByType(TextInput);
+      act(() => { input.parent!.props.onLayout?.({ nativeEvent: { layout: { y: 920 } } }); });
+      const edit = scroll.findByProps({ accessibilityLabel: `projects.renameArea: ${folders[0].name}` });
+      act(() => { edit.props.onPress(); });
+      expect(input.props.value).toBe(folders[0].name);
+      expect.soft(focus).toHaveBeenCalledOnce();
+      expect.soft(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 920 }));
+      scrollTo.mockClear();
+      act(() => { scroll.props.onLayout?.({ nativeEvent: { layout: { height: 108 } } }); });
+      expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 920 }));
+      act(() => { input.props.onChangeText('已经改名的第一个文件夹'); });
+      const save = scroll.findAllByType(TouchableOpacity).find(button =>
+        button.findAllByType(Text).some(text => text.props.children === 'common.save'));
+      await act(async () => { await save!.props.onPress(); });
+      expect(updateArea).toHaveBeenCalledExactlyOnceWith('area-0', { name: '已经改名的第一个文件夹', color: '#234' });
+      const areas = useTaskStore.getState()._allAreas;
+      expect(areas[0].name).toBe('已经改名的第一个文件夹');
+      expect(areas.slice(1)).toEqual(folders.slice(1));
+      expect(props.addArea).not.toHaveBeenCalled();
+    } finally {
+      if (tree) act(() => tree.unmount());
+      useTaskStore.setState(previousState, true);
+    }
+  });
+
   it('keeps long folder names, editor and Save in one scroll viewport above a landscape keyboard', async () => {
     keyboardInset.mockReturnValue(180);
     const longName = '跨城市旅行的票据与路线备忘'.repeat(8);

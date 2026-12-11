@@ -98,6 +98,12 @@ export function ProjectAreaModals({
         };
     }
     const keyboardInset = useAndroidKeyboardInset(showAreaManager);
+    const managerScrollRef = React.useRef<ScrollView>(null);
+    const nameInputRef = React.useRef<TextInput>(null);
+    const editorTop = React.useRef<number | null>(null);
+    const scrollToEditor = () => {
+        if (editorTop.current !== null) managerScrollRef.current?.scrollTo({ y: editorTop.current, animated: true });
+    };
     const [editingAreaId, setEditingAreaId] = React.useState<string | null>(null);
     const [saving, setSaving] = React.useState(false);
     const [saveError, setSaveError] = React.useState('');
@@ -255,6 +261,8 @@ export function ProjectAreaModals({
                         <MoeGlassPanel active={showAreaManager} cornerRadius={14}
                             style={[styles.pickerCard, styles.areaManagerCard, { borderColor: tc.border, maxHeight: pickerCardMaxHeight }]}>
                         <ScrollView
+                            ref={managerScrollRef}
+                            onLayout={() => { if (editingAreaId && nameInputRef.current?.isFocused()) scrollToEditor(); }}
                             keyboardShouldPersistTaps="handled"
                             contentContainerStyle={styles.areaManagerForm}
                         >
@@ -293,6 +301,8 @@ export function ProjectAreaModals({
                                                             setSaveError('');
                                                             onSetNewAreaName(area.name);
                                                             onSetNewAreaColor(area.color || colors[0] || '#3b82f6');
+                                                            nameInputRef.current?.focus();
+                                                            scrollToEditor();
                                                         }}
                                                         style={styles.areaRenameButton}
                                                     >
@@ -367,7 +377,13 @@ export function ProjectAreaModals({
                                 })}
                             </View>
                         )}
-                        <View style={[styles.areaEditorSection, { borderColor: tc.border }]}>
+                        <View
+                            style={[styles.areaEditorSection, { borderColor: tc.border }]}
+                            onLayout={({ nativeEvent }) => {
+                                editorTop.current = nativeEvent.layout.y;
+                                if (editingAreaId && nameInputRef.current?.isFocused()) scrollToEditor();
+                            }}
+                        >
                             <View style={styles.areaEditorHeading}>
                                 <Text style={{ color: tc.text, fontWeight: '600' }}>{editingAreaId ? t('projects.renameArea') : t('areas.new')}</Text>
                                 {editingAreaId ? (
@@ -381,6 +397,7 @@ export function ProjectAreaModals({
                                 ) : null}
                             </View>
                             <TextInput
+                                ref={nameInputRef}
                                 value={newAreaName}
                                 editable={!saving}
                                 onChangeText={onSetNewAreaName}
