@@ -21,22 +21,25 @@ const BACKGROUND_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAABAAAAAQACAYAAAB/HSuDAAEAA
 
 const formatPathNumber = (value) => Number(value.toFixed(3)).toString();
 
-const buildVectorDrawableXml = () => `<?xml version="1.0" encoding="utf-8"?>
+const buildVectorDrawableXml = (scale = 1) => `<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="${SIZE}"
     android:viewportHeight="${SIZE}">
-    <path
-        android:pathData="${RING_PATH_DATA}"
-        android:fillColor="#FFFFFFFF" />
-    <path
-        android:pathData="${CHECK_PATH_DATA}"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="${formatPathNumber(CHECK_STROKE_WIDTH)}"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <group android:pivotX="${SIZE / 2}" android:pivotY="${SIZE / 2}"
+        android:scaleX="${scale}" android:scaleY="${scale}">
+        <path
+            android:pathData="${RING_PATH_DATA}"
+            android:fillColor="#FFFFFFFF" />
+        <path
+            android:pathData="${CHECK_PATH_DATA}"
+            android:fillColor="#00000000"
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="${formatPathNumber(CHECK_STROKE_WIDTH)}"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
 </vector>
 `;
 

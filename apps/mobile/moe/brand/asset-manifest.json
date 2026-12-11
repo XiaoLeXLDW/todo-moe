@@ -1,5 +1,6 @@
 {
   "artwork": "family-mascot-checklist-v6-reference",
+  "launcherScale": 0.86,
   "generator": "built-in image_gen skin edit + face-only extraction preserving original alpha",
   "packaging": "Node 22 / pinned Expo image-utils Jimp backend",
   "files": [
@@ -40,8 +41,8 @@
     },
     {
       "file": "foreground.png",
-      "bytes": 383855,
-      "sha256": "f21210c632c31af30d885432abf768d9b8d8e6c64873e6d480a26aa7288ffb78"
+      "bytes": 301894,
+      "sha256": "dab8068f9a79338e89fcc4a852bb74806d44857c0c63da8f448762ca3a098da2"
     },
     {
       "file": "background.png",
@@ -50,13 +51,13 @@
     },
     {
       "file": "monochrome.png",
-      "bytes": 2219,
-      "sha256": "8e7f3f6fcf787028003bed93074754db97ecfb9733b5b3a8665cb6e4dd2ea075"
+      "bytes": 2056,
+      "sha256": "09fb96c216f667d793685a070e5322ac39e463c4ae66610a8c88c810732f6e79"
     },
     {
       "file": "monochrome.svg",
-      "bytes": 229,
-      "sha256": "5639482dec2e849157bd7cf9d5fdc80c0c95903a6bea9cb0a9c1fe5df1f302e3"
+      "bytes": 300,
+      "sha256": "ed453b31bad638bd2e4a09b51dd2a70e2c790d0d9ea79db3020530c4dd41d5f8"
     }
   ]
 }
