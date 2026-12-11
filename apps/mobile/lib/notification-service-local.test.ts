@@ -61,7 +61,7 @@ const {
   mockAlarmRemoveFiredNotification: vi.fn(),
   mockAlarmRequestPermissions: vi.fn(async () => ({ alert: true })),
   mockAlarmSendNotification: vi.fn(),
-  mockAlarmScheduleAlarm: vi.fn(async () => ({ id: 99 })),
+  mockAlarmScheduleAlarm: vi.fn<(details: { fire_date: string }) => Promise<{ id: number }>>(),
   mockAlarmGetScheduledAlarms: vi.fn(async () => [] as Record<string, unknown>[]),
   mockEnsureReminderNotificationChannel: vi.fn(async () => undefined),
   mockNotificationsEnabled: vi.fn((): boolean | null => true),
@@ -438,6 +438,51 @@ describe('notification-service-local', () => {
     const snapshot = __localNotificationTestUtils.getAlarmMapSnapshot();
     expect(snapshot.has('task:task-1:r1')).toBe(false);
     expect(snapshot.has('task:task-1:r2')).toBe(false);
+  });
+
+  it('keeps a single native reminder when a store change arrives before the first scheduling receipt', async () => {
+    vi.useFakeTimers();
+    const registered = deferred<void>();
+    const receipt = deferred<void>();
+    const nativeAlarms = new Map<number, string>();
+    let nextId = 0;
+    mockAlarmScheduleAlarm.mockImplementation(async ({ fire_date }) => {
+      if ([...nativeAlarms.values()].includes(fire_date)) throw new Error('Duplicate alarm set at date');
+      const id = ++nextId;
+      nativeAlarms.set(id, fire_date);
+      if (id === 1) {
+        registered.resolve();
+        await receipt.promise;
+      }
+      return { id };
+    });
+    mockAlarmDeleteAlarm.mockImplementation((id: number) => nativeAlarms.delete(id));
+    const task = { id: 'due', title: 'Due task', dueDate: new Date(Date.now() + 600_000).toISOString() };
+    const other = { id: 'other', title: 'Other task' };
+    mockStoreState.tasks = [task, other];
+    try {
+      const starting = startLocalMobileNotifications();
+      await registered.promise;
+      const listener = (mockStoreSubscribe.mock.calls as unknown[][])[0][0] as (state: unknown, prev: unknown) => void;
+      const editTasks = (tasks: typeof mockStoreState.tasks) => {
+        const previous = { ...mockStoreState };
+        mockStoreState.tasks = tasks;
+        listener(mockStoreState, previous);
+      };
+      editTasks([task, { ...other, title: 'Edited' }]);
+      await vi.advanceTimersByTimeAsync(2500);
+      receipt.resolve();
+      await starting;
+      await vi.advanceTimersByTimeAsync(0);
+      expect.soft([...nativeAlarms.values()]).toHaveLength(1);
+
+      editTasks([{ ...task, status: 'done' }, mockStoreState.tasks[1]]);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect([...nativeAlarms.values()]).toHaveLength(0);
+    } finally {
+      receipt.resolve();
+      vi.useRealTimers();
+    }
   });
 
   it('skips reschedules for store updates that leave tasks, projects, and settings untouched', async () => {

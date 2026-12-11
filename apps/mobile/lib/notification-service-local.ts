@@ -824,13 +824,11 @@ async function runRescheduleCycle(api: AlarmNotificationsApi): Promise<void> {
   });
 }
 
-function enqueueReschedule(api: AlarmNotificationsApi): void {
-  rescheduleQueue = rescheduleQueue
-    .catch(() => undefined)
-    .then(async () => {
-      await runRescheduleCycle(api);
-    })
-    .catch((error) => logNotificationError('Failed to reschedule local notifications', error));
+function enqueueReschedule(api: AlarmNotificationsApi): Promise<void> {
+  const cycle = rescheduleQueue.then(() => runRescheduleCycle(api));
+  // Startup needs its own result for rollback; later requests must still run after a failure.
+  rescheduleQueue = cycle.catch((error) => logNotificationError('Failed to reschedule local notifications', error));
+  return cycle;
 }
 
 function enqueueNotificationEventReschedule(api: AlarmNotificationsApi): void {
@@ -1270,7 +1268,7 @@ async function startNotificationService(): Promise<void> {
     logNotificationInfo('Start requested while service is already running; rescheduling current reminders');
     const api = await loadAlarmApi();
     if (api) {
-      await runRescheduleCycle(api);
+      await enqueueReschedule(api);
     }
     return;
   }
@@ -1316,7 +1314,7 @@ async function startNotificationService(): Promise<void> {
     }, STORE_RESCHEDULE_DEBOUNCE_MS);
   }));
   try {
-    await runRescheduleCycle(api);
+    await enqueueReschedule(api);
   } catch (error) {
     storeSubscription();
     storeSubscription = null;
