@@ -235,14 +235,13 @@ describe('notification-service-local', () => {
     expect(__localNotificationTestUtils.getAlarmMapSnapshot().get('task:1')).toEqual({ id: 42 });
   });
 
-  it('clears the notification open handler when the service stops', async () => {
+  it('keeps the notification open handler until its owner unregisters it', async () => {
     const handler = vi.fn();
     setLocalNotificationOpenHandler(handler);
-
+    await stopLocalMobileNotifications();
     expect(__localNotificationTestUtils.getNotificationOpenHandler()).toBe(handler);
 
-    await stopLocalMobileNotifications();
-
+    setLocalNotificationOpenHandler(null);
     expect(__localNotificationTestUtils.getNotificationOpenHandler()).toBeNull();
   });
 

@@ -215,7 +215,6 @@ function resetRuntimeState(): void {
   configByKey.clear();
   lastSavedAlarmMapJson = null;
   rescheduleQueue = Promise.resolve();
-  notificationOpenHandler = null;
   alarmMapLoadPromise = null;
   clearOneShotTopUpTimer();
   clearNotificationEventRescheduleTimer();
@@ -1366,7 +1365,7 @@ async function stopNotificationService(): Promise<void> {
 
   dismissSubscription?.remove();
   dismissSubscription = null;
-  notificationOpenHandler = null;
+  // The root keeps its action handler registered across permission and settings changes.
 
   const api = await loadAlarmApi();
   await clearScheduledAlarms(api, { cancelPomodoro: false });
@@ -1395,6 +1394,7 @@ export const __localNotificationTestUtils = {
     openSubscription = null;
     dismissSubscription?.remove();
     dismissSubscription = null;
+    notificationOpenHandler = null;
     serviceChanges = Promise.resolve();
     alarmApi = null;
     alarmMap = new Map<string, LocalAlarmMapEntry>();
