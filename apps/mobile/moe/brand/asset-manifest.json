@@ -1,8 +1,28 @@
 {
-  "artwork": "family-mascot-checklist-v6-reference",
-  "launcherScale": 0.86,
-  "generator": "built-in image_gen skin edit + face-only extraction preserving original alpha",
-  "packaging": "Node 22 / pinned Expo image-utils Jimp backend",
+  "artwork": "v2-checklist-personal-mascot-18dp",
+  "layout": "v2/layout.json",
+  "launcherBackground": {
+    "top": [
+      44,
+      54,
+      63
+    ],
+    "bottom": [
+      9,
+      14,
+      18
+    ],
+    "startDp": 18,
+    "endDp": 90,
+    "sampleGrid": 1024
+  },
+  "badgeBounds432": [
+    241,
+    239,
+    313,
+    318
+  ],
+  "safeCircleDp": 66,
   "files": [
     {
       "file": "family-mascot-v1-source.png",
@@ -31,33 +51,63 @@
     },
     {
       "file": "family-mascot-v6-reference.png",
-      "bytes": 1215393,
-      "sha256": "2b231b15f20bd759c6063ac84ea7e53907e18745123e52cfebde3d740ceddc27"
+      "bytes": 1342108,
+      "sha256": "3a186c3423dfd142bdfd8128cf8fa8647c3ae705e5cf62ead8aab1648b4a6f2f"
     },
     {
-      "file": "icon.png",
-      "bytes": 741846,
-      "sha256": "97020eacd61ad48fa3dcee23bb9bb1371c7e86a6812ed653ecd3387eb3c2a72a"
+      "file": "v2/checklist-2048.png",
+      "bytes": 390192,
+      "sha256": "a771fefb828a03281886d8082462475a92b9164608a3112e1b4024fa8baff658"
+    },
+    {
+      "file": "v2/checklist.svg",
+      "bytes": 7774,
+      "sha256": "3fd8f891b7d3dc9f5f4eb59ed0102cee2648489ff3ab10f79f65534cb6fbe82a"
+    },
+    {
+      "file": "v2/layout.json",
+      "bytes": 1063,
+      "sha256": "2811087d6116defa889994deab09d854bfe20145a27531e3dd488fd3777434ac"
+    },
+    {
+      "file": "v2/personal-mascot-logo-1024.png",
+      "bytes": 705639,
+      "sha256": "8087144bf66c1cea8a03ba3791f83cd5d557121af1e96a99b5c00f62da7c08ab"
+    },
+    {
+      "file": "v2/target-check-coverage-1728.png",
+      "bytes": 29732,
+      "sha256": "f941429cc2e5c52a79511cf7d73cd818844fb15a9c4a85dfd385b6541505946f"
+    },
+    {
+      "file": "v2/target-check.xml",
+      "bytes": 5224,
+      "sha256": "3c4848dde22f5fb6d0a328dd64787706a1ad552fd2b9e72c2c2562cbb96949c1"
     },
     {
       "file": "foreground.png",
-      "bytes": 301894,
-      "sha256": "dab8068f9a79338e89fcc4a852bb74806d44857c0c63da8f448762ca3a098da2"
+      "bytes": 63571,
+      "sha256": "dad1a43ec2906bee634e5e4202e78e39948029921b76aeb77f4a85e999fc8689"
     },
     {
       "file": "background.png",
-      "bytes": 6000,
-      "sha256": "5da5b63d93536bc268ac3847bd3874f4fc58aacbdc38b6084eae8e819b28b0f6"
+      "bytes": 1849,
+      "sha256": "98b14943d03d3245ada407d71588870df114462d82e3f8b35ac895d1978c65e2"
     },
     {
-      "file": "monochrome.png",
-      "bytes": 2056,
-      "sha256": "09fb96c216f667d793685a070e5322ac39e463c4ae66610a8c88c810732f6e79"
+      "file": "icon.png",
+      "bytes": 426604,
+      "sha256": "76f9356d0a2a3219e317aeb84c1585d07828c653a3336c38c864ecfe7cf4c785"
     },
     {
       "file": "monochrome.svg",
-      "bytes": 300,
-      "sha256": "ed453b31bad638bd2e4a09b51dd2a70e2c790d0d9ea79db3020530c4dd41d5f8"
+      "bytes": 4833,
+      "sha256": "3db4bb9471de201bc325a831f6a2c84febfe1be527f5d5939bd0190db820dd41"
+    },
+    {
+      "file": "monochrome.png",
+      "bytes": 11277,
+      "sha256": "e56299a8624c578cc6fbff8f1bb3e8b271a8cf7f3ddd4295744c0e016385ec54"
     }
   ]
 }

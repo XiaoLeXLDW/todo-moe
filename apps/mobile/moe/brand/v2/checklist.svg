@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="2048" height="2048" viewBox="0 0 400 400" fill="none"
+     stroke-linecap="round" stroke-linejoin="round">
+  <title>Todo Moe · mint check and brass clipboard</title>
+  <defs>
+    <linearGradient id="wood" x1="93" y1="83" x2="302" y2="335" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F3B96A"/><stop offset=".42" stop-color="#CE8751"/>
+      <stop offset=".74" stop-color="#9A5C47"/><stop offset="1" stop-color="#634249"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="117" y1="108" x2="264" y2="320" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFEF6"/><stop offset=".55" stop-color="#FFF5DB"/>
+      <stop offset=".82" stop-color="#FCEAC9"/><stop offset="1" stop-color="#F4DBB2"/>
+    </linearGradient>
+    <linearGradient id="brass" x1="171" y1="43" x2="211" y2="102" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF0A8"/><stop offset=".27" stop-color="#FFCD66"/>
+      <stop offset=".55" stop-color="#FFAA3E"/><stop offset=".78" stop-color="#F39339"/>
+      <stop offset="1" stop-color="#C56A36"/>
+    </linearGradient>
+    <linearGradient id="jade" x1="133" y1="163" x2="155" y2="218" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8BFFDD"/><stop offset=".42" stop-color="#43E6C5"/>
+      <stop offset=".78" stop-color="#14BEAD"/><stop offset="1" stop-color="#08949A"/>
+    </linearGradient>
+    <path id="board" d="M101 82 279 79Q300 78 305 96L319 307Q321 329 301 336L126 348
+      Q103 350 98 328L80 110Q78 88 101 82Z"/>
+    <path id="clip" d="M147 68 165 66C165 50 175 39 190 38
+      207 36 218 47 221 62L239 61Q247 61 249 70L252 91Q253 100 243 102
+      L155 108Q145 109 143 100L140 80Q138 70 147 68Z"/>
+    <path id="page" d="M110 99 276 93Q287 92 289 105L300 270
+      Q299 278 290 287L267 309 128 320Q118 321 116 308L99 115Q98 102 110 99Z"/>
+    <path id="tick" d="M110 181 116 174Q121 168 127 172L144 186
+      178 145Q184 138 190 141L198 148Q204 153 198 160L153 215Q147 222 140 216
+      L110 193Q104 188 110 181Z"/>
+    <path id="flash-a" d="M49 69Q45 60 51 57Q57 55 62 63L71 81Q74 86 70 89
+      Q66 92 62 86Z"/>
+    <path id="flash-b" d="M36 97Q30 89 36 85Q40 82 48 88L60 99Q66 104 62 109
+      Q60 112 54 109Z"/>
+    <path id="flash-c" d="M34 123Q28 120 30 115Q32 111 38 112L52 116
+      Q58 118 57 122Q56 126 50 126Z"/>
+    <clipPath id="paper-cut"><use xlink:href="#page"/></clipPath>
+    <clipPath id="tick-cut"><use xlink:href="#tick"/></clipPath>
+    <clipPath id="brass-cut"><use xlink:href="#clip"/></clipPath>
+  </defs>
+  <!-- One continuous warm white die cut; all dark contours are painted above it. -->
+  <g fill="#FFFEF9" stroke="#FFFEF9" stroke-width="30">
+    <g transform="rotate(-8 203 203)">
+      <use xlink:href="#board"/><use xlink:href="#clip"/>
+    </g>
+    <g stroke-width="20">
+      <use xlink:href="#flash-a"/><use xlink:href="#flash-b"/><use xlink:href="#flash-c"/>
+    </g>
+  </g>
+  <g transform="rotate(-8 203 203)">
+    <use xlink:href="#board" fill="url(#wood)" stroke="#18202A" stroke-width="6.8"/>
+    <!-- Rounded bookboard cut edge, brass glints and the three sheets viewed edge-on. -->
+    <path d="M305 108 316 307Q318 327 299 332L130 345Q114 347 107 337
+      Q114 341 130 339L294 325Q309 322 308 306Z" fill="#774F44"/>
+    <path d="m104 89 35-3m-48 16q0-8 8-9" stroke="#FFE1A2" stroke-width="4.8"/>
+    <path d="m269 333 25-2" stroke="#EEAC77" stroke-width="2.8"/>
+    <path d="M107 106 279 98Q289 97 292 109L305 297Q306 310 289 317L134 332
+      Q119 333 117 320L101 120Q100 111 107 106Z" fill="#E3B477" stroke="#684E46" stroke-width="4.2"/>
+    <path d="m125 325 160-13q8-1 14-7" stroke="#FFF0C7" stroke-width="3.5"/>
+    <path d="M109 103 279 97Q288 95 291 106L303 287Q302 300 290 309
+      L132 326Q119 327 117 313L101 117Q100 106 109 103Z" fill="#F4D5A2" stroke="#A5846A" stroke-width="2.6"/>
+    <use xlink:href="#page" fill="url(#paper)" stroke="#5E5752" stroke-width="4"/>
+    <g clip-path="url(#paper-cut)">
+      <path d="M92 103 298 86 297 103Q221 115 158 120 130 123 99 122Z" fill="#E2BD86" opacity=".58"/>
+      <path d="m123 324 178-14 1-45q-4 16-32 36-47 9-147 17Z" fill="#E7C49A"/>
+      <path d="M268 309Q276 300 277 289C277 283 278 280 286 278Q293 278 300 271
+        Q297 283 289 291Z" fill="#E9C892" stroke="#94795F" stroke-width="2.6"/>
+    </g>
+    <path d="M104 120Q104 112 109 109m-2 23 4 42" stroke="#FFF" stroke-width="4.4"/>
+    <!-- Two tiny printed marks above the main task, separate from the clip. -->
+    <path d="m116 139 36-2" stroke="#D2A66C" stroke-width="4.8"/>
+    <path d="m159 136 8-.5" stroke="#E8CBA0" stroke-width="4.6"/>
+    <path d="m269 123 6-.4" stroke="#D6B488" stroke-width="3.1"/>
+    <!-- Broad diagonal check. The deep turquoise step follows the outside edge. -->
+    <use xlink:href="#tick" transform="translate(1.4 4.8)" fill="#C4AA82" stroke="#C4AA82" stroke-width="5.5" opacity=".62"/>
+    <use xlink:href="#tick" fill="url(#jade)" stroke="#173C42" stroke-width="6"/>
+    <g clip-path="url(#tick-cut)">
+      <path d="m105 185 38 25q4 4 8 0l49-59 6 9-56 67-51-33Z" fill="#159E9C"/>
+      <path d="m112 180 7-5q2-2 4-1l19 15-3 4Z" fill="#9BFFDE"/>
+      <path d="m152 181 29-35q3-3 6-2l4 3-37 39Z" fill="#A0FFE4"/>
+    </g>
+    <path d="m154 178 21-25" stroke="#E4FFF5" stroke-width="2.4"/>
+    <!-- The short text bars are deliberately bold enough to read as a task list at 48 px. -->
+    <path d="m210 171 57-3" stroke="#674F49" stroke-width="13.4"/>
+    <path d="m209 169 28-1.4" stroke="#9E8576" stroke-width="2.3"/>
+    <path d="m211 192 39-2" stroke="#A29280" stroke-width="8.5"/>
+    <path d="m119 223 151-10" stroke="#DEC69F" stroke-width="3"/>
+    <path d="m126 235 142-10q8-1 9 7l2 24q1 7-7 8l-143 11q-8 0-9-8l-2-22q0-9 8-10Z"
+          fill="#F4DDA2" stroke="#D6AE75" stroke-width="2.9"/>
+    <path d="m123 244 1-5q0-1 4-2l37-3" stroke="#FFF2C3" stroke-width="2.8"/>
+    <path d="m133 241 12-1q4 0 4 4l1 11q0 4-4 5l-12 1q-4 0-4-4l-1-12q0-3 4-4Z"
+          fill="#FFFAE9" stroke="#AA734E" stroke-width="4.3"/>
+    <path d="m163 246 65-4" stroke="#785C4E" stroke-width="8.5"/>
+    <path d="m242 241 14-.9" stroke="#B99267" stroke-width="6"/>
+    <path d="m130 289 71-5" stroke="#C4AB89" stroke-width="5.4"/>
+    <path d="m211 283 14-1" stroke="#DCC6A4" stroke-width="5.2"/>
+    <!-- Golden binder tongue, rolled bronze lip and the hanging eyelet. -->
+    <use xlink:href="#clip" transform="translate(1.8 4.5)" fill="#AA7954" stroke="#AA7954" stroke-width="6" opacity=".62"/>
+    <use xlink:href="#clip" fill="url(#brass)" stroke="#2C2D32" stroke-width="6.5"/>
+    <g clip-path="url(#brass-cut)">
+      <path d="m138 79 20 0 16-17 3-21-10 5-6 16-26 1Z" fill="#FFE99B"/>
+      <path d="M222 55q0 9-4 15l28-1 10 6-4-18Z" fill="#C97532"/>
+      <path d="m139 95 108-8 7-6 5 19-117 12Z" fill="#BD693C"/>
+      <path d="m143 82 45-3 12-8-54 4Z" fill="#FFDF82"/>
+      <path d="m150 94 96-7" stroke="#FFE399" stroke-width="3"/>
+    </g>
+    <path d="M178 51q5-8 14-9" stroke="#FFF4C6" stroke-width="4.6"/>
+    <ellipse cx="193.4" cy="57.1" rx="7.2" ry="6.7" transform="rotate(-5 193.4 57.1)"
+             fill="#4F4A45" stroke="#976335" stroke-width="2.3"/>
+    <path d="M188 58q4-6 10-5" stroke="#293139" stroke-width="2.9"/>
+    <path d="M190 64q5 1 8-2" stroke="#FFECAF" stroke-width="2.1"/>
+    <path d="m153 75 12-.8" stroke="#FFF5C0" stroke-width="3.5"/>
+    <path d="m231 70 8-.6" stroke="#FFE6A2" stroke-width="3.1"/>
+  </g>
+  <g stroke="#183940" stroke-width="4.5">
+    <use xlink:href="#flash-a" fill="#67F1D8"/>
+    <use xlink:href="#flash-b" fill="#28C9BD"/>
+    <use xlink:href="#flash-c" fill="#42DDC8"/>
+  </g>
+  <path d="m52 61 6 10m-21 17 6 5" stroke="#CDFFEF" stroke-width="2.6"/>
+</svg>
