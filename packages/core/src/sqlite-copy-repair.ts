@@ -37,8 +37,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> => (
  * title, name or createdAt comes from the same row in `current` (what SQLite
  * already holds), else a title or name becomes "Untitled" and createdAt takes
  * updatedAt. A section whose project is gone cannot be stored at all (its
- * project is a required foreign key), so the section goes and its tasks only
- * lose their section.
+ * project is a required foreign key). Its tasks can still use a valid copy of
+ * that section in their own project.
  *
  * A repaired row keeps its revision but is made older than the merge's
  * clock-skew window, so it loses a tie (the same revision, or none) to a good
@@ -108,7 +108,7 @@ export function repairAppDataForSqlite(
     repaired.sections = repaired.sections.flatMap((section): Section[] => {
         if (typeof section.projectId !== 'string' || !projectIds.has(section.projectId)) {
             counts.orphanSections += 1;
-            droppedSectionIds.add(section.id);
+            if (!currentSections.has(section.id)) droppedSectionIds.add(section.id);
             return [];
         }
         const stored = currentSections.get(section.id);
@@ -121,6 +121,11 @@ export function repairAppDataForSqlite(
         return [next === section ? section : aged(next)];
     });
 
+    // Keep references that can survive the move. After the revision merge,
+    // repairMergedSyncReferences validates their project and archive ownership.
+    if (droppedSectionIds.size) {
+        for (const section of repaired.sections) droppedSectionIds.delete(section.id);
+    }
     repaired.areas = repaired.areas.map((area) => {
         if (area.name != null) return area;
         counts.unnamedAreas += 1;

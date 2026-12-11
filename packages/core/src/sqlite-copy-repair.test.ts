@@ -26,7 +26,7 @@ const copyOf = (fields: Record<string, unknown>): AppData => ({
 
 // The move the mobile app makes: merge the copy over what SQLite holds, then
 // save it, on a real database with foreign keys on as the app opens it.
-const moveIntoSqlite = async (copy: AppData) => {
+const moveIntoSqlite = async (copy: AppData, current?: AppData) => {
     const db = new DatabaseSync(':memory:');
     const client: SqliteClient = {
         exec: async (sql) => { db.exec(sql); },
@@ -38,6 +38,7 @@ const moveIntoSqlite = async (copy: AppData) => {
         await client.run('PRAGMA foreign_keys = ON');
         const adapter = new SqliteAdapter(client);
         await adapter.ensureSchema();
+        if (current) await adapter.saveData(current);
         const { data } = mergeAppDataWithStats(await adapter.getData(), copy);
         await adapter.saveData(data);
         return await adapter.getData();
@@ -140,6 +141,33 @@ describe('repairAppDataForSqlite', () => {
 
         expect(data.sections.map((item) => item.id)).toEqual(['s1']);
         expect(counts.orphanSections).toBe(0);
+    });
+
+    it('preserves a task placement when SQLite already holds the valid section for its project', async () => {
+        const current = copyOf({ projects: [project(), project({ id: 'p2' })], sections: [section()] });
+        const copy = copyOf({
+            sections: [section({ projectId: 'missing-project' })],
+            tasks: [task({ projectId: 'p1', sectionId: 's1' }), task({ id: 't2', projectId: 'p2', sectionId: 's1' })],
+        });
+        const repaired = repairAppDataForSqlite(copy, current);
+        const saved = await moveIntoSqlite(repaired.data, current);
+        expect(saved.sections).toMatchObject([{ id: 's1', projectId: 'p1' }]);
+        expect(saved.tasks.find((item) => item.id === 't1')).toMatchObject({ projectId: 'p1', sectionId: 's1' });
+        expect(saved.tasks.find((item) => item.id === 't2')?.sectionId).toBeUndefined();
+    });
+
+    it('preserves the restorable archived section of a completed task when the backup section is broken', async () => {
+        const current = copyOf({
+            projects: [project({ status: 'archived' })],
+            sections: [section({ projectArchivedAt: AT, deletedAt: AT })],
+        });
+        const copy = copyOf({
+            sections: [section({ projectId: 'missing-project' })],
+            tasks: [task({ projectId: 'p1', sectionId: 's1', status: 'done', completedAt: AT })],
+        });
+        const repaired = repairAppDataForSqlite(copy, current);
+        const saved = await moveIntoSqlite(repaired.data, current);
+        expect(saved.tasks[0]).toMatchObject({ projectId: 'p1', sectionId: 's1', status: 'done' });
     });
 
     it('changes nothing and counts nothing in a copy SQLite accepts', () => {
