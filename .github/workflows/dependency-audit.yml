@@ -5,28 +5,38 @@ on:
     - cron: "23 3 * * 1"
   pull_request:
     paths:
+      - ".bun-version"
       - ".github/workflows/dependency-audit.yml"
+      - ".github/workflows/moe-build-android.yml"
       - "**/package-lock.json"
       - "apps/*/package.json"
+      - "apps/mobile/scripts/fdroid_strip_deps.js"
       - "apps/desktop/src-tauri/Cargo.lock"
       - "apps/desktop/src-tauri/Cargo.toml"
       - "bun.lock"
+      - "bunfig.toml"
       - "package.json"
       - "packages/*/package.json"
+      - "scripts/ci/audit-mobile-bun.js"
       - "scripts/ci/validate-dependency-audit.test.js"
       - "scripts/ci/validate-mobile-npm-audit.js"
       - "tools/eas-cli/package.json"
   push:
     branches: [main]
     paths:
+      - ".bun-version"
       - ".github/workflows/dependency-audit.yml"
+      - ".github/workflows/moe-build-android.yml"
       - "**/package-lock.json"
       - "apps/*/package.json"
+      - "apps/mobile/scripts/fdroid_strip_deps.js"
       - "apps/desktop/src-tauri/Cargo.lock"
       - "apps/desktop/src-tauri/Cargo.toml"
       - "bun.lock"
+      - "bunfig.toml"
       - "package.json"
       - "packages/*/package.json"
+      - "scripts/ci/audit-mobile-bun.js"
       - "scripts/ci/validate-dependency-audit.test.js"
       - "scripts/ci/validate-mobile-npm-audit.js"
       - "tools/eas-cli/package.json"
@@ -73,15 +83,37 @@ jobs:
           cat "$report"
           {
             echo '### Bun workspace audit'
-            echo 'All workspaces and development tools. The Android lock is audited in its own jobs.'
+            echo 'All workspaces and development tools. Todo Moe Dev/Stable and F-Droid are audited in separate jobs.'
             echo '~~~'
             tail -n 10 "$report"
             echo '~~~'
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
 
+  android-bun-audit:
+    name: Todo Moe Dev/Stable Android build (mobile bun.lock)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: ".bun-version"
+      - run: bun install --frozen-lockfile
+      - name: Report advisories for the resolved mobile build dependencies
+        run: |
+          set -euo pipefail
+          bun scripts/ci/audit-mobile-bun.js "$RUNNER_TEMP/android-bun-audit.json" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Keep the submitted public versions and raw registry advisories
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: android-bun-audit
+          path: ${{ runner.temp }}/android-bun-audit.json
+          if-no-files-found: warn
+
   android-audit:
-    name: Android npm lock (${{ matrix.scope }})
+    name: F-Droid Android npm lock (${{ matrix.scope }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -97,13 +129,13 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: ".bun-version"
-      - name: Report Android lock advisories
+      - name: Report F-Droid lock advisories
         run: |
           set -euo pipefail
           mobile_audit_report="$RUNNER_TEMP/mobile-npm-audit.json"
           status=0
           npm audit --prefix apps/mobile --workspaces=false --package-lock-only "${{ matrix.dev }}" --audit-level=low --json > "$mobile_audit_report" || status=$?
-          bun scripts/ci/validate-mobile-npm-audit.js "$mobile_audit_report" "$status" | tee -a "$GITHUB_STEP_SUMMARY"
+          bun scripts/ci/validate-mobile-npm-audit.js "$mobile_audit_report" "$status" "${{ matrix.scope }}" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
 
   other-npm-audits:
     name: npm lock (${{ matrix.prefix }})

@@ -16,14 +16,19 @@ const BEFORE_REVIEW = new Date("2027-01-10T23:59:59Z");
 const AFTER_REVIEW = new Date("2027-01-11T00:00:00Z");
 
 const REQUIRED_PULL_REQUEST_PATHS = [
+  ".bun-version",
   ".github/workflows/dependency-audit.yml",
+  ".github/workflows/moe-build-android.yml",
   "**/package-lock.json",
   "apps/*/package.json",
+  "apps/mobile/scripts/fdroid_strip_deps.js",
   "apps/desktop/src-tauri/Cargo.lock",
   "apps/desktop/src-tauri/Cargo.toml",
   "bun.lock",
+  "bunfig.toml",
   "package.json",
   "packages/*/package.json",
+  "scripts/ci/audit-mobile-bun.js",
   "scripts/ci/validate-dependency-audit.test.js",
   "scripts/ci/validate-mobile-npm-audit.js",
   "tools/eas-cli/package.json",
@@ -218,16 +223,123 @@ test("dependency changes run the audit before merge", () => {
   expect(workflow).toMatch(/\n  workflow_dispatch:\s*\n/);
 });
 
-test("Android production audit reports independently of the workspace, desktop and Rust gates", () => {
+test("F-Droid production and development scopes label their audit summaries independently", () => {
   const job = parse(readWorkflow()).jobs["android-audit"];
   expect(job.needs).toBeUndefined();
   expect(job.strategy["fail-fast"]).toBe(false);
   expect(job.strategy.matrix.include.map(entry => entry.dev)).toEqual(["--omit=dev", "--include=dev"]);
   const command = job.steps.find(step => step.run?.includes("npm audit")).run;
   expect(command).toContain('npm audit --prefix apps/mobile --workspaces=false --package-lock-only "${{ matrix.dev }}"');
+  expect(command).toContain('"$status" "${{ matrix.scope }}"');
   expect(command).toContain("GITHUB_STEP_SUMMARY");
   expect(command).toContain("set -euo pipefail");
   expect(command).not.toContain("|| true");
+});
+
+test("Dev and Stable audit the mobile Bun graph including the build packages stripped from F-Droid", async () => {
+  const workflow = parse(readWorkflow());
+  const job = workflow.jobs["android-bun-audit"];
+  expect(job, "The F-Droid npm lock omits Expo's Dev/Stable build dependencies").toBeDefined();
+  expect(job.needs).toBeUndefined();
+  expect(job["runs-on"]).toBe(parse(readFileSync(".github/workflows/moe-build-android.yml", "utf8")).jobs.build["runs-on"]);
+  expect(job.steps.some(step => step.run?.includes("scripts/ci/audit-mobile-bun.js"))).toBe(true);
+  expect(job.steps.some(step => step.run?.includes("GITHUB_STEP_SUMMARY"))).toBe(true);
+  expect(job.steps.some(step => step.run?.includes("set -euo pipefail"))).toBe(true);
+  expect(job.steps.some(step => step.uses?.startsWith("actions/upload-artifact@") && step.if.includes("!cancelled()"))).toBe(true);
+  expect(workflow.jobs["android-audit"].name).toContain("F-Droid");
+
+  const { mobileInventory } = await import("./audit-mobile-bun.js");
+  const { packages: inventory } = mobileInventory();
+  const fdroid = JSON.parse(readFileSync("apps/mobile/package-lock.json", "utf8")).packages;
+  const mobile = createRequire(rootRequire.resolve("../../apps/mobile/package.json"));
+  const devClient = createRequire(mobile.resolve("expo-dev-client/package.json"));
+  for (const [name, version] of Object.entries({
+    "expo-dev-client": "6.0.21",
+    "expo-dev-launcher": "6.0.21",
+    "expo-dev-menu": "7.0.19",
+    "expo-dev-menu-interface": "2.0.0",
+    "expo-manifests": "1.0.11",
+    "expo-updates-interface": "2.0.0",
+  })) {
+    const installed = (name === "expo-dev-client" ? mobile : devClient)(`${name}/package.json`);
+    expect(installed).toMatchObject({ name, version });
+    expect(inventory[name]).toContain(version);
+    expect(Object.keys(fdroid).some(path => path.endsWith(`node_modules/${name}`))).toBe(false);
+  }
+  expect(inventory["query-string"]).toEqual(["7.1.3"]); // Other workspaces also lock 9.3.1.
+  expect(inventory["date-fns-jalali"]).toContain("4.4.0-0"); // Via workspace @mindwtr/core.
+  expect(inventory["@mindwtr/core"]).toBeUndefined();
+  expect(inventory.mobile).toBeUndefined();
+  expect(inventory["@esbuild/linux-x64"]).toContain("0.25.12"); // Ubuntu build host.
+  expect(inventory["@esbuild/darwin-arm64"]).toBeUndefined();
+  expect(inventory["string-width-cjs"]).toBeUndefined(); // npm alias for string-width@4.2.3.
+  expect(inventory["string-width"]).toContain("4.2.3");
+  expect(inventory["@tauri-apps/cli"]).toBeUndefined(); // Desktop-only.
+  expect(inventory["better-sqlite3"]).toBeUndefined(); // MCP-only.
+}, 30_000); // Resolve the real Expo consumers and parse both release locks on a cold checkout.
+
+test("the Bun audit sends only reachable registry versions and stops on missing or unsupported sources", async () => {
+  const { mobileInventory, queryMobileAdvisories } = await import("./audit-mobile-bun.js");
+  const lock = {
+    lockfileVersion: 1,
+    workspaces: { "apps/mobile": { name: "mobile", devDependencies: { tool: "*" } } },
+    packages: {
+      mobile: ["mobile@workspace:apps/mobile"],
+      tool: ["tool@2.0.0", "", { dependencies: { alias: "npm:published@^1" }, peerDependencies: { unused: "*" }, optionalPeers: ["unused"] }, "sha512-fixture"],
+      alias: ["published@9.0.0", "", {}, "sha512-fixture"],
+      "tool/alias": ["published@1.0.0-beta.1", "", {}, "sha512-fixture"],
+    },
+  };
+  const { packages } = mobileInventory(lock);
+  expect(packages).toEqual({ published: ["1.0.0-beta.1"], tool: ["2.0.0"] });
+  const seen = [];
+  const reported = await queryMobileAdvisories(packages, async (url, init) => {
+    seen.push([url, init.method, JSON.parse(init.body)]);
+    return Response.json({});
+  });
+  expect(reported).toEqual({});
+  expect(seen).toEqual([["https://registry.npmjs.org/-/npm/v1/security/advisories/bulk", "POST", packages]]);
+  await expect(queryMobileAdvisories(packages, async () => new Response("unavailable", { status: 503 }))).rejects.toThrow(/503/);
+  await expect(queryMobileAdvisories(packages, async () => new Response("not JSON"))).rejects.toThrow();
+  const changed = structuredClone(lock);
+  expect(() => mobileInventory({ ...lock, configVersion: 99 })).toThrow(/format/);
+  changed.packages.tool[2].dependencies.missing = "*";
+  expect(() => mobileInventory(changed)).toThrow(/Missing locked/);
+  changed.packages.tool[2].dependencies = { alias: "workspace:*" };
+  expect(() => mobileInventory(changed)).toThrow(/workspace|identity/i);
+  changed.packages.tool[2].dependencies = { alias: "npm:private-other@^1" };
+  expect(() => mobileInventory(changed)).toThrow(/identity/);
+  changed.packages.tool[2].dependencies = { alias: "file:private/vendor" };
+  changed.packages["tool/alias"] = ["internal@file:private/vendor"];
+  expect(() => mobileInventory(changed)).toThrow(/metadata|source|identity/);
+});
+
+test("self-build advisory ranges select exact versions and only the reviewed Metro path gets its dated exception", async () => {
+  const { mobileInventory, matchMobileAdvisories } = await import("./audit-mobile-bun.js");
+  const inventory = mobileInventory();
+  // npm's bulk endpoint identifies the package by its map key. The returned
+  // advisory objects have a numeric ID and can omit a repeated package name.
+  const record = (range, ghsa) => ({
+    id: 1234567, severity: "high", url: `https://github.com/advisories/${ghsa}`, vulnerable_versions: range,
+  });
+  const babel = record("<7.29.0", "GHSA-abcd-1234-5678");
+  const image = record("<2.0.3", IMAGE_SIZE_ADVISORIES[0]);
+  const raw = { "@babel/traverse": [babel], "image-size": [image] };
+  expect(inventory.packages["@babel/traverse"]).toEqual(["7.28.5", "7.29.7"]);
+  expect(matchMobileAdvisories(inventory, raw, BEFORE_REVIEW)).toMatchObject([
+    { name: "@babel/traverse", versions: ["7.28.5"], excepted: false },
+    { name: "image-size", versions: ["1.2.1"], excepted: true },
+  ]);
+  expect(matchMobileAdvisories(inventory, raw, AFTER_REVIEW)[1].excepted).toBe(false);
+  const { default: lock } = await import("../../bun.lock", { with: { type: "jsonc" } });
+  const changed = structuredClone(lock);
+  changed.workspaces["apps/mobile"].dependencies["image-size"] = "1.2.1";
+  expect(matchMobileAdvisories(mobileInventory(changed), raw, BEFORE_REVIEW)[1].excepted).toBe(false);
+  expect(() => matchMobileAdvisories(inventory, { "@babel/traverse": [{ ...babel, vulnerable_versions: "<7.0" }] })).toThrow(/outside locked/);
+  expect(() => matchMobileAdvisories(inventory, { "@babel/traverse": [{ ...babel, severity: "unknown" }] })).toThrow(/Unrecognized/);
+  expect(() => matchMobileAdvisories(inventory, { "@babel/traverse": [{ ...babel, name: "wrong-package" }] })).toThrow(/Unrecognized/);
+  expect(() => matchMobileAdvisories(inventory, { "desktop-only": [babel] })).toThrow(/Unexpected/);
+  expect(() => matchMobileAdvisories(inventory, [])).toThrow(/Invalid/);
 });
 
 test("every tracked npm package lock triggers and runs its own audit", () => {

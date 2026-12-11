@@ -113,7 +113,7 @@ export const validateMobileAuditReport = (report, now = new Date(), mobileLock) 
 
 if (import.meta.main) {
   try {
-    const [reportPath, exitCode] = process.argv.slice(2);
+    const [reportPath, exitCode, scope] = process.argv.slice(2);
     if (reportPath === "--bun-ignores") {
       for (const id of metroAuditExceptions()) console.log(`--ignore=${id}`);
     } else {
@@ -121,7 +121,7 @@ if (import.meta.main) {
       const report = JSON.parse(readFileSync(reportPath, "utf8"));
       const counts = report?.metadata?.vulnerabilities;
       if (!counts || report.error) throw new Error("npm audit did not return vulnerability counts");
-      console.log(`**Android npm lock** · ${counts.critical} critical · ${counts.high} high · ${counts.moderate} moderate · ${counts.low} low`);
+      console.log(`**F-Droid Android npm lock${scope ? ` (${scope})` : ""}** · ${counts.critical} critical · ${counts.high} high · ${counts.moderate} moderate · ${counts.low} low`);
       for (const [name, record] of Object.entries(report.vulnerabilities)) {
         const ids = [...new Set(record.via.filter(cause => typeof cause === "object").map(advisoryId))];
         if (ids.length) console.log(`- \`${name}\` · ${ids.map(id => `[${id}](https://github.com/advisories/${id})`).join(", ")}`);
