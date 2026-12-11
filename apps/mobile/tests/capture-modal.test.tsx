@@ -11,7 +11,8 @@ import {
 } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAIProvider } from '@mindwtr/core';
+import { createAIProvider, type AppData } from '@mindwtr/core';
+import { getAttachmentsDir } from '@/lib/attachment-sync-utils';
 
 import CaptureScreen, { sanitizeCaptureReturnToParam } from '@/app/capture-modal';
 
@@ -33,6 +34,8 @@ const { hardwareBack, openTaskScreen, parseQuickAdd, returnToPreviousApp, router
     },
     routeParams: {
       current: { text: encodeURIComponent('Shared text') } as Record<string, string>,
+      focused: true,
+      focusListeners: new Set<() => void>(),
     },
     storeState: {
       addProject: vi.fn(),
@@ -52,7 +55,16 @@ vi.mock('expo-router', () => ({
   useRouter: () => routerMocks,
 }));
 
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('@react-navigation/native', () => ({
+  useIsFocused: () => routeParams.focused,
+  useNavigation: () => ({
+    isFocused: () => routeParams.focused,
+    addListener: (_event: 'focus', listener: () => void) => {
+      routeParams.focusListeners.add(listener);
+      return () => { routeParams.focusListeners.delete(listener); };
+    },
+  }),
+}));
 
 vi.mock('@mindwtr/core', async () => {
   // The shared capture transaction runs real; only its store actions are substituted.
@@ -191,6 +203,8 @@ describe('CaptureScreen', () => {
     hardwareBack.handler = null;
     parseQuickAdd.mockImplementation((value: string) => ({ title: value, props: {}, invalidDateCommands: [] }));
     routerMocks.canGoBack.mockReturnValue(false);
+    routeParams.focused = true;
+    routeParams.focusListeners.clear();
     routeParams.current = { text: encodeURIComponent('Shared text') };
     storeState.addProject.mockResolvedValue(null);
     storeState.addTask.mockResolvedValue({ success: true, id: 'task-created' });
@@ -239,6 +253,81 @@ describe('CaptureScreen', () => {
     expect(storeState.addTask).toHaveBeenCalledTimes(1);
     expect(routerMocks.back).toHaveBeenCalledTimes(firstAction === 'keyboard' ? 1 : 0);
     expect(openTaskScreen).toHaveBeenCalledTimes(firstAction === 'save and edit' ? 1 : 0);
+  });
+
+  it('stores one ID and one attachment after leaving and returning to the same saving draft', async () => {
+    const { useTaskStore, setStorageAdapter, flushPendingSave } =
+      await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    let data: AppData = { tasks: [], projects: [], areas: [], sections: [], settings: {} };
+    setStorageAdapter({ getData: async () => data, saveData: async (next) => { data = next; } });
+    useTaskStore.setState(useTaskStore.getInitialState(), true);
+    await useTaskStore.getState().fetchData();
+    storeState.addTask.mockImplementation(useTaskStore.getState().addTask);
+    routerMocks.canGoBack.mockReturnValue(true);
+    const directory = 'file:///data/mindwtr/attachments/';
+    let release!: (value: string) => void;
+    const pendingDirectory = new Promise<string>((resolve) => { release = resolve; });
+    vi.mocked(getAttachmentsDir).mockImplementationOnce(() => pendingDirectory);
+    routeParams.current = { text: 'Same share', initialProps: JSON.stringify({
+      attachments: [{ kind: 'file', id: 'file-a', uri: directory + 'picture.jpg' }],
+    }) };
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+    routeParams.focused = false;
+    act(() => tree.update(<CaptureScreen />));
+    routeParams.focused = true;
+    act(() => tree.update(<CaptureScreen />));
+    await act(async () => { tree.root.findByProps({ placeholder: 'Quick add' }).props.onSubmitEditing(); });
+    await act(async () => { release(directory); });
+    await flushPendingSave();
+    expect(data.tasks.map(task => task.id)).toHaveLength(1);
+    expect(data.tasks[0]).toMatchObject({ title: 'Same share', attachments: [{ id: 'file-a' }] });
+    expect(routerMocks.back).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it.each(['single', 'bulk', 'save and edit'])('delivers a hidden %s success once when the original draft regains focus', async mode => {
+    routeParams.current = { text: mode === 'bulk' ? 'One\nTwo' : 'One' };
+    routerMocks.canGoBack.mockReturnValue(true);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const write = mode === 'bulk' ? storeState.addTasks : storeState.addTask;
+    write.mockImplementationOnce(() => pending.then(() => ({ success: true, id: 'only-id' })));
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    await act(async () => { findTouchableByText(tree, mode === 'save and edit' ? 'Save & edit' : 'Save').props.onPress(); });
+    if (mode === 'bulk') await act(async () => { findTouchableByText(tree, 'Create tasks').props.onPress(); });
+    routeParams.focused = false;
+    // Frozen native stacks can deliver focus events without rendering the blur.
+    if (mode !== 'save and edit') act(() => tree.update(<CaptureScreen />));
+    await act(async () => { finish(); });
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    expect(openTaskScreen).not.toHaveBeenCalled();
+    routeParams.focused = true;
+    if (mode === 'save and edit') act(() => routeParams.focusListeners.forEach(listener => listener()));
+    else act(() => tree.update(<CaptureScreen />));
+    await act(async () => { tree.root.findByProps({ placeholder: 'Quick add' }).props.onSubmitEditing(); });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(routerMocks.back).toHaveBeenCalledTimes(mode === 'save and edit' ? 0 : 1);
+    expect(openTaskScreen).toHaveBeenCalledTimes(mode === 'save and edit' ? 1 : 0);
+    act(() => tree.unmount());
+  });
+
+  it('requires the bulk confirmation to belong to the focused route before accepting a queued tap', async () => {
+    routeParams.current = { text: 'First\nSecond' };
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    act(() => { findTouchableByText(tree, 'Save').props.onPress(); });
+    const confirm = findTouchableByText(tree, 'Create tasks').props.onPress;
+    routeParams.focused = false;
+    expect(hardwareBack.handler?.()).toBe(false);
+    await act(async () => { confirm(); });
+    expect(storeState.addTasks).not.toHaveBeenCalled();
+    routeParams.focused = true;
+    await act(async () => { confirm(); });
+    expect(storeState.addTasks).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
   });
 
   it('retains the draft after a failed save and lets the user retry once', async () => {

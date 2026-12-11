@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useIsFocused } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import {
   CaptureSessionCoordinator,
@@ -222,6 +222,7 @@ export default function CaptureScreen() {
 
 function CaptureForm({ params }: { params: CaptureSearchParams }) {
   const router = useRouter();
+  const navigation = useNavigation();
   const focused = useIsFocused();
   const { addProject, addTask, addTasks, projects, tasks, settings, areas, people } = useTaskStore((state) => ({
     addProject: state.addProject,
@@ -257,6 +258,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   const confirmationRef = useRef<CaptureConfirmation | null>(null);
   const [coordinator] = useState(() => new CaptureSessionCoordinator());
   const [session, setSession] = useState<CaptureSessionId | null>(null);
+  const deferredResult = useRef<{ onFocus: () => void } | null>(null);
   const [saving, setSaving] = useState(false);
   const [descriptionValue, setDescriptionValue] = useState(initialDescription);
   const [copilotSuggestion, setCopilotSuggestion] = useState<{ context?: string; timeEstimate?: TimeEstimate; tags?: string[] } | null>(null);
@@ -271,20 +273,32 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   const copilotAbortRef = useRef<AbortController | null>(null);
 
   React.useLayoutEffect(() => {
-    if (!focused) return;
     const current = coordinator.beginSession();
     setSession(current);
-    setConfirmation(null);
-    setSaving(false);
-    const timer = setTimeout(() => {
-      if (coordinator.isCurrent(current) && !confirmationRef.current) inputRef.current?.focus();
-    }, 120);
     return () => {
-      clearTimeout(timer);
       coordinator.invalidateSession(current);
       confirmationRef.current = null;
+      deferredResult.current = null;
     };
-  }, [coordinator, focused]);
+  }, [coordinator]);
+
+  const finishDeferred = React.useCallback(() => {
+    const result = deferredResult.current;
+    deferredResult.current = null;
+    result?.onFocus();
+  }, []);
+
+  // A native stack may freeze this tree across blur and focus without a render.
+  React.useLayoutEffect(() => navigation.addListener('focus', finishDeferred), [navigation, finishDeferred]);
+  React.useLayoutEffect(() => {
+    if (!focused || !navigation.isFocused() || session === null) return;
+    finishDeferred();
+    const timer = setTimeout(() => {
+      if (navigation.isFocused() && coordinator.isCurrent(session) && !coordinator.isSubmitting(session)
+        && !confirmationRef.current) inputRef.current?.focus();
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [coordinator, finishDeferred, focused, navigation, session]);
 
   useEffect(() => {
     const showListener = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
@@ -475,19 +489,23 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   const leaveCapture = React.useCallback((session: CaptureSessionId, edit?: { taskId: string; projectId?: string }) => {
     if (!coordinator.isCurrent(session)) return;
     coordinator.invalidateSession(session);
-    if (!edit) {
-      finishCapture();
-      return;
-    }
-    const returnToProjectId = getProjectQuickCaptureReturnToProjectId(returnTo);
-    if (returnToProjectId && edit.projectId === returnToProjectId) {
-      // The project is already underneath capture. Its next focus opens the editor (#938, #1029).
-      stashPendingCaptureTaskOpen({ taskId: edit.taskId, projectId: returnToProjectId, taskTab: 'task' });
-      closeCapture();
-    } else {
-      openTaskScreen(edit.taskId, edit.projectId, 'task', { replace: true });
-    }
-  }, [closeCapture, coordinator, finishCapture, returnTo]);
+    const navigate = () => {
+      if (!edit) {
+        finishCapture();
+        return;
+      }
+      const returnToProjectId = getProjectQuickCaptureReturnToProjectId(returnTo);
+      if (returnToProjectId && edit.projectId === returnToProjectId) {
+        // The project underneath capture opens the editor on focus (#938, #1029).
+        stashPendingCaptureTaskOpen({ taskId: edit.taskId, projectId: returnToProjectId, taskTab: 'task' });
+        closeCapture();
+      } else {
+        openTaskScreen(edit.taskId, edit.projectId, 'task', { replace: true });
+      }
+    };
+    if (navigation.isFocused()) navigate();
+    else deferredResult.current = { onFocus: navigate };
+  }, [closeCapture, coordinator, finishCapture, navigation, returnTo]);
 
   const showConfirmation = React.useCallback((next: CaptureConfirmation) => {
     confirmationRef.current = next;
@@ -495,14 +513,14 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   }, []);
   const dismissConfirmation = React.useCallback((shown: CaptureConfirmation) => {
     // A queued native tap can arrive after Back dismissed this particular prompt.
-    if (confirmationRef.current !== shown || !coordinator.isCurrent(shown.session)) return false;
+    if (!navigation.isFocused() || confirmationRef.current !== shown || !coordinator.isCurrent(shown.session)) return false;
     confirmationRef.current = null;
     setConfirmation(null);
     return true;
-  }, [coordinator]);
+  }, [coordinator, navigation]);
   const canChangeDraft = React.useCallback((id: CaptureSessionId | null): id is CaptureSessionId => (
-    id !== null && coordinator.isCurrent(id) && !coordinator.isSubmitting(id) && !confirmationRef.current
-  ), [coordinator]);
+    id !== null && navigation.isFocused() && coordinator.isCurrent(id) && !coordinator.isSubmitting(id) && !confirmationRef.current
+  ), [coordinator, navigation]);
   const dirty = value.trim() !== initialText.trim()
     || descriptionValue.trim() !== initialDescription.trim()
     || hasAppliedCopilot;
@@ -683,13 +701,14 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   useEffect(() => {
     if (!focused) return;
     const subscription = addHardwareBackPressListener(() => {
+      if (!navigation.isFocused()) return false;
       if (confirmationRef.current) dismissConfirmation(confirmationRef.current);
       else if (dirty) handleCancel();
       else return !canChangeDraft(session); // Preserve normal system Back on an untouched share.
       return true;
     });
     return () => subscription.remove();
-  }, [canChangeDraft, dirty, dismissConfirmation, focused, handleCancel, session]);
+  }, [canChangeDraft, dirty, dismissConfirmation, focused, handleCancel, navigation, session]);
 
   return (
     <KeyboardAvoidingView
