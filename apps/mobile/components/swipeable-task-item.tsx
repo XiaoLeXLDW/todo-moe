@@ -71,6 +71,8 @@ export type TaskRowActions = {
 
 export interface SwipeableTaskItemProps {
     task: Task;
+    checklistRowKey?: string;
+    expandedChecklistRows?: Set<string>;
     isDark: boolean;
     /** Theme colors object from useThemeColors hook */
     tc: ThemeColors;
@@ -286,6 +288,8 @@ function SwipeableTaskItemInner({
     onTagPress,
     projectDeadlineLabel,
     footerContent,
+    checklistRowKey,
+    expandedChecklistRows,
     rowContext,
 }: SwipeableTaskItemInnerProps) {
     const swipeableRef = useRef<Swipeable>(null);
@@ -509,7 +513,7 @@ function SwipeableTaskItemInner({
         showChecklist,
         toggleChecklist,
         toggleChecklistItem,
-    } = useSwipeableChecklist(task, commitChecklistMutation, checklistWriteDisabled);
+    } = useSwipeableChecklist(task, commitChecklistMutation, checklistWriteDisabled, checklistRowKey, expandedChecklistRows);
 
     const handleStatusChange = useCallback((status: TaskStatus) => {
         if (mutationBlockedRef.current) return;
