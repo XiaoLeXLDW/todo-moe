@@ -1,5 +1,5 @@
 import { WHISPER_MODELS as CORE_WHISPER_MODELS, WHISPER_MODEL_BASE_URL, type WhisperModelDescriptor } from '@mindwtr/core/whisper-models';
-import { LOCALES } from '@mindwtr/core';
+import { canUseJalaliCalendar, LOCALES } from '@mindwtr/core';
 
 import type { Language } from '@/contexts/language-context';
 
@@ -54,7 +54,16 @@ export const SETTINGS_SCREEN_SET: Record<SettingsScreen, true> = {
 export type SettingsMenuRowId = 'sync' | 'data' | 'appearance' | 'motion' | 'tasks' | 'general' | 'about';
 
 type SearchLabel = string | readonly [chinese: string, english: string];
-type SearchSection = { section?: SearchLabel; labels: SearchLabel[]; aliases?: readonly [string, string] };
+type SearchSection = { parent?: SearchLabel; section?: SearchLabel; labels: SearchLabel[]; aliases?: readonly [string, string] };
+
+export type SettingsSearchAvailability = {
+    systemLocale?: string;
+    notificationPermission?: { granted: boolean | null } | null;
+    exactAlarms?: boolean;
+    persistentCapture?: boolean;
+};
+
+const taskBehaviorTitle = ['任务行为', 'Task behavior'] as const;
 
 const mobileSettings: Record<SettingsMenuRowId, SearchSection[]> = {
     sync: [
@@ -88,11 +97,11 @@ const mobileSettings: Record<SettingsMenuRowId, SearchSection[]> = {
             ['清单下一步提示', 'Suggest the next action'], ['动画演示', 'Motion preview']] },
     ],
     tasks: [
-        { section: ['任务行为', 'Task behavior'], labels: ['settings.features', 'settings.focusTaskLimit', 'settings.defaultProjectFlowMode',
+        { section: taskBehaviorTitle, labels: ['settings.features', 'settings.focusTaskLimit', 'settings.defaultProjectFlowMode',
             'settings.defaultScheduleTime', 'settings.timeEstimatePresets', 'settings.autoArchive', 'settings.taskEditorLayout'] },
         { section: 'settings.gtdMobile.pomodoroSettings', labels: ['settings.featurePomodoro', 'settings.pomodoroCustomPreset',
             'settings.pomodoroLinkTask', 'settings.pomodoroAutoStartBreaks', 'settings.pomodoroAutoStartFocus', 'settings.pomodoroCompletionAlert'] },
-        { section: 'settings.captureDefault', labels: ['settings.defaultArea', 'settings.captureSaveAudio', 'settings.quickAddAutoClean',
+        { parent: taskBehaviorTitle, section: 'settings.captureSettings', labels: ['settings.captureDefault', 'settings.defaultArea', 'settings.captureSaveAudio', 'settings.quickAddAutoClean',
             'settings.naturalLanguageDates', 'settings.markdownEditorAssist', 'settings.automationCapture'] },
         { section: 'settings.inboxProcessing', labels: ['settings.inboxTwoMinuteEnabled',
             'settings.inboxProjectFirst', 'settings.inboxContextStepEnabled', 'settings.inboxScheduleEnabled'] },
@@ -126,32 +135,53 @@ const mobileSettings: Record<SettingsMenuRowId, SearchSection[]> = {
 
 export type SettingsMenuMatch = { title: string; path: string };
 
-function rowEntries(id: SettingsMenuRowId, rowTitle: string, t: (key: string) => string, language: string) {
+function rowEntries(id: SettingsMenuRowId, rowTitle: string, t: (key: string) => string, language: string, availability: SettingsSearchAvailability) {
+    const isVisible = (label: SearchLabel) => {
+        switch (label) {
+            case 'settings.calendarSystem':
+                return canUseJalaliCalendar({ language, systemLocale: availability.systemLocale });
+            case 'settings.systemNotificationPermission':
+                return Boolean(availability.notificationPermission);
+            case 'settings.openSystemNotificationSettings':
+                return Boolean(availability.notificationPermission && availability.notificationPermission.granted !== true);
+            case 'settings.sendTestNotification':
+                return availability.notificationPermission?.granted === true;
+            case 'settings.exactAlarmPermission':
+                return availability.exactAlarms === true;
+            case 'settings.persistentCaptureLabel':
+                return availability.persistentCapture === true;
+            default:
+                return true;
+        }
+    };
     const translate = (label: SearchLabel) => {
         if (typeof label !== 'string') return label[language.startsWith('zh') ? 0 : 1];
         const value = t(label);
         return value !== label ? value : '';
     };
-    return mobileSettings[id].flatMap(({ section, labels, aliases }) => {
+    return mobileSettings[id].flatMap(({ parent, section, labels, aliases }) => {
         const heading = section && translate(section);
-        const path = heading ? `${rowTitle} → ${heading}` : rowTitle;
-        const entries = labels.map(translate).filter(Boolean).map(title => ({ title, path, aliases: '' }));
-        return heading ? [{ title: heading, path: rowTitle, aliases: aliases ? translate(aliases) : '' }, ...entries] : entries;
+        const parentPath = parent ? `${rowTitle} → ${translate(parent)}` : rowTitle;
+        const path = heading ? `${parentPath} → ${heading}` : parentPath;
+        const entries = labels.filter(isVisible).map(translate).filter(Boolean).map(title => ({ title, path, aliases: '' }));
+        return heading ? [{ title: heading, path: parentPath, aliases: aliases ? translate(aliases) : '' }, ...entries] : entries;
     });
 }
 
 export function buildSettingsMenuSearchText(
     id: SettingsMenuRowId, title: string, description: string | undefined, t: (key: string) => string, language = 'en',
+    availability: SettingsSearchAvailability = {},
 ): string {
-    return [title, description ?? '', ...rowEntries(id, title, t, language).flatMap(entry => [entry.title, entry.aliases])].join(' ').toLowerCase();
+    return [title, description ?? '', ...rowEntries(id, title, t, language, availability).flatMap(entry => [entry.title, entry.aliases])].join(' ').toLowerCase();
 }
 
 export function findSettingsMenuMatch(
     id: SettingsMenuRowId, rowTitle: string, t: (key: string) => string, query: string, language = 'en',
+    availability: SettingsSearchAvailability = {},
 ): SettingsMenuMatch | null {
     const q = query.trim().toLowerCase();
     if (!q) return null;
-    const matches = rowEntries(id, rowTitle, t, language).filter(({ title, aliases }) =>
+    const matches = rowEntries(id, rowTitle, t, language, availability).filter(({ title, aliases }) =>
         title !== rowTitle && (title.toLowerCase().includes(q) || aliases.toLowerCase().includes(q)));
     const match = matches.find(({ title }) => title.toLowerCase().startsWith(q)) ?? matches[0];
     return match ? { title: match.title, path: match.path } : null;

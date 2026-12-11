@@ -6,6 +6,9 @@ import type { AppData } from '@mindwtr/core';
 
 import { GtdSettingsScreen } from './gtd-settings-screen';
 import { ExactAlarmNoticeRow } from './exact-alarm-notice';
+import { findSettingsMenuMatch } from './settings.constants';
+import { SettingsTopBar } from './settings.shell';
+import { en } from '../../../../packages/core/src/i18n/locales/en';
 
 const alarmPermission = vi.hoisted(() => ({
   relevant: vi.fn(() => true),
@@ -56,6 +59,7 @@ const storeState: MockStoreState = {
 };
 
 vi.mock('@mindwtr/core', () => ({
+  LOCALES: {},
   DEFAULT_TASK_EDITOR_ORDER: ['status', 'project', 'priority'],
   DEFAULT_TASK_EDITOR_SECTION_BY_FIELD: { status: 'basic', project: 'basic', priority: 'basic' },
   DEFAULT_TASK_EDITOR_SECTION_OPEN: { basic: true, scheduling: false, organization: false, details: false },
@@ -149,6 +153,8 @@ vi.mock('./settings.hooks', () => ({
     t: (key: string) =>
       ({
         'settings.taskEditorLayout': 'Task editor layout',
+        'settings.captureSettings': en['settings.captureSettings'],
+        'settings.quickAddAutoClean': en['settings.quickAddAutoClean'],
         'settings.taskEditorLayoutDesc': 'Customize task editor layout.',
         'settings.taskEditorDefaultOpen': 'Open sections by default',
         'settings.visible': 'Shown',
@@ -167,7 +173,7 @@ vi.mock('./settings.hooks', () => ({
 }));
 
 vi.mock('./settings.shell', () => ({
-  SettingsTopBar: () => React.createElement('SettingsTopBar'),
+  SettingsTopBar: (props: { title?: string }) => React.createElement('SettingsTopBar', props),
   SubHeader: ({ title }: { title: string }) => React.createElement('SubHeader', { title }),
   MenuItem: (props: any) => React.createElement('MenuItem', props, props.children),
 }));
@@ -540,6 +546,29 @@ describe('GtdSettingsScreen task editor layout', () => {
         naturalLanguageDates: false,
       }),
     }));
+  });
+
+  it('follows the search breadcrumb through the capture menu to the editable toggle', () => {
+    const query = en['settings.quickAddAutoClean'];
+    const match = findSettingsMenuMatch('tasks', 'Tasks & reminders', key => en[key] ?? key, query);
+    const onNavigate = vi.fn();
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => {
+      tree = renderer.create(<GtdSettingsScreen onNavigate={onNavigate} screen="gtd" />);
+    });
+    const menu = tree.root.findByProps({ testID: 'gtd-nav-capture' });
+    const heading = menu.findAllByType(Text)[0].props.children;
+    expect(match).toEqual({ title: query, path: `Tasks & reminders → Task behavior → ${heading}` });
+    renderer.act(() => menu.props.onPress());
+    expect(onNavigate).toHaveBeenCalledWith('gtd-capture');
+    renderer.act(() => {
+      tree.update(<GtdSettingsScreen onNavigate={onNavigate} screen={onNavigate.mock.calls[0][0]} />);
+    });
+    expect(tree.root.findByType(SettingsTopBar).props.title).toBe(heading);
+    const control = tree.root.find(node => node.props.label === match?.title && typeof node.props.onChange === 'function');
+    renderer.act(() => control.props.onChange(true));
+    expect(updateSettings).toHaveBeenCalledWith({ quickAddAutoClean: true });
+    renderer.act(() => tree.unmount());
   });
 
   it('routes GTD feature areas to sub-screens from the hub', () => {

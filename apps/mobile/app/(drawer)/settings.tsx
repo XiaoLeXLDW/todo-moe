@@ -14,7 +14,7 @@ import {
     Sparkles,
     type LucideIcon,
 } from 'lucide-react-native';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isSandboxMode } from '@mindwtr/core';
 
@@ -30,6 +30,9 @@ import { GeneralSettingsScreen } from '@/components/settings/general-settings-sc
 import { GtdSettingsScreen } from '@/components/settings/gtd-settings-screen';
 import { ManageSettingsScreen } from '@/components/settings/manage-settings-screen';
 import { NotificationsSettingsScreen } from '@/components/settings/notifications-settings-screen';
+import { useSystemNotificationPermission } from '@/components/settings/use-system-notification-permission';
+import { isExactAlarmPermissionRelevant } from '@/lib/exact-alarm-permission';
+import { isPersistentCaptureSupported } from '@/lib/persistent-capture-notification';
 import { MenuItem, SettingsTopBar } from '@/components/settings/settings.shell';
 import { styles } from '@/components/settings/settings.styles';
 import {
@@ -69,6 +72,7 @@ function PersonalSettingsPage() {
         if (!rawScreen) return 'main';
         return SETTINGS_SCREEN_SET[rawScreen as SettingsScreen] ? (rawScreen as SettingsScreen) : 'main';
     }, [settingsScreen]);
+    const { permission } = useSystemNotificationPermission(currentScreen === 'main' && Boolean(search.trim()) && Platform.OS === 'android');
     const showOnboardingHandoff = useMemo(() => {
         const rawHandoff = Array.isArray(onboardingHandoff) ? onboardingHandoff[0] : onboardingHandoff;
         return rawHandoff === '1';
@@ -202,19 +206,25 @@ function PersonalSettingsPage() {
         [{ id: 'about', title: label('帮助与关于', 'Help & about'), description: label('使用帮助、更新、隐私与开源许可', 'Help, updates, privacy & open-source licenses'), icon: Info, onPress: () => pushSettingsScreen('about'), showIndicator: hasUpdateBadge, indicatorAccessibilityLabel: hasUpdateBadge ? t('settings.updateAvailable') : undefined }],
     ];
 
+    const availability = {
+        systemLocale: typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().locale : '',
+        notificationPermission: permission,
+        exactAlarms: isExactAlarmPermissionRelevant(),
+        persistentCapture: isPersistentCaptureSupported(),
+    };
     const filteredGroups = !search.trim() ? menuGroups : menuGroups
         .map((group) =>
             group
                 .filter((row) =>
                     settingsMenuMatchesQuery(
-                        buildSettingsMenuSearchText(row.id, row.title, row.description, t, language),
+                        buildSettingsMenuSearchText(row.id, row.title, row.description, t, language, availability),
                         search,
                     ),
                 )
                 // While searching, the row's second line says which setting
                 // matched and where it lives, instead of the generic blurb.
                 .map((row) => {
-                    const match = findSettingsMenuMatch(row.id, row.title, t, search, language);
+                    const match = findSettingsMenuMatch(row.id, row.title, t, search, language, availability);
                     return match ? { ...row, description: `${match.title} · ${match.path}` } : row;
                 }),
         )
