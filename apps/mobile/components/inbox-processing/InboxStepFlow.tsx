@@ -17,7 +17,6 @@ import {
 import {
   formatTaskMarkedDoneMessage,
   formatTaskMovedMessage,
-  getTaskRecurringCompletion,
   QUICK_DATE_PRESETS,
   tFallback,
   type TaskStatus,
@@ -38,7 +37,7 @@ import { InboxSchedulingSection } from './InboxSchedulingSection';
 import { InboxCaptureCard } from './InboxCaptureCard';
 import { SomedaySectionPicker } from '../someday-section-picker';
 import type { InboxProcessingMode } from '@/lib/view-state/inbox-processing-mode';
-import type { useInboxProcessingController } from './useInboxProcessingController';
+import type { InboxDecisionResult, useInboxProcessingController } from './useInboxProcessingController';
 
 type Controller = ReturnType<typeof useInboxProcessingController>;
 
@@ -197,7 +196,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     Animated.timing(slide, { toValue: 0, duration: STEP_TRANSITION_MS, useNativeDriver: true }).start();
   }, [fade, reducedMotion, slide, step, taskId]);
 
-  const commit = useCallback(async (committed: Committed, run: () => Promise<boolean>) => {
+  const commit = useCallback(async (committed: Committed, run: () => Promise<InboxDecisionResult>) => {
     if (submittingRef.current) return;
     const undoReceipt = createDecisionUndoReceipt(
       committed === 'trash' ? 'discarded' : committed === 'done' ? 'completed' : 'filed',
@@ -207,13 +206,13 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     // capture — refining the title mid-step must show up in the Undo toast.
     const title = controller.processingTitle.trim() || currentTask?.title || '';
     submittingRef.current = true;
+    let result: InboxDecisionResult;
     try {
-      if (!await run()) return;
+      result = await run();
     } finally {
       submittingRef.current = false;
     }
-    const recurringCompletion = committed === 'done' && currentTask?.recurrence
-      ? getTaskRecurringCompletion(undoReceipt.taskId) : undefined;
+    if (!result) return;
     // Same completion feedback a task row's own done button gives.
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     let message: string;
@@ -228,11 +227,11 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
       message,
       tone: 'info',
       actionLabel: tFallback(t, 'common.undo', 'Undo'),
-      onAction: async () => { await undoDecision(undoReceipt, recurringCompletion); },
+      onAction: async () => { await undoDecision(undoReceipt, result.recurringCompletion); },
       ...(committed === 'done' ? { replaceKey: TASK_COMPLETION_TOAST_KEY } : {}),
       durationMs: 5200,
     });
-  }, [controller.processingTitle, createDecisionUndoReceipt, currentTask?.recurrence, currentTask?.title, showToast, t, undoDecision]);
+  }, [controller.processingTitle, createDecisionUndoReceipt, currentTask?.title, showToast, t, undoDecision]);
 
   const goBack = useCallback(() => {
     if (quick) {

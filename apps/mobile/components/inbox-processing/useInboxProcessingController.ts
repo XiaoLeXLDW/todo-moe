@@ -42,6 +42,7 @@ import {
   type ProcessInboxDecision,
   type ProcessInboxSession,
   type RecurringCompletionReceipt,
+  type StoreActionResult,
   type Task,
   type TaskPriority,
   type TimeEstimate,
@@ -78,6 +79,7 @@ type ActionabilityChoice = 'actionable' | 'later' | 'incubate' | 'trash' | 'some
 type TwoMinuteChoice = 'yes' | 'no' | null;
 type ExecutionChoice = 'defer' | 'delegate' | null;
 type InboxDecisionUndoKind = 'discarded' | 'completed' | 'filed';
+export type InboxDecisionResult = StoreActionResult | false;
 type InboxDecisionUndoReceipt = Readonly<{
   taskId: string;
   kind: InboxDecisionUndoKind;
@@ -703,7 +705,7 @@ export function useInboxProcessingController({
       explicitDateFields?: Partial<Pick<ProcessInboxWorkflowFields, 'startTime' | 'dueDate' | 'reviewAt'>>;
       advance?: boolean;
     } = {},
-  ): Promise<boolean> => {
+  ): Promise<InboxDecisionResult> => {
     if (!currentTask) return false;
     const edits = decision.type === 'discard'
       ? undefined
@@ -754,7 +756,7 @@ export function useInboxProcessingController({
       if (options.advance !== false && !activateProcessingSession(outcome.session)) {
         handleClose();
       }
-      return true;
+      return outcome.writeResult;
     } catch (error) {
       showProcessingError(getUnknownErrorMessage(error));
       return false;
@@ -839,7 +841,7 @@ export function useInboxProcessingController({
     });
     if (!applied) return false;
     setPendingStartDate(null);
-    return true;
+    return applied;
   }, [
     applyWorkflowDecision,
     currentTask,
@@ -865,7 +867,7 @@ export function useInboxProcessingController({
     });
     if (!applied) return false;
     setPendingReviewDate(null);
-    return true;
+    return applied;
   }, [
     applyWorkflowDecision,
     buildSomedayFields,
@@ -896,7 +898,7 @@ export function useInboxProcessingController({
     if (!applied) return false;
     setDelegateWho('');
     setDelegateFollowUpDate(null);
-    return true;
+    return applied;
   }, [
     applyWorkflowDecision,
     currentTask,
@@ -1038,12 +1040,12 @@ export function useInboxProcessingController({
     setPendingStartDate(null);
     setPendingDueDate(null);
     setPendingReviewDate(null);
-    return true;
+    return applied;
   }, [
     applyWorkflowDecision,
   ]);
 
-  const handleConvertToProject = useCallback(async (): Promise<boolean> => {
+  const handleConvertToProject = useCallback(async (): Promise<InboxDecisionResult> => {
     if (!currentTask || projectConversionInFlightRef.current) return false;
     const projectTitle = parsedTitle.title.trim() || processingTitle.trim() || currentTask.title;
     const nextAction = nextActionDraft.trim();
@@ -1103,7 +1105,7 @@ export function useInboxProcessingController({
       setPendingReviewDate(null);
       setConvertToProject(false);
       moveToNext();
-      return true;
+      return applied;
     } catch (error) {
       void logWarn('Failed to create project from mobile inbox processing', {
         scope: 'inbox',
@@ -1136,9 +1138,8 @@ export function useInboxProcessingController({
     t,
   ]);
 
-  // Returns whether the decision was actually committed, so the presentation
-  // can hold its completion feedback (haptic, Undo toast) until it lands.
-  const handleNextTask = useCallback(async (): Promise<boolean> => {
+  // The toast keeps the original write result even if another device refreshes the task.
+  const handleNextTask = useCallback(async (): Promise<InboxDecisionResult> => {
     if (!currentTask) return false;
     if (!actionabilityChoice) return false;
     if (actionabilityChoice === 'later') {

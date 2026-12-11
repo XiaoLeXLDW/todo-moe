@@ -2454,6 +2454,35 @@ describe('InboxProcessingModal', () => {
       );
     });
 
+    it('undoes the exact recurring Inbox write when a refresh replaces task objects before the toast', async () => {
+      const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+      const originalState = core.useTaskStore.getState();
+      const task = { ...baseInboxTask, status: 'inbox' as const, recurrence: 'daily' as const, dueDate: '2026-06-01' };
+      storeState.tasks = [task];
+      core.useTaskStore.setState({ _allTasks: [task] });
+      updateTask.mockImplementationOnce(async (id, updates) => {
+        const result = await core.useTaskStore.getState().updateTask(id, updates);
+        core.useTaskStore.setState(state => ({ _allTasks: structuredClone(state._allTasks) }));
+        return result;
+      });
+      undoTaskCompletion.mockImplementationOnce(core.undoTaskCompletion);
+      try {
+        const root = await openFlow();
+        pressStep(root, 'inbox.yes');
+        await pressAsync(root, 'inbox.doneIt');
+        const next = core.useTaskStore.getState().tasks.find(item => item.id !== task.id);
+        expect(next).toBeDefined();
+
+        await act(async () => { await undoToast()!.onAction(); });
+
+        expect(core.useTaskStore.getState()._tasksById.get(task.id)?.status).toBe('inbox');
+        expect(core.useTaskStore.getState()._tasksById.get(next!.id)?.deletedAt).toBeTruthy();
+      } finally {
+        await core.flushPendingSave();
+        core.useTaskStore.setState(originalState, true);
+      }
+    });
+
     it('marks completing an item with semantic success feedback', async () => {
       const root = await openFlow();
 
