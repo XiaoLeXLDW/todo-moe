@@ -60,7 +60,7 @@ import { useKeyboardInset } from '../lib/use-android-keyboard-inset';
 import { logError, logWarn } from '../lib/app-log';
 import { showInvalidDateCommandToast } from '@/lib/quick-add-toast';
 import { createMobileRecoverySnapshot } from '../lib/recovery-snapshot';
-import { getPendingCaptureContext, type StartupCaptureContext } from '../lib/startup-capture-context';
+import { getHydratedCaptureArea, getPendingCaptureContext, type StartupCaptureContext } from '../lib/startup-capture-context';
 import { openTaskScreen } from '@/lib/task-meta-navigation';
 import {
   buildCaptureExtra,
@@ -210,10 +210,6 @@ export function QuickCaptureSheet({
   const defaultAreaId = defaultAreaMode === 'active'
     ? selectedAreaIdForNewTasks ?? null
     : resolveDefaultNewTaskAreaId(settings, areas) ?? null;
-  // Hydration can change the default while this sheet is open. Sample it on
-  // the next draft reset without treating a settings read as a new capture.
-  const defaultAreaIdRef = useRef(defaultAreaId);
-  defaultAreaIdRef.current = defaultAreaId;
 
   const updateSpeechSettings = useCallback(
     (next: Partial<NonNullable<NonNullable<typeof settings.ai>['speechToText']>>) => {
@@ -263,7 +259,9 @@ export function QuickCaptureSheet({
   const [projectId, setProjectId] = useState<string | null>(null);
   const [showProjectPicker, setShowProjectPicker] = useState(false);
   const [projectQuery, setProjectQuery] = useState('');
-  const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
+  // Undefined follows the hydrated default. Null records an explicit "no folder".
+  const [areaChoice, setSelectedAreaId] = useState<string | null | undefined>(undefined);
+  const selectedAreaId = areaChoice === undefined ? defaultAreaId : areaChoice;
   const [showAreaPicker, setShowAreaPicker] = useState(false);
   const [areaQuery, setAreaQuery] = useState('');
   const [priority, setPriority] = useState<TaskPriority | null>(null);
@@ -470,13 +468,13 @@ export function QuickCaptureSheet({
       ? initialProps.projectId
       : null;
     setProjectId(initialProjectId);
-    const initialAreaId = initialProjectId ? null : (initialProps?.areaId ?? defaultAreaIdRef.current);
+    const initialAreaId = initialProjectId ? null : initialProps?.areaId;
     setSelectedAreaId(initialAreaId);
     draftBaselineRef.current = captureDraftFingerprint({
       dueDate: initialProps?.dueDate ? safeParseDate(initialProps.dueDate) : null,
       dueDateHasTime: Boolean(initialProps?.dueDate && hasTimeComponent(initialProps.dueDate)),
       startTime: initialProps?.startTime ? safeParseDate(initialProps.startTime) : null,
-      contextTags: initialContextTokens, projectId: initialProjectId, selectedAreaId: initialAreaId,
+      contextTags: initialContextTokens, projectId: initialProjectId, selectedAreaId: initialAreaId ?? null,
       priority: (initialProps?.priority as TaskPriority) ?? null, focusNewTask: Boolean(initialProps?.isFocusedToday),
     });
     setProjectQuery('');
@@ -597,7 +595,9 @@ export function QuickCaptureSheet({
       projects: currentProjects,
       initialProps,
       extraProps,
-      selectedAreaId,
+      selectedAreaId: areaChoice === undefined && context
+        ? getHydratedCaptureArea(context.settings, context.areas)
+        : selectedAreaId,
       starNewTask: focusNewTask && canFocusNewTask,
       suppressDetectedDate,
     };
@@ -623,7 +623,7 @@ export function QuickCaptureSheet({
       },
     };
     return { input, options };
-  }, [areas, canFocusNewTask, contextTags, focusNewTask, initialProps, noteValue, pickedDueDate, prioritiesEnabled, priority, projectId, projects, quickAddParseOptions, selectedAreaId, startTime, suppressDetectedDate]);
+  }, [areaChoice, areas, canFocusNewTask, contextTags, focusNewTask, initialProps, noteValue, pickedDueDate, prioritiesEnabled, priority, projectId, projects, quickAddParseOptions, selectedAreaId, startTime, suppressDetectedDate]);
 
   const buildTaskPropsForInput = useCallback(async (inputValue: string, fallbackTitle: string, extraProps?: Partial<Task>) => {
     const request = await buildCaptureRequestForInput(inputValue, fallbackTitle, extraProps);
@@ -663,7 +663,7 @@ export function QuickCaptureSheet({
     setContextQuery('');
     setShowContextPicker(false);
     setProjectId(null);
-    setSelectedAreaId(defaultAreaId);
+    setSelectedAreaId(undefined);
     setPriority(null);
     setProjectQuery('');
     setShowProjectPicker(false);
@@ -678,7 +678,7 @@ export function QuickCaptureSheet({
     setPendingStartDate(null);
     setAddAnother(false);
     setFocusNewTask(false);
-  }, [clearAndroidOptionsExpand, clearContextOptionsLoad, defaultAreaId]);
+  }, [clearAndroidOptionsExpand, clearContextOptionsLoad]);
 
   const finalizeClose = useCallback(() => {
     const session = activeSubmissionSessionRef.current;
@@ -739,11 +739,11 @@ export function QuickCaptureSheet({
     clearContextOptionsLoad();
     contextOptionsRequestRef.current += 1;
     const dirty = recording || hasCaptureDraftChanges(value, noteValue, {
-      dueDate, dueDateHasTime, startTime, contextTags, projectId, selectedAreaId, priority, focusNewTask,
+      dueDate, dueDateHasTime, startTime, contextTags, projectId, selectedAreaId: areaChoice ?? null, priority, focusNewTask,
     }, draftBaselineRef.current);
     if (dirty) { setDiscardDraftSession(session); return; }
     discardDraft();
-  }, [clearContextOptionsLoad, clearInitialFocusTimer, contextTags, discardDraft, dueDate, dueDateHasTime, focusNewTask, noteValue, priority, projectId, recording, recordingBusy, selectedAreaId, startTime, value]);
+  }, [areaChoice, clearContextOptionsLoad, clearInitialFocusTimer, contextTags, discardDraft, dueDate, dueDateHasTime, focusNewTask, noteValue, priority, projectId, recording, recordingBusy, startTime, value]);
 
   const cancelDiscardDraft = useCallback(() => {
     // The callback belongs to the confirmation's opening session, not whichever
@@ -1278,7 +1278,7 @@ export function QuickCaptureSheet({
         onResetPriority={() => setPriority(null)}
         onResetProject={() => {
           setProjectId(null);
-          setSelectedAreaId(defaultAreaId);
+          setSelectedAreaId(undefined);
         }}
         onToggleOptions={handleToggleOptions}
         onToggleAddAnother={(next) => {

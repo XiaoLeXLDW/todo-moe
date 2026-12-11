@@ -317,6 +317,21 @@ describe('CaptureScreen', () => {
     expect(storeState.addTask).toHaveBeenCalledTimes(1);
   });
 
+  it('closes once when cancellation follows an already-issued save', async () => {
+    let acknowledge!: (result: { success: boolean; id: string }) => void;
+    storeState.addTask.mockImplementationOnce(() => new Promise((resolve) => { acknowledge = resolve; }));
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    let saving!: Promise<void>;
+    await act(async () => { saving = findTouchableByText(tree, 'Save & edit').props.onPress(); });
+    expect(storeState.addTask).toHaveBeenCalledOnce();
+    act(() => { findTouchableByText(tree, 'Cancel').props.onPress(); });
+    await act(async () => { acknowledge({ success: true, id: 'committed' }); await saving; });
+    expect(storeState.addTask).toHaveBeenCalledOnce();
+    expect(routerMocks.replace).toHaveBeenCalledTimes(1);
+    expect(openTaskScreen).not.toHaveBeenCalled();
+  });
+
   it('saves App Action capture details from initial props after confirmation', async () => {
     routeParams.current = {
       initialValue: encodeURIComponent('Call dentist'),

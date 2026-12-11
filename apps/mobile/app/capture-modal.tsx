@@ -240,6 +240,11 @@ export default function CaptureScreen() {
   const [value, setValue] = useState(initialText);
   const [pendingBulkLines, setPendingBulkLines] = useState<string[] | null>(null);
   const submitting = useRef(false);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [descriptionValue, setDescriptionValue] = useState(initialDescription);
   const [copilotSuggestion, setCopilotSuggestion] = useState<{ context?: string; timeEstimate?: TimeEstimate; tags?: string[] } | null>(null);
   const [aiKey, setAiKey] = useState('');
@@ -437,6 +442,8 @@ export default function CaptureScreen() {
   // on the screen the user came from, not on Mindwtr (#1169). Save & edit is
   // the one exception: the user asked to stay in the editor.
   const finishCapture = React.useCallback(() => {
+    if (!active.current) return;
+    active.current = false;
     closeCapture();
     if (!launchedFromSystem) return;
     if (returnToPreviousApp()) {
@@ -546,12 +553,16 @@ export default function CaptureScreen() {
     { openAfterSave = false }: { openAfterSave?: boolean } = {},
   ): Promise<boolean> => {
     const request = await buildCaptureRequestFromInput(inputValue);
-    if (!request) return false;
+    if (!request || !active.current) return false;
     const result = await executeCaptureTransaction(
       request.input,
-      { addProject, addTask },
+      {
+        addProject,
+        addTask: (title, props) => active.current ? addTask(title, props) : Promise.resolve({ success: false }),
+      },
       request.options,
     );
+    if (!active.current) return false;
     if (!result.success) {
       if (result.reason === 'invalid-date-command') {
         showInvalidDateCommandToast(showToast, t, result.invalidDateCommands);
@@ -560,6 +571,7 @@ export default function CaptureScreen() {
     }
     const createdTaskId = result.createdTaskId;
     if (openAfterSave && createdTaskId) {
+      active.current = false;
       // Leave this route, don't push over it: the capture screen must not
       // stay on the stack holding the saved text, or backing out of the
       // editor reopens it pre-filled (#1029).
@@ -583,12 +595,14 @@ export default function CaptureScreen() {
   const createBulkTasks = async (lines: string[]) => {
     const pending = getPendingCaptureContext();
     const context = pending ? await pending : undefined;
+    if (!active.current) return;
     const taskInputs: Array<{ title: string; initialProps: Partial<Task> }> = [];
     let currentProjects = context?.projects ?? projects;
     for (const line of lines) {
       const request = await buildCaptureRequestFromInput(line, currentProjects, context);
-      if (!request) return;
+      if (!request || !active.current) return;
       const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
+      if (!active.current) return;
       if (!prepared.success) {
         if (prepared.reason === 'invalid-date-command') {
           showInvalidDateCommandToast(showToast, t, prepared.invalidDateCommands);
@@ -604,29 +618,37 @@ export default function CaptureScreen() {
       if (index > 0) delete taskInput.initialProps.attachments;
     });
     const result = await addTasks(taskInputs);
-    if (result && typeof result === 'object' && result.success === false) return;
+    if (!active.current || (result && typeof result === 'object' && result.success === false)) return;
     finishCapture();
   };
 
-  // Confirm on this screen rather than through Alert. This route is presented
-  // modally, and an alert raised over it is a second native presentation on top
-  // of the first — on iOS it never became visible, so saving a multi-line paste
-  // did nothing and left the screen blocked by an invisible dialog (#941).
+  const submitCapture = async (save: () => Promise<void>) => {
+    if (!active.current || submitting.current) return;
+    submitting.current = true;
+    try {
+      await save();
+    } catch (error) {
+      if (active.current) {
+        void logError(error, { scope: 'capture' });
+        showToast({ message: tFallback(t, 'calendar.saveFailed', 'Could not save the task.'), tone: 'error' });
+      }
+    } finally {
+      submitting.current = false;
+    }
+  };
+
+  // Confirm multi-line capture on this modal itself. A second native alert can be hidden on iOS (#941).
   const handleSave = async ({ openAfterSave = false }: { openAfterSave?: boolean } = {}) => {
-    if (!value.trim()) return;
+    if (!active.current || !value.trim()) return;
     const bulkLines = splitQuickAddBulkLines(value);
     if (bulkLines.length > 1) {
       setPendingBulkLines(bulkLines);
       return;
     }
-    if (submitting.current) return;
-    submitting.current = true;
-    try {
+    await submitCapture(async () => {
       const shouldClose = await createTaskFromInput(value, { openAfterSave });
       if (shouldClose) finishCapture();
-    } finally {
-      submitting.current = false;
-    }
+    });
   };
 
   useEffect(() => {
@@ -816,10 +838,8 @@ export default function CaptureScreen() {
               <TouchableOpacity
                 onPress={() => {
                   const lines = pendingBulkLines;
-                  if (submitting.current) return;
-                  submitting.current = true;
                   setPendingBulkLines(null);
-                  void createBulkTasks(lines).finally(() => { submitting.current = false; });
+                  void submitCapture(() => createBulkTasks(lines));
                 }}
                 style={styles.bulkConfirmButton}
                 accessibilityRole="button"

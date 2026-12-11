@@ -91,6 +91,10 @@ vi.mock('@mindwtr/core', async () => {
   );
   return {
   CaptureSessionCoordinator: sessionActual.CaptureSessionCoordinator,
+  AREA_FILTER_ALL: actual.AREA_FILTER_ALL,
+  AREA_FILTER_NONE: actual.AREA_FILTER_NONE,
+  areaFilterSelectionToValue: actual.areaFilterSelectionToValue,
+  resolveAreaFilterSelection: actual.resolveAreaFilterSelection,
   getPendingInitialStoreLoad: pendingInitialRead,
   executeCaptureTransaction: actual.executeCaptureTransaction,
   prepareCaptureTask: actual.prepareCaptureTask,
@@ -333,7 +337,8 @@ describe('QuickCaptureSheet save handling', () => {
     mockThemeTokens.value = { isMaterial: false, roles: null, shape: { large: 16 } };
   });
 
-  it('keeps a typed draft when hydration changes the default area for new tasks', async () => {
+  it.each(['automatic', 'manual', 'none'])('saves the %s folder when hydration changes the default for a typed draft', async (choice) => {
+    addTask.mockResolvedValue({ success: true, id: 'saved' });
     let finishRead!: () => void;
     pendingInitialRead.mockReturnValue(new Promise<void>((resolve) => { finishRead = resolve; }));
     selectStore.getState().settings = { gtd: { defaultAreaMode: 'active' } };
@@ -343,6 +348,11 @@ describe('QuickCaptureSheet save handling', () => {
     await act(async () => { tree = create(sheet()); });
     const body = () => tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
     act(() => { body().props.onValueChange('Still typing'); });
+    if (choice === 'none') act(() => { body().props.onResetArea(); });
+    if (choice === 'manual') {
+      const pickers = tree.root.findAll((node) => typeof node.props.onSelectArea === 'function')[0];
+      act(() => { pickers.props.onSelectArea('manual'); });
+    }
     selectedAreaIdForNewTasksMock.current = 'area-from-sql';
     selectStore.getState().people = [{ id: 'person', name: 'From SQLite' }];
     pendingInitialRead.mockReturnValue(undefined);
@@ -350,6 +360,28 @@ describe('QuickCaptureSheet save handling', () => {
     expect(body().props.value).toBe('Still typing');
     expect(parseQuickAdd).toHaveBeenLastCalledWith('Still typing', expect.anything(), expect.any(Date), expect.anything(),
       expect.objectContaining({ knownPeople: ['From SQLite'] }));
+    await act(async () => { body().props.handleSave(); });
+    const props = addTask.mock.calls[0]?.[1];
+    expect(props).toBeDefined();
+    expect(props.areaId).toBe(choice === 'automatic' ? 'area-from-sql' : choice === 'manual' ? 'manual' : undefined);
+    act(() => tree.unmount());
+  });
+
+  it.each(['active', 'fixed'])('resolves the %s folder for a save already waiting on SQLite', async (mode) => {
+    addTask.mockResolvedValue({ success: true, id: 'saved' });
+    let finishRead!: () => void;
+    pendingInitialRead.mockReturnValue(new Promise<void>((done) => { finishRead = done; }));
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<QuickCaptureSheet visible openRequestId={1} onClose={vi.fn()} />); });
+    const body = () => tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
+    act(() => body().props.onValueChange('Save while loading'));
+    act(() => { body().props.handleSave(); });
+    expect(addTask).not.toHaveBeenCalled();
+    selectStore.getState().areas = [{ id: 'folder', name: 'Folder', order: 1 }];
+    selectStore.getState().settings = { gtd: { defaultAreaMode: mode, defaultAreaId: 'folder' }, filters: { areaId: 'folder' } };
+    pendingInitialRead.mockReturnValue(undefined);
+    await act(async () => { finishRead(); });
+    expect(addTask.mock.calls[0]?.[1]).toMatchObject({ areaId: 'folder' });
     act(() => tree.unmount());
   });
 
