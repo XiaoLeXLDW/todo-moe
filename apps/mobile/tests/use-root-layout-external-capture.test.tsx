@@ -1,9 +1,17 @@
 import React from 'react';
+import * as Linking from 'expo-linking';
 import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { useRootLayoutExternalCapture } from '@/hooks/root-layout/use-root-layout-external-capture';
 import { redirectSystemPath } from '@/app/+native-intent';
+import { useIncomingUrl } from '@/hooks/use-incoming-url';
+
+vi.mock('expo-linking', () => ({
+  getInitialURL: vi.fn(),
+  addEventListener: vi.fn(() => ({ remove: vi.fn() })),
+  parse: vi.fn(() => ({})),
+}));
 
 vi.mock('@/lib/app-log', () => ({
   logError: vi.fn(),
@@ -138,6 +146,42 @@ describe('useRootLayoutExternalCapture', () => {
     expect(stack).toEqual(['/inbox']);
     expect(router.push).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
+  });
+
+  it('opens one prefilled confirmation from the original cold-start URL and returns to Inbox', async () => {
+    const url = 'todomoe:///capture?title=%E6%94%B6%E4%BB%B6%E7%AE%B1&note=A%2BB%2050%25%20%GG';
+    vi.mocked(Linking.getInitialURL).mockResolvedValueOnce(url);
+    const stack: unknown[] = [redirectSystemPath({ path: url, initial: true })];
+    router.canGoBack.mockReturnValue(true);
+    router.push.mockImplementation(route => { stack.push(route); });
+
+    function ColdStart() {
+      const incoming = useIncomingUrl();
+      return <TestHarness incomingUrl={incoming.url} incomingUrlKey={incoming.key} router={router} showToast={showToast} />;
+    }
+
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
+    let tree: ReturnType<typeof create> | undefined;
+    try {
+      await act(async () => { tree = create(<ColdStart />); });
+      expect(stack).toEqual(['/inbox', {
+        pathname: '/capture-modal',
+        params: {
+          initialValue: encodeURIComponent('收件箱'),
+          initialProps: encodeURIComponent(JSON.stringify({ description: 'A+B 50% %GG' })),
+        },
+      }]);
+      // Back closes confirmation. An OS echo of the launch URL must not reopen it.
+      stack.pop();
+      const [, deliver] = vi.mocked(Linking.addEventListener).mock.calls[0];
+      act(() => { deliver({ url }); });
+      expect(router.push).toHaveBeenCalledTimes(1);
+      expect(router.replace).not.toHaveBeenCalled();
+      expect(stack).toEqual(['/inbox']);
+    } finally {
+      act(() => tree?.unmount());
+      clock.mockRestore();
+    }
   });
 
   it('opens shared text capture with the shared text as the task title', () => {
