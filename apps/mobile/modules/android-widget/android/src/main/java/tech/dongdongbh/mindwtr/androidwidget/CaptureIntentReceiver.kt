@@ -17,7 +17,7 @@ class CaptureIntentReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val ordered = isOrderedBroadcast
     if (ordered) setResultCode(Activity.RESULT_CANCELED)
-    if (intent.action != CaptureIntentProcessor.ACTION) return
+    if (!CaptureIntentProcessor.matchesAction(context.packageName, intent.action)) return
     val extras = CaptureIntentExtrasReader.read(intent::getStringExtra) ?: return
     val text = extras.text
     val token = extras.token
@@ -32,6 +32,7 @@ class CaptureIntentReceiver : BroadcastReceiver() {
         try {
           val appContext = context.applicationContext
           val queued = CaptureIntentProcessor.process(
+            appContext.packageName,
             intent.action,
             mapOf(
               CaptureIntentProcessor.EXTRA_TEXT to text,

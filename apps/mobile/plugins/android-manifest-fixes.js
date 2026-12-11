@@ -93,6 +93,7 @@ const ensureContextAutomationReceiver = (application) => {
 
   receiver.$['android:name'] = CONTEXT_AUTOMATION_RECEIVER;
   receiver.$['android:exported'] = 'true';
+  receiver.$['android:enabled'] = 'false';
   ensureContextIntentFilters(receiver);
 };
 

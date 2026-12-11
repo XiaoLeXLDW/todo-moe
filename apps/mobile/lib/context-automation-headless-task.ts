@@ -12,6 +12,8 @@ type ContextAutomationHeadlessTaskData = {
   action?: unknown;
   context?: unknown;
   url?: unknown;
+  eventId?: unknown;
+  redelivered?: boolean;
 };
 
 const normalizeAction = (value: unknown): ContextAutomationAction | null => {
@@ -30,18 +32,19 @@ export const parseContextAutomationHeadlessTaskData = (
   data: ContextAutomationHeadlessTaskData | null | undefined
 ): ContextAutomationPayload | null => {
   if (!data) return null;
+  const eventId = normalizeText(data.eventId);
 
   const url = normalizeText(data.url);
   if (url) {
     const payload = parseContextAutomationUrl(url);
-    if (payload) return payload;
+    if (payload) return eventId ? { ...payload, eventId } : payload;
   }
 
   const action = normalizeAction(data.action);
   const context = normalizeText(data.context);
   if (!action || !context) return null;
 
-  return { action, context };
+  return eventId ? { action, context, eventId } : { action, context };
 };
 
 export async function runContextAutomationHeadlessTask(data: ContextAutomationHeadlessTaskData): Promise<void> {
@@ -66,7 +69,14 @@ export async function runContextAutomationHeadlessTask(data: ContextAutomationHe
     import('./sandbox-workspace'),
   ]);
 
-  if (wasContextAutomationRecentlyHandled(payload)) return;
+  const broadcast = payload.eventId ? (await import('@/modules/context-automation')).default : null;
+  // Android has already admitted this event. A recovered delivery may have
+  // entered the JS throttle before its previous attempt was interrupted.
+  if (!(payload.eventId && data.redelivered) && wasContextAutomationRecentlyHandled(payload)) {
+    if (payload.eventId) await broadcast?.finishEvent(payload.eventId);
+    return;
+  }
+
   const bootstrap = getMobileWorkspaceBootstrap();
   if (bootstrap) await bootstrap;
   if (isSandboxMode() || isWorkspaceTransitionActive()) return;
@@ -84,7 +94,9 @@ export async function runContextAutomationHeadlessTask(data: ContextAutomationHe
       await useTaskStore.getState().fetchData({ silent: true, isResultStillRelevant: personal, onApplied: () => { applied = true; } });
       if (!applied) return;
     }
-    if (personal()) await handleContextAutomationPayload(payload, defaultContextAutomationText);
+    if (!personal()) return;
+    await handleContextAutomationPayload(payload, defaultContextAutomationText);
+    if (payload.eventId) await broadcast?.finishEvent(payload.eventId);
   } finally {
     // Headless task: the RN instance (and its Hermes runtime) is torn down as soon
     // as this resolves, so nothing may still be resolving inside op-sqlite.

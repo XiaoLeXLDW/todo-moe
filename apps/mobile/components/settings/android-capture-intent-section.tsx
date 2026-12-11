@@ -4,6 +4,8 @@ import * as Clipboard from 'expo-clipboard';
 
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useToast } from '@/contexts/toast-context';
+import { getAppIdentity } from '@/lib/app-identity';
+import { getCaptureIntentAction } from '@/moe/brand/config.cjs';
 import {
     getCaptureIntentConfig,
     isSupported,
@@ -94,6 +96,9 @@ export function AndroidCaptureIntentSection() {
                 onChange={(enabled) => { void updateEnabled(enabled); }}
                 switchTestID="android-capture-intent-switch"
             />
+            <Text selectable testID="android-capture-intent-action" style={[localStyles.action, { color: tc.secondaryText }]}>
+                {getCaptureIntentAction(getAppIdentity().packageName)}
+            </Text>
             {config?.enabled && config.token ? (
                 <View style={[localStyles.tokenRow, { borderTopColor: tc.border }]}>
                     <Text style={[localStyles.tokenLabel, { color: tc.text }]}>{tokenLabel}</Text>
@@ -122,6 +127,12 @@ export function AndroidCaptureIntentSection() {
 const localStyles = StyleSheet.create({
     card: {
         marginTop: 12,
+    },
+    action: {
+        paddingHorizontal: 16,
+        paddingBottom: 12,
+        fontSize: 13,
+        fontFamily: 'monospace',
     },
     tokenRow: {
         borderTopWidth: StyleSheet.hairlineWidth,

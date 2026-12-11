@@ -3,18 +3,24 @@ import {
   Alert,
   Keyboard,
   KeyboardAvoidingView,
+  Pressable,
   ScrollView,
   Text,
   TextInput,
   TouchableOpacity,
 } from 'react-native';
 import { act, create } from 'react-test-renderer';
+import { Freeze } from 'react-freeze';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAIProvider } from '@mindwtr/core';
+import { createAIProvider, type AppData } from '@mindwtr/core';
+import { getAttachmentsDir } from '@/lib/attachment-sync-utils';
+import { resolveHref } from 'expo-router/build/link/href';
+import { logError } from '@/lib/app-log';
+import type { ToastOptions } from '@/contexts/toast-context';
 
 import CaptureScreen, { sanitizeCaptureReturnToParam } from '@/app/capture-modal';
 
-const { hardwareBack, openTaskScreen, parseQuickAdd, returnToPreviousApp, routerMocks, routeParams, stashPendingCaptureTaskOpen, storeState } = vi.hoisted(() => {
+const { hardwareBack, openTaskScreen, parseQuickAdd, returnToPreviousApp, routerMocks, routeParams, showToast, stashPendingCaptureTaskOpen, storeState } = vi.hoisted(() => {
   const parseQuickAdd = vi.fn<(value: string) => any>((value: string) => ({ title: value, props: {}, invalidDateCommands: [] }));
   return {
     hardwareBack: {
@@ -22,16 +28,20 @@ const { hardwareBack, openTaskScreen, parseQuickAdd, returnToPreviousApp, router
       remove: vi.fn(),
     },
     openTaskScreen: vi.fn(),
+    showToast: vi.fn<(options: ToastOptions) => void>(),
     returnToPreviousApp: vi.fn(),
     stashPendingCaptureTaskOpen: vi.fn(),
     parseQuickAdd,
     routerMocks: {
       back: vi.fn(),
       canGoBack: vi.fn(),
+      push: vi.fn(),
       replace: vi.fn(),
     },
     routeParams: {
       current: { text: encodeURIComponent('Shared text') } as Record<string, string>,
+      focused: true,
+      focusListeners: new Set<() => void>(),
     },
     storeState: {
       addProject: vi.fn(),
@@ -51,10 +61,22 @@ vi.mock('expo-router', () => ({
   useRouter: () => routerMocks,
 }));
 
+vi.mock('@react-navigation/native', () => ({
+  useIsFocused: () => routeParams.focused,
+  useNavigation: () => ({
+    isFocused: () => routeParams.focused,
+    addListener: (_event: 'focus', listener: () => void) => {
+      routeParams.focusListeners.add(listener);
+      return () => { routeParams.focusListeners.delete(listener); };
+    },
+  }),
+}));
+
 vi.mock('@mindwtr/core', async () => {
   // The shared capture transaction runs real; only its store actions are substituted.
   const actual = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
   return {
+  CaptureSessionCoordinator: actual.CaptureSessionCoordinator,
   executeCaptureTransaction: actual.executeCaptureTransaction,
   getPendingInitialStoreLoad: actual.getPendingInitialStoreLoad,
   prepareCaptureTask: actual.prepareCaptureTask,
@@ -69,6 +91,7 @@ vi.mock('@mindwtr/core', async () => {
   },
   getUsedTaskTokens: vi.fn(() => []),
   isSandboxMode: () => false,
+  normalizeTimeEstimate: actual.normalizeTimeEstimate,
   isNaturalLanguageDatesEnabled: (settings?: { gtd?: { naturalLanguageDates?: boolean } } | null) =>
     settings?.gtd?.naturalLanguageDates !== false,
   isSelectableProjectForTaskAssignment: vi.fn((project: any) => (
@@ -135,7 +158,7 @@ vi.mock('@/hooks/use-theme-colors', () => ({
 vi.mock('@/contexts/toast-context', () => ({
   ToastViewport: () => null,
   useToast: () => ({
-    showToast: vi.fn(),
+    showToast,
     dismissToast: vi.fn(),
   }),
 }));
@@ -173,8 +196,8 @@ vi.mock('@/lib/attachment-sync-utils', () => ({
   getAttachmentsDir: vi.fn(async () => 'file:///data/mindwtr/attachments/'),
 }));
 
-const findTouchableByText = (tree: ReturnType<typeof create>, label: string) => {
-  const button = tree.root.findAll((node) => (
+const findTouchableByText = (tree: ReturnType<typeof create>, label: string, root = tree.root) => {
+  const button = root.findAll((node) => (
     node.type === TouchableOpacity
     && node.findAllByType(Text).some((child) => child.props.children === label)
   ))[0];
@@ -188,11 +211,411 @@ describe('CaptureScreen', () => {
     hardwareBack.handler = null;
     parseQuickAdd.mockImplementation((value: string) => ({ title: value, props: {}, invalidDateCommands: [] }));
     routerMocks.canGoBack.mockReturnValue(false);
+    routeParams.focused = true;
+    routeParams.focusListeners.clear();
     routeParams.current = { text: encodeURIComponent('Shared text') };
     storeState.addProject.mockResolvedValue(null);
     storeState.addTask.mockResolvedValue({ success: true, id: 'task-created' });
     storeState.projects = [];
     storeState.areas = [];
+  });
+
+  it.each([
+    ['share', 'keyboard'], ['project', 'keyboard'], ['share', 'save and edit'],
+  ])('submits once from %s when %s and Save arrive together', async (entry, firstAction) => {
+    routerMocks.canGoBack.mockReturnValue(true);
+    if (entry === 'project') {
+      storeState.projects = [{ id: 'project-1', title: 'Launch', status: 'active' }];
+      routeParams.current = {
+        initialValue: 'Project task',
+        initialProps: JSON.stringify({ projectId: 'project-1', status: 'next' }),
+        returnTo: '/projects-screen?projectId=project-1',
+      };
+    }
+    let finishWrite!: () => void;
+    const pending = new Promise<void>((resolve) => { finishWrite = resolve; });
+    storeState.addTask.mockImplementation(() => pending.then(() => ({ success: true, id: 'saved' })));
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    const save = findTouchableByText(tree, 'Save').props.onPress;
+
+    await act(async () => {
+      if (firstAction === 'keyboard') tree.root.findByType(TextInput).props.onSubmitEditing();
+      else findTouchableByText(tree, 'Save & edit').props.onPress();
+      save();
+    });
+    expect(storeState.addTask).toHaveBeenCalledTimes(1);
+    if (entry === 'project') {
+      expect(storeState.addTask).toHaveBeenCalledWith('Project task', { projectId: 'project-1', status: 'next' });
+    }
+    act(() => {
+      findTouchableByText(tree, 'Cancel').props.onPress();
+      expect(hardwareBack.handler?.()).toBe(true);
+    });
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    expect(openTaskScreen).not.toHaveBeenCalled();
+
+    await act(async () => { finishWrite(); });
+    // A late native tap may arrive after the write, during the navigation transition.
+    await act(async () => { save(); });
+    expect(storeState.addTask).toHaveBeenCalledTimes(1);
+    expect(routerMocks.back).toHaveBeenCalledTimes(firstAction === 'keyboard' ? 1 : 0);
+    expect(openTaskScreen).toHaveBeenCalledTimes(firstAction === 'save and edit' ? 1 : 0);
+  });
+
+  const preparePendingAttachmentShare = async () => {
+    const { useTaskStore, setStorageAdapter, flushPendingSave } =
+      await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    let data: AppData = { tasks: [], projects: [], areas: [], sections: [], settings: {} };
+    setStorageAdapter({ getData: async () => data, saveData: async (next) => { data = next; } });
+    useTaskStore.setState(useTaskStore.getInitialState(), true);
+    await useTaskStore.getState().fetchData();
+    storeState.addTask.mockImplementation(useTaskStore.getState().addTask);
+    routerMocks.canGoBack.mockReturnValue(true);
+    const directory = 'file:///data/mindwtr/attachments/';
+    let release!: (value: string) => void;
+    const pendingDirectory = new Promise<string>((resolve) => { release = resolve; });
+    vi.mocked(getAttachmentsDir).mockImplementationOnce(() => pendingDirectory);
+    routeParams.current = { text: 'Same share', initialProps: JSON.stringify({
+      attachments: [{ kind: 'file', id: 'file-a', uri: directory + 'picture.jpg' }],
+    }) };
+    return {
+      finishLookup: () => release(directory),
+      readSavedTasks: async () => {
+        await flushPendingSave();
+        return data.tasks;
+      },
+    };
+  };
+
+  it('stores one ID and one attachment after leaving and returning to the same saving draft', async () => {
+    const share = await preparePendingAttachmentShare();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+    routeParams.focused = false;
+    act(() => tree.update(<CaptureScreen />));
+    routeParams.focused = true;
+    act(() => tree.update(<CaptureScreen />));
+    await act(async () => { tree.root.findByProps({ placeholder: 'Quick add' }).props.onSubmitEditing(); });
+    await act(async () => { share.finishLookup(); });
+    const tasks = await share.readSavedTasks();
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ title: 'Same share', attachments: [{ id: 'file-a' }] });
+    expect(routerMocks.back).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  describe('with a frozen capture route', () => {
+    const screen = (frozen: boolean) => <Freeze freeze={frozen}><CaptureScreen /></Freeze>;
+
+    it.each(['covered', 'regaining focus'])('returns once after an attachment is saved while %s', async phase => {
+      const share = await preparePendingAttachmentShare();
+      let tree!: ReturnType<typeof create>;
+      await act(async () => { tree = create(screen(false)); });
+      await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+      routeParams.focused = false;
+      await act(async () => { tree.update(screen(true)); });
+      expect(tree.toJSON()).toBeNull();
+
+      // Navigation can regain focus before the native stack reveals the form.
+      routeParams.focused = phase === 'regaining focus';
+      await act(async () => { share.finishLookup(); });
+      const tasks = await share.readSavedTasks();
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).toMatchObject({ title: 'Same share', attachments: [{ id: 'file-a' }] });
+      expect(routerMocks.back).not.toHaveBeenCalled();
+
+      routeParams.focused = true;
+      await act(async () => { tree.update(screen(false)); });
+      expect(routerMocks.back).toHaveBeenCalledTimes(1);
+      act(() => routeParams.focusListeners.forEach(listener => listener()));
+      expect(routerMocks.back).toHaveBeenCalledTimes(1);
+      expect(routerMocks.replace).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
+    it.each(['Cancel', 'Create tasks'])('accepts %s on the bulk confirmation after thawing', async action => {
+      routeParams.current = { text: 'First\nSecond' };
+      routerMocks.canGoBack.mockReturnValue(true);
+      let tree!: ReturnType<typeof create>;
+      await act(async () => { tree = create(screen(false)); });
+      act(() => { findTouchableByText(tree, 'Save').props.onPress(); });
+      expect(tree.root.findByProps({ accessibilityViewIsModal: true })).toBeTruthy();
+      routeParams.focused = false;
+      await act(async () => { tree.update(screen(true)); });
+      expect(tree.toJSON()).toBeNull();
+      routeParams.focused = true;
+      await act(async () => { tree.update(screen(false)); });
+      const dialog = tree.root.findByProps({ accessibilityViewIsModal: true });
+      await act(async () => { findTouchableByText(tree, action, dialog).props.onPress(); });
+
+      expect(tree.root.findAllByProps({ accessibilityViewIsModal: true })).toHaveLength(0);
+      if (action === 'Cancel') {
+        expect(storeState.addTasks).not.toHaveBeenCalled();
+        expect(routerMocks.back).not.toHaveBeenCalled();
+        expect(tree.root.findByType(TextInput).props.value).toBe('First\nSecond');
+        expect(tree.root.findByType(TextInput).props.editable).toBe(true);
+      } else {
+        expect(storeState.addTasks).toHaveBeenCalledTimes(1);
+        expect(storeState.addTasks).toHaveBeenCalledWith([
+          { title: 'First', initialProps: { status: 'inbox' } },
+          { title: 'Second', initialProps: { status: 'inbox' } },
+        ]);
+        expect(routerMocks.back).toHaveBeenCalledTimes(1);
+      }
+      act(() => tree.unmount());
+    });
+  });
+
+  it.each(['single', 'bulk', 'save and edit'])('delivers a hidden %s success once when the original draft regains focus', async mode => {
+    routeParams.current = { text: mode === 'bulk' ? 'One\nTwo' : 'One' };
+    routerMocks.canGoBack.mockReturnValue(true);
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const write = mode === 'bulk' ? storeState.addTasks : storeState.addTask;
+    write.mockImplementationOnce(() => pending.then(() => ({ success: true, id: 'only-id' })));
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    await act(async () => { findTouchableByText(tree, mode === 'save and edit' ? 'Save & edit' : 'Save').props.onPress(); });
+    if (mode === 'bulk') await act(async () => { findTouchableByText(tree, 'Create tasks').props.onPress(); });
+    routeParams.focused = false;
+    // Frozen native stacks can deliver focus events without rendering the blur.
+    if (mode !== 'save and edit') act(() => tree.update(<CaptureScreen />));
+    await act(async () => { finish(); });
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    expect(openTaskScreen).not.toHaveBeenCalled();
+    routeParams.focused = true;
+    if (mode === 'save and edit') act(() => routeParams.focusListeners.forEach(listener => listener()));
+    else act(() => tree.update(<CaptureScreen />));
+    await act(async () => { tree.root.findByProps({ placeholder: 'Quick add' }).props.onSubmitEditing(); });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(routerMocks.back).toHaveBeenCalledTimes(mode === 'save and edit' ? 0 : 1);
+    expect(openTaskScreen).toHaveBeenCalledTimes(mode === 'save and edit' ? 1 : 0);
+    act(() => tree.unmount());
+  });
+
+  it.each(['focus', 'unmount'])('keeps a hidden failed draft recoverable on %s', async next => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+    let fail!: () => void;
+    const pending = new Promise<void>(resolve => { fail = resolve; });
+    storeState.addTask.mockImplementationOnce(() => pending.then(() => ({ success: false, error: 'offline' })));
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+    routeParams.focused = false;
+    act(() => tree.update(<CaptureScreen />));
+    await act(async () => { fail(); });
+    expect(showToast).not.toHaveBeenCalled();
+    expect(alert).not.toHaveBeenCalled();
+    if (next === 'unmount') {
+      act(() => tree.unmount());
+      expect(alert).toHaveBeenCalledTimes(1);
+    } else {
+      routeParams.focused = true;
+      act(() => tree.update(<CaptureScreen />));
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(alert).not.toHaveBeenCalled();
+      await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+      expect(storeState.addTask).toHaveBeenCalledTimes(2);
+      act(() => tree.unmount());
+    }
+    expect(routerMocks.push).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  it('requires the bulk confirmation to belong to the focused route before accepting a queued tap', async () => {
+    routeParams.current = { text: 'First\nSecond' };
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    act(() => { findTouchableByText(tree, 'Save').props.onPress(); });
+    const confirm = findTouchableByText(tree, 'Create tasks').props.onPress;
+    routeParams.focused = false;
+    expect(hardwareBack.handler?.()).toBe(false);
+    await act(async () => { confirm(); });
+    expect(storeState.addTasks).not.toHaveBeenCalled();
+    routeParams.focused = true;
+    await act(async () => { confirm(); });
+    expect(storeState.addTasks).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it.each(['single', 'bulk'])('can restore a replaced %s draft after its write fails without taking over the new share', async mode => {
+    const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const originalText = mode === 'bulk' ? 'First line\nSecond line' : 'Edited %20 title';
+    const editedNote = mode === 'bulk' ? '' : 'Edited note';
+    const attachment = { kind: 'file', id: 'first-file', uri: 'file:///data/mindwtr/attachments/a%20b.jpg' };
+    storeState.projects = [{ id: 'original-project', title: 'Launch', status: 'active' }];
+    routeParams.current = { text: 'Prefill', initialProps: JSON.stringify({
+      description: 'Prefill note', projectId: 'original-project', attachments: [attachment],
+    }) };
+    let fail!: () => void;
+    const deferred = new Promise<void>(resolve => { fail = resolve; });
+    const write = mode === 'bulk' ? storeState.addTasks : storeState.addTask;
+    write.mockImplementationOnce(async () => {
+      await deferred;
+      if (mode === 'bulk') throw new Error('bulk write refused');
+      return { success: false, error: 'write refused' };
+    });
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    act(() => {
+      tree.root.findByProps({ placeholder: 'Quick add' }).props.onChangeText(originalText);
+      tree.root.findByProps({ placeholder: 'Add notes...' }).props.onChangeText(editedNote);
+    });
+    await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+    if (mode === 'bulk') await act(async () => { findTouchableByText(tree, 'Create tasks').props.onPress(); });
+    const newShare = { text: 'New share' };
+    routeParams.current = newShare;
+    act(() => tree.update(<CaptureScreen />));
+    act(() => tree.root.findByProps({ placeholder: 'Quick add' }).props.onChangeText('New unsaved edits'));
+    await act(async () => { fail(); });
+    expect(logError).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ scope: 'capture' }));
+    expect(alert).toHaveBeenCalledWith('quickAdd.previousSaveFailed', originalText, expect.any(Array), { cancelable: false });
+    expect(routerMocks.push).not.toHaveBeenCalled();
+    act(() => { alert.mock.lastCall?.[2]?.find(button => button.text === 'quickAdd.restoreDraft')?.onPress?.(); });
+    expect(routerMocks.push).toHaveBeenCalledTimes(1);
+    expect(routerMocks.replace).not.toHaveBeenCalled();
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    expect(tree.root.findByProps({ placeholder: 'Quick add' }).props.value).toBe('New unsaved edits');
+    const href = resolveHref(routerMocks.push.mock.lastCall![0]);
+    // Expo parses the URL query, then useLocalSearchParams decodes each route value.
+    const query = new URL(href, 'https://example.test').searchParams;
+    routeParams.current = Object.fromEntries(Array.from(query, ([name, raw]) => [name, decodeURIComponent(raw)]));
+    let recovery!: ReturnType<typeof create>;
+    act(() => { recovery = create(<CaptureScreen />); });
+    expect(recovery.root.findByProps({ placeholder: 'Quick add' }).props.value).toBe(originalText);
+    expect(recovery.root.findByProps({ placeholder: 'Add notes...' }).props.value).toBe(editedNote);
+    write.mockResolvedValueOnce({ success: true, id: 'recovered' });
+    routerMocks.canGoBack.mockReturnValue(true);
+    await act(async () => { findTouchableByText(recovery, 'Save').props.onPress(); });
+    if (mode === 'bulk') await act(async () => { findTouchableByText(recovery, 'Create tasks').props.onPress(); });
+    const props = mode === 'bulk' ? write.mock.lastCall![0][0].initialProps : write.mock.lastCall![1];
+    expect(props).toMatchObject({ projectId: 'original-project', attachments: [attachment] });
+    expect(props.description).toBe(editedNote || undefined);
+    if (mode === 'bulk') expect(write.mock.lastCall![0][1].initialProps.attachments).toBeUndefined();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(routerMocks.back).toHaveBeenCalledTimes(1);
+    act(() => recovery.unmount());
+    routeParams.current = newShare;
+    act(() => tree.update(<CaptureScreen />));
+    expect(tree.root.findByProps({ placeholder: 'Quick add' }).props.value).toBe('New unsaved edits');
+    act(() => tree.unmount());
+    alert.mockRestore();
+  });
+
+  it('retains the draft after a failed save and lets the user retry once', async () => {
+    routerMocks.canGoBack.mockReturnValue(true);
+    storeState.addTask.mockResolvedValueOnce({ success: false, error: 'write failed' });
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    act(() => { tree.root.findByType(TextInput).props.onChangeText('Edited title'); });
+    await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    expect(tree.root.findByType(TextInput).props.value).toBe('Edited title');
+    await act(async () => {
+      tree.root.findByType(TextInput).props.onSubmitEditing();
+      findTouchableByText(tree, 'Save').props.onPress();
+    });
+    expect(storeState.addTask).toHaveBeenCalledTimes(2);
+    expect(routerMocks.back).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts a bulk confirmation once and keeps the same lines available for retry', async () => {
+    const lines = 'First task\nSecond task';
+    routeParams.current = { text: encodeURIComponent(lines) };
+    routerMocks.canGoBack.mockReturnValue(true);
+    storeState.addTasks.mockReset().mockResolvedValueOnce({ success: false }).mockResolvedValue({ success: true });
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    const submitBulk = async () => {
+      act(() => { findTouchableByText(tree, 'Save').props.onPress(); });
+      const confirm = findTouchableByText(tree, 'Create tasks').props.onPress;
+      await act(async () => { confirm(); confirm(); });
+    };
+    await submitBulk();
+    expect(storeState.addTasks).toHaveBeenCalledTimes(1);
+    expect(tree.root.findByType(TextInput).props.value).toBe(lines);
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    await submitBulk();
+    expect(storeState.addTasks).toHaveBeenCalledTimes(2);
+    expect(routerMocks.back).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets the user keep edited share notes on Back and leaves only on explicit discard', async () => {
+    routerMocks.canGoBack.mockReturnValue(true);
+    routeParams.current = {
+      text: 'Shared title',
+      initialProps: JSON.stringify({ description: 'Shared note' }),
+    };
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    const note = tree.root.findByProps({ placeholder: 'Add notes...' });
+    act(() => { note.props.onChangeText('My note'); });
+    act(() => { findTouchableByText(tree, 'Cancel').props.onPress(); });
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    const firstDiscard = findTouchableByText(tree, 'Discard').props.onPress;
+    act(() => { expect(hardwareBack.handler?.()).toBe(true); });
+    expect(tree.root.findByProps({ placeholder: 'Add notes...' }).props.value).toBe('My note');
+    expect(tree.root.findByType(ScrollView).props.accessibilityElementsHidden).toBe(false);
+    // A tap from the dismissed confirmation cannot discard the retained draft.
+    act(() => { firstDiscard(); });
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    act(() => { expect(hardwareBack.handler?.()).toBe(true); });
+    const discard = findTouchableByText(tree, 'Discard').props.onPress;
+    act(() => { discard(); discard(); });
+    expect(routerMocks.back).toHaveBeenCalledTimes(1);
+    expect(storeState.addTask).not.toHaveBeenCalled();
+  });
+
+  it('leaves directly after restoring the original shared title and note', () => {
+    routeParams.current = { text: 'Shared title', initialProps: JSON.stringify({ description: 'Shared note' }) };
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    const title = tree.root.findByProps({ placeholder: 'Quick add' });
+    act(() => { title.props.onChangeText('My title'); });
+    act(() => { title.props.onChangeText('Shared title'); });
+    // Leave a clean hardware Back to the router/OS, including a cold system share.
+    act(() => { expect(hardwareBack.handler?.() ?? false).toBe(false); });
+    expect(routerMocks.replace).not.toHaveBeenCalled();
+    act(() => { findTouchableByText(tree, 'Cancel').props.onPress(); });
+    expect(routerMocks.replace).toHaveBeenCalledExactlyOnceWith('/inbox');
+    expect(storeState.addTask).not.toHaveBeenCalled();
+  });
+
+  it('ignores an old editor handoff after a new share opens during its write', async () => {
+    let finishWrite!: () => void;
+    const pending = new Promise<void>((resolve) => { finishWrite = resolve; });
+    storeState.addTask.mockImplementationOnce(() => pending.then(() => ({ success: true, id: 'old' })));
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    await act(async () => { findTouchableByText(tree, 'Save & edit').props.onPress(); });
+    routeParams.current = { text: 'Second share' };
+    act(() => { tree.update(<CaptureScreen />); });
+    await act(async () => { finishWrite(); });
+    expect(openTaskScreen).not.toHaveBeenCalled();
+    expect(tree.root.findByType(TextInput).props.value).toBe('Second share');
+    await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+    expect(storeState.addTask).toHaveBeenCalledTimes(2);
+    expect(routerMocks.replace).toHaveBeenCalledExactlyOnceWith('/inbox');
+  });
+
+  it('ignores late bulk confirmation actions from a previous share', async () => {
+    routeParams.current = { text: 'First\nSecond' };
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<CaptureScreen />); });
+    act(() => { findTouchableByText(tree, 'Save').props.onPress(); });
+    const oldConfirm = findTouchableByText(tree, 'Create tasks').props.onPress;
+    const oldCancel = tree.root.findByType(Pressable).props.onPress;
+    routeParams.current = { text: 'New share' };
+    act(() => { tree.update(<CaptureScreen />); });
+    act(() => { tree.root.findByType(TextInput).props.onChangeText('Edited new share'); });
+    act(() => { findTouchableByText(tree, 'Cancel').props.onPress(); });
+    await act(async () => { oldCancel(); oldConfirm(); });
+    expect(storeState.addTasks).not.toHaveBeenCalled();
+    expect(routerMocks.replace).not.toHaveBeenCalled();
+    expect(findTouchableByText(tree, 'Discard')).toBeDefined();
+    expect(tree.root.findByType(TextInput).props.value).toBe('Edited new share');
   });
 
   it('reads the parsed draft back as chips under the input', () => {

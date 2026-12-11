@@ -33,6 +33,10 @@ vi.mock('@/lib/cloudkit-sync', () => ({ isCloudKitAvailable: () => false }));
 vi.mock('@/lib/app-log', () => ({ logError: async () => {}, logInfo: async () => {} }));
 vi.mock('@react-native-async-storage/async-storage', () => ({ default: { getItem: async () => null } }));
 vi.mock('expo-router', () => ({ useRouter: () => ({ canGoBack: () => false, replace: leaveCapture }), useLocalSearchParams: () => ({ id: 'A' }) }));
+vi.mock('@react-navigation/native', () => ({
+  useIsFocused: () => true,
+  useNavigation: () => ({ isFocused: () => true, addListener: () => () => {} }),
+}));
 vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ t: (key: string) => key }) }));
 vi.mock('@/hooks/use-theme-colors', () => ({ useThemeColors: () => ({ text: '#333333' }) }));
 vi.mock('@/contexts/toast-context', () => ({ useToast: () => ({ showToast: vi.fn() }), ToastViewport: () => null }));

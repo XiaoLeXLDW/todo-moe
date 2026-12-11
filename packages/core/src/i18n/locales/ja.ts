@@ -118,6 +118,8 @@ export const jaOverrides: Record<string, string> = {
         'quickAdd.bulkImportTextFileLabel': 'テキストファイルを読み込む',
         'quickAdd.bulkImportError': 'このテキストファイルは読み込めませんでした。',
         'quickAdd.bulkCreateError': 'すべてのタスクを作成できませんでした。',
+        'quickAdd.previousSaveFailed': '前のクイック追加を保存できませんでした',
+        'quickAdd.restoreDraft': '下書きを復元',
         'quickAdd.saveAndEdit': '保存して編集',
 
         // Checklist

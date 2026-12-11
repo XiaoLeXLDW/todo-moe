@@ -45,6 +45,7 @@ import {
 
 import { ExactAlarmNoticeRow, useExactAlarmPermission } from './exact-alarm-notice';
 import { AndroidCaptureIntentSection } from './android-capture-intent-section';
+import { ContextBroadcastSetting } from '@/moe/ContextBroadcastSetting';
 import { SettingRow, SettingToggleRow } from './setting-row';
 import type { SettingsScreen } from './settings.constants';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
@@ -833,6 +834,7 @@ export function GtdSettingsScreen({
                         />
                     </View>
                     <AndroidCaptureIntentSection />
+                    <ContextBroadcastSetting />
                 </ScrollView>
                 <Modal
                     visible={defaultAreaPickerVisible}

@@ -105,13 +105,13 @@ jobs:
           for apk in build/moe/"$CHANNEL"-*/*.apk; do
             bash scripts/ci/check-android-16kb-page-size.sh "$apk"
           done
-      - name: Android widget and glass unit tests
+      - name: Android widget, glass and context automation unit tests on POSIX host
         working-directory: apps/mobile/android
         env:
           APP_VARIANT: ${{ inputs.channel }}
           MOE_VERSION_CODE: ${{ steps.version.outputs.version_code }}
           FOSS_BUILD: '1'
-        run: ./gradlew :android-widget:testReleaseUnitTest :moe-glass:testReleaseUnitTest --no-daemon
+        run: ./gradlew :android-widget:testReleaseUnitTest :moe-glass:testReleaseUnitTest :context-automation:testReleaseUnitTest --no-daemon
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         id: upload
         with:

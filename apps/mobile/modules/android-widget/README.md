@@ -85,7 +85,10 @@ for file URLs.
 ## Automation capture intent (#1149)
 
 `CaptureIntentReceiver` accepts the explicit action
-`tech.dongdongbh.mindwtr.action.CAPTURE` with string extras `text` and `token`.
+`<installed-package>.action.CAPTURE` with string extras `text` and `token`.
+Settings displays the action for the current installation. Existing automation
+profiles using the upstream action must switch to that action. An existing
+enabled installation keeps its token.
 It is off by default. Enabling it creates a random 256-bit token in an
 `AtomicFile` under `noBackupFilesDir`, outside app backup and Mindwtr sync;
 disabling deletes the token, and enabling again creates a new one.

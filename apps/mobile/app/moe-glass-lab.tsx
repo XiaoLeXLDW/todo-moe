@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isDevelopmentBuild } from '@/lib/app-identity';
+import { MOBILE_HOME_ROUTE } from '@/lib/home-route';
 import { GlassSurface, glassCapabilities } from '@/moe/glass/GlassSurface';
 import { NativeLiquidTabBar } from '@/moe/glass/NativeLiquidTabBar';
 import type { GlassMode } from '@/moe/glass/capabilities';
 
-/** Repeatable native visual fixture; never reads or writes the task store. */
 export default function MoeGlassLab() {
+    return isDevelopmentBuild() ? <GlassLab /> : <Redirect href={MOBILE_HOME_ROUTE} />;
+}
+
+/** Repeatable native visual fixture; never reads or writes the task store. */
+function GlassLab() {
     const insets = useSafeAreaInsets();
     const [mode, setMode] = useState<GlassMode>('soft');
     const [dark, setDark] = useState(false);

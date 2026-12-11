@@ -9,4 +9,5 @@ function getTodoMoeIdentity(channel) {
         channel,
     };
 }
-module.exports = { todoMoeBrand, getTodoMoeIdentity };
+const getCaptureIntentAction = (packageName) => `${packageName}.action.CAPTURE`;
+module.exports = { todoMoeBrand, getTodoMoeIdentity, getCaptureIntentAction };

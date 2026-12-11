@@ -14,6 +14,7 @@ describe('mobile application name boundary', () => {
     expect(brandMobileText('onboarding.title', '欢迎使用 Mindwtr')).toBe('欢迎使用 Todo Moe Dev');
     expect(brandMobileText('onboarding.startFreshTitle', 'Start using Mindwtr')).toBe('Start using Todo Moe Dev');
     expect(brandMobileText('appLock.prompt', '解锁 Mindwtr')).toBe('解锁 Todo Moe Dev');
+    expect(brandMobileText('settings.automationCaptureDesc', '下次打开 Mindwtr 时显示。')).toBe('下次打开 Todo Moe Dev 时显示。');
   });
   it('preserves backup formats, cloud providers, attribution, links and arbitrary task content', () => {
     const pairs = [

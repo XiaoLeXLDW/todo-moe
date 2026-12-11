@@ -1,4 +1,4 @@
-import { Link, Tabs, useRouter } from 'expo-router';
+import { Link, Tabs, useFocusEffect, useRouter } from 'expo-router';
 import { Search, Inbox, Calendar, Circle, ClipboardCheck, Folder, Menu, Settings, Target } from 'lucide-react-native';
 import { Animated, Dimensions, PanResponder, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,6 +11,7 @@ import { useMobileSyncBadge } from '@/hooks/use-mobile-sync-badge';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { MOBILE_HOME_TAB_ROUTE } from '@/lib/home-route';
+import { addHardwareBackPressListener } from '@/lib/hardware-back';
 import { useLanguage } from '../../../contexts/language-context';
 import { QuickCaptureSheet } from '@/components/quick-capture-sheet';
 import { beginCaptureProfile, endCaptureProfile } from '@/lib/capture-profiler';
@@ -234,6 +235,15 @@ function MoreNavigationSheet({
   useEffect(() => {
     if (visible) animateOpen();
   }, [animateOpen, visible]);
+
+  useFocusEffect(useCallback(() => {
+    if (!visible) return;
+    const subscription = addHardwareBackPressListener(() => {
+      closeSheet();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [closeSheet, visible]));
 
   useEffect(() => {
     if (lastCloseRequestIdRef.current === closeRequestId) return;

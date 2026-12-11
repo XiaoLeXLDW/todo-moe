@@ -20,17 +20,19 @@ internal object CaptureIntentExtrasReader {
 
 /** Validates the exported receiver's complete untrusted-input boundary. */
 object CaptureIntentProcessor {
-  const val ACTION = "tech.dongdongbh.mindwtr.action.CAPTURE"
   const val EXTRA_TEXT = "text"
   const val EXTRA_TOKEN = "token"
 
+  fun matchesAction(packageName: String, action: String?) = action == "$packageName.action.CAPTURE"
+
   fun process(
+    packageName: String,
     action: String?,
     extras: Map<String, Any?>,
     config: CaptureIntentConfig,
     enqueue: (String) -> Boolean,
   ): Boolean {
-    if (action != ACTION || !config.enabled || !CaptureIntentConfig.isValidToken(config.token)) return false
+    if (!matchesAction(packageName, action) || !config.enabled || !CaptureIntentConfig.isValidToken(config.token)) return false
 
     val text = extras[EXTRA_TEXT] as? String ?: return false
     val token = extras[EXTRA_TOKEN] as? String ?: return false
