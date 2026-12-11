@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { generateUUID, tFallback, useTaskStore } from '@mindwtr/core';
+import { generateUUID, getPendingInitialStoreLoad, tFallback, useTaskStore } from '@mindwtr/core';
 import type { Task } from '@mindwtr/core';
 import { Check, Trash2, Plus } from 'lucide-react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,12 +10,15 @@ import { useLanguage } from '../contexts/language-context';
 import { useToast } from '../contexts/toast-context';
 import { settleStoreAction } from '../components/store-action-result';
 import { useThemeColors } from '../hooks/use-theme-colors';
+import { resolveMobileRecoveryMessage } from '../moe/recovery-text';
+
+type Checklist = NonNullable<Task['checklist']>;
 
 export default function FocusChecklistPage() {
     const { id } = useLocalSearchParams();
     const taskId = Array.isArray(id) ? id[0] : id;
     const router = useRouter();
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const tc = useThemeColors();
     const storeTask = useTaskStore(useCallback(
         (state) => state.tasks.find((candidate) => candidate.id === taskId),
@@ -27,6 +30,11 @@ export default function FocusChecklistPage() {
 
     // Local state for immediate feedback
     const [checklist, setChecklist] = useState(task?.checklist || []);
+    const pendingDraft = useRef<{
+        taskId: string;
+        settled: Promise<{ ok: boolean; base: Checklist }>;
+    } | null>(null);
+    const latestEdit = useRef(0);
     const addItemLabel = tFallback(t, 'taskEdit.addItem', 'Add Item');
     const deleteLabel = tFallback(t, 'common.delete', 'Delete');
     const itemNameLabel = tFallback(t, 'taskEdit.itemNamePlaceholder', 'Item name');
@@ -43,24 +51,40 @@ export default function FocusChecklistPage() {
     useEffect(() => {
         if (storeTask) {
             setTask(storeTask);
-            setChecklist(storeTask.checklist || []);
+            if (pendingDraft.current?.taskId !== storeTask.id) setChecklist(storeTask.checklist || []);
         }
     }, [storeTask]);
 
-    // The list renders local state for immediate feedback, and the store→local
-    // effect only fires when the store actually changes. So a rejected write
-    // (which resolves `{ success: false }` rather than throwing) would otherwise
-    // leave the edit on screen forever as if it had saved: roll it back instead.
-    const commitChecklist = (newList: NonNullable<Task['checklist']>) => {
+    // Ordinary failed writes roll back. A startup conflict retains the user's
+    // typed draft so a missing or changed row can be reviewed after recovery.
+    const commitChecklist = (newList: Checklist) => {
         if (!task) return;
         const previous = checklist;
+        const preceding = pendingDraft.current?.taskId === task.id ? pendingDraft.current : null;
+        const protectedEdit = Boolean(preceding || getPendingInitialStoreLoad());
+        const edit = ++latestEdit.current;
         setChecklist(newList);
-        void settleStoreAction(() => updateTask(task.id, { checklist: newList }))
-            .then((outcome) => {
-                if (outcome.ok) return;
-                setChecklist(previous);
-                showChecklistError(outcome.message);
-            });
+        const submit = async (base: Checklist) => {
+            const outcome = await settleStoreAction(() => protectedEdit
+                ? updateTask(task.id, { checklist: newList }, { checklist: base })
+                : updateTask(task.id, { checklist: newList }));
+            if (edit === latestEdit.current) {
+                if (outcome.ok && protectedEdit) {
+                    pendingDraft.current = null;
+                    setChecklist(useTaskStore.getState()._tasksById.get(task.id)?.checklist ?? []);
+                } else if (!outcome.ok) {
+                    if (!protectedEdit) setChecklist(previous);
+                    showChecklistError(resolveMobileRecoveryMessage(outcome.code ?? outcome.cause, language) ?? outcome.message);
+                }
+            }
+            return { ok: outcome.ok, base };
+        };
+        // A successful preceding gesture advances the visible edit's base. A
+        // failed gesture keeps its original base across further keystrokes.
+        const settled = preceding
+            ? preceding.settled.then((last) => submit(last.ok ? previous : last.base))
+            : submit(previous);
+        if (protectedEdit) pendingDraft.current = { taskId: task.id, settled };
     };
 
     const handleToggle = (index: number) => {

@@ -52,6 +52,7 @@ import { settleStoreAction } from '@/components/store-action-result';
 import { TASK_COMPLETION_TOAST_KEY, useToast, ToastViewport } from '../contexts/toast-context';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { useFutureStartRevealTick, useLocalDayKey } from '@/hooks/use-local-day-key';
+import { recurringUndoOptions } from '@/moe/completion';
 
 const firstSearchParam = (value: string | string[] | undefined): string => {
     if (Array.isArray(value)) return value[0] ?? '';
@@ -80,7 +81,7 @@ export default function SearchScreen() {
         setHighlightTask: state.setHighlightTask,
     }), shallow);
     const tc = useThemeColors();
-    const { t } = useLanguage();
+    const { t, language } = useLanguage();
     const { showToast } = useToast();
     const router = useRouter();
   const params = useLocalSearchParams<{ q?: string }>();
@@ -338,21 +339,23 @@ export default function SearchScreen() {
     const completeTaskFromSearch = (result: SearchTaskResult) => {
         const task = _allTasks.find((item) => item.id === result.id && !item.deletedAt);
         if (!task || isTaskFinished(task)) return;
-        const previousStatus = task.status;
-        const wasFocusedToday = task.isFocusedToday === true;
         void settleStoreAction(() => updateTask(task.id, { status: 'done' }))
             .then((outcome) => {
                 if (!outcome.ok) {
                     showTaskActionFailure(outcome.message);
                     return;
                 }
+                const completion = outcome.result?.completion;
+                if (!completion?.before) return;
+                const { status, isFocusedToday } = completion.before;
                 showToast({
                     message: formatTaskMarkedDoneMessage(t, task.title),
                     tone: 'info',
                     actionLabel: tFallback(t, 'common.undo', 'Undo'),
                     onAction: async () => {
                         const undoOutcome = await settleStoreAction(() => (
-                            undoTaskCompletion(task.id, previousStatus, wasFocusedToday)
+                            undoTaskCompletion(task.id, status, isFocusedToday === true,
+                                recurringUndoOptions(completion, language, showToast))
                         ));
                         if (!undoOutcome.ok) showTaskActionFailure(undoOutcome.message);
                     },

@@ -51,15 +51,18 @@ import { serializeMindwtrCsv } from '@mindwtr/core/mindwtr-csv-export';
 import { buildTaskNotesExportZip } from '@mindwtr/core/tasknotes-export';
 import { logError, logInfo } from './app-log';
 import {
+    getRecoverySnapshotFile,
     getLocalChangeAt,
     getSnapshotDirectory,
     listSnapshotEntries,
     pruneSnapshots,
     saveCurrentDataSnapshot,
+    settleRecoverySnapshot,
     SNAPSHOT_FILE_PATTERN,
     toCountExtra,
 } from './recovery-snapshot';
 import { mobileStorage } from './storage-adapter';
+import { captureMobileStorageReadGuard } from './storage-read-guard';
 
 const StorageAccessFramework = FileSystem.StorageAccessFramework;
 
@@ -174,6 +177,7 @@ const logStaleDataTransfer = ({
 };
 
 const mobileDataTransferBoundaries = (): Omit<DataTransferBoundaries, 'createRecoverySnapshot'> => ({
+    captureReadGuard: captureMobileStorageReadGuard,
     flushPendingSave,
     getCurrentChangeAt: getLocalChangeAt,
     readCurrentData: () => mobileStorage.getData(),
@@ -188,7 +192,8 @@ const mobileDataTransferBoundaries = (): Omit<DataTransferBoundaries, 'createRec
 
 const mobileBoundaries: DataTransferBoundaries = {
     ...mobileDataTransferBoundaries(),
-    createRecoverySnapshot: saveCurrentDataSnapshot,
+    createRecoverySnapshot: (data) => saveCurrentDataSnapshot(data, true),
+    settleRecoverySnapshot,
 };
 
 const mobileLog = { logInfo, logError };
@@ -420,7 +425,7 @@ export const restoreLocalDataSnapshot = async (snapshotName: string): Promise<vo
     if (!directory || !SNAPSHOT_FILE_PATTERN.test(snapshotName)) {
       throw new Error('Invalid snapshot file name.');
     }
-    const file = new File(`${directory.uri}/${snapshotName}`);
+    const file = getRecoverySnapshotFile(directory, snapshotName);
     if (!file.exists) {
         throw new Error('Snapshot file not found.');
     }

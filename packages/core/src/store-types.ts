@@ -4,11 +4,28 @@ import type { TaskQueryOptions } from './storage';
 import type { TaskDateCoherenceIssue } from './task-date-coherence';
 import type { TaskTokenUsage } from './task-token-usage';
 
+/** Local undo evidence. A completion that reused a scheduled occurrence owns no successor. */
+export type TaskCompletionReceipt = {
+    taskId: string;
+    completedAt: string;
+    rev: Task['rev'];
+    revBy: Task['revBy'];
+    before?: Pick<Task, 'status' | 'isFocusedToday' | 'focusOrder'>;
+    changes?: Array<{ field: keyof Task; previous: Task[keyof Task]; applied: Task[keyof Task] }>;
+    successor?: Pick<Task, 'id' | 'status' | 'rev' | 'revBy' | 'updatedAt' | 'attachments'>;
+};
+
+/** Historical name retained for callers that supply a recurrence undo receipt. */
+export type RecurringCompletionReceipt = TaskCompletionReceipt;
+
 export type StoreActionResult = {
     success: boolean;
     error?: string;
+    code?: 'STARTUP_EDIT_CONFLICT';
     id?: string;
     ids?: string[];
+    completion?: TaskCompletionReceipt;
+    recurringCompletion?: RecurringCompletionReceipt;
     /** For promoteTaskToProject: true when an existing same-named project was reused instead of created. */
     reused?: boolean;
 };
@@ -19,6 +36,9 @@ export type PersistenceFailure = {
     failedAt: string;
     retrying: boolean;
 };
+
+/** Recoverable wording from one rejected edit. Kept only in the current workspace's UI. */
+export type RecoveryConflictDraft = { id?: string; title?: string; description?: string };
 
 /**
  * Core application state interface.
@@ -37,6 +57,7 @@ export interface TaskStore {
     error: string | null;
     /** Ephemeral device-local state. This is deliberately excluded from AppData and sync. */
     persistenceFailure: PersistenceFailure | null;
+    recoveryConflictDrafts: RecoveryConflictDraft[];
     /** Number of active edit locks (prevents fetchData from clobbering in-progress edits). */
     editLockCount: number;
     /** Updated whenever tasks/projects change (not settings) */
@@ -64,6 +85,8 @@ export interface TaskStore {
         preloadedData?: AppData;
         /** Re-throw storage failures after updating store error state. */
         throwOnError?: boolean;
+        /** Called only after this direct read actually applied a writable snapshot. */
+        onApplied?: () => void;
         /** Skip applying or acknowledging the read when its owning lifecycle has ended. */
         isResultStillRelevant?: () => boolean;
     }) => Promise<void>;
@@ -82,7 +105,8 @@ export interface TaskStore {
         captureId?: string;
     }>) => Promise<StoreActionResult>;
     /** Update an existing task */
-    updateTask: (id: string, updates: Partial<Task>) => Promise<StoreActionResult>;
+    /** An optimistic checklist editor can supply the list its previous gesture left on screen. */
+    updateTask: (id: string, updates: Partial<Task>, editingBase?: Pick<Task, 'checklist'>) => Promise<StoreActionResult>;
     /** Archive a task as cancelled without completing it */
     cancelTask: (id: string) => Promise<StoreActionResult>;
     /** Soft-delete a task */

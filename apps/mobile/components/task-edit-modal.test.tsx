@@ -21,6 +21,7 @@ vi.mock('@mindwtr/core', async () => {
   const actual = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
   const storeState = {
     tasks: [],
+    _tasksById: new Map<string, Task>(),
     projects: [{
       id: 'project-1',
       title: 'Project',

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AppData, Task } from '@mindwtr/core';
+import { SQLITE_BASE_SCHEMA, type AppData, type Task } from '@mindwtr/core';
 
 const {
   asyncStorageMock,
@@ -178,6 +178,25 @@ describe('mobile storage adapter', () => {
       nativeModules.OPSQLite = installedModule;
     }
   }, 30_000);
+
+  it('reads a legacy JSON-only library and saves its next edit without promoting private AI settings', async () => {
+    const { NativeModules } = await import('react-native');
+    const installed = NativeModules.OPSQLite;
+    NativeModules.OPSQLite = null;
+    const original = { ...makeWidgetSnapshot(makeWidgetTask('old')), settings: { ai: { apiKey: 'synthetic-private-value', enabled: true } } };
+    const entries = new Map([['gtd-data', JSON.stringify(original)]]);
+    asyncStorageMock.getItem.mockImplementation(async (name) => entries.get(name) ?? null);
+    asyncStorageMock.setItem.mockImplementation(async (name, value) => { entries.set(name, value); });
+    try {
+      const { mobileStorage } = await import('./storage-adapter');
+      const data = await mobileStorage.getData();
+      expect(data.tasks[0].id).toBe('old');
+      expect(JSON.parse(entries.get('mindwtr-data')!).settings.ai).toEqual({ enabled: true });
+      await mobileStorage.saveData({ ...data, tasks: [...data.tasks, makeWidgetTask('new')] });
+      expect(JSON.parse(entries.get('mindwtr-data')!).tasks.map((item: Task) => item.id)).toEqual(['old', 'new']);
+      expect(entries.get('gtd-data')).toBe(JSON.stringify(original));
+    } finally { NativeModules.OPSQLite = installed; }
+  });
 
   it('logs the archive metadata release proof only after a successful SQLite load', async () => {
     const now = '2026-09-05T12:00:00.000Z';
@@ -491,7 +510,7 @@ describe('mobile storage adapter', () => {
 
   it('writes and trusts an oversized JSON backup on iOS, where it is the only fallback when SQLite fails (#979)', async () => {
     mockPlatformOS.value = 'ios';
-    const stored = new Map<string, string>();
+    const stored = new Map([['mindwtr-data:sqlite-json-reconcile-v1', '1']]);
     asyncStorageMock.getItem.mockImplementation(async (key: string) => stored.get(key) ?? null);
     asyncStorageMock.setItem.mockImplementation(async (key: string, value: string) => {
       stored.set(key, value);
@@ -720,7 +739,7 @@ describe('mobile storage adapter', () => {
       settings: {},
     });
 
-    const stored = new Map<string, string>();
+    const stored = new Map([['mindwtr-data:sqlite-json-reconcile-v1', '1']]);
     let resolveFirstDataWrite: (() => void) | undefined;
     let firstDataWriteStarted = false;
     asyncStorageMock.getItem.mockImplementation(async (key: string) => stored.get(key) ?? null);
@@ -998,7 +1017,7 @@ describe('mobile storage adapter', () => {
   }, 10_000);
 
   it('flushes a pending deferred backup before serving a JSON fallback read (#766)', async () => {
-    const stored = new Map<string, string>();
+    const stored = new Map([['mindwtr-data:sqlite-json-reconcile-v1', '1']]);
     asyncStorageMock.getItem.mockImplementation(async (key: string) => stored.get(key) ?? null);
     asyncStorageMock.setItem.mockImplementation(async (key: string, value: string) => {
       stored.set(key, value);
@@ -1171,6 +1190,8 @@ describe('mobile storage adapter', () => {
         settings: {},
       };
       asyncStorageMock.getItem.mockImplementation((key: string) => {
+        if (key === 'mindwtr-data:sqlite-json-reconcile-v1') return Promise.resolve('1');
+        if (key === 'mindwtr-data:startup-backup-version') return Promise.resolve('2');
         if (key === 'mindwtr-data:startup-backup-updated-at') return Promise.resolve(freshBackupUpdatedAt);
         if (key === 'mindwtr-data') return Promise.resolve(JSON.stringify(backupSnapshot));
         return Promise.resolve(null);
@@ -1237,6 +1258,8 @@ describe('mobile storage adapter', () => {
         settings: {},
       };
       asyncStorageMock.getItem.mockImplementation((key: string) => {
+        if (key === 'mindwtr-data:sqlite-json-reconcile-v1') return Promise.resolve('1');
+        if (key === 'mindwtr-data:startup-backup-version') return Promise.resolve('2');
         if (key === 'mindwtr-data:startup-backup-updated-at') return Promise.resolve(staleBackupUpdatedAt);
         if (key === 'mindwtr-data') return Promise.resolve(JSON.stringify(staleBackup));
         return Promise.resolve(null);
@@ -1279,7 +1302,6 @@ describe('mobile storage adapter', () => {
     const db = { execute };
 
     const { __mobileStorageTestUtils } = await import('./storage-adapter');
-    const { SQLITE_BASE_SCHEMA } = await import('@mindwtr/core');
     const client = __mobileStorageTestUtils.createOpSqliteClientForTests(db);
     expect(client.exec).toBeDefined();
 
@@ -1548,6 +1570,21 @@ describe('mobile storage adapter', () => {
     expect(stored.has('mindwtr-data:sqlite-json-reconcile-v1')).toBe(false);
   }, 10_000);
 
+  it('skips the JSON document read when a current backup is already reconciled', async () => {
+    asyncStorageMock.getItem.mockImplementation(async (key: string) => {
+      if (key === 'mindwtr-data:sqlite-json-reconcile-v1') return '1';
+      if (key === 'mindwtr-data:startup-backup-version') return '2';
+      throw new Error('unexpected document read');
+    });
+    const getData = vi.fn();
+    const saveData = vi.fn();
+    const { __mobileStorageTestUtils } = await import('./storage-adapter');
+    await __mobileStorageTestUtils.reconcileJsonBackupIntoSqliteForTests({ getData, saveData } as never);
+    expect(getData).not.toHaveBeenCalled();
+    expect(saveData).not.toHaveBeenCalled();
+    expect(asyncStorageMock.getItem).not.toHaveBeenCalledWith('mindwtr-data');
+  });
+
   it('does not merge an unmarked legacy JSON snapshot into an existing SQLite store', async () => {
     const stored = new Map<string, string>([
       ['mindwtr-data', JSON.stringify({
@@ -1656,6 +1693,7 @@ describe('mobile storage adapter', () => {
       settings: {},
     };
     asyncStorageMock.getItem.mockImplementation((key: string) => {
+      if (key === 'mindwtr-data:sqlite-json-reconcile-v1') return Promise.resolve('1');
       if (key === 'mindwtr-data:startup-backup-version') {
         return Promise.resolve('2');
       }
@@ -1726,6 +1764,29 @@ describe('mobile storage adapter', () => {
 
       return { mobileStorage, __mobileStorageTestUtils, stored, dataKeyError };
     };
+
+    it.each([
+      ['accented Latin', 'é', 2],
+      ['Chinese', '汉', 3],
+      ['emoji', '🍉', 4],
+    ] as const)('preserves the last readable Android fallback at the UTF-8 byte limit (%s)', async (_label, char, width) => {
+      const { mobileStorage, stored } = await primeJsonAheadMarker();
+      const empty = makeWidgetSnapshot({ ...backupTask, description: '' });
+      const remaining = 1_500_000 - JSON.stringify(empty).length;
+      const description = char.repeat(Math.floor(remaining / width)) + 'a'.repeat(remaining % width);
+      const readable = makeWidgetSnapshot({ ...backupTask, description });
+      const tooLarge = makeWidgetSnapshot({ ...backupTask, description: description + 'a' });
+      const serialized = JSON.stringify(readable);
+      expect(new TextEncoder().encode(serialized).byteLength).toBe(1_500_000);
+
+      await mobileStorage.saveData(readable);
+      expect(stored.get('mindwtr-data')).toBe(serialized);
+      const updatedAt = stored.get('mindwtr-data:startup-backup-updated-at');
+
+      await expect(mobileStorage.saveData(tooLarge)).rejects.toThrow('too large for the JSON backup');
+      expect(stored.get('mindwtr-data')).toBe(serialized);
+      expect(stored.get('mindwtr-data:startup-backup-updated-at')).toBe(updatedAt);
+    }, 10_000);
 
     it('marks the JSON backup as ahead when it takes a write SQLite rejected', async () => {
       const { mobileStorage, __mobileStorageTestUtils } = await import('./storage-adapter');
@@ -1989,7 +2050,7 @@ describe('mobile storage adapter', () => {
         markerReadFails = false;
         vi.setSystemTime(Date.now() + 60_000);
         await expect(mobileStorage.saveData(staleRead))
-          .rejects.toThrow('Reload Mindwtr before saving again');
+          .rejects.toMatchObject({ code: 'storage.recoveryRequired' });
         expect(adapter.saveData).not.toHaveBeenCalled();
         expect(sqliteData).toEqual(newerSqliteData);
 
@@ -2001,7 +2062,7 @@ describe('mobile storage adapter', () => {
         expect(structurallyEqualClone).toEqual(backgroundCanonical);
         mobileStorage.acknowledgeDataLoad?.(structurallyEqualClone);
         await expect(mobileStorage.saveData(staleRead))
-          .rejects.toThrow('Reload Mindwtr before saving again');
+          .rejects.toMatchObject({ code: 'storage.recoveryRequired' });
         expect(adapter.saveData).not.toHaveBeenCalled();
 
         const canonical = await mobileStorage.getData();
@@ -2011,7 +2072,7 @@ describe('mobile storage adapter', () => {
         const staleSaveQueuedBeforeAcknowledgement = mobileStorage.saveData(staleRead);
         acknowledgeDataLoad?.(canonical);
         await expect(staleSaveQueuedBeforeAcknowledgement)
-          .rejects.toThrow('Reload Mindwtr before saving again');
+          .rejects.toMatchObject({ code: 'storage.recoveryRequired' });
         expect(adapter.saveData).not.toHaveBeenCalled();
         await mobileStorage.saveData(canonical);
         expect(adapter.saveData).toHaveBeenCalledTimes(1);
@@ -2021,7 +2082,11 @@ describe('mobile storage adapter', () => {
       }
     }, 10_000);
 
-    it('serves stale SQLite read-only while a transient JSON-ahead recovery read failure is quarantined (#975)', async () => {
+    it.each([
+      'AsyncStorage getItem failed: I/O error',
+      'Cursor window allocation of 2048 kb failed',
+      'Could not allocate CursorWindow of size 2097152',
+    ])('serves stale SQLite read-only and retries JSON-ahead recovery after a transient read error: %s (#975)', async (message) => {
       vi.useFakeTimers();
       try {
         const { mobileStorage, __mobileStorageTestUtils, stored, dataKeyError } = await primeJsonAheadMarker();
@@ -2050,7 +2115,7 @@ describe('mobile storage adapter', () => {
         // Keep the test focused on JSON-ahead recovery, not the older one-time
         // rc.1 reconciliation pass that follows ordinary SQLite initialization.
         stored.set('mindwtr-data:sqlite-json-reconcile-v1', '1');
-        dataKeyError.current = new Error('AsyncStorage getItem failed: I/O error');
+        dataKeyError.current = new Error(message);
         asyncStorageMock.setItem.mockClear();
         asyncStorageMock.removeItem.mockClear();
         __mobileStorageTestUtils.setSqliteInitializerForTests(() => (
@@ -2073,7 +2138,7 @@ describe('mobile storage adapter', () => {
         dataKeyError.current = null;
         await vi.advanceTimersByTimeAsync(60_000);
         await expect(mobileStorage.saveData(replacementSnapshot))
-          .rejects.toThrow('Reload Mindwtr before saving again');
+          .rejects.toMatchObject({ code: 'storage.recoveryRequired' });
 
         // Recovery itself landed, but the stale snapshot that triggered it was
         // refused. Otherwise SqliteAdapter would treat the newly recovered row
@@ -2106,13 +2171,10 @@ describe('mobile storage adapter', () => {
       }
     }, 10_000);
 
-    it.each([
-      ['Row too big to fit into CursorWindow'],
-      ['Cursor window allocation of 2048 kb failed'],
-    ])('recoverJsonAheadWrites clears the marker on a permanent read error: %s (#975)', async (message) => {
+    it('recoverJsonAheadWrites clears the marker when the row is too big to fit into CursorWindow (#975)', async () => {
       const { __mobileStorageTestUtils, stored, dataKeyError } = await primeJsonAheadMarker();
       const adapter = { getData: vi.fn(), saveData: vi.fn() } as any;
-      dataKeyError.current = new Error(message);
+      dataKeyError.current = new Error('Row too big to fit into CursorWindow');
 
       await __mobileStorageTestUtils.recoverJsonAheadWritesForTests(adapter);
 

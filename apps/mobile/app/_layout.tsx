@@ -6,13 +6,13 @@ import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider } fro
 import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
-import { Stack, useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
+import { Stack, useGlobalSearchParams, useNavigationContainerRef, usePathname, useRouter } from 'expo-router';
 import 'react-native-reanimated';
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { enableFreeze } from 'react-native-screens';
-import { AppState, BackHandler, Platform, SafeAreaView, StatusBar, Text, View } from 'react-native';
+import { AppState, BackHandler, Platform, SafeAreaView, StatusBar, Text, TextInput, View } from 'react-native';
 import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
 import { QuickCaptureProvider, type QuickCaptureOptions } from '../contexts/quick-capture-context';
 import { ToastProvider, useToast } from '../contexts/toast-context';
@@ -333,26 +333,113 @@ setSha256HexProvider(mobileSha256Hex);
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 markStartupPhase('js.root_layout.module_loaded');
 
+function RecoveryRetry({ onPress }: { onPress: () => void }) {
+  const { t } = useLanguage();
+  const tc = useThemeColors();
+  return (
+    <Text accessibilityRole="button" accessibilityLiveRegion="polite" onPress={onPress}
+      style={{ color: tc.text, padding: 12, minHeight: 44 }}>
+      {t('storage.recoveryBanner')}
+    </Text>
+  );
+}
+
 function RootLayoutContent() {
   const tc = useThemeColors();
+  const { isReady: themeReady } = useTheme();
+  const { language, isReady: languageReady, t } = useLanguage();
+  const sandboxMode = isSandboxMode();
+  const extra = Constants.expoConfig?.extra as MobileExtraConfig | undefined;
+  const isExpoGo = Constants.appOwnership === 'expo';
+  const startup = useRootLayoutStartup({
+    analyticsHeartbeatUrl: String(extra?.analyticsHeartbeatUrl || '').trim(),
+    analyticsHeartbeatChannel: String(extra?.analyticsHeartbeatChannel || '').trim(),
+    appVersion: resolveMobileAnalyticsVersion(Constants.expoConfig?.version ?? '0.0.0', String(extra?.analyticsReleaseVersion || '').trim()),
+    isExpoGo, isFossBuild: parseBool(extra?.isFossBuild), language, sandboxMode, storageInitError: null,
+  });
+  const enabled = useTaskStore((state) => state.settings?.security?.mobileAppLockEnabled === true);
+  const [verifyRecoveryView, setVerifyRecoveryView] = useState(false);
+  const draft = useRef('');
+  const takeDraft = useCallback(() => {
+    const value = draft.current;
+    draft.current = '';
+    return value;
+  }, []);
+  const isFirstPaintReady = themeReady && languageReady && startup.dataReady;
 
+  useEffect(() => {
+    if (Platform.OS !== 'android' || isExpoGo) return;
+    SplashScreen.setOptions({ duration: 0, fade: false });
+  }, [isExpoGo]);
+
+  useEffect(() => {
+    if (!isFirstPaintReady) return;
+    markStartupPhase('js.shell_ready');
+    if (typeof SplashScreen?.hideAsync === 'function') {
+      SplashScreen.hideAsync()
+        .then(() => {
+          markStartupPhase('js.splash_hidden');
+        })
+        .catch((error) => {
+          markStartupPhase('js.splash_hide.failed');
+          void logWarn('Failed to hide splash screen', {
+            scope: 'app',
+            extra: { error: error instanceof Error ? error.message : String(error) },
+          });
+        });
+      return;
+    }
+    markStartupPhase('js.splash_hidden.noop');
+  }, [isFirstPaintReady]);
+
+  if (!isFirstPaintReady) return null;
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: tc.bg }}>
-      <ToastProvider>
-        <ThemedAlertProvider>
-          <ProjectNextActionPromptProvider>
-            <RootLayoutContentInner />
-          </ProjectNextActionPromptProvider>
-        </ThemedAlertProvider>
-      </ToastProvider>
+      {startup.loadFailed && (
+        <SafeAreaView style={{ backgroundColor: tc.cardBg }}><RecoveryRetry onPress={startup.retryLoad} /></SafeAreaView>
+      )}
+      <MobileAppLockGate policyReady={startup.canonicalDataReady} enabled={enabled} verifyRecoveryView={verifyRecoveryView} pending={
+        <SafeAreaView style={{ flex: 1, backgroundColor: tc.bg }}>
+          {startup.loadFailed && (
+            <Text accessibilityRole="button" onPress={() => setVerifyRecoveryView(true)}
+              style={{ color: tc.tint, padding: 12, minHeight: 44 }}>{t('storage.viewRecovery')}</Text>
+          )}
+          <TextInput accessibilityLabel={t('quickAdd.placeholder')} placeholder={t('quickAdd.placeholder')}
+            placeholderTextColor={tc.secondaryText} style={{ color: tc.text, padding: 16 }}
+            onChangeText={(value) => { draft.current = value; }} />
+        </SafeAreaView>
+      }>
+        <ToastProvider>
+          <ThemedAlertProvider>
+            <ProjectNextActionPromptProvider>
+              <RootLayoutContentInner startup={startup} takeDraft={takeDraft} />
+            </ProjectNextActionPromptProvider>
+          </ThemedAlertProvider>
+        </ToastProvider>
+      </MobileAppLockGate>
     </GestureHandlerRootView>
   );
 }
 
-function RootLayoutContentInner() {
+function RootLayoutContentInner({ startup, takeDraft }: {
+  startup: ReturnType<typeof useRootLayoutStartup>;
+  takeDraft: () => string;
+}) {
   const sandboxMode = isSandboxMode();
   const router = useRouter();
   const pathname = usePathname();
+  const navigation = useNavigationContainerRef();
+  useEffect(() => {
+    const openDraft = () => {
+      const draft = takeDraft();
+      if (!draft.trim()) return;
+      const initialValue = encodeURIComponent(draft);
+      if (pathname === '/capture-modal') router.setParams({ initialValue });
+      else router.push({ pathname: '/capture-modal', params: { initialValue } });
+    };
+    if (navigation.isReady()) openDraft();
+    else return navigation.addListener('ready', openDraft);
+  }, [navigation, pathname, router, takeDraft]);
   const { url: incomingUrl, key: incomingUrlKey } = useIncomingUrl();
   const { isDark, isReady: themeReady } = useTheme();
   const tc = useThemeColors();
@@ -361,20 +448,15 @@ function RootLayoutContentInner() {
   const { hasShareIntent, shareIntent, resetShareIntent, error: shareIntentError } = useShareIntentContext();
   const extraConfig = Constants.expoConfig?.extra as MobileExtraConfig | undefined;
   const isFossBuild = parseBool(extraConfig?.isFossBuild);
-  const analyticsHeartbeatUrl = String(extraConfig?.analyticsHeartbeatUrl || '').trim();
-  const analyticsHeartbeatChannel = String(extraConfig?.analyticsHeartbeatChannel || '').trim();
-  const analyticsReleaseVersion = String(extraConfig?.analyticsReleaseVersion || '').trim();
   const donationPromptEnabled = parseBool(extraConfig?.donationPromptEnabled);
   const promptTestControlsEnabled = process.env.NODE_ENV !== 'test'
     && (__DEV__ || parseBool(extraConfig?.promptTestControlsEnabled));
   const isExpoGo = Constants.appOwnership === 'expo';
   const appVersion = Constants.expoConfig?.version ?? '0.0.0';
-  const analyticsAppVersion = resolveMobileAnalyticsVersion(appVersion, analyticsReleaseVersion);
   const settingsLanguage = useTaskStore((state) => state.settings?.language);
   const settingsDateFormat = useTaskStore((state) => state.settings?.dateFormat);
   const settingsCalendarSystem = useTaskStore((state) => state.settings?.calendarSystem);
   const settingsTimeFormat = useTaskStore((state) => state.settings?.timeFormat);
-  const mobileAppLockEnabled = useTaskStore((state) => state.settings?.security?.mobileAppLockEnabled === true);
   const seedGettingStarted = useTaskStore((state) => state.seedGettingStarted);
   const visibleDataCount = useTaskStore((state) => (
     state.tasks.length + state.projects.length + state.sections.length + state.areas.length
@@ -435,29 +517,23 @@ function RootLayoutContentInner() {
     }
   }, []);
 
+  const { dataReady, canonicalDataReady } = startup;
   const { requestSync } = useRootLayoutSyncEffects({
-    disabled: sandboxMode,
+    disabled: sandboxMode || !canonicalDataReady,
     resolveText,
     openNotificationsSettings,
     openSyncSettings,
     showToast,
   });
-  const { dataReady, canonicalDataReady } = useRootLayoutStartup({
-    analyticsHeartbeatUrl,
-    analyticsHeartbeatChannel,
-    appVersion: analyticsAppVersion,
-    isExpoGo,
-    isFossBuild,
-    requestSync,
-    sandboxMode,
-    storageInitError: null,
-  });
+  useEffect(() => {
+    if (!sandboxMode && canonicalDataReady) requestSync(0);
+  }, [canonicalDataReady, requestSync, sandboxMode]);
   const isShellReady = themeReady && languageReady;
   const isFirstPaintReady = isShellReady && dataReady;
   const startupReadiness = useMemo(() => ({ canonicalDataReady, pathname }), [canonicalDataReady, pathname]);
 
   useRootLayoutNotificationOpenHandler({
-    appReady: isFirstPaintReady,
+    appReady: isShellReady && canonicalDataReady,
     disabled: sandboxMode,
     pathname,
     router,
@@ -466,15 +542,15 @@ function RootLayoutContentInner() {
   // the app process; re-arm the persistent quick-capture notification (when
   // enabled) on start and on every return to the foreground (#819).
   useEffect(() => {
-    if (sandboxMode || !languageReady || Platform.OS !== 'android') return;
+    if (sandboxMode || !canonicalDataReady || !languageReady || Platform.OS !== 'android') return;
     return keepPersistentCaptureNotificationArmed(() => ({
       title: resolveText('captureNotification.title', 'Quick capture'),
       text: resolveText('captureNotification.text', 'Tap to capture to your Inbox'),
       channelName: resolveText('captureNotification.channelName', 'Quick capture'),
     }));
-  }, [languageReady, resolveText, sandboxMode]);
+  }, [canonicalDataReady, languageReady, resolveText, sandboxMode]);
   useRootLayoutContextAutomation({
-    dataReady,
+    dataReady: canonicalDataReady,
     disabled: sandboxMode,
     incomingUrl,
     incomingUrlKey,
@@ -483,6 +559,7 @@ function RootLayoutContentInner() {
   });
   useRootLayoutExternalCapture({
     dataReady,
+    canonicalDataReady,
     disabled: sandboxMode,
     hasShareIntent,
     incomingUrl,
@@ -497,9 +574,9 @@ function RootLayoutContentInner() {
     shareWebUrl: shareIntent?.webUrl,
     showToast,
   });
-  useRootLayoutPomodoro({ dataReady, disabled: sandboxMode, resolveText });
-  const drainPendingCaptures = useRootLayoutPendingCaptures({ dataReady, disabled: sandboxMode });
-  useRootLayoutWatch({ dataReady, disabled: sandboxMode, language, onPendingCapture: drainPendingCaptures });
+  useRootLayoutPomodoro({ dataReady: canonicalDataReady, disabled: sandboxMode, resolveText });
+  const drainPendingCaptures = useRootLayoutPendingCaptures({ dataReady: canonicalDataReady, disabled: sandboxMode });
+  useRootLayoutWatch({ dataReady: canonicalDataReady, disabled: sandboxMode, language, onPendingCapture: drainPendingCaptures });
 
   if (!firstRenderLogged.current) {
     firstRenderLogged.current = true;
@@ -542,11 +619,6 @@ function RootLayoutContentInner() {
     });
     return () => subscription.remove();
   }, [sandboxMode]);
-
-  useEffect(() => {
-    if (Platform.OS !== 'android' || isExpoGo) return;
-    SplashScreen.setOptions({ duration: 0, fade: false });
-  }, [isExpoGo]);
 
   const systemBarsBg = tc.bg;
   useEffect(() => {
@@ -625,7 +697,7 @@ function RootLayoutContentInner() {
   // precedence (onboarding > announcement > update > donation), the startup
   // delays, and session dismissal. See packages/core/src/startup-prompts.ts.
   const startupPromptsEnabled = !sandboxMode && process.env.NODE_ENV !== 'test';
-  const startupPromptGateOpen = isFirstPaintReady && mobileOnboardingDismissalLoaded;
+  const startupPromptGateOpen = isFirstPaintReady && canonicalDataReady && mobileOnboardingDismissalLoaded;
   const startupPromptDescriptors = useMemo<StartupPromptDescriptor[]>(() => [
     {
       // First-run onboarding outranks everything: a brand-new user must not meet
@@ -1009,26 +1081,6 @@ function RootLayoutContentInner() {
   ]);
 
   useEffect(() => {
-    if (!isFirstPaintReady) return;
-    markStartupPhase('js.shell_ready');
-    if (typeof SplashScreen?.hideAsync === 'function') {
-      SplashScreen.hideAsync()
-        .then(() => {
-          markStartupPhase('js.splash_hidden');
-        })
-        .catch((error) => {
-          markStartupPhase('js.splash_hide.failed');
-          void logWarn('Failed to hide splash screen', {
-            scope: 'app',
-            extra: { error: error instanceof Error ? error.message : String(error) },
-          });
-        });
-      return;
-    }
-    markStartupPhase('js.splash_hidden.noop');
-  }, [isFirstPaintReady]);
-
-  useEffect(() => {
     if (sandboxMode || !isFirstPaintReady) return undefined;
     let cancelled = false;
     // Today's activity is recorded first so the snapshot the donation and update
@@ -1093,7 +1145,7 @@ function RootLayoutContentInner() {
     };
   }, [androidInstallerSource, isExpoGo, isFossBuild, sandboxMode]);
 
-  // Avoid mounting task screens against the empty default store before local hydration finishes.
+  // The shell can accept input as soon as the preview lookup settles.
   if (!isFirstPaintReady) {
     return null;
   }
@@ -1119,7 +1171,6 @@ function RootLayoutContentInner() {
       }}
     >
       <NavigationThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
-          <MobileAppLockGate enabled={mobileAppLockEnabled}>
           <StartupReadinessContext.Provider value={startupReadiness}>
             <PersistenceFailureBanner />
           <SandboxWorkspaceBanner />
@@ -1199,7 +1250,6 @@ function RootLayoutContentInner() {
             onDismiss={dismissUpdateReminder}
           />
           </StartupReadinessContext.Provider>
-        </MobileAppLockGate>
         <StatusBar
           barStyle={sandboxMode ? 'dark-content' : (isDark ? 'light-content' : 'dark-content')}
           backgroundColor={sandboxMode ? '#FEF3C7' : tc.bg}

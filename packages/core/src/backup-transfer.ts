@@ -14,6 +14,7 @@ import {
     validateMergedSyncData,
 } from './sync-normalization';
 import { parseSyncDocument } from './sync-document';
+import { stripSensitiveSettings } from './store-helpers';
 
 export const BACKUP_FILE_PREFIX = 'mindwtr-backup-';
 
@@ -224,7 +225,7 @@ export const serializeBackupData = (data: AppData): string => JSON.stringify({
     tasks: data.tasks.map(compactPurgedTaskTombstone),
     projects: data.projects.map(compactPurgedProjectTombstone),
     sections: compactSectionsForPurgedProjects(data.sections, data.projects),
-    settings: compactBackupSettings(data.settings),
+    settings: compactBackupSettings(stripSensitiveSettings(data.settings)),
 }, null, 2);
 
 const prepareRestoredEntityForSync = <T extends RestorableEntity>(

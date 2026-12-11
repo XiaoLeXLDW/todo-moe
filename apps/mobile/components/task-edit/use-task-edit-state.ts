@@ -2,6 +2,10 @@ import React from 'react';
 import {
     areDraftAttachmentsDirty,
     flushPendingSave,
+    isDeepJsonEqual,
+    replayStartupEntityEdit,
+    runAfterStoreWriteLock,
+    useTaskStore,
     type Attachment,
     type AttachmentDraftSettlementInput,
     type RecurrenceWeekday,
@@ -21,6 +25,7 @@ import {
 } from './task-edit-draft-adapter';
 import { parseTokenList } from './task-edit-token-utils';
 import {
+    getActionErrorCode,
     getActionFailureMessage,
     getUnknownErrorMessage,
     isActionFailure,
@@ -179,20 +184,26 @@ export function useTaskEditState({
         // void-returning modal callbacks must close in the same tick.
         const settle = (result: unknown) => {
             if (!isActionFailure(result)) return true;
-            onSaveError(getActionFailureMessage(result));
+            onSaveError(getActionErrorCode(result) ?? getActionFailureMessage(result));
             return false;
         };
+        const baseline = baseTaskRef.current;
         try {
-            const result = onSave(taskId, updates);
+            const result = runAfterStoreWriteLock(() => {
+                const current = useTaskStore.getState()._tasksById.get(taskId);
+                return onSave(taskId, baseline && current && current !== baseline
+                    ? replayStartupEntityEdit(baseline, current, updates)
+                    : updates);
+            });
             if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
                 return Promise.resolve(result).then(settle).catch((error) => {
-                    onSaveError(getUnknownErrorMessage(error));
+                    onSaveError(getActionErrorCode(error) ?? getUnknownErrorMessage(error));
                     return false;
                 });
             }
             return settle(result);
         } catch (error) {
-            onSaveError(getUnknownErrorMessage(error));
+            onSaveError(getActionErrorCode(error) ?? getUnknownErrorMessage(error));
         }
         return false;
     }, [onSave, onSaveError]);
@@ -399,8 +410,7 @@ export function useTaskEditState({
         if (liveTask) {
             const byDay = getRecurrenceByDayValue(liveTask.recurrence);
             const taskChanged = baseTaskRef.current?.id !== liveTask.id;
-            const updatedChanged = baseTaskRef.current?.updatedAt !== liveTask.updatedAt;
-            if (taskChanged || (!isDirtyRef.current && updatedChanged)) {
+            if (taskChanged || (!isDirtyRef.current && !isDeepJsonEqual(baseTaskRef.current, liveTask))) {
                 if (taskChanged) {
                     settleCurrentAttachmentDraft(baseTaskRef.current?.attachments);
                 }

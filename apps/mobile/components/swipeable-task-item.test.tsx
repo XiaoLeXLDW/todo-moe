@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import renderer from 'react-test-renderer';
 import { Alert } from 'react-native';
+import type { AppData, Task } from '@mindwtr/core';
 
 import { SwipeableTaskItem, readTaskRowRenderCount, type TaskRowActions } from './swipeable-task-item';
 import { MoeSwipeActionsTrack } from '@/moe/MoeSwipeActionsTrack';
@@ -2345,13 +2346,96 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Add Item')).toHaveLength(0);
   });
 
-  it('completes the parent when the final historical task-mode checklist item is completed', async () => {
+  it.each(['checklist item', 'task completion'] as const)('replays a preview %s tap against the authoritative task', async (operation) => {
+    const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    const originalState = core.useTaskStore.getState();
+    const originalAdapter = core.getStorageAdapter();
+    const preview: Task = {
+      id: 'startup-checklist', title: 'Restock', status: 'inbox', taskMode: 'task', recurrence: 'daily',
+      contexts: [], tags: [], createdAt: '2026-09-01T09:00:00.000Z', updatedAt: '2026-09-01T09:00:00.000Z',
+      checklist: [{ id: 'x', title: 'First item', isCompleted: false }],
+    };
+    const canonical: Task = { ...preview, status: 'next', isFocusedToday: true, checklist: [
+      { id: 'x', title: 'Renamed on disk', isCompleted: false },
+      { id: 'y', title: 'Disk-only item', isCompleted: false },
+    ] };
+    let release!: () => void;
+    const readGate = new Promise<void>((resolve) => { release = resolve; });
+    const saveData = vi.fn<(data: AppData) => Promise<void>>().mockResolvedValue(undefined);
+    core.setStorageAdapter({
+      getData: async () => {
+        await readGate;
+        return { tasks: [canonical], projects: [], areas: [], sections: [], settings: { deviceId: 'local' } };
+      },
+      saveData,
+    }, { waitForInitialLoad: true });
+    core.useTaskStore.setState({ _allTasks: [preview] });
+    storeState._allTasks = [preview];
+    const unsubscribe = core.useTaskStore.subscribe((state) => { storeState._allTasks = state._allTasks; });
+    updateTask.mockImplementation(core.useTaskStore.getState().updateTask);
+    undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+    getChecklistProgress.mockReturnValue({ completed: 0, total: 1, percent: 0 });
+    const loaded = core.useTaskStore.getState().fetchData();
+    let tree: renderer.ReactTestRenderer | undefined;
+    try {
+      await renderer.act(async () => {
+        tree = renderer.create(<SwipeableTaskItem task={preview} isDark={false} hideDetails
+          onStatusChange={(status) => core.useTaskStore.getState().moveTask(preview.id, status)}
+          tc={{ taskItemBg: '#fff', border: '#aaa', text: '#111', secondaryText: '#555', tint: '#345', success: '#173', onTint: '#fff' } as any} />);
+      });
+      if (operation === 'checklist item') {
+        const row = tree!.root.find((node) => node.props.accessibilityLabel?.startsWith?.('Restock')
+          && typeof node.props.onPress === 'function');
+        renderer.act(() => row.props.onPress());
+        await renderer.act(async () => {
+          tree!.root.find((node) => node.props.accessibilityLabel === 'First item').props.onPress();
+        });
+      } else {
+        await renderer.act(async () => { tree!.root.findByType(MoeCheckButton).props.onPress(); });
+      }
+      expect(saveData).not.toHaveBeenCalled();
+      await renderer.act(async () => { release(); await loaded; });
+      await core.flushPendingSave();
+      const undo = showToast.mock.calls.find(([toast]) => toast.actionLabel === 'Undo')?.[0];
+      if (operation === 'checklist item') {
+        const tasks = saveData.mock.lastCall![0].tasks;
+        expect(tasks).toHaveLength(1);
+        expect(tasks[0]).toMatchObject({
+          id: preview.id, status: 'next', checklist: [
+            { id: 'x', title: 'Renamed on disk', isCompleted: true },
+            { id: 'y', title: 'Disk-only item', isCompleted: false },
+          ],
+        });
+        expect(undo).toBeUndefined();
+      } else {
+        expect(core.useTaskStore.getState().tasks.map((task) => task.status)).toEqual(['done', 'next']);
+        expect(undo).toBeDefined();
+        await renderer.act(async () => { await undo.onAction(); });
+        await core.flushPendingSave();
+        const active = saveData.mock.lastCall![0].tasks.filter((task) => !task.deletedAt);
+        expect(active).toHaveLength(1);
+        expect(active[0]).toMatchObject({ id: preview.id, status: 'next', isFocusedToday: true, checklist: canonical.checklist });
+      }
+    } finally {
+      release();
+      await loaded;
+      if (tree) await renderer.act(async () => { tree!.unmount(); });
+      unsubscribe();
+      await core.flushPendingSave();
+      core.resetForTests();
+      core.setStorageAdapter(originalAdapter);
+      core.useTaskStore.setState(originalState, true);
+    }
+  });
+
+  it.each([false, true])('completes and offers undo for a historical task-mode final item (recurring: %s)', async (recurring) => {
     const onPress = vi.fn();
     const task = {
       id: 'historical-checklist-task',
       title: 'Restock bathroom',
       status: 'next',
       taskMode: 'task',
+      recurrence: recurring ? 'weekly' : undefined,
       checklist: [
         { id: 'item-1', title: 'Buy face wash', isCompleted: true },
         { id: 'item-2', title: 'Buy toothpaste', isCompleted: true },
@@ -2360,11 +2444,15 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     } as any;
+    const receipt = {
+      taskId: task.id, completedAt: '2026-09-17T12:00:00Z',
+      successor: { id: 'restock-next', status: 'next', rev: 1, revBy: 'local', updatedAt: '2026-09-17T12:00:00Z' },
+    };
     storeState._allTasks = [task];
     getChecklistProgress.mockReturnValue({ completed: 2, total: 3, percent: 2 / 3 });
     updateTask.mockImplementation(async (_taskId: string, updates: any) => {
       storeState._allTasks = [{ ...task, ...updates }];
-      return { success: true };
+      return { success: true, recurringCompletion: recurring ? receipt : undefined };
     });
 
     let tree!: renderer.ReactTestRenderer;
@@ -2410,6 +2498,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(completionToast).toBeTruthy();
     await completionToast.onAction();
     expect(undoTaskCompletion).toHaveBeenCalledWith('historical-checklist-task', 'next', false, {
+      ...(recurring ? { recurringCompletion: receipt, onSuccessorPreserved: expect.any(Function) } : {}),
       restoreUpdates: {
         checklist: [
           { id: 'item-1', title: 'Buy face wash', isCompleted: true },
@@ -2426,6 +2515,10 @@ it('can keep the focus star without adding a redundant focus outline', () => {
         ],
       },
     });
+    if (recurring) {
+      undoTaskCompletion.mock.lastCall![3].onSuccessorPreserved();
+      expect(showToast).toHaveBeenLastCalledWith({ tone: 'info', message: 'Completion undone. The changed next occurrence was kept.' });
+    }
   });
 
   it('keeps list progress visible in compact rows while multi-select owns the body press', () => {

@@ -41,6 +41,7 @@ import {
   type AIProviderId,
   type ProcessInboxDecision,
   type ProcessInboxSession,
+  type RecurringCompletionReceipt,
   type Task,
   type TaskPriority,
   type TimeEstimate,
@@ -56,6 +57,7 @@ import { MOBILE_TIME_ESTIMATE_OPTIONS } from '../time-estimate-filter-utils';
 import { useLanguage } from '../../contexts/language-context';
 import { useTheme } from '../../contexts/theme-context';
 import { useToast } from '../../contexts/toast-context';
+import { recurringUndoOptions } from '../../moe/completion';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { getAssignedToSuggestions, rankTokenSuggestions } from '../task-metadata-suggestions';
@@ -79,8 +81,6 @@ type InboxDecisionUndoKind = 'discarded' | 'completed' | 'filed';
 type InboxDecisionUndoReceipt = Readonly<{
   taskId: string;
   kind: InboxDecisionUndoKind;
-  previousStatus: Task['status'];
-  wasFocusedToday: boolean;
   restoreUpdates: Partial<Task>;
 }>;
 
@@ -700,6 +700,7 @@ export function useInboxProcessingController({
       fallbackTitle?: string;
       explicitDateFields?: Partial<Pick<ProcessInboxWorkflowFields, 'startTime' | 'dueDate' | 'reviewAt'>>;
       advance?: boolean;
+      onCompletion?: (receipt: RecurringCompletionReceipt | undefined) => void;
     } = {},
   ): Promise<boolean> => {
     if (!currentTask) return false;
@@ -749,6 +750,7 @@ export function useInboxProcessingController({
         showProcessingError(getActionFailureMessage(outcome.writeResult));
         return false;
       }
+      options.onCompletion?.(outcome.writeResult.completion);
       if (options.advance !== false && !activateProcessingSession(outcome.session)) {
         handleClose();
       }
@@ -780,20 +782,19 @@ export function useInboxProcessingController({
     return {
       taskId: currentTask.id,
       kind,
-      previousStatus: currentTask.status,
-      wasFocusedToday: currentTask.isFocusedToday === true,
-      restoreUpdates: buildInboxDecisionRestoreUpdates(currentTask),
+      restoreUpdates: kind === 'completed' ? {} : buildInboxDecisionRestoreUpdates(currentTask),
     };
   }, [currentTask]);
 
-  const undoDecision = useCallback(async (receipt: InboxDecisionUndoReceipt) => {
+  const undoDecision = useCallback(async (receipt: InboxDecisionUndoReceipt, completion?: RecurringCompletionReceipt) => {
     try {
       if (receipt.kind === 'completed') {
+        if (!completion?.before) return;
         await undoTaskCompletion(
           receipt.taskId,
-          receipt.previousStatus,
-          receipt.wasFocusedToday,
-          { restoreUpdates: receipt.restoreUpdates },
+          completion.before.status,
+          completion.before.isFocusedToday === true,
+          recurringUndoOptions(completion, language, showToast),
         );
         return;
       }
@@ -806,7 +807,7 @@ export function useInboxProcessingController({
     } catch (error) {
       showProcessingError(getUnknownErrorMessage(error));
     }
-  }, [restoreTask, showProcessingError, updateTask]);
+  }, [language, restoreTask, showProcessingError, showToast, updateTask]);
 
   const buildSomedayFields = useCallback((): ProcessInboxWorkflowFields => ({
     viewSectionIds: setTaskViewSectionId(
@@ -875,9 +876,9 @@ export function useInboxProcessingController({
     t,
   ]);
 
-  const handleTwoMinYes = useCallback(async () => {
+  const handleTwoMinYes = useCallback(async (onCompletion?: (receipt: RecurringCompletionReceipt | undefined) => void) => {
     if (!currentTask) return false;
-    return applyWorkflowDecision({ type: 'complete' });
+    return applyWorkflowDecision({ type: 'complete' }, { onCompletion });
   }, [applyWorkflowDecision, currentTask]);
 
   const handleConfirmWaitingMobile = useCallback(async () => {
@@ -1136,7 +1137,7 @@ export function useInboxProcessingController({
 
   // Returns whether the decision was actually committed, so the presentation
   // can hold its completion feedback (haptic, Undo toast) until it lands.
-  const handleNextTask = useCallback(async (): Promise<boolean> => {
+  const handleNextTask = useCallback(async (onCompletion?: (receipt: RecurringCompletionReceipt | undefined) => void): Promise<boolean> => {
     if (!currentTask) return false;
     if (!actionabilityChoice) return false;
     if (actionabilityChoice === 'later') {
@@ -1149,7 +1150,7 @@ export function useInboxProcessingController({
       return handleNotActionable(actionabilityChoice);
     }
     if (twoMinuteEnabled && twoMinuteChoice === 'yes') {
-      return handleTwoMinYes();
+      return handleTwoMinYes(onCompletion);
     }
     if (!executionChoice) return false;
     if (executionChoice === 'delegate') {

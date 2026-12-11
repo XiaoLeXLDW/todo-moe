@@ -56,6 +56,7 @@ vi.mock('@mindwtr/core', async () => {
   const actual = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
   return {
   executeCaptureTransaction: actual.executeCaptureTransaction,
+  getPendingInitialStoreLoad: actual.getPendingInitialStoreLoad,
   prepareCaptureTask: actual.prepareCaptureTask,
   buildQuickAddParseOptions: actual.buildQuickAddParseOptions,
   buildQuickAddPreviewEntries: actual.buildQuickAddPreviewEntries,
@@ -306,6 +307,29 @@ describe('CaptureScreen', () => {
     });
 
     expect(dismissSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('submits a capture only once when Save is tapped twice before storage is ready', async () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    const save = findTouchableByText(tree, 'Save');
+    await act(async () => { await Promise.all([save.props.onPress(), save.props.onPress()]); });
+    expect(storeState.addTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes once when cancellation follows an already-issued save', async () => {
+    let acknowledge!: (result: { success: boolean; id: string }) => void;
+    storeState.addTask.mockImplementationOnce(() => new Promise((resolve) => { acknowledge = resolve; }));
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<CaptureScreen />); });
+    let saving!: Promise<void>;
+    await act(async () => { saving = findTouchableByText(tree, 'Save & edit').props.onPress(); });
+    expect(storeState.addTask).toHaveBeenCalledOnce();
+    act(() => { findTouchableByText(tree, 'Cancel').props.onPress(); });
+    await act(async () => { acknowledge({ success: true, id: 'committed' }); await saving; });
+    expect(storeState.addTask).toHaveBeenCalledOnce();
+    expect(routerMocks.replace).toHaveBeenCalledTimes(1);
+    expect(openTaskScreen).not.toHaveBeenCalled();
   });
 
   it('saves App Action capture details from initial props after confirmation', async () => {

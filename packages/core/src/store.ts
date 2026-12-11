@@ -7,9 +7,10 @@ import type { AppData } from './types';
 import type { StorageAdapter } from './storage';
 import { noopStorage } from './storage';
 import { logError, logWarn } from './logger';
-import type { TaskStore } from './store-types';
+import type { RecoveryConflictDraft, StoreActionResult, TaskStore } from './store-types';
 import {
     buildEntityMap,
+    buildSaveSnapshot,
     sanitizeAppDataForStorage,
     selectVisibleAreas,
     selectVisibleProjects,
@@ -24,8 +25,12 @@ import { createTaskActions } from './store-tasks';
 import { sleep } from './async-utils';
 import { instrumentStoreSubscribe } from './store-notify-profiler';
 import { runAfterStoreWriteLock } from './data-transfer-transaction';
+import { configureInitialStoreLoad, getPendingInitialStoreLoad, isStoreRecoveryPending, type PendingStoreRecovery } from './store-initial-load';
+import { rebasePendingStoreSave, replayStartupEntityEdit, replayStartupSettingsEdit, StartupEditConflict } from './store-startup-edits';
 
 export { applyTaskUpdates } from './store-helpers';
+export { canApplyInitialStorePreview, getPendingInitialStoreLoad } from './store-initial-load';
+export { replayStartupEntityEdit } from './store-startup-edits';
 
 let storage: StorageAdapter = noopStorage;
 
@@ -33,7 +38,13 @@ let storage: StorageAdapter = noopStorage;
  * Configure the storage adapter to use for persistence.
  * Must be called before using the store.
  */
-export const setStorageAdapter = (adapter: StorageAdapter) => {
+export const setStorageAdapter = (adapter: StorageAdapter, options?: { waitForInitialLoad?: boolean }) => {
+    if (adapter !== storage) {
+        pendingEditBase = undefined;
+        recoveryEdits = undefined;
+        if (useTaskStore.getState().recoveryConflictDrafts.length) useTaskStore.setState({ recoveryConflictDrafts: [] });
+    }
+    configureInitialStoreLoad(adapter, options?.waitForInitialLoad === true);
     storage = adapter;
 };
 
@@ -66,6 +77,39 @@ const SAVE_FLUSH_DELAY_MS = 120;
 const ERROR_AUTO_CLEAR_MS = 10_000;
 const SAVE_QUEUE_OVERFLOW_ERROR_PREFIX = 'Save queue overflow:';
 const hasPendingSaveWork = (): boolean => pendingSaves.length > 0 || saveInFlight !== null || immediateSavesInFlight.size > 0;
+let pendingEditBase: AppData | undefined;
+let recoveryEdits: { gate: Promise<void>; base?: AppData; edited: AppData } | undefined;
+let recoveringRead: { gate: Promise<void>; read: Promise<void> } | undefined;
+
+function recoveryRequiredError() {
+    return Object.assign(new Error('storage.recoveryRequired'), { code: 'storage.recoveryRequired' });
+}
+
+async function preparePendingRecovery(gate: Promise<void>): Promise<PendingStoreRecovery | undefined> {
+    clearScheduledSaveTimer();
+    // Settle only writes dispatched before quarantine. A queued full snapshot
+    // still describes the old database and cannot be flushed to release it.
+    await Promise.allSettled([...immediateSavesInFlight, ...(saveInFlight ? [saveInFlight] : [])]);
+    if (!hasPendingSaveWork() && !useTaskStore.getState().persistenceFailure) return;
+    if (recoveryEdits?.gate !== gate) {
+        recoveryEdits = { gate, base: pendingEditBase, edited: buildSaveSnapshot(useTaskStore.getState()) };
+    }
+    const { base, edited } = recoveryEdits;
+    const conflicts: RecoveryConflictDraft[] = [];
+    return {
+        rebase: (disk: AppData) => base ? rebasePendingStoreSave(base, edited, disk, conflicts) : disk,
+        stage: (source: AppData) => {
+            // This newest cumulative snapshot supersedes the obsolete queue
+            // through the normal save coalescer, retaining failure callbacks.
+            pendingEditBase = source;
+            enqueuePendingSave(buildSaveSnapshot(useTaskStore.getState()));
+            recoveryEdits = undefined;
+            if (conflicts.length) {
+                useTaskStore.setState((state) => ({ recoveryConflictDrafts: [...state.recoveryConflictDrafts, ...conflicts] }));
+            }
+        },
+    };
+}
 /** Read-only diagnostics: does not flush, retry, or acknowledge persistence. */
 export const getPersistenceStatus = () => ({
     queued: pendingSaves.length,
@@ -233,6 +277,8 @@ export const resetForTests = () => {
         errorAutoClearTimer = null;
     }
     persistenceRetryInFlight = null;
+    pendingEditBase = undefined;
+    recoveryEdits = undefined;
 };
 
 type EntityCollectionConfig<T extends { id: string }> = {
@@ -487,9 +533,11 @@ export const flushPendingSave = async (): Promise<void> => {
         }
         const currentQueue = Array.isArray(pendingSaves) ? pendingSaves : [];
         if (currentQueue.length === 0) {
+            if (!useTaskStore.getState().persistenceFailure && !getPendingInitialStoreLoad()) pendingEditBase = undefined;
             markCoreStartupPhase('core.flush_pending_save.exit_empty');
             return;
         }
+        if (isStoreRecoveryPending()) throw recoveryRequiredError();
         pendingSaves = [];
         const queuedSaves = currentQueue.filter((item): item is PendingSave =>
             !!item &&
@@ -591,6 +639,17 @@ const retryPendingPersistence = (): Promise<void> => {
                     persistenceFailure: { ...currentFailure, retrying: true },
                 });
             }
+            if (getPendingInitialStoreLoad() && storage.getRecoveryState?.().readOnly) {
+                if (recoveringRead?.gate === getPendingInitialStoreLoad()) {
+                    await recoveringRead?.read.catch(() => {});
+                }
+                if (getPendingInitialStoreLoad()) {
+                    await useTaskStore.getState().fetchData({ silent: true, throwOnError: true });
+                }
+                if (getPendingInitialStoreLoad()) {
+                    throw recoveryRequiredError();
+                }
+            }
             await useTaskStore.getState().persistSnapshot();
             await flushPendingSave();
         })
@@ -615,7 +674,7 @@ const STORE_WRITE_ACTION_KEYS = [
     'seedGettingStarted',
     'addTask',
     'addTasks',
-    'updateTask',
+    'cancelTask',
     'deleteTask',
     'restoreTask',
     'restoreTasks',
@@ -623,15 +682,15 @@ const STORE_WRITE_ACTION_KEYS = [
     'purgeTasks',
     'purgeDeletedTasks',
     'duplicateTask',
+    'convertTaskToSection',
     'promoteTaskToProject',
     'resetTaskChecklist',
     'moveTask',
-    'batchUpdateTasks',
     'batchMoveTasks',
     'batchDeleteTasks',
     'reorderFocusedTasks',
     'addProject',
-    'updateProject',
+    'cancelProject',
     'deleteProject',
     'restoreProject',
     'purgeProject',
@@ -659,17 +718,74 @@ const STORE_WRITE_ACTION_KEYS = [
     'renameTag',
     'deleteContext',
     'renameContext',
-    'updateSettings',
     'persistSnapshot',
 ] as const satisfies readonly (keyof TaskStore)[];
 
-const wrapStoreWriteActions = (actions: TaskStore): TaskStore => {
+const wrapStoreWriteActions = (get: () => TaskStore, actions: TaskStore): TaskStore => {
     const wrapped = { ...actions };
+    wrapped.fetchData = (options) => {
+        const gate = getPendingInitialStoreLoad();
+        const read = actions.fetchData(options);
+        if (gate && !options?.preloadedData && storage.getRecoveryState?.().readOnly) {
+            recoveringRead = { gate, read };
+            const clear = () => { if (recoveringRead?.read === read) recoveringRead = undefined; };
+            void read.then(clear, clear);
+        }
+        return read;
+    };
+    const runWrite = <T>(operation: () => Promise<T>): Promise<T> => runAfterStoreWriteLock(() => {
+        if (storage.getRecoveryState && (!pendingEditBase || (!hasPendingSaveWork() && !get().persistenceFailure))) {
+            pendingEditBase = buildSaveSnapshot(get());
+        }
+        return operation();
+    });
     for (const key of STORE_WRITE_ACTION_KEYS) {
         const action = actions[key] as (...args: unknown[]) => Promise<unknown>;
         (wrapped as unknown as Record<string, unknown>)[key] = (...args: unknown[]) =>
-            runAfterStoreWriteLock(() => action(...args));
+            runWrite(() => action(...args));
     }
+    const runStartupEdit = (edit: () => Promise<StoreActionResult>) => runWrite(async (): Promise<StoreActionResult> => {
+        try {
+            return edit();
+        } catch (error) {
+            if (!(error instanceof StartupEditConflict)) throw error;
+            get().setError(error.message);
+            return { success: false, error: error.message, code: error.code };
+        }
+    });
+    wrapped.updateTask = (id, updates, editingBase) => {
+        if (!editingBase && !getPendingInitialStoreLoad()) return runWrite(() => actions.updateTask(id, updates));
+        const before = get()._tasksById.get(id);
+        const base = before && editingBase ? { ...before, ...editingBase } : before;
+        return runStartupEdit(() => actions.updateTask(id, replayStartupEntityEdit(base, get()._tasksById.get(id), updates)));
+    };
+    wrapped.batchUpdateTasks = (updates) => {
+        if (!getPendingInitialStoreLoad()) return runWrite(() => actions.batchUpdateTasks(updates));
+        const before = get()._tasksById;
+        return runStartupEdit(() => {
+            const current = get()._tasksById;
+            return actions.batchUpdateTasks(updates.map((entry) => ({
+                id: entry.id, updates: replayStartupEntityEdit(before.get(entry.id), current.get(entry.id), entry.updates),
+            })));
+        });
+    };
+    wrapped.updateProject = (id, updates) => {
+        if (!getPendingInitialStoreLoad()) return runWrite(() => actions.updateProject(id, updates));
+        const before = get()._projectsById.get(id);
+        return runStartupEdit(() => actions.updateProject(id, replayStartupEntityEdit(before, get()._projectsById.get(id), updates)));
+    };
+    wrapped.updateSettings = (updates) => {
+        const before = getPendingInitialStoreLoad() && get().settings;
+        return runWrite(() => {
+            if (!before) return actions.updateSettings(updates);
+            try {
+                return actions.updateSettings(replayStartupSettingsEdit(before, get().settings, updates));
+            } catch (error) {
+                if (error instanceof StartupEditConflict) get().setError(error.message);
+                return Promise.reject(error);
+            }
+        });
+    };
     return wrapped;
 };
 
@@ -680,7 +796,7 @@ export const useTaskStore = createWithEqualityFn<TaskStore>()(subscribeWithSelec
         return prepareStoreStateUpdate(state, nextState) as Partial<TaskStore> | TaskStore;
     });
 
-    return wrapStoreWriteActions({
+    return wrapStoreWriteActions(get, {
         tasks: [],
         projects: [],
         sections: [],
@@ -690,6 +806,7 @@ export const useTaskStore = createWithEqualityFn<TaskStore>()(subscribeWithSelec
         isLoading: false,
         error: null,
         persistenceFailure: null,
+        recoveryConflictDrafts: [],
         editLockCount: 0,
         lastDataChangeAt: 0,
         highlightTaskId: null,
@@ -715,6 +832,7 @@ export const useTaskStore = createWithEqualityFn<TaskStore>()(subscribeWithSelec
             debouncedSave,
             flushPendingSave,
             hasPendingSaveWork,
+            preparePendingRecovery,
             getSaveGeneration: () => pendingVersion,
             getStorage: () => storage,
         }),

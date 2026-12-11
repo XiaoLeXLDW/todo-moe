@@ -444,6 +444,6 @@ describe('mobile sandbox workspace transition', () => {
         expect(asyncStorage.getItem).toHaveBeenCalledTimes(1);
         expect(asyncStorage.removeItem).toHaveBeenCalledTimes(1);
         expect(core.initializeSandboxRuntime).toHaveBeenCalledTimes(1);
-        expect(core.setStorageAdapter).toHaveBeenCalledWith(mobileStorage);
+        expect(core.setStorageAdapter).toHaveBeenCalledWith(mobileStorage, { waitForInitialLoad: true });
     });
 });

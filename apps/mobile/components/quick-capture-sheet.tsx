@@ -44,6 +44,7 @@ import {
   type CaptureAssemblyInput,
   type CaptureSessionId,
   type CaptureTransactionOptions,
+  type Project,
   type Task,
   type TaskPriority,
   useTaskStore,
@@ -59,6 +60,7 @@ import { useKeyboardInset } from '../lib/use-android-keyboard-inset';
 import { logError, logWarn } from '../lib/app-log';
 import { showInvalidDateCommandToast } from '@/lib/quick-add-toast';
 import { createMobileRecoverySnapshot } from '../lib/recovery-snapshot';
+import { getHydratedCaptureArea, getPendingCaptureContext, type StartupCaptureContext } from '../lib/startup-capture-context';
 import { openTaskScreen } from '@/lib/task-meta-navigation';
 import {
   buildCaptureExtra,
@@ -257,7 +259,9 @@ export function QuickCaptureSheet({
   const [projectId, setProjectId] = useState<string | null>(null);
   const [showProjectPicker, setShowProjectPicker] = useState(false);
   const [projectQuery, setProjectQuery] = useState('');
-  const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
+  // Undefined follows the hydrated default. Null records an explicit "no folder".
+  const [areaChoice, setSelectedAreaId] = useState<string | null | undefined>(undefined);
+  const selectedAreaId = areaChoice === undefined ? defaultAreaId : areaChoice;
   const [showAreaPicker, setShowAreaPicker] = useState(false);
   const [areaQuery, setAreaQuery] = useState('');
   const [priority, setPriority] = useState<TaskPriority | null>(null);
@@ -464,13 +468,13 @@ export function QuickCaptureSheet({
       ? initialProps.projectId
       : null;
     setProjectId(initialProjectId);
-    const initialAreaId = initialProjectId ? null : (initialProps?.areaId ?? defaultAreaId);
+    const initialAreaId = initialProjectId ? null : initialProps?.areaId;
     setSelectedAreaId(initialAreaId);
     draftBaselineRef.current = captureDraftFingerprint({
       dueDate: initialProps?.dueDate ? safeParseDate(initialProps.dueDate) : null,
       dueDateHasTime: Boolean(initialProps?.dueDate && hasTimeComponent(initialProps.dueDate)),
       startTime: initialProps?.startTime ? safeParseDate(initialProps.startTime) : null,
-      contextTags: initialContextTokens, projectId: initialProjectId, selectedAreaId: initialAreaId,
+      contextTags: initialContextTokens, projectId: initialProjectId, selectedAreaId: initialAreaId ?? null,
       priority: (initialProps?.priority as TaskPriority) ?? null, focusNewTask: Boolean(initialProps?.isFocusedToday),
     });
     setProjectQuery('');
@@ -487,7 +491,7 @@ export function QuickCaptureSheet({
     setPendingStartDate(null);
     setFocusNewTask(Boolean(initialProps?.isFocusedToday));
     setAddAnother(Boolean(options?.keepAddAnother));
-  }, [clearAndroidOptionsExpand, clearContextOptionsLoad, defaultAreaId, initialProps, initialValue]);
+  }, [clearAndroidOptionsExpand, clearContextOptionsLoad, initialProps, initialValue]);
 
   useEffect(() => () => {
     const session = activeSubmissionSessionRef.current;
@@ -507,7 +511,13 @@ export function QuickCaptureSheet({
       setSaving(false);
       return;
     }
-    activeSubmissionSessionRef.current = submissionCoordinatorRef.current.beginSession();
+    const session = submissionCoordinatorRef.current.beginSession();
+    activeSubmissionSessionRef.current = session;
+    // Keep the input intact while updating the names/tags recognized by a
+    // sheet that stays open across the initial storage read.
+    void getPendingCaptureContext()?.then((context) => {
+      if (activeSubmissionSessionRef.current === session) setQuickAddParseOptions(context.parseOptions);
+    }, () => {});
     setSaving(false);
   }, [openRequestId, visible]);
 
@@ -563,15 +573,19 @@ export function QuickCaptureSheet({
     );
   }, [areas, previewOverrides, projects, quickAddParseOptions, t, value]);
 
-  const buildCaptureRequestForInput = useCallback((
+  const buildCaptureRequestForInput = useCallback(async (
     inputValue: string,
     fallbackTitle: string,
     extraProps?: Partial<Task>,
-    currentProjects = projects,
-  ): { input: CaptureAssemblyInput; options: CaptureTransactionOptions } => {
+    projectList?: Project[],
+    context?: StartupCaptureContext,
+  ): Promise<{ input: CaptureAssemblyInput; options: CaptureTransactionOptions }> => {
+    const pending = !context && getPendingCaptureContext();
+    if (pending) context = await pending;
+    const currentProjects = projectList ?? context?.projects ?? projects;
     const trimmed = inputValue.trim();
     const parsed = trimmed
-      ? parseQuickAdd(trimmed, currentProjects, new Date(), areas, quickAddParseOptions)
+      ? parseQuickAdd(trimmed, currentProjects, new Date(), context?.areas ?? areas, context?.parseOptions ?? quickAddParseOptions)
       : { title: '', props: {}, projectTitle: undefined, detectedDate: undefined, invalidDateCommands: undefined };
 
     const input: CaptureAssemblyInput = {
@@ -581,7 +595,9 @@ export function QuickCaptureSheet({
       projects: currentProjects,
       initialProps,
       extraProps,
-      selectedAreaId,
+      selectedAreaId: areaChoice === undefined && context
+        ? getHydratedCaptureArea(context.settings, context.areas)
+        : selectedAreaId,
       starNewTask: focusNewTask && canFocusNewTask,
       suppressDetectedDate,
     };
@@ -607,10 +623,10 @@ export function QuickCaptureSheet({
       },
     };
     return { input, options };
-  }, [areas, canFocusNewTask, contextTags, focusNewTask, initialProps, noteValue, pickedDueDate, prioritiesEnabled, priority, projectId, projects, quickAddParseOptions, selectedAreaId, startTime, suppressDetectedDate]);
+  }, [areaChoice, areas, canFocusNewTask, contextTags, focusNewTask, initialProps, noteValue, pickedDueDate, prioritiesEnabled, priority, projectId, projects, quickAddParseOptions, selectedAreaId, startTime, suppressDetectedDate]);
 
   const buildTaskPropsForInput = useCallback(async (inputValue: string, fallbackTitle: string, extraProps?: Partial<Task>) => {
-    const request = buildCaptureRequestForInput(inputValue, fallbackTitle, extraProps);
+    const request = await buildCaptureRequestForInput(inputValue, fallbackTitle, extraProps);
     const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
     if (!prepared.success) {
       return {
@@ -647,7 +663,7 @@ export function QuickCaptureSheet({
     setContextQuery('');
     setShowContextPicker(false);
     setProjectId(null);
-    setSelectedAreaId(defaultAreaId);
+    setSelectedAreaId(undefined);
     setPriority(null);
     setProjectQuery('');
     setShowProjectPicker(false);
@@ -662,7 +678,7 @@ export function QuickCaptureSheet({
     setPendingStartDate(null);
     setAddAnother(false);
     setFocusNewTask(false);
-  }, [clearAndroidOptionsExpand, clearContextOptionsLoad, defaultAreaId]);
+  }, [clearAndroidOptionsExpand, clearContextOptionsLoad]);
 
   const finalizeClose = useCallback(() => {
     const session = activeSubmissionSessionRef.current;
@@ -723,11 +739,11 @@ export function QuickCaptureSheet({
     clearContextOptionsLoad();
     contextOptionsRequestRef.current += 1;
     const dirty = recording || hasCaptureDraftChanges(value, noteValue, {
-      dueDate, dueDateHasTime, startTime, contextTags, projectId, selectedAreaId, priority, focusNewTask,
+      dueDate, dueDateHasTime, startTime, contextTags, projectId, selectedAreaId: areaChoice ?? null, priority, focusNewTask,
     }, draftBaselineRef.current);
     if (dirty) { setDiscardDraftSession(session); return; }
     discardDraft();
-  }, [clearContextOptionsLoad, clearInitialFocusTimer, contextTags, discardDraft, dueDate, dueDateHasTime, focusNewTask, noteValue, priority, projectId, recording, recordingBusy, selectedAreaId, startTime, value]);
+  }, [areaChoice, clearContextOptionsLoad, clearInitialFocusTimer, contextTags, discardDraft, dueDate, dueDateHasTime, focusNewTask, noteValue, priority, projectId, recording, recordingBusy, startTime, value]);
 
   const cancelDiscardDraft = useCallback(() => {
     // The callback belongs to the confirmation's opening session, not whichever
@@ -768,7 +784,7 @@ export function QuickCaptureSheet({
   }, [t]);
 
   const createTaskFromInput = useCallback(async (inputValue: string) => {
-    const request = buildCaptureRequestForInput(inputValue, inputValue.trim());
+    const request = await buildCaptureRequestForInput(inputValue, inputValue.trim());
     const result = await executeCaptureTransaction(
       request.input,
       { addProject, addTask: (title, props) => { animateMoeListMutation(reducedMotion); return addTask(title, props); } },
@@ -791,6 +807,8 @@ export function QuickCaptureSheet({
     if (session === null || !submissionCoordinatorRef.current.tryBeginSubmission(session)) return;
     setSaving(true);
     try {
+      const pending = getPendingCaptureContext();
+      const context = pending ? await pending : undefined;
       try {
         if (!isSandboxMode()) await createMobileRecoverySnapshot();
       } catch (error) {
@@ -805,9 +823,9 @@ export function QuickCaptureSheet({
       }
       if (!submissionCoordinatorRef.current.isCurrent(session)) return;
       const taskInputs: Array<{ title: string; initialProps: Partial<Task> }> = [];
-      let currentProjects = projects;
+      let currentProjects = context?.projects ?? projects;
       for (const line of lines) {
-        const request = buildCaptureRequestForInput(line, line.trim(), undefined, currentProjects);
+        const request = await buildCaptureRequestForInput(line, line.trim(), undefined, currentProjects, context);
         const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
         if (!submissionCoordinatorRef.current.isCurrent(session)) return;
         if (!prepared.success && prepared.reason === 'invalid-date-command') {
@@ -1260,7 +1278,7 @@ export function QuickCaptureSheet({
         onResetPriority={() => setPriority(null)}
         onResetProject={() => {
           setProjectId(null);
-          setSelectedAreaId(defaultAreaId);
+          setSelectedAreaId(undefined);
         }}
         onToggleOptions={handleToggleOptions}
         onToggleAddAnother={(next) => {

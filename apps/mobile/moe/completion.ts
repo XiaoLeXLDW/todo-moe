@@ -1,4 +1,5 @@
-import type { Project, Task } from '@mindwtr/core';
+import type { Project, RecurringCompletionReceipt, Task } from '@mindwtr/core';
+import type { ToastOptions } from '../contexts/toast-context';
 
 export type CompletionSnapshot = { tasks: readonly Task[]; projects: readonly Project[] };
 export type CompletionOperation = { id: number; taskId: string; projectId?: string; eligible: boolean; batchId?: number; occurredAt: number };
@@ -8,6 +9,23 @@ type CompletionBatch = { id: number; pending: Set<number>; before: Set<string>; 
 const batches = new Map<string, CompletionBatch>();
 const listeners = new Set<(event: ListCompletedEvent | null) => void>();
 let sequence = 0;
+
+export function recurringUndoOptions(
+  receipt: RecurringCompletionReceipt | undefined,
+  language: string,
+  showToast: (options: ToastOptions) => void,
+) {
+  if (!receipt) return undefined;
+  return {
+    recurringCompletion: receipt,
+    onSuccessorPreserved: () => showToast({
+      message: language === 'zh-Hant' ? '已撤銷完成。下一期已有更改，已保留。'
+        : language.startsWith('zh') ? '已撤销完成。下一期已有更改，已保留。'
+        : 'Completion undone. The changed next occurrence was kept.',
+      tone: 'info',
+    }),
+  };
+}
 
 /** Reference material, cancelled, archived and soft-deleted rows are not pending work. */
 export const isMoePendingTask = (task: Task) => !task.deletedAt && ['inbox', 'next', 'waiting', 'someday'].includes(task.status);
