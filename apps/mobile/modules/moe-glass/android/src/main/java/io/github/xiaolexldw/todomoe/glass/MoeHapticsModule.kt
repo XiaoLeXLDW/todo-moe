@@ -15,12 +15,12 @@ import expo.modules.kotlin.modules.ModuleDefinition
 class MoeHapticsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("MoeHaptics")
-    AsyncFunction("performPatternAsync") { pattern: String, strength: String ->
-      perform(pattern, strength)
+    AsyncFunction("performPatternAsync") { pattern: String, strength: String, maximal: Boolean ->
+      perform(pattern, strength, maximal)
     }.runOnQueue(Queues.MAIN)
   }
 
-  private fun perform(pattern: String, strength: String): Boolean {
+  private fun perform(pattern: String, strength: String, maximal: Boolean): Boolean {
     val context = appContext.reactContext ?: return false
     val root = appContext.currentActivity?.window?.decorView ?: return false
     val systemEnabled = Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
@@ -30,25 +30,12 @@ class MoeHapticsModule : Module() {
     }
     val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return false
     if (!vibrator.hasVibrator()) return false
-    val tick = VibrationEffect.Composition.PRIMITIVE_TICK
-    val click = VibrationEffect.Composition.PRIMITIVE_CLICK
-    val needsTick = pattern in setOf("selectionTick", "checklistStepConfirmed", "checklistStepReopened", "undoReleased", "dragStarted", "tabSelected")
-    if (!vibrator.areAllPrimitivesSupported(*(if (needsTick) intArrayOf(tick) else intArrayOf(click)))) {
-      return root.performHapticFeedback(systemFeedback(pattern))
-    }
+    val pulses = hapticPulses(pattern, strength == "strong", maximal) { primitive ->
+      vibrator.areAllPrimitivesSupported(primitive)
+    } ?: return root.performHapticFeedback(systemFeedback(pattern))
     val scale = if (strength == "strong") 1f else 0.68f
-    val primitive = if (needsTick) tick else click
     val builder = VibrationEffect.startComposition()
-    when (pattern) {
-      "auditionDouble", "errorRejected" -> builder
-        .addPrimitive(click, scale)
-        .addPrimitive(click, scale, 48)
-      "listCompleted", "auditionTriple" -> builder
-        .addPrimitive(click, scale * 0.68f)
-        .addPrimitive(click, scale * 0.84f, 48)
-        .addPrimitive(click, scale, 56)
-      else -> builder.addPrimitive(primitive, scale)
-    }
+    for (pulse in pulses) builder.addPrimitive(pulse.primitive, pulse.amplitude * scale, pulse.delayMs)
     val effect = builder.compose()
     if (Build.VERSION.SDK_INT >= 33) {
       val attributes = VibrationAttributes.Builder().setUsage(VibrationAttributes.USAGE_TOUCH).build()

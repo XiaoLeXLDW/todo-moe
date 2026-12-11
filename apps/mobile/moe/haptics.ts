@@ -36,7 +36,7 @@ export type MoeHapticRequest = {
 };
 
 type NativeMoeHaptics = {
-  performPatternAsync(pattern: MoeHapticEvent, strength: 'system' | 'crisp' | 'strong'): Promise<boolean>;
+  performPatternAsync(pattern: MoeHapticEvent, strength: 'system' | 'crisp' | 'strong', maximal: boolean): Promise<boolean>;
 };
 
 let nativeHaptics: NativeMoeHaptics | null = null;
@@ -78,12 +78,12 @@ const androidEvent = (event: MoeHapticEvent): Haptics.AndroidHaptics => {
 };
 
 async function platformEvent(event: MoeHapticEvent) {
-  const strength = getMoePreferences().haptics;
+  const { haptics: strength, motion } = getMoePreferences();
   try {
     if (Platform.OS === 'android') {
       if (nativeHaptics && strength !== 'off') {
         try {
-          if (await nativeHaptics.performPatternAsync(event, strength)) return;
+          if (await nativeHaptics.performPatternAsync(event, strength, motion === 'maximal')) return;
         } catch { /* Fall through to the system semantic API. */ }
       }
       await Haptics.performAndroidHapticsAsync(androidEvent(event));

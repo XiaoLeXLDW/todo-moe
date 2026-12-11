@@ -45,7 +45,7 @@ describe('semantic haptic ownership', () => {
     await emitMoeHaptic({ event: 'listCompleted', interactionId: 42 });
     await emitMoeHaptic({ event: 'listCompleted', interactionId: 42 });
     expect(state.native).toHaveBeenCalledTimes(1);
-    expect(state.native).toHaveBeenCalledWith('listCompleted', 'crisp');
+    expect(state.native).toHaveBeenCalledWith('listCompleted', 'crisp', false);
     expect(state.android).not.toHaveBeenCalled();
   });
 
@@ -71,11 +71,11 @@ describe('semantic haptic ownership', () => {
     state.mode = 'system';
     await emitMoeHaptic({ event: 'undoReleased', interactionId: 14 });
     expect(state.native.mock.calls).toEqual([
-      ['taskConfirmed', 'crisp'],
-      ['auditionSingle', 'crisp'],
-      ['auditionDouble', 'crisp'],
-      ['auditionTriple', 'strong'],
-      ['undoReleased', 'system'],
+      ['taskConfirmed', 'crisp', false],
+      ['auditionSingle', 'crisp', false],
+      ['auditionDouble', 'crisp', false],
+      ['auditionTriple', 'strong', false],
+      ['undoReleased', 'system', false],
     ]);
   });
 
