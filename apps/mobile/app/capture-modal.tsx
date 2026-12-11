@@ -270,7 +270,8 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   const deferredResult = useRef<{ onFocus: () => void; onUnmount?: () => void } | null>(null);
   const layoutAttached = useRef(false);
   const awaitingStartup = useRef<CaptureSessionId | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [savePhase, setSavePhase] = useState<'idle' | 'loading' | 'writing'>('idle');
+  const saving = savePhase !== 'idle';
   const [descriptionValue, setDescriptionValue] = useState(
     typeof draft.description === 'string' ? draft.description : initialDescription
   );
@@ -737,11 +738,12 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
       let context: StartupCaptureContext;
       if (pending) {
         awaitingStartup.current = session;
+        setSavePhase('loading');
         context = await pending;
         if (!coordinator.isCurrent(session)) return;
       }
       awaitingStartup.current = null;
-      setSaving(true);
+      setSavePhase('writing');
       if (lines) await createBulkTasks(lines, session, context);
       else await createTaskFromInput(value, session, openAfterSave, context);
     } catch (error) {
@@ -754,7 +756,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
       }));
     } finally {
       awaitingStartup.current = null;
-      if (coordinator.finishSubmission(session)) setSaving(false);
+      if (coordinator.finishSubmission(session)) setSavePhase('idle');
     }
   };
 
@@ -906,7 +908,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
             <Text style={[styles.help, { color: tc.secondaryText }]}>{formatQuickAddHelp(t('quickAdd.help'), { priorities: prioritiesEnabled })}</Text>
           )}
           <View style={styles.actions}>
-            <TouchableOpacity disabled={saving} onPress={handleCancel} style={[styles.button, styles.cancel, { backgroundColor: tc.inputBg }]}>
+            <TouchableOpacity disabled={savePhase === 'writing'} onPress={handleCancel} style={[styles.button, styles.cancel, { backgroundColor: tc.inputBg }]}>
               <Text style={{ color: tc.text }}>{t('common.cancel')}</Text>
             </TouchableOpacity>
             <TouchableOpacity

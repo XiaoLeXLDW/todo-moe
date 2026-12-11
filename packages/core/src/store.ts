@@ -754,7 +754,7 @@ const wrapStoreWriteActions = (get: () => TaskStore, actions: TaskStore): TaskSt
         }
     });
     wrapped.updateTask = (id, updates, options) => {
-        const editingBase = options && "checklist" in options ? { checklist: options.checklist } : undefined;
+        const editingBase = options && 'checklist' in options ? { checklist: options.checklist } : undefined;
         if (!editingBase && !getPendingInitialStoreLoad()) return runWrite(() => actions.updateTask(id, updates, options));
         const before = get()._tasksById.get(id);
         const base = before && editingBase ? { ...before, ...editingBase } : before;
@@ -766,7 +766,7 @@ const wrapStoreWriteActions = (get: () => TaskStore, actions: TaskStore): TaskSt
         return runStartupEdit(() => {
             const current = get()._tasksById;
             return actions.batchUpdateTasks(updates.map((entry) => ({
-                id: entry.id, updates: replayStartupEntityEdit(before.get(entry.id), current.get(entry.id), entry.updates),
+                ...entry, updates: replayStartupEntityEdit(before.get(entry.id), current.get(entry.id), entry.updates),
             })));
         });
     };

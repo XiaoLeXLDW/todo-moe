@@ -127,7 +127,7 @@ async function undoAfterWriteLock(
     // Subscribers and persistence must see a single transition. Splitting deletion
     // and restoration lets another writer observe and act on a half-undone series.
     const result = await state.batchUpdateTasks([
-        { id: taskId, updates },
+        { id: taskId, updates, ...(options.expectedTask && { expectedTask: options.expectedTask }) },
         ...(generatedOccurrence ? [{ id: generatedOccurrence.id, updates: { deletedAt: new Date().toISOString() } }] : []),
     ]);
     if (!result.success) throw new Error(result.error || 'Failed to restore task status');

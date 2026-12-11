@@ -5,6 +5,7 @@ import {
   __localNotificationTestUtils,
   cancelLocalPomodoroCompletionNotification,
   getLocalNotificationPermissionStatus,
+  requestLocalNotificationPermission,
   rescheduleLocalAlarmsAsExact,
   scheduleLocalPomodoroCompletionNotification,
   sendLocalMobileNotification,

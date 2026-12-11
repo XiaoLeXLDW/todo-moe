@@ -1475,7 +1475,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
     /**
      * Batch update tasks in a single save cycle.
      */
-    batchUpdateTasks: async (updatesList: Array<{ id: string; updates: Partial<Task> }>) => {
+    batchUpdateTasks: async (updatesList) => {
         if (updatesList.length === 0) return actionOk();
         const hasInvalidCancellationTimestamp = updatesList.some(({ updates }) => (
             hasOwnField(updates, 'cancelledAt')
@@ -1502,6 +1502,9 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             const message = `Duplicate task ids in batch update: ${duplicateTaskIds.join(', ')}`;
             set({ error: message });
             return actionFail(message);
+        }
+        if (updatesList.some(({ id, expectedTask }) => expectedTask && !isDeepJsonEqual(state._tasksById.get(id), expectedTask))) {
+            return actionFail(TASK_UNDO_EXPIRED);
         }
         const existingTaskIds = new Set(state._tasksById.keys());
         const missingIds = Array.from(new Set(

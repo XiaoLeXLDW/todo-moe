@@ -138,7 +138,7 @@ export interface TaskStore {
     /** Move task to a different status */
     moveTask: (id: string, newStatus: TaskStatus) => Promise<StoreActionResult>;
     /** Batch update multiple tasks */
-    batchUpdateTasks: (updates: Array<{ id: string; updates: Partial<Task> }>) => Promise<StoreActionResult>;
+    batchUpdateTasks: (updates: Array<{ id: string; updates: Partial<Task>; expectedTask?: Task }>) => Promise<StoreActionResult>;
     /** Batch move tasks to a status */
     batchMoveTasks: (ids: string[], newStatus: TaskStatus) => Promise<StoreActionResult>;
     /** Batch soft-delete tasks */

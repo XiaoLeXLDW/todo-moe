@@ -2591,9 +2591,9 @@ describe('InboxProcessingModal', () => {
             await importing;
           } else {
             // Finish reading the import after Undo checks the parent, just before the
-            // nested updateTask reaches the real store's document-write barrier.
-            const write = store.getState().updateTask;
-            store.setState({ updateTask: async (...args) => {
+            // atomic batch reaches the real store's document-write barrier.
+            const write = store.getState().batchUpdateTasks;
+            store.setState({ batchUpdateTasks: async (...args) => {
               fileReady();
               await importing;
               const updating = write(...args);
