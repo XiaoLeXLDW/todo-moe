@@ -1,5 +1,8 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { SqliteAdapter, type AppData, type SqliteClient, type Task } from '@mindwtr/core';
+import {
+  flushPendingSave, noopStorage, resetForTests, setStorageAdapter, SqliteAdapter, useTaskStore,
+  type AppData, type SqliteClient, type Task,
+} from '@mindwtr/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const stored = vi.hoisted(() => new Map<string, string>());
@@ -51,6 +54,151 @@ beforeEach(async () => {
 afterEach(() => { storage.reset(); db.close(); vi.useRealTimers(); });
 
 describe('moving legacy JSON into SQLite', () => {
+  it.each([
+    ['reconcile', 'same-device'], ['json-ahead', 'same-device'],
+    ['reconcile', 'previous-id'], ['json-ahead', 'previous-id'],
+  ])('keeps missing same-device settings and SQLite choices during %s with backup ID %s', async (mode, backupDeviceId) => {
+    const localSettings = {
+      deviceId: 'same-device', language: 'en' as const, security: { mobileAppLockEnabled: false },
+      filters: { areaIds: [] },
+    };
+    await sql.saveData({ ...legacy, tasks: [{ ...task, id: 'from-sqlite' }], settings: localSettings });
+    stored.set(key, JSON.stringify({ ...legacy, settings: {
+      deviceId: backupDeviceId, language: 'fr', security: { mobileAppLockEnabled: true },
+      diagnostics: { loggingEnabled: true }, filters: { areaIds: ['stale'], excludedAreaIds: ['legacy-area'] },
+    } }));
+    stored.set(key + ':startup-backup-version', '2');
+    if (mode === 'json-ahead') {
+      stored.set(storage.jsonAheadOfSqliteKeyForTests, '1');
+      stored.set(reconcileKey, '1');
+    }
+    const loaded = await mobileStorage.getData();
+    await storage.flushPendingStartupJsonBackup();
+    for (const view of [loaded, await new SqliteAdapter(client).getData(), JSON.parse(stored.get(key)!) as AppData]) {
+      expect(view.tasks.map((item) => item.id).sort()).toEqual(['from-sqlite', 'legacy']);
+      expect(view.settings).toMatchObject({ ...localSettings, diagnostics: { loggingEnabled: true },
+        filters: { areaIds: [], excludedAreaIds: ['legacy-area'] } });
+    }
+  });
+
+  it.each(['reconcile', 'json-ahead'])('retains malformed bytes before replacing a partial library backup during %s', async (mode) => {
+    await sql.saveData(legacy);
+    const broken = '{"tasks":[{"id":"partially-recoverable"';
+    stored.set(key, broken);
+    stored.set(key + ':startup-backup-version', '2');
+    if (mode === 'json-ahead') stored.set(storage.jsonAheadOfSqliteKeyForTests, '1');
+    await mobileStorage.getData();
+    await storage.flushPendingStartupJsonBackup();
+    expect(stored.get(key + ':unparsed-legacy-json')).toBe(broken);
+    expect(JSON.parse(stored.get(key)!).tasks[0].id).toBe('legacy');
+    expect(stored.get(reconcileKey)).toBe('1');
+  });
+
+  it('quarantines the partial library while storing the unparseable original fails, then retries', async () => {
+    vi.useFakeTimers();
+    await sql.saveData(legacy);
+    const broken = '{incomplete';
+    stored.set(key, broken);
+    stored.set(key + ':startup-backup-version', '2');
+    const write = stored.set.bind(stored);
+    const writes = vi.spyOn(stored, 'set').mockImplementation((name, value) => {
+      if (name === key + ':unparsed-legacy-json') throw new Error('disk full');
+      return write(name, value);
+    });
+    try {
+      const readOnly = await mobileStorage.getData();
+      expect(readOnly.tasks[0].id).toBe('legacy');
+      expect(mobileStorage.isReadOnlySnapshot?.(readOnly)).toBe(true);
+      await expect(mobileStorage.saveData(legacy)).rejects.toThrow();
+      await storage.flushPendingStartupJsonBackup();
+      expect(stored.get(key)).toBe(broken);
+      expect(stored.has(reconcileKey)).toBe(false);
+    } finally { writes.mockRestore(); }
+    await vi.advanceTimersByTimeAsync(60_001);
+    const restored = await mobileStorage.getData();
+    mobileStorage.acknowledgeDataLoad?.(restored);
+    await mobileStorage.saveData(restored);
+    await storage.flushPendingStartupJsonBackup();
+    expect(stored.get(key + ':unparsed-legacy-json')).toBe(broken);
+    expect(stored.get(reconcileKey)).toBe('1');
+  });
+
+  it('releases the queued capture after another slow SQLite success even with a readable preview', async () => {
+    vi.useFakeTimers();
+    await sql.saveData({ ...legacy, tasks: [task, { ...task, id: 'sql-only', title: 'B' }] });
+    stored.set(key, JSON.stringify(legacy));
+    stored.set(key + ':startup-backup-version', '2');
+    stored.set(reconcileKey, '1');
+    storage.setSqliteStateForTests({ adapter: sql, client });
+    const read = sql.getData.bind(sql);
+    const slow = async () => { await new Promise((resolve) => setTimeout(resolve, 4_100)); return read(); };
+    vi.spyOn(sql, 'getData').mockImplementationOnce(slow).mockImplementationOnce(slow);
+    resetForTests();
+    useTaskStore.setState(useTaskStore.getInitialState());
+    setStorageAdapter(mobileStorage, { waitForInitialLoad: true });
+    try {
+      const applied = vi.fn();
+      const preview = useTaskStore.getState().fetchData({ onApplied: applied });
+      await vi.advanceTimersByTimeAsync(4_200);
+      await preview;
+      expect(applied).not.toHaveBeenCalled();
+      const capture = useTaskStore.getState().addTask('C');
+      void capture.catch(() => {}); // A failed assertion below tears down the workspace.
+      const retry = useTaskStore.getState().fetchData({ onApplied: applied });
+      await vi.advanceTimersByTimeAsync(4_200);
+      await retry;
+      expect(applied).toHaveBeenCalledOnce();
+      await capture;
+      await flushPendingSave();
+      expect((await read()).tasks.map((item) => item.title).sort()).toEqual(['B', 'C', '旧记录']);
+    } finally {
+      setStorageAdapter(noopStorage);
+      resetForTests();
+      await flushPendingSave();
+    }
+  }, 15_000);
+
+  it('keeps the JSON-ahead copy read-only until the foreground applies both sources', async () => {
+    vi.useFakeTimers();
+    const sqliteOnly = { ...task, id: 'sql-only', title: 'B' };
+    await sql.saveData({ ...legacy, tasks: [sqliteOnly], people: [{ id: 'P', name: 'Person', createdAt: at, updatedAt: at }] });
+    stored.set(key, JSON.stringify(legacy));
+    stored.set(key + ':startup-backup-version', '2');
+    stored.set(reconcileKey, '1');
+    stored.set(storage.jsonAheadOfSqliteKeyForTests, '1');
+    const read = sql.getData.bind(sql);
+    let resume!: () => void;
+    const delay = new Promise<void>((resolve) => { resume = resolve; });
+    vi.spyOn(sql, 'getData').mockImplementationOnce(async () => { await delay; return read(); });
+    resetForTests();
+    useTaskStore.setState(useTaskStore.getInitialState());
+    setStorageAdapter(mobileStorage, { waitForInitialLoad: true });
+    try {
+      const applied = vi.fn();
+      const first = useTaskStore.getState().fetchData({ onApplied: applied });
+      await vi.advanceTimersByTimeAsync(3_600);
+      await first;
+      expect(useTaskStore.getState().tasks.map((item) => item.id)).toEqual(['legacy']);
+      expect(applied).not.toHaveBeenCalled();
+      const capture = useTaskStore.getState().addTask('C');
+      void capture.catch(() => {});
+      resume();
+      await useTaskStore.getState().fetchData({ onApplied: applied });
+      expect(applied).toHaveBeenCalledOnce();
+      await capture;
+      await flushPendingSave();
+      const saved = await read();
+      expect(saved.tasks.map((item) => item.title).sort()).toEqual(['B', 'C', '旧记录']);
+      expect(saved.people?.map((item) => item.id)).toEqual(['P']);
+    } finally {
+      resume();
+      setStorageAdapter(noopStorage);
+      resetForTests();
+      await vi.advanceTimersByTimeAsync(0);
+      await flushPendingSave();
+    }
+  }, 15_000);
+
   it('serves the only complete copy read-only until SQLite and the foreground recover', async () => {
     vi.useFakeTimers();
     const raw = JSON.stringify(legacy);
@@ -142,6 +290,53 @@ describe('moving legacy JSON into SQLite', () => {
     expect(loaded.tasks.map((row) => row.id).sort()).toEqual(['legacy', 'sqlite-only']);
     mobileStorage.acknowledgeDataLoad?.(loaded);
     await expect(mobileStorage.saveData(loaded)).resolves.toBeUndefined();
+  });
+
+  it('publishes both recovery transitions and refuses confirmations from a previous generation', async () => {
+    vi.useFakeTimers();
+    await sql.saveData(legacy);
+    stored.set(key, JSON.stringify(legacy));
+    stored.set(key + ':startup-backup-version', '2');
+    stored.set(reconcileKey, '1');
+    storage.setSqliteStateForTests({ adapter: sql, client });
+    const current = () => mobileStorage.getRecoveryState?.();
+    const initial = current();
+    expect(initial?.readOnly).toBe(false);
+    const changes: { generation: number; readOnly: boolean }[] = [];
+    const unsubscribe = mobileStorage.subscribeRecoveryState?.(() => { changes.push(current()!); });
+    try {
+      const old = await mobileStorage.getData();
+      mobileStorage.acknowledgeDataLoad?.(old);
+      const read = sql.getData.bind(sql);
+      const slow = () => new Promise<AppData>((resolve) => setTimeout(() => resolve(read()), 3_700));
+      let releaseOther!: () => void;
+      const otherRead = new Promise<void>((resolve) => { releaseOther = resolve; });
+      vi.spyOn(sql, 'getData').mockImplementationOnce(slow)
+        .mockImplementationOnce(async () => { await otherRead; return read(); });
+      const loading = mobileStorage.getData();
+      await vi.advanceTimersByTimeAsync(800);
+      const olderRequest = mobileStorage.getData();
+      await vi.advanceTimersByTimeAsync(2_800);
+      const preview = await loading;
+      expect(current()).toBe(changes[0]);
+      expect(current()).toEqual({ generation: initial!.generation + 1, readOnly: true });
+      expect(mobileStorage.acknowledgeDataLoad?.(old)).toBe(false);
+      expect(mobileStorage.acknowledgeDataLoad?.(preview)).toBe(false);
+      releaseOther();
+      const lateSql = await olderRequest;
+      expect(mobileStorage.isReadOnlySnapshot?.(lateSql)).toBe(true);
+      expect(mobileStorage.acknowledgeDataLoad?.(lateSql)).toBe(false);
+      const candidate = await mobileStorage.getData();
+      expect(changes).toHaveLength(1);
+      expect(mobileStorage.acknowledgeDataLoad?.({ ...candidate })).toBe(false);
+      expect(mobileStorage.acknowledgeDataLoad?.(candidate)).not.toBe(false);
+      expect(current()).toBe(changes[1]);
+      expect(current()).toEqual({ generation: initial!.generation + 2, readOnly: false });
+      expect(changes).toHaveLength(2);
+      expect(mobileStorage.acknowledgeDataLoad?.(old)).toBe(false);
+      await expect(mobileStorage.saveData(old)).rejects.toMatchObject({ code: 'storage.recoveryRequired' });
+      await expect(mobileStorage.saveData(candidate)).resolves.toBeUndefined();
+    } finally { unsubscribe?.(); }
   });
 
   it('protects both copies when an existing SQLite library cannot accept outstanding JSON rows', async () => {

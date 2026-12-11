@@ -2016,7 +2016,7 @@ describe('mobile storage adapter', () => {
         markerReadFails = false;
         vi.setSystemTime(Date.now() + 60_000);
         await expect(mobileStorage.saveData(staleRead))
-          .rejects.toThrow('Reload Mindwtr before saving again');
+          .rejects.toMatchObject({ code: 'storage.recoveryRequired' });
         expect(adapter.saveData).not.toHaveBeenCalled();
         expect(sqliteData).toEqual(newerSqliteData);
 
@@ -2028,7 +2028,7 @@ describe('mobile storage adapter', () => {
         expect(structurallyEqualClone).toEqual(backgroundCanonical);
         mobileStorage.acknowledgeDataLoad?.(structurallyEqualClone);
         await expect(mobileStorage.saveData(staleRead))
-          .rejects.toThrow('Reload Mindwtr before saving again');
+          .rejects.toMatchObject({ code: 'storage.recoveryRequired' });
         expect(adapter.saveData).not.toHaveBeenCalled();
 
         const canonical = await mobileStorage.getData();
@@ -2038,7 +2038,7 @@ describe('mobile storage adapter', () => {
         const staleSaveQueuedBeforeAcknowledgement = mobileStorage.saveData(staleRead);
         acknowledgeDataLoad?.(canonical);
         await expect(staleSaveQueuedBeforeAcknowledgement)
-          .rejects.toThrow('Reload Mindwtr before saving again');
+          .rejects.toMatchObject({ code: 'storage.recoveryRequired' });
         expect(adapter.saveData).not.toHaveBeenCalled();
         await mobileStorage.saveData(canonical);
         expect(adapter.saveData).toHaveBeenCalledTimes(1);
@@ -2104,7 +2104,7 @@ describe('mobile storage adapter', () => {
         dataKeyError.current = null;
         await vi.advanceTimersByTimeAsync(60_000);
         await expect(mobileStorage.saveData(replacementSnapshot))
-          .rejects.toThrow('Reload Mindwtr before saving again');
+          .rejects.toMatchObject({ code: 'storage.recoveryRequired' });
 
         // Recovery itself landed, but the stale snapshot that triggered it was
         // refused. Otherwise SqliteAdapter would treat the newly recovered row

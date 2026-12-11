@@ -71,8 +71,9 @@ type SqliteState = {
 
 let sqliteStatePromise: Promise<SqliteState> | null = null;
 let sqliteStateRetryAfter = 0;
-let canonicalReloadRequired = false;
-let canonicalReloadCandidates = new WeakSet<AppData>();
+let recoveryState = { generation: 0, readOnly: false };
+const recoveryListeners = new Set<() => void>();
+let sqliteReadGenerations = new WeakMap<AppData, number>();
 let readOnlySnapshots = new WeakSet<AppData>();
 let jsonCopyReconciled = false;
 let sqliteOpenMode = 'unknown';
@@ -106,32 +107,42 @@ class JsonMigrationError extends Error {
 }
 
 class SqliteWriteBlockedError extends Error {
+    readonly code = 'storage.recoveryRequired';
+
     constructor(reason: NonNullable<SqliteState['writeBlockedReason']> | 'canonical-reload') {
         super(reason === 'json-migration-failed'
             ? 'Saving is paused until the local data can be recovered into the database. Please retry loading.'
             : reason === 'canonical-reload'
-            ? 'Pending local changes were recovered. Reload Mindwtr before saving again.'
-            : 'Saving is temporarily disabled while Mindwtr retries recovery of pending local changes.');
+            ? 'Pending local changes were recovered. Reload the library before saving again.'
+            : 'Saving is temporarily disabled while pending local changes are recovered.');
         this.name = 'SqliteWriteBlockedError';
     }
 }
 
-const requireCanonicalReload = (): void => {
-    canonicalReloadRequired = true;
-    canonicalReloadCandidates = new WeakSet<AppData>();
+const setRecoveryState = (readOnly: boolean, applied?: AppData): void => {
+    if (recoveryState.readOnly === readOnly) return;
+    recoveryState = { generation: recoveryState.generation + 1, readOnly };
+    if (applied) sqliteReadGenerations.set(applied, recoveryState.generation);
     clearIdleSyncCycleSnapshot();
+    for (const listener of recoveryListeners) listener();
 };
 
-export const isMobileStorageReloadRequired = (): boolean => canonicalReloadRequired;
+const requireCanonicalReload = (): void => setRecoveryState(true);
+export const getMobileStorageRecoveryState = () => recoveryState;
+export const subscribeMobileStorageRecoveryState = (listener: () => void): (() => void) => {
+    recoveryListeners.add(listener);
+    return () => { recoveryListeners.delete(listener); };
+};
+export const isMobileStorageReloadRequired = (): boolean => recoveryState.readOnly;
 
-const assertSqliteWritesAllowed = (state: SqliteState, reloadRequiredWhenEnqueued: boolean): void => {
-    if (state.writeBlockedReason) {
-        throw new SqliteWriteBlockedError(state.writeBlockedReason);
-    }
-    if (reloadRequiredWhenEnqueued || canonicalReloadRequired) {
-        // The caller's snapshot may have been built from SQLite while the
-        // unreadable JSON-ahead backup was quarantined. Accepting it now would
-        // immediately erase the rows/settings that initialization just recovered.
+const isReadOnlySnapshot = (data: AppData): boolean => {
+    const readGeneration = sqliteReadGenerations.get(data);
+    return readOnlySnapshots.has(data) || (readGeneration !== undefined && readGeneration !== recoveryState.generation);
+};
+
+const assertSqliteWritesAllowed = (generation: number, snapshot?: AppData, state?: SqliteState): void => {
+    if (state?.writeBlockedReason) throw new SqliteWriteBlockedError(state.writeBlockedReason);
+    if (recoveryState.readOnly || generation !== recoveryState.generation || (snapshot && isReadOnlySnapshot(snapshot))) {
         throw new SqliteWriteBlockedError('canonical-reload');
     }
 };
@@ -239,8 +250,10 @@ const clearJsonAheadOfSqlite = async (): Promise<void> => {
 const readJsonAheadOfSqlite = async (): Promise<boolean> => {
     try {
         jsonAheadOfSqlite = await AsyncStorage.getItem(JSON_AHEAD_OF_SQLITE_KEY) != null;
+        if (jsonAheadOfSqlite) requireCanonicalReload();
     } catch (error) {
         jsonAheadOfSqlite = true;
+        requireCanonicalReload();
         logStorageWarn('[Storage] Failed to read the JSON-ahead marker', error);
         throw new JsonAheadRecoveryReadError(error);
     }
@@ -843,6 +856,28 @@ const markReconciled = async (): Promise<void> => {
 
 type JsonMove = 'migrate' | 'reconcile' | 'recover';
 
+const isSettingsObject = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Both snapshots are local. A defined SQLite value (including false, null or
+// an empty list) is authoritative. Older builds may only have written part of
+// a nested settings object, so fill its missing leaves from the backup.
+const restoreMissingSettings = (stored: unknown, backup: unknown): unknown => {
+    if (stored === undefined) return backup;
+    if (!isSettingsObject(stored) || !isSettingsObject(backup)) return stored;
+    const restored = { ...backup, ...stored };
+    for (const [key, value] of Object.entries(backup)) {
+        if (Object.prototype.hasOwnProperty.call(stored, key)) restored[key] = restoreMissingSettings(stored[key], value);
+    }
+    return restored;
+};
+
+const retainUnparsedLegacyJson = async (raw: string, parseError: unknown): Promise<void> => {
+    try { await AsyncStorage.setItem(`${DATA_KEY}:unparsed-legacy-json`, raw); }
+    catch (error) { throw new JsonMigrationError(error); }
+    logStorageWarn('[Storage] Retained an unparseable legacy JSON copy', parseError);
+};
+
 const moveJsonCopy = async (adapter: SqliteAdapter, copy: AppData, step: JsonMove, currentSnapshot?: AppData) => {
     let view: AppData | undefined;
     try {
@@ -855,14 +890,11 @@ const moveJsonCopy = async (adapter: SqliteAdapter, copy: AppData, step: JsonMov
         }
         const merged = mergeAppDataWithStats(current, repaired.data);
         view = merged.data;
-        // Sync deliberately strips device-local settings. During the first move their
-        // only source is the old JSON, unless SQLite already has a newer local value.
-        const hasSqliteSettings = Object.keys(current.settings ?? {}).length > 0;
-        if (!hasSqliteSettings || step === 'migrate') {
-            const settings = { ...copy.settings };
-            if (settings.savedFilters !== undefined) settings.savedFilters = normalizeSavedFilters(settings.savedFilters);
-            view.settings = hasSqliteSettings ? { ...settings, ...view.settings } : settings;
-        }
+        // This is the installation's private backup. A previous installation ID
+        // can supply missing fields without replacing SQLite's current identity.
+        const settings = restoreMissingSettings(current.settings, copy.settings) as AppData['settings'];
+        view.settings = { ...settings };
+        if (settings.savedFilters !== undefined) view.settings.savedFilters = normalizeSavedFilters(settings.savedFilters);
         await adapter.saveData(view);
         // Publish the repaired, merged backup only AFTER the transaction commits.
         // On failure keep the original bytes intact for retry or export.
@@ -907,8 +939,7 @@ const reconcileJsonBackupIntoSqlite = async (
         try {
             backup = parseStoredAppDataJson(jsonValue);
         } catch (error) {
-            // A corrupt backup has nothing to recover; don't re-parse it every launch.
-            logStorageWarn('[Storage] Skipped JSON backup reconcile; backup did not parse', error);
+            await retainUnparsedLegacyJson(jsonValue, error);
             await markReconciled();
             return;
         }
@@ -963,9 +994,7 @@ const recoverJsonAheadWrites = async (adapter: SqliteAdapter, currentSnapshot?: 
     try {
         backup = parseStoredAppDataJson(jsonValue);
     } catch (error) {
-        // Corrupt: there is nothing to recover, and keeping the marker would fail
-        // init on every launch from here on.
-        logStorageWarn('[Storage] JSON-ahead backup is corrupt; abandoning recovery', error);
+        await retainUnparsedLegacyJson(jsonValue, error);
         await clearJsonAheadOfSqlite();
         return false;
     }
@@ -1029,9 +1058,7 @@ const prepareSqliteData = async (adapter: SqliteAdapter, client: SqliteClient): 
         } catch (error) {
             // There is no document to migrate. Preserve the unparsed bytes before
             // allowing later healthy saves to replace the normal backup key.
-            try { await AsyncStorage.setItem(`${DATA_KEY}:unparsed-legacy-json`, jsonValue); }
-            catch (retainError) { throw new JsonMigrationError(retainError); }
-            logStorageWarn('[Storage] Retained an unparseable legacy JSON copy', error);
+            await retainUnparsedLegacyJson(jsonValue, error);
             await markReconciled();
             return recoveredJsonAhead;
         }
@@ -1200,8 +1227,11 @@ const createStorage = (): StorageAdapter => {
     registerBackgroundFlushListener();
 
     return {
-        isReadOnlySnapshot: (data: AppData) => readOnlySnapshots.has(data),
+        getRecoveryState: getMobileStorageRecoveryState,
+        subscribeRecoveryState: subscribeMobileStorageRecoveryState,
+        isReadOnlySnapshot,
         getData: async (): Promise<AppData> => {
+            const requestGeneration = recoveryState.generation;
             markStartupPhase('mobile.storage.get_data.start');
             // allowEmptyOnAbsent: the SQLite-genuinely-failed callers (json_fast_path,
             // json_preferred_sqlite_disabled, get_data_fallback) have always treated an
@@ -1234,9 +1264,9 @@ const createStorage = (): StorageAdapter => {
                 if (jsonValue != null) {
                     try {
                         const data = parseStoredAppDataJson(jsonValue);
-                        if (shouldUseSqlite && (!jsonAheadOfSqlite || canonicalReloadRequired)) {
+                        if (shouldUseSqlite && (!jsonAheadOfSqlite || recoveryState.readOnly || requestGeneration !== recoveryState.generation)) {
                             readOnlySnapshots.add(data);
-                            requireCanonicalReload();
+                            if (requestGeneration === recoveryState.generation) requireCanonicalReload();
                         }
                         // Scheduled rather than detached so quiesceMobileStorage can
                         // land it: a bare .catch() chain keeps running after a headless
@@ -1251,7 +1281,7 @@ const createStorage = (): StorageAdapter => {
             };
 
             const canReadBackup = !shouldUseSqlite || jsonAheadOfSqlite || await hasSqliteReadFallback();
-            if (shouldUseJsonBackupFastPath() && canReadBackup && !canonicalReloadRequired) {
+            if (shouldUseJsonBackupFastPath() && canReadBackup && !recoveryState.readOnly) {
                 warnPreferJsonBackup();
                 return loadJsonBackup('json_fast_path');
             }
@@ -1266,7 +1296,7 @@ const createStorage = (): StorageAdapter => {
             // instead of a known-stale SQLite read, and touch no marker here — only
             // saveData may clear jsonAheadOfSqlite (#964).
             if (jsonAheadOfSqlite && isJsonBackupUsable()
-                && (!canonicalReloadRequired || Date.now() < sqliteStateRetryAfter)) {
+                && (!recoveryState.readOnly || Date.now() < sqliteStateRetryAfter)) {
                 try {
                     return await loadJsonBackup('json_ahead', false);
                 } catch (error) {
@@ -1277,16 +1307,17 @@ const createStorage = (): StorageAdapter => {
                 if (!shouldUseSqlite) {
                     throw new Error(sqliteUnavailableReason ?? 'SQLite unavailable');
                 }
-                // Fail fast only when the JSON backup can actually catch us.
-                const hasJsonFallback = isJsonBackupUsable() && canReadBackup;
-                const readTimeoutMs = hasJsonFallback
+                // A preview can shorten the first read. Once it is read-only, give
+                // the authoritative retry time to finish even on a slow device.
+                const mayShowPreview = isJsonBackupUsable() && canReadBackup && !recoveryState.readOnly;
+                const readTimeoutMs = mayShowPreview
                     ? SQLITE_STARTUP_TIMEOUT_MS
                     : SQLITE_NO_FALLBACK_READ_TIMEOUT_MS;
                 await measureStartupPhase(
                     'mobile.storage.get_data.await_sqlite_writes',
                     async () => awaitQueuedSqliteWrites(
                         'get_data',
-                        hasJsonFallback ? SQLITE_WRITE_WAIT_TIMEOUT_MS : SQLITE_NO_FALLBACK_READ_TIMEOUT_MS
+                        mayShowPreview ? SQLITE_WRITE_WAIT_TIMEOUT_MS : SQLITE_NO_FALLBACK_READ_TIMEOUT_MS
                     )
                 );
                 const state = await measureStartupPhase('mobile.storage.get_data.sqlite_get_state', async () =>
@@ -1302,7 +1333,8 @@ const createStorage = (): StorageAdapter => {
                     return state.readOnlyCopy;
                 }
                 const readStartedAt = Date.now();
-                const data = await measureStartupPhase('mobile.storage.get_data.sqlite_read', async () =>
+                const readGeneration = recoveryState.generation;
+                const raw = await measureStartupPhase('mobile.storage.get_data.sqlite_read', async () =>
                     withOperationTimeout(
                         adapter.getData(),
                         readTimeoutMs,
@@ -1320,16 +1352,19 @@ const createStorage = (): StorageAdapter => {
                         ...(sqliteJournalDiagnostics ?? {}),
                     });
                 }
+                // Each delivery carries its own provenance, even if an underlying
+                // adapter reuses the same object across successive reads.
+                const data = sqliteReadGenerations.has(raw) || readOnlySnapshots.has(raw) ? { ...raw } : raw;
                 data.areas = Array.isArray(data.areas) ? data.areas : [];
                 // Only the exact object returned by a healthy SQLite read can
                 // later prove that the foreground store replaced its stale copy.
                 // Background reads alone never release the recovery barrier.
-                if (state.writeBlockedReason) {
+                if (state.writeBlockedReason || readGeneration !== recoveryState.generation) {
                     readOnlySnapshots.add(data);
-                } else if (canonicalReloadRequired) {
-                    canonicalReloadCandidates.add(data);
+                } else {
+                    sqliteReadGenerations.set(data, readGeneration);
                 }
-                if (!state.writeBlockedReason && !jsonAheadOfSqlite) {
+                if (!isReadOnlySnapshot(data) && !jsonAheadOfSqlite) {
                     // While the marker is set the JSON backup is ahead of this SQLite
                     // read; scheduling a backup here would overwrite the fresher copy
                     // with stale data (#975).
@@ -1368,14 +1403,14 @@ const createStorage = (): StorageAdapter => {
             }
         },
         acknowledgeDataLoad: (data: AppData): void | false => {
-            if (!canonicalReloadRequired) return;
-            if (!canonicalReloadCandidates.has(data)) return false;
-            canonicalReloadRequired = false;
-            canonicalReloadCandidates = new WeakSet<AppData>();
+            if (isReadOnlySnapshot(data)) return false;
+            if (!recoveryState.readOnly) return;
+            if (sqliteReadGenerations.get(data) !== recoveryState.generation) return false;
+            setRecoveryState(false, data);
         },
         saveData: async (data: AppData): Promise<void> => {
             const enqueuedAtMs = Date.now();
-            const reloadRequiredWhenEnqueued = canonicalReloadRequired;
+            const generation = recoveryState.generation;
             return enqueueSave(async () => {
                 markStartupPhase('mobile.storage.save_data.start');
                 const queueWaitMs = Date.now() - enqueuedAtMs;
@@ -1385,7 +1420,7 @@ const createStorage = (): StorageAdapter => {
                         throw new Error(sqliteUnavailableReason ?? 'SQLite unavailable');
                     }
                     const state = await measureStartupPhase('mobile.storage.save_data.sqlite_get_state', async () => getSqliteState());
-                    assertSqliteWritesAllowed(state, reloadRequiredWhenEnqueued);
+                    assertSqliteWritesAllowed(generation, data, state);
                     queuedWriteStartedAtMs = markQueuedWriteStarted();
                     const { adapter } = state;
                     // Sample JS-thread congestion alongside the write: a setTimeout(0)
@@ -1451,7 +1486,7 @@ const createStorage = (): StorageAdapter => {
                         markStartupPhase('mobile.storage.save_data.write_quarantined');
                         throw error;
                     }
-                    if (canonicalReloadRequired || reloadRequiredWhenEnqueued) throw new SqliteWriteBlockedError('canonical-reload');
+                    assertSqliteWritesAllowed(generation, data);
                     queuedWriteStartedAtMs ||= markQueuedWriteStarted();
                     markPreferJsonBackup();
                     if (__DEV__ && sqliteUnavailableReason) {
@@ -1464,6 +1499,7 @@ const createStorage = (): StorageAdapter => {
                         // after the backup lands, the next launch must not serve
                         // stale SQLite rows (#964).
                         await markJsonAheadOfSqlite();
+                        assertSqliteWritesAllowed(generation, data);
                         // With SQLite down the JSON backup IS the durable copy; it
                         // must land before this save reports success.
                         scheduleStartupJsonBackup(data, 'mobile.storage.save_data.json_fallback', queuedWriteStartedAtMs);
@@ -1471,6 +1507,7 @@ const createStorage = (): StorageAdapter => {
                         assertJsonFallbackLanded();
                         markStartupPhase('mobile.storage.save_data.end');
                     } catch (e) {
+                        if (e instanceof SqliteWriteBlockedError) throw e;
                         markStartupPhase('mobile.storage.save_data.error');
                         logStorageError('Failed to save data', e);
                         throw new Error('Failed to save data: ' + (e as Error).message);
@@ -1480,7 +1517,7 @@ const createStorage = (): StorageAdapter => {
         },
         saveTask: async (task: Task, snapshot?: AppData): Promise<void> => {
             const enqueuedAtMs = Date.now();
-            const reloadRequiredWhenEnqueued = canonicalReloadRequired;
+            const generation = recoveryState.generation;
             return enqueueSave(async () => {
                 const queueWaitMs = Date.now() - enqueuedAtMs;
                 let queuedWriteStartedAtMs = 0;
@@ -1489,7 +1526,7 @@ const createStorage = (): StorageAdapter => {
                         throw new Error(sqliteUnavailableReason ?? 'SQLite unavailable');
                     }
                     const state = await measureStartupPhase('mobile.storage.save_task.sqlite_get_state', async () => getSqliteState());
-                    assertSqliteWritesAllowed(state, reloadRequiredWhenEnqueued);
+                    assertSqliteWritesAllowed(generation, snapshot, state);
                     queuedWriteStartedAtMs = markQueuedWriteStarted();
                     const { adapter } = state;
                     // Same unawaited probe as saveData: a single-row write taking
@@ -1518,7 +1555,7 @@ const createStorage = (): StorageAdapter => {
                     if (error instanceof SqliteWriteBlockedError) {
                         throw error;
                     }
-                    if (canonicalReloadRequired || reloadRequiredWhenEnqueued) throw new SqliteWriteBlockedError('canonical-reload');
+                    assertSqliteWritesAllowed(generation, snapshot);
                     queuedWriteStartedAtMs ||= markQueuedWriteStarted();
                     markPreferJsonBackup();
                     logStorageWarn('[Storage] SQLite task save failed', error);
@@ -1528,12 +1565,14 @@ const createStorage = (): StorageAdapter => {
 
                     try {
                         await markJsonAheadOfSqlite();
+                        assertSqliteWritesAllowed(generation, snapshot);
                         // With SQLite down the JSON backup IS the durable copy; it
                         // must land before this save reports success.
                         scheduleStartupJsonBackup(snapshot, 'mobile.storage.save_task.json_fallback', queuedWriteStartedAtMs);
                         await flushPendingStartupJsonBackup();
                         assertJsonFallbackLanded();
                     } catch (fallbackError) {
+                        if (fallbackError instanceof SqliteWriteBlockedError) throw fallbackError;
                         logStorageError('Failed to save task fallback data', fallbackError);
                         throw new Error('Failed to save task: ' + (fallbackError as Error).message);
                     }
@@ -1650,8 +1689,9 @@ export const __mobileStorageTestUtils = {
         saveQueue = Promise.resolve();
         sqliteStatePromise = null;
         sqliteStateRetryAfter = 0;
-        canonicalReloadRequired = false;
-        canonicalReloadCandidates = new WeakSet<AppData>();
+        recoveryState = { generation: 0, readOnly: false };
+        recoveryListeners.clear();
+        sqliteReadGenerations = new WeakMap<AppData, number>();
         readOnlySnapshots = new WeakSet<AppData>();
         jsonCopyReconciled = false;
         latestQueuedWriteStartedAtMs = 0;
