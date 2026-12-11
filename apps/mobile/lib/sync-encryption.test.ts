@@ -1509,6 +1509,33 @@ describe('File Sync transitions through core orchestration', () => {
     expect([...fs.files.keys()].some((uri) => uri.includes('.mindwtr-et-s-'))).toBe(true);
   });
 
+  it.each([true, false])('keeps the SAF target intact when local recovery starts during CAS preparation (existing: %s)', async (exists) => {
+    const canonical = 'content://provider/tree/root/document/root/data.json';
+    const original = new Uint8Array([1, 2, 3]);
+    if (exists) fs.files.set(canonical, original);
+    let generation = 0;
+    const { StorageAccessFramework } = await import('./file-system');
+    const list = vi.mocked(StorageAccessFramework!.readDirectoryAsync!);
+    const options = {
+      onMutationPoint: (point: string) => {
+        if (exists && point === 'before-quarantine') {
+          // Recovery completes while the provider is resolving the exact target to rename.
+          list.mockImplementationOnce(async (uri) => { generation += 2; return childUrisOf(uri); });
+        } else if (!exists && point === 'before-install') {
+          generation += 2;
+        }
+      },
+      assertSourceCurrent: () => { if (generation !== 0) throw new Error('local source changed'); },
+    };
+    const port = await createFileSyncEncryptionRemotePort(SAF_SYNC_URI, options);
+    const baseline = await port!.read('data.json');
+    const write = port!.write('data.json', new Uint8Array([4, 5, 6]), baseline.version);
+    await expect(write).rejects.toThrow('local source changed');
+    expect(generation).toBe(2);
+    expect(fs.files.get(canonical)).toEqual(exists ? original : undefined);
+    expect([...fs.files.keys()].some((uri) => uri.includes('.mindwtr-et-'))).toBe(false);
+  });
+
   it('seals every retained plaintext transition generation before retry enable commits', async () => {
     seedPlaintextFolder();
     const attachmentName = 'attachments/a1.png';

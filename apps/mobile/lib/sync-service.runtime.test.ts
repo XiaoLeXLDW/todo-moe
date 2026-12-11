@@ -264,12 +264,16 @@ vi.mock('./storage-file', () => ({
   writeSyncFile: storageFileMocks.writeSyncFile,
 }));
 
+vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
+vi.mock('expo-sharing', () => ({ isAvailableAsync: vi.fn(), shareAsync: vi.fn() }));
+
 vi.mock('./sync-path-bookmarks', () => ({
   resolveSyncPathBookmark: syncPathBookmarkMocks.resolveSyncPathBookmark,
   isSyncPathBookmarksAvailable: syncPathBookmarkMocks.isSyncPathBookmarksAvailable,
 }));
 
 vi.mock('./app-log', () => ({
+  logError: vi.fn(),
   logInfo: logMocks.logInfo,
   logSyncError: logMocks.logSyncError,
   logWarn: logMocks.logWarn,
@@ -1068,6 +1072,45 @@ describe('mobile sync-service runtime', () => {
     expect(events).toContain('local:persist');
     expect(events.at(-1)).toBe('lease:release');
   });
+
+  it.each(['unchanged', 'quarantined', 'recovered'])(
+    'checks the %s local source after waiting for the Android folder version',
+    async (phase) => {
+      (Platform as { OS: string }).OS = 'android';
+      const syncPath = 'content://provider/tree/testing/document/testing%2Fdata.json';
+      const { writeSyncFile } = await vi.importActual<typeof import('./storage-file')>('./storage-file');
+      storageFileMocks.writeSyncFile.mockImplementation(writeSyncFile);
+      storageFileMocks.readSyncFileVersioned.mockResolvedValue({
+        data: remoteChangedData, fingerprint: 'v1', source: 'primary', needsRepair: true,
+      });
+      const original = new TextEncoder().encode(JSON.stringify(emptyData));
+      let target: { bytes: Uint8Array; version: string } = { bytes: original, version: 'v1' };
+      let resume!: () => void;
+      const waiting = new Promise<void>((resolve) => { resume = resolve; });
+      const read = vi.fn(async () => { await waiting; return target; });
+      const write = vi.fn(async (_name: string, bytes: Uint8Array) => { target = { bytes, version: 'v2' }; });
+      const port = vi.spyOn(await import('./storage-file-encryption'), 'createFileSyncEncryptionRemotePort')
+        .mockResolvedValue({ list: vi.fn(), remove: vi.fn(), read, write });
+      try {
+        const cycle = syncServiceModule.performMobileSync(undefined, {
+          manual: true, configOverride: { backend: 'file', syncPath },
+        });
+        await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+        if (phase !== 'unchanged') {
+          storageMocks.getRecoveryState.mockReturnValue({ generation: phase === 'quarantined' ? 1 : 2, readOnly: phase === 'quarantined' });
+        }
+        resume();
+        const result = await cycle;
+        expect(target.version).toBe(phase === 'unchanged' ? 'v2' : 'v1');
+        expect(write).toHaveBeenCalledTimes(phase === 'unchanged' ? 1 : 0);
+        if (phase !== 'unchanged') expect(target.bytes).toEqual(original);
+        expect(result.success).toBe(phase === 'unchanged');
+      } finally {
+        resume();
+        port.mockRestore();
+      }
+    },
+  );
 
   it('acquires the same File Sync lease for an activation probe and releases it on proof failure', async () => {
     storageFileMocks.readSyncFileVersioned.mockRejectedValueOnce(new Error('candidate read failed'));
@@ -1981,7 +2024,7 @@ describe('mobile sync-service runtime', () => {
     expect(storageFileMocks.writeSyncFile).toHaveBeenCalledWith(
       'file:///resolved/MindWtr/data.json',
       expect.any(Object),
-      { bookmark: 'bookmark-token', expectedFingerprint: 'file:v1:absent' }
+      { bookmark: 'bookmark-token', expectedFingerprint: 'file:v1:absent', assertSourceCurrent: expect.any(Function) }
     );
   });
 
@@ -2007,7 +2050,7 @@ describe('mobile sync-service runtime', () => {
     expect(storageFileMocks.writeSyncFile).toHaveBeenCalledWith(
       'file:///resolved/MindWtr/data.json',
       expect.any(Object),
-      { bookmark: 'fresh-token', expectedFingerprint: 'file:v1:absent' }
+      { bookmark: 'fresh-token', expectedFingerprint: 'file:v1:absent', assertSourceCurrent: expect.any(Function) }
     );
   });
 
@@ -2035,7 +2078,7 @@ describe('mobile sync-service runtime', () => {
     expect(storageFileMocks.writeSyncFile).toHaveBeenCalledWith(
       'file:///sync/MindWtr/data.json',
       expect.any(Object),
-      { bookmark: null, expectedFingerprint: 'file:v1:baseline' },
+      { bookmark: null, expectedFingerprint: 'file:v1:baseline', assertSourceCurrent: expect.any(Function) },
     );
     expect(logMocks.logSyncError).not.toHaveBeenCalled();
   });

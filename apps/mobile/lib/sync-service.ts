@@ -1951,6 +1951,7 @@ class MobileSyncRun {
           await writeSyncFile(fileSyncPath, sanitized, {
             bookmark: this.fileSyncBookmark,
             expectedFingerprint,
+            assertSourceCurrent: () => this.assertSourceCurrent(),
             ...(this.encryptionMaterial ? { material: this.encryptionMaterial } : {}),
           });
           await this.assertFileSyncLeaseHeld();

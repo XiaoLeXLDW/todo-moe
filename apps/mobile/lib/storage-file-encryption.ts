@@ -570,7 +570,7 @@ type ArtifactLocation = { directory: DirectoryHandle; leaf: string; mimeType: st
  */
 export const createFileSyncEncryptionRemotePort = async (
     syncFileUri: string,
-    testHooks: FileSyncTransitionTestHooks = {},
+    { assertSourceCurrent, ...testHooks }: FileSyncTransitionTestHooks & { assertSourceCurrent?: () => void } = {},
 ): Promise<SyncEncryptionRemotePort | null> => {
     const target = await resolveFileSyncEncryptionTarget(syncFileUri);
     if (!target) return null;
@@ -769,6 +769,7 @@ export const createFileSyncEncryptionRemotePort = async (
             }
             const location = locationFor(name);
             if (!location) throw new Error(`sync encryption: cannot create ${name} in the sync folder`);
+            assertSourceCurrent?.();
             const stageName = transitionScratchName('stage');
             const stageUri = await location.directory.createNew(stageName, location.mimeType);
             await writeSyncArtifactBytes(stageUri, bytes);
@@ -777,24 +778,39 @@ export const createFileSyncEncryptionRemotePort = async (
                 throw new SyncEncryptionRemoteConflictError(`${name} could not be verified after transition staging`);
             }
 
-            let quarantineUri: string | null = null;
-            let quarantineName: string | null = null;
+            let existingUri: string | undefined;
             if (expectedVersion !== null) {
                 await testHooks.onMutationPoint?.('before-quarantine', name);
                 const exact = await location.directory.listExact(location.leaf);
                 if (exact.length !== 1) {
                     throw new SyncEncryptionRemoteConflictError(`${name} changed during sync encryption transition`);
                 }
+                existingUri = exact[0];
+            } else {
+                await testHooks.onMutationPoint?.('before-install', name);
+            }
+            // Once the canonical file is displaced, finish the replacement. A stale
+            // local snapshot may be discarded up to the first mutation of that name.
+            try {
+                assertSourceCurrent?.();
+            } catch (error) {
+                await deleteSyncArtifact(stageUri).catch(() => undefined);
+                location.directory.entries.delete(stageName);
+                throw error;
+            }
+            let quarantineUri: string | null = null;
+            let quarantineName: string | null = null;
+            if (existingUri !== undefined) {
                 quarantineName = transitionScratchName('quarantine');
-                quarantineUri = await location.directory.rename(exact[0], quarantineName);
+                quarantineUri = await location.directory.rename(existingUri, quarantineName);
                 const displaced = await readSyncArtifactBytes(quarantineUri);
                 if (!displaced || await versionFor(displaced) !== expectedVersion) {
                     if (displaced) await restoreDisplacedGeneration(location, displaced);
                     throw new SyncEncryptionRemoteConflictError(`${name} changed during sync encryption transition`);
                 }
+                await testHooks.onMutationPoint?.('before-install', name);
             }
 
-            await testHooks.onMutationPoint?.('before-install', name);
             // Final install is an exclusive create, not a rename. Android DocumentsProviders
             // may alter rename names to resolve collisions and filesystem rename commonly
             // replaces an existing target. createNew verifies the exact canonical name and
