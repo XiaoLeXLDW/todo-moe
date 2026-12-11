@@ -81,11 +81,12 @@ describe('moving legacy JSON into SQLite', () => {
     }
   });
 
-  it.each(['reconcile', 'json-ahead'])('retains malformed bytes before replacing a partial library backup during %s', async (mode) => {
+  it.each(['reconcile', 'json-ahead', 'unmarked', 'unmarked-with-prior-marker'])('retains malformed bytes before replacing a partial library backup during %s', async (mode) => {
     await sql.saveData(legacy);
     const broken = '{"tasks":[{"id":"partially-recoverable"';
     stored.set(key, broken);
-    stored.set(key + ':startup-backup-version', '2');
+    if (mode === 'reconcile' || mode === 'json-ahead') stored.set(key + ':startup-backup-version', '2');
+    if (mode === 'unmarked-with-prior-marker') stored.set(reconcileKey, '1');
     if (mode === 'json-ahead') stored.set(storage.jsonAheadOfSqliteKeyForTests, '1');
     await mobileStorage.getData();
     await storage.flushPendingStartupJsonBackup();
@@ -94,12 +95,12 @@ describe('moving legacy JSON into SQLite', () => {
     expect(stored.get(reconcileKey)).toBe('1');
   });
 
-  it('quarantines the partial library while storing the unparseable original fails, then retries', async () => {
+  it.each(['marked', 'unmarked'])('quarantines the partial library while storing the %s unparseable original fails, then retries', async (mode) => {
     vi.useFakeTimers();
     await sql.saveData(legacy);
     const broken = '{incomplete';
     stored.set(key, broken);
-    stored.set(key + ':startup-backup-version', '2');
+    if (mode === 'marked') stored.set(key + ':startup-backup-version', '2');
     const write = stored.set.bind(stored);
     const writes = vi.spyOn(stored, 'set').mockImplementation((name, value) => {
       if (name === key + ':unparsed-legacy-json') throw new Error('disk full');
@@ -120,6 +121,18 @@ describe('moving legacy JSON into SQLite', () => {
     await mobileStorage.saveData(restored);
     await storage.flushPendingStartupJsonBackup();
     expect(stored.get(key + ':unparsed-legacy-json')).toBe(broken);
+    expect(stored.get(reconcileKey)).toBe('1');
+  });
+
+  it('keeps SQLite authoritative when an unmarked older snapshot is readable', async () => {
+    await sql.saveData(legacy);
+    stored.set(key, JSON.stringify({ ...legacy, tasks: [{ ...task, id: 'stale' }] }));
+    const loaded = await mobileStorage.getData();
+    await storage.flushPendingStartupJsonBackup();
+    for (const data of [loaded, await new SqliteAdapter(client).getData(), JSON.parse(stored.get(key)!) as AppData]) {
+      expect(data.tasks.map((item) => item.id)).toEqual(['legacy']);
+    }
+    expect(stored.has(key + ':unparsed-legacy-json')).toBe(false);
     expect(stored.get(reconcileKey)).toBe('1');
   });
 

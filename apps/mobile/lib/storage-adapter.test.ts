@@ -1551,6 +1551,21 @@ describe('mobile storage adapter', () => {
     expect(stored.has('mindwtr-data:sqlite-json-reconcile-v1')).toBe(false);
   }, 10_000);
 
+  it('skips the JSON document read when a current backup is already reconciled', async () => {
+    asyncStorageMock.getItem.mockImplementation(async (key: string) => {
+      if (key === 'mindwtr-data:sqlite-json-reconcile-v1') return '1';
+      if (key === 'mindwtr-data:startup-backup-version') return '2';
+      throw new Error('unexpected document read');
+    });
+    const getData = vi.fn();
+    const saveData = vi.fn();
+    const { __mobileStorageTestUtils } = await import('./storage-adapter');
+    await __mobileStorageTestUtils.reconcileJsonBackupIntoSqliteForTests({ getData, saveData } as never);
+    expect(getData).not.toHaveBeenCalled();
+    expect(saveData).not.toHaveBeenCalled();
+    expect(asyncStorageMock.getItem).not.toHaveBeenCalledWith('mindwtr-data');
+  });
+
   it('does not merge an unmarked legacy JSON snapshot into an existing SQLite store', async () => {
     const stored = new Map<string, string>([
       ['mindwtr-data', JSON.stringify({

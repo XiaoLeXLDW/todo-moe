@@ -915,18 +915,17 @@ const reconcileJsonBackupIntoSqlite = async (
     adapter: SqliteAdapter,
     currentSnapshot?: AppData,
 ): Promise<void> => {
-    if (await AsyncStorage.getItem(SQLITE_JSON_RECONCILE_KEY) != null) return;
-    const backupVersion = await AsyncStorage.getItem(STARTUP_BACKUP_VERSION_KEY);
-    if (backupVersion !== STARTUP_BACKUP_VERSION) {
-        // Only merge a backup maintained by the current SQLite bridge. An old,
-        // unmarked legacy snapshot may be stale and must not reintroduce entities
-        // after SQLite has already become the primary store.
-        await markReconciled();
-        return;
-    }
+    const [reconciled, backupVersion] = await Promise.all([
+        AsyncStorage.getItem(SQLITE_JSON_RECONCILE_KEY),
+        AsyncStorage.getItem(STARTUP_BACKUP_VERSION_KEY),
+    ]);
+    const currentBackup = backupVersion === STARTUP_BACKUP_VERSION;
+    if (reconciled != null && currentBackup) return;
     let jsonValue: string | null = null;
     try {
-        jsonValue = await getLegacyJson(AsyncStorage);
+        // Older builds marked unversioned backups reconciled without checking
+        // their contents. Only this key will be overwritten by the next backup.
+        jsonValue = currentBackup ? await getLegacyJson(AsyncStorage) : await AsyncStorage.getItem(DATA_KEY);
     } catch (error) {
         // Oversized backups (> Android's 2MB CursorWindow) are unreadable; there is
         // nothing to recover from them, so don't fail init and don't mark done.
@@ -943,14 +942,18 @@ const reconcileJsonBackupIntoSqlite = async (
             await markReconciled();
             return;
         }
-        const current = currentSnapshot ?? await adapter.getData();
-        const { data: merged, stats } = await moveJsonCopy(adapter, backup, 'reconcile', current);
-        logStorageInfo('[Storage] Reconciled JSON backup into SQLite', {
-            backupTasks: String(backup.tasks.length),
-            sqliteTasks: String(current.tasks.length),
-            mergedTasks: String(merged.tasks.length),
-            tasksFromBackup: String((stats.tasks?.incomingOnly ?? 0) + (stats.tasks?.resolvedUsingIncoming ?? 0)),
-        });
+        // A readable unversioned copy may be stale. Only a backup maintained by
+        // the current bridge can add rows to an existing SQLite library.
+        if (currentBackup) {
+            const current = currentSnapshot ?? await adapter.getData();
+            const { data: merged, stats } = await moveJsonCopy(adapter, backup, 'reconcile', current);
+            logStorageInfo('[Storage] Reconciled JSON backup into SQLite', {
+                backupTasks: String(backup.tasks.length),
+                sqliteTasks: String(current.tasks.length),
+                mergedTasks: String(merged.tasks.length),
+                tasksFromBackup: String((stats.tasks?.incomingOnly ?? 0) + (stats.tasks?.resolvedUsingIncoming ?? 0)),
+            });
+        }
     }
     await markReconciled();
 };
