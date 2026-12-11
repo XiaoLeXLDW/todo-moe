@@ -1,7 +1,7 @@
 import {
     type AppData, type CalendarSyncEntry, clearIdleSyncCycleSnapshot, countSqliteCopyRepairs,
     mergeAppDataWithStats, normalizeSavedFilters, repairAppDataForSqlite, searchAll, splitSqlStatements,
-    SqliteAdapter, type SqliteClient, type StorageAdapter, type Task, taskMatchesQuery,
+    SqliteAdapter, type SqliteClient, type StorageAdapter, stripSensitiveSettings, type Task, taskMatchesQuery,
 } from '@mindwtr/core';
 import { AppState, NativeModules, Platform } from 'react-native';
 import Constants from 'expo-constants';
@@ -428,6 +428,11 @@ const parseStoredAppDataJson = (jsonValue: string): AppData => (
     normalizeStoredAppData(JSON.parse(jsonValue) as AppData)
 );
 
+const withoutSensitiveSettings = (data: AppData): AppData => {
+    const settings = stripSensitiveSettings(data.settings);
+    return settings === data.settings ? data : { ...data, settings };
+};
+
 // Android hands an AsyncStorage row back through a ~2MB CursorWindow, so a
 // backup past that limit can never be read again ("Row too big to fit into
 // CursorWindow"): writing it costs seconds of JS thread for a copy nothing can
@@ -490,7 +495,7 @@ const saveStartupJsonBackup = async (
     if (jsonBackupSkippedOversize && Date.now() - jsonBackupOversizeAtMs < JSON_BACKUP_MIN_INTERVAL_MS) {
         return { sizeChars: jsonBackupOversizeChars, skipped: true };
     }
-    const jsonValue = await measureStartupPhase(`${phasePrefix}.json_backup_stringify`, async () => JSON.stringify(data));
+    const jsonValue = await measureStartupPhase(`${phasePrefix}.json_backup_stringify`, async () => JSON.stringify(withoutSensitiveSettings(data)));
     if (exceedsJsonBackupByteBudget(jsonValue)) {
         jsonBackupSkippedOversize = true;
         jsonBackupOversizeAtMs = Date.now();
@@ -893,7 +898,7 @@ const moveJsonCopy = async (adapter: SqliteAdapter, copy: AppData, step: JsonMov
         // This is the installation's private backup. A previous installation ID
         // can supply missing fields without replacing SQLite's current identity.
         const settings = restoreMissingSettings(current.settings, copy.settings) as AppData['settings'];
-        view.settings = { ...settings };
+        view.settings = { ...stripSensitiveSettings(settings) };
         if (settings.savedFilters !== undefined) view.settings.savedFilters = normalizeSavedFilters(settings.savedFilters);
         await adapter.saveData(view);
         // Publish the repaired, merged backup only AFTER the transaction commits.
@@ -1437,7 +1442,7 @@ const createStorage = (): StorageAdapter => {
                         eventLoopLagMs = Date.now() - lagProbeStartedAt;
                     }, 0);
                     const writeStartedAt = Date.now();
-                    await measureStartupPhase('mobile.storage.save_data.sqlite_write', async () => adapter.saveData(data));
+                    await measureStartupPhase('mobile.storage.save_data.sqlite_write', async () => adapter.saveData(withoutSensitiveSettings(data)));
                     const writeMs = Date.now() - writeStartedAt;
                     // A large-share rewrite logs even when the write is fast:
                     // a sync-rewrite loop (#766) must stay visible in user logs

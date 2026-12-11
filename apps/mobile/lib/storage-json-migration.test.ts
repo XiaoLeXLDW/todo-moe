@@ -1,6 +1,6 @@
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import {
-  flushPendingSave, noopStorage, resetForTests, setStorageAdapter, SqliteAdapter, useTaskStore,
+  flushPendingSave, noopStorage, resetForTests, serializeBackupData, setStorageAdapter, SqliteAdapter, useTaskStore,
   type AppData, type SqliteClient, type Task,
 } from '@mindwtr/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -54,6 +54,29 @@ beforeEach(async () => {
 afterEach(() => { storage.reset(); db.close(); vi.useRealTimers(); });
 
 describe('moving legacy JSON into SQLite', () => {
+  it('strips legacy AI credentials from the recovered library and its persisted copies', async () => {
+    const placeholder = 'synthetic-private-value';
+    const backup: AppData = { ...legacy, settings: { ai: { apiKey: placeholder, enabled: true } } };
+    await sql.saveData({ ...legacy, tasks: [{ ...task, id: 'from-sqlite' }] });
+    stored.set(key, JSON.stringify(backup));
+    stored.set(key + ':startup-backup-version', '2');
+    const recovered = await mobileStorage.getData();
+    await storage.flushPendingStartupJsonBackup();
+    const reopened = await new SqliteAdapter(client).getData();
+    const copies = [recovered, reopened, JSON.parse(stored.get(key)!), JSON.parse(serializeBackupData(reopened))];
+    expect(copies.map((data: AppData) => Boolean(data.settings.ai?.apiKey))).toEqual([false, false, false, false]);
+    for (const data of copies) expect(data.settings.ai.enabled).toBe(true);
+  });
+
+  it('strips legacy AI credentials on direct snapshot, SQLite and startup backup writes', async () => {
+    const snapshot: AppData = { ...legacy, settings: { ai: { apiKey: 'synthetic-private-value', enabled: true } } };
+    await mobileStorage.saveData(snapshot);
+    await storage.flushPendingStartupJsonBackup();
+    const copies = [JSON.parse(serializeBackupData(snapshot)), await new SqliteAdapter(client).getData(), JSON.parse(stored.get(key)!)];
+    expect(copies.map((data: AppData) => Boolean(data.settings.ai?.apiKey))).toEqual([false, false, false]);
+    for (const data of copies) expect(data.settings.ai.enabled).toBe(true);
+  });
+
   it.each([
     ['reconcile', 'same-device'], ['json-ahead', 'same-device'],
     ['reconcile', 'previous-id'], ['json-ahead', 'previous-id'],
