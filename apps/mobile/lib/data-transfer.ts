@@ -53,6 +53,7 @@ import { buildTaskNotesExportZip } from '@mindwtr/core/tasknotes-export';
 import { logError, logInfo } from './app-log';
 import {
     createMobileRecoverySnapshot,
+    getRecoverySnapshotFile,
     getLocalChangeAt,
     getSnapshotDirectory,
     listSnapshotEntries,
@@ -426,7 +427,7 @@ export const restoreLocalDataSnapshot = async (snapshotName: string): Promise<vo
     if (!directory || !SNAPSHOT_FILE_PATTERN.test(snapshotName)) {
       throw new Error('Invalid snapshot file name.');
     }
-    const file = new File(`${directory.uri}/${snapshotName}`);
+    const file = getRecoverySnapshotFile(directory, snapshotName);
     if (!file.exists) {
         throw new Error('Snapshot file not found.');
     }

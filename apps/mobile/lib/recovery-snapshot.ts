@@ -9,7 +9,7 @@ import {
 } from '@mindwtr/core';
 
 import * as FileSystem from './file-system';
-import { logInfo } from './app-log';
+import { logError, logInfo } from './app-log';
 import { mobileStorage } from './storage-adapter';
 import { captureMobileStorageReadGuard } from './storage-read-guard';
 
@@ -22,8 +22,9 @@ import { captureMobileStorageReadGuard } from './storage-read-guard';
 const SNAPSHOT_DIR_NAME = 'snapshots';
 export const SNAPSHOT_FILE_PATTERN = /^data\.(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2})(?:\.(\d{3})(?:\.(\d+))?)?\.snapshot\.json$/u;
 const MAX_LOCAL_SNAPSHOTS = 5;
-// A transfer records a durable before-image before replacing the database. Only
-// committed transfers rotate history, even if the snapshot list is opened mid-write.
+// A complete before-image survives a crash between writing it and committing
+// the database. Its suffix keeps it out of the five committed recovery slots.
+const BEFORE_COMMIT_SUFFIX = '.pending';
 const uncommittedSnapshots = new Set<string>();
 const SNAPSHOT_PENDING_FILE_NAME = 'data.pending.snapshot.tmp';
 const MAX_SNAPSHOT_NAME_COLLISIONS = 100;
@@ -49,14 +50,17 @@ const buildSnapshotFileName = (date: Date = new Date(), collisionIndex = 0): str
     const collisionSuffix = collisionIndex > 0 ? `.${collisionIndex}` : '';
     return `data.${datePart}T${safeTime}${collisionSuffix}.snapshot.json`;
 };
-export const listSnapshotEntries = (directory: Directory): Array<{ name: string; uri: string }> => {
+export const listSnapshotEntries = (directory: Directory, committedOnly = false): Array<{ name: string; uri: string }> => {
     if (isSandboxMode()) return [];
     if (!directory.exists) return [];
     return directory
         .list()
         .map((entry) => {
             const uri = String(entry.uri || '');
-            const name = uri.split('/').pop() || '';
+            const filename = uri.split('/').pop() || '';
+            const provisional = filename.endsWith(BEFORE_COMMIT_SUFFIX);
+            if (provisional && committedOnly) return null;
+            const name = provisional ? filename.slice(0, -BEFORE_COMMIT_SUFFIX.length) : filename;
             const match = name.match(SNAPSHOT_FILE_PATTERN);
             if (!match || uncommittedSnapshots.has(name)) return null;
             return {
@@ -75,7 +79,7 @@ export const listSnapshotEntries = (directory: Directory): Array<{ name: string;
 };
 export const pruneSnapshots = (directory: Directory): void => {
     if (isSandboxMode()) return;
-    const entries = listSnapshotEntries(directory);
+    const entries = listSnapshotEntries(directory, true);
     entries.slice(MAX_LOCAL_SNAPSHOTS).forEach((entry) => {
         try {
             const file = new File(entry.uri);
@@ -86,6 +90,11 @@ export const pruneSnapshots = (directory: Directory): void => {
             // Ignore best-effort cleanup failures.
         }
     });
+};
+export const getRecoverySnapshotFile = (directory: Directory, name: string): File => {
+    const committed = new File(`${directory.uri}/${name}`);
+    if (committed.exists || uncommittedSnapshots.has(name)) return committed;
+    return new File(committed.uri + BEFORE_COMMIT_SUFFIX);
 };
 export const toCountExtra = (data: AppData): Record<string, string> => {
     const counts = countActiveRecords(data);
@@ -115,7 +124,7 @@ export const saveCurrentDataSnapshot = async (data: AppData, provisional = false
     let collisionIndex = 0;
     let fileName = buildSnapshotFileName(snapshotAt);
     let file = new File(`${directory.uri}/${fileName}`);
-    while (file.exists) {
+    while (file.exists || new File(file.uri + BEFORE_COMMIT_SUFFIX).exists) {
         collisionIndex += 1;
         if (collisionIndex > MAX_SNAPSHOT_NAME_COLLISIONS) {
             throw new Error('Snapshot storage already holds too many snapshots from this instant.');
@@ -127,7 +136,7 @@ export const saveCurrentDataSnapshot = async (data: AppData, provisional = false
     try {
         pending.create({ intermediates: true, overwrite: true });
         pending.write(serializeBackupData(data));
-        pending.move(file);
+        pending.move(provisional ? new File(file.uri + BEFORE_COMMIT_SUFFIX) : file);
     } catch (error) {
         try {
             if (pending.exists) {
@@ -151,15 +160,23 @@ export const saveCurrentDataSnapshot = async (data: AppData, provisional = false
     return fileName;
 };
 export const settleRecoverySnapshot = (name: string | null, committed: boolean): void => {
-    if (!name || !uncommittedSnapshots.has(name)) return;
-    const directory = getSnapshotDirectory();
-    if (!directory) return;
-    if (!committed) {
-        const file = new File(`${directory.uri}/${name}`);
-        if (file.exists) file.delete();
+    if (!name || !uncommittedSnapshots.delete(name)) return;
+    try {
+        const directory = getSnapshotDirectory();
+        if (!directory) return;
+        const destination = new File(`${directory.uri}/${name}`);
+        const staged = new File(destination.uri + BEFORE_COMMIT_SUFFIX);
+        if (committed) {
+            staged.move(destination);
+            pruneSnapshots(directory);
+        } else if (staged.exists) {
+            staged.delete();
+        }
+    } catch (error) {
+        // The database outcome is already known. An intact before-image remains
+        // restorable under its logical name if publishing or cleanup fails.
+        void logError(error, { scope: 'transfer', extra: { operation: 'settleRecoverySnapshot' } });
     }
-    uncommittedSnapshots.delete(name);
-    if (committed) pruneSnapshots(directory);
 };
 export const createMobileRecoverySnapshot = async (): Promise<string> => {
     if (isSandboxMode()) throw new Error('Unavailable in sandbox');

@@ -204,6 +204,32 @@ describe('mobile data transfer', () => {
     expect(fileSystemMocks.fileWrites).toHaveLength(0);
   });
 
+  it('keeps the five committed recovery points when an import is interrupted and the app restarts', async () => {
+    const prefix = 'file://document/snapshots/';
+    const originals = Array.from({ length: 5 }, (_, i) => `data.2026-01-0${i + 1}T00-00-00.000.snapshot.json`);
+    for (const name of originals) fileSystemMocks.fileContents.set(prefix + name, JSON.stringify(emptyData));
+    const { saveCurrentDataSnapshot } = await import('./recovery-snapshot');
+    const before = { ...emptyData, tasks: [{
+      id: 'before-import', title: 'Before import', status: 'next' as const, tags: [], contexts: [],
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    }] };
+    const interrupted = await saveCurrentDataSnapshot(before, true);
+
+    // Files survive a process restart. The in-memory transfer and its commit outcome do not.
+    vi.resetModules();
+    const restarted = await import('./data-transfer');
+    const visible = await restarted.listLocalDataSnapshots();
+    expect(visible).toEqual(expect.arrayContaining([...originals, interrupted]));
+    await restarted.restoreLocalDataSnapshot(interrupted);
+    expect(storageMocks.saveData).toHaveBeenCalledWith(expect.objectContaining({
+      tasks: expect.arrayContaining([expect.objectContaining({ id: 'before-import' })]),
+    }));
+    await restarted.createMobileRecoverySnapshot();
+    const afterCommit = await restarted.listLocalDataSnapshots();
+    expect(afterCommit).toEqual(expect.arrayContaining([...originals.slice(1), interrupted]));
+    expect(afterCommit).not.toContain(originals[0]);
+  });
+
   it('aborts Todoist import without creating a snapshot when local data changes', async () => {
     storageMocks.getData.mockImplementation(async () => {
       storeStateRef.current = {
