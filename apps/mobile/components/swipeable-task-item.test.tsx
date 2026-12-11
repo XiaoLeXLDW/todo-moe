@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import renderer from 'react-test-renderer';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert, Platform } from 'react-native';
 
 import { SwipeableTaskItem, readTaskRowRenderCount, type TaskRowActions } from './swipeable-task-item';
 import { MoeSwipeActionsTrack } from '@/moe/MoeSwipeActionsTrack';
@@ -12,10 +12,14 @@ import { subscribeListCompleted } from '../moe/completion';
 import { ToastProvider } from '../contexts/toast-context';
 
 const promptPreference = vi.hoisted(() => ({ enabled: false }));
-const toastMode = vi.hoisted(() => ({ realProvider: false }));
+const toastMode = vi.hoisted(() => ({ realProvider: false, readStore: undefined as (() => unknown) | undefined }));
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal() as any;
-  return { ...actual, Easing: { ...actual.Easing, out: (value: unknown) => value, quad: 'quad', cubic: 'cubic' } };
+  return {
+    ...actual,
+    AccessibilityInfo: { ...actual.AccessibilityInfo, announceForAccessibility: vi.fn(), getRecommendedTimeoutMillis: vi.fn(async (ms: number) => ms) },
+    Easing: { ...actual.Easing, out: (value: unknown) => value, quad: 'quad', cubic: 'cubic' },
+  };
 });
 vi.mock('../moe/preferences', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../moe/preferences')>();
@@ -132,7 +136,7 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
   // Only display formatters are doubled, so rendered text stays deterministic.
   // Everything else is real core on purpose: the stubs this replaced included a
   // `getTaskDateCoherenceIssues` hardcoded to one fixture's dates.
-  return mockCore(importOriginal, () => storeState, {
+  return mockCore(importOriginal, () => toastMode.readStore?.() ?? storeState, {
     getChecklistProgress,
     getTaskAgeLabel,
     getTaskStaleness,
@@ -2042,6 +2046,83 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       message: 'Buy eggs moved to Trash',
       replaceKey: 'task-undo',
     }));
+  });
+
+  it.each([
+    { lastStep: false, edited: true }, { lastStep: true, edited: true },
+    { lastStep: false, edited: false }, { lastStep: true, edited: false },
+  ])('undoes a recurring completion at 10s of an Android 15s action window (last step $lastStep, edited $edited)', async ({ lastStep, edited }) => {
+    const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    const { useTaskStore: store } = core;
+    const originalState = store.getState();
+    const os = Platform.OS;
+    const started = '2026-10-01T10:00:00.000Z';
+    const parent: import('@mindwtr/core').Task = {
+      id: 'daily-packing', title: 'Pack samples', status: 'next', recurrence: 'daily',
+      checklist: lastStep ? [{ id: 'seal', title: 'Seal box', isCompleted: false }] : [],
+      taskMode: lastStep ? 'list' : 'task', tags: [], contexts: [], createdAt: started, updatedAt: started,
+    };
+    let tree: renderer.ReactTestRenderer | undefined;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(started));
+    try {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+      vi.mocked(AccessibilityInfo.getRecommendedTimeoutMillis).mockResolvedValue(15_000);
+      core.setStorageAdapter({
+        getData: async () => ({ tasks: [], projects: [], sections: [], areas: [], settings: {} }),
+        saveData: async () => {},
+      });
+      store.setState({ _allTasks: [parent] });
+      toastMode.realProvider = true;
+      toastMode.readStore = store.getState;
+      undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+      getChecklistProgress.mockImplementation(core.getChecklistProgress);
+      renderer.act(() => {
+        tree = renderer.create(<ToastProvider><SwipeableTaskItem
+          task={parent} isDark={false} tc={customTheme('#2563eb', false)} onPress={vi.fn()}
+          onStatusChange={status => store.getState().moveTask(parent.id, status)} onDelete={vi.fn()}
+        /></ToastProvider>);
+      });
+      const root = tree!.root;
+      if (lastStep) {
+        renderer.act(() => root.find(node => node.props.accessibilityLabel === 'checklist.progress').props.onPress());
+        await renderer.act(async () => { root.find(node => node.props.accessibilityLabel === 'Seal box').props.onPress(); });
+      } else {
+        await renderer.act(async () => { root.findByType(MoeCheckButton).props.onPress(); });
+      }
+      const successor = store.getState().tasks.find(task => task.id !== parent.id)!;
+      expect(successor).toBeDefined();
+      expect(store.getState()._tasksById.get(parent.id)?.status).toBe('done');
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+      if (edited) {
+        await store.getState().updateTask(successor.id, { title: 'Edited on another device' });
+      }
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      const undoButton = root.find(node => node.props.accessibilityRole === 'button' && flattenText(node.props.children) === 'Undo');
+      await renderer.act(async () => { await undoButton.props.onPress(); });
+      expect(undoTaskCompletion).toHaveBeenCalledTimes(1);
+      expect(store.getState()._tasksById.get(parent.id)?.status).toBe('next');
+      if (lastStep) expect(store.getState()._tasksById.get(parent.id)?.checklist).toEqual(parent.checklist);
+      const next = store.getState()._tasksById.get(successor.id)!;
+      if (edited) {
+        expect(next.deletedAt).toBeFalsy();
+        expect(next.title).toBe('Edited on another device');
+        await renderer.act(async () => { await vi.advanceTimersByTimeAsync(200); });
+        expect(JSON.stringify(tree!.toJSON())).toContain('The changed next occurrence was kept.');
+      } else {
+        expect(next.deletedAt).toBeTruthy();
+      }
+    } finally {
+      renderer.act(() => tree?.unmount());
+      toastMode.realProvider = false;
+      toastMode.readStore = undefined;
+      await core.flushPendingSave();
+      core.resetForTests();
+      store.setState(originalState);
+      vi.mocked(AccessibilityInfo.getRecommendedTimeoutMillis).mockImplementation(async ms => ms);
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the real completion toast claimed until the real row Undo promise settles', async () => {
