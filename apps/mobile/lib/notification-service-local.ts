@@ -633,7 +633,12 @@ async function scheduleAlarmForKey(api: AlarmNotificationsApi, key: string, conf
 async function scheduleAlarmRequests(api: AlarmNotificationsApi, requests: AlarmScheduleRequest[]): Promise<void> {
   for (let index = 0; index < requests.length; index += ALARM_SCHEDULE_BATCH_SIZE) {
     const batch = requests.slice(index, index + ALARM_SCHEDULE_BATCH_SIZE);
-    await Promise.all(batch.map((request) => scheduleAlarmForKey(api, request.key, request.config)));
+    // Let successful native calls record their IDs before a failed batch releases the queue.
+    const results = await Promise.allSettled(
+      batch.map((request) => scheduleAlarmForKey(api, request.key, request.config)),
+    );
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
   }
 }
 

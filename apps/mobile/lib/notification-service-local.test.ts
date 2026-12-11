@@ -439,6 +439,14 @@ describe('notification-service-local', () => {
     expect(snapshot.has('task:task-1:r2')).toBe(false);
   });
 
+  function publishTasks(tasks: typeof mockStoreState.tasks) {
+    const previous = { ...mockStoreState };
+    mockStoreState.tasks = tasks;
+    const calls = mockStoreSubscribe.mock.calls as unknown[][];
+    const listener = calls[calls.length - 1][0] as (state: unknown, prev: unknown) => void;
+    listener(mockStoreState, previous);
+  }
+
   it('keeps a single native reminder when a store change arrives before the first scheduling receipt', async () => {
     vi.useFakeTimers();
     const registered = deferred<void>();
@@ -462,24 +470,66 @@ describe('notification-service-local', () => {
     try {
       const starting = startLocalMobileNotifications();
       await registered.promise;
-      const listener = (mockStoreSubscribe.mock.calls as unknown[][])[0][0] as (state: unknown, prev: unknown) => void;
-      const editTasks = (tasks: typeof mockStoreState.tasks) => {
-        const previous = { ...mockStoreState };
-        mockStoreState.tasks = tasks;
-        listener(mockStoreState, previous);
-      };
-      editTasks([task, { ...other, title: 'Edited' }]);
+      publishTasks([task, { ...other, title: 'Edited' }]);
       await vi.advanceTimersByTimeAsync(2500);
       receipt.resolve();
       await starting;
       await vi.advanceTimersByTimeAsync(0);
       expect.soft([...nativeAlarms.values()]).toHaveLength(1);
 
-      editTasks([{ ...task, status: 'done' }, mockStoreState.tasks[1]]);
+      publishTasks([{ ...task, status: 'done' }, mockStoreState.tasks[1]]);
       await vi.advanceTimersByTimeAsync(2500);
       expect([...nativeAlarms.values()]).toHaveLength(0);
     } finally {
       receipt.resolve();
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for every native receipt in a failed batch before retrying reminders', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-11T12:00:00Z') });
+    const slow = { id: 'slow', title: 'Slow receipt', dueDate: '2026-12-11T12:10:00.000Z' };
+    const failing = { id: 'failing', title: 'Fails once', dueDate: '2026-12-11T12:25:00.000Z' };
+    const other = { id: 'other', title: 'Other task' };
+    mockStoreState.tasks = [slow, failing, other];
+    const bothStarted = deferred<void>();
+    const slowReceipt = deferred<void>();
+    const failingReceipt = deferred<void>();
+    const nativeAlarms = new Map<number, string>();
+    let nextId = 0;
+    let shouldFail = true;
+    mockAlarmScheduleAlarm.mockImplementation(async ({ fire_date }) => {
+      if (fire_date === failing.dueDate && shouldFail) {
+        shouldFail = false;
+        bothStarted.resolve();
+        await failingReceipt.promise;
+      }
+      if ([...nativeAlarms.values()].includes(fire_date)) throw new Error('Duplicate alarm set at date');
+      const id = ++nextId;
+      nativeAlarms.set(id, fire_date);
+      if (id === 1) await slowReceipt.promise;
+      return { id };
+    });
+    mockAlarmDeleteAlarm.mockImplementation((id: number) => nativeAlarms.delete(id));
+
+    try {
+      const firstStart = expect(startLocalMobileNotifications()).rejects.toThrow('Native scheduling failed');
+      await bothStarted.promise;
+      publishTasks([slow, failing, { ...other, title: 'Edited' }]);
+      await vi.advanceTimersByTimeAsync(2500);
+      failingReceipt.reject(new Error('Native scheduling failed'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect.soft([...nativeAlarms.values()]).toEqual([slow.dueDate]);
+
+      slowReceipt.resolve();
+      await firstStart;
+      await startLocalMobileNotifications();
+      expect.soft([...nativeAlarms.values()].sort()).toEqual([slow.dueDate, failing.dueDate]);
+      publishTasks([{ ...slow, status: 'done' }, { ...failing, status: 'done' }, other]);
+      await vi.advanceTimersByTimeAsync(2500);
+      expect([...nativeAlarms.values()]).toEqual([]);
+    } finally {
+      slowReceipt.resolve();
       vi.useRealTimers();
     }
   });
