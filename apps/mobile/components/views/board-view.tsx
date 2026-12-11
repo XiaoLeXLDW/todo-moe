@@ -26,7 +26,7 @@ import { AppPressable } from '../app-pressable';
 import { CompactText } from '../compact-text';
 import { settleStoreAction } from '../store-action-result';
 import { TaskEditModal } from '../task-edit-modal';
-import { taskTrashUndoToast } from '../task-trash-undo';
+import { deleteTaskWithUndoToast } from '../task-trash-undo';
 import { BOARD_DUE_DATE_PRESETS, countActiveBoardFilters, resolveBoardColumnReorder, resolveBoardDropColumnIndex, resolveBoardDropColumnIndexFromY, toggleCriteriaDuePreset, toggleCriteriaToken, type BoardDuePreset } from './board-view.utils';
 
 const COLUMNS: { id: TaskStatus; label: string; labelKey: string }[] = [
@@ -627,15 +627,13 @@ export function BoardView() {
       message: message || tFallback(t, 'task.updateFailed', 'Could not update task.'),
       tone: 'error',
     });
-    const removed = await settleStoreAction(() => deleteTask(task.id));
-    if (!removed.ok) {
-      showFailure(removed.message);
-      return;
-    }
-    showToast(taskTrashUndoToast(t, task.title, async () => {
+    const removed = await deleteTaskWithUndoToast(t, task, () => deleteTask(task.id), async () => {
       const restored = await settleStoreAction(() => restoreTask(task.id));
       if (!restored.ok) showFailure(restored.message);
-    }));
+    });
+    if (!removed) return;
+    if (removed.ok) showToast(removed.result);
+    else showFailure(removed.message);
   }, [deleteTask, restoreTask, showToast, t]);
 
   const handleDuplicate = useCallback(async (task: Task) => {

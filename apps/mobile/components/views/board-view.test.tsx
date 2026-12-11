@@ -162,6 +162,84 @@ describe('board card actions', () => {
     expect(openTaskScreen).not.toHaveBeenCalled();
   });
 
+  it.each(['permanent deletion', 'a later soft deletion', 'another deletion in the same millisecond'])('an old undo preserves %s', async (change) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-06-01T12:00:00Z'));
+      await act(async () => button('board.delete')());
+      const undo = showToast.mock.lastCall![0].onAction!;
+      if (change !== 'another deletion in the same millisecond') {
+        vi.setSystemTime(new Date('2026-06-01T12:00:01Z'));
+      }
+      await act(async () => {
+        const store = useTaskStore.getState();
+        if (change === 'permanent deletion') {
+          await store.purgeTask(original.id);
+        } else {
+          await store.restoreTasks([original.id]);
+          await store.deleteTask(original.id);
+        }
+      });
+      const latestDeletion = useTaskStore.getState()._tasksById.get(original.id);
+      await act(async () => undo());
+      expect(useTaskStore.getState().tasks).toHaveLength(0);
+      expect(useTaskStore.getState()._tasksById.get(original.id)).toEqual(latestDeletion);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(['same', 'different'])('a late result preserves the newer undo for the %s task', async (which) => {
+    const { deleteTask, restoreTasks } = useTaskStore.getState();
+    let release!: () => void;
+    const receipt = new Promise<void>((resolve) => { release = resolve; });
+    const delayedFirstDelete = vi.fn(deleteTask).mockImplementationOnce(async (id) => {
+      const result = await deleteTask(id);
+      await receipt;
+      return result;
+    });
+    act(() => useTaskStore.setState({ deleteTask: delayedFirstDelete }));
+    try {
+      act(() => button('board.delete')());
+      expect(useTaskStore.getState().tasks).toHaveLength(0);
+      await act(async () => {
+        if (which === 'same') await restoreTasks([original.id]);
+        else await useTaskStore.getState().addTask('Read book');
+      });
+      const [newerTask] = useTaskStore.getState().tasks;
+      await act(async () => button('board.delete')());
+      const newerUndo = showToast.mock.lastCall![0].onAction!;
+      await act(async () => release());
+      expect(showToast).toHaveBeenCalledTimes(1);
+      expect(useTaskStore.getState().tasks).toHaveLength(0);
+      await act(async () => newerUndo());
+      expect(useTaskStore.getState().tasks).toMatchObject([{ id: newerTask.id, title: newerTask.title }]);
+    } finally {
+      release();
+      act(() => useTaskStore.setState({ deleteTask }));
+    }
+  });
+
+  it('a stale card cannot take ownership of a task already in Trash', async () => {
+    const staleRemove = button('board.delete');
+    await act(async () => { await useTaskStore.getState().deleteTask(original.id); });
+    const deletion = useTaskStore.getState()._tasksById.get(original.id);
+    await act(async () => staleRemove());
+    expect(showToast).not.toHaveBeenCalled();
+    expect(useTaskStore.getState()._tasksById.get(original.id)).toEqual(deletion);
+  });
+
+  it('undo keeps unrelated changes to the same soft-deleted task', async () => {
+    const { recurrence } = useTaskStore.getState().tasks[0];
+    await act(async () => button('board.delete')());
+    const undo = showToast.mock.lastCall![0].onAction!;
+    await act(async () => { await useTaskStore.getState().updateTask(original.id, { title: 'Updated title' }); });
+    await act(async () => undo());
+    expect(useTaskStore.getState().tasks).toMatchObject([{
+      id: original.id, title: 'Updated title', recurrence, status: 'waiting',
+    }]);
+  });
+
   it('a rejected delete offers no undo and leaves the action available for retry', async () => {
     const { deleteTask } = useTaskStore.getState();
     const failOnce = vi.fn(deleteTask).mockResolvedValueOnce({ success: false, error: 'Storage unavailable' });

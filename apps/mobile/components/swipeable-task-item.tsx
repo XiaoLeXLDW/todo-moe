@@ -53,7 +53,7 @@ import {
     type ChecklistItems,
 } from './swipeable-task-item/useSwipeableChecklist';
 import { settleStoreAction } from './store-action-result';
-import { taskTrashUndoToast } from './task-trash-undo';
+import { deleteTaskWithUndoToast } from './task-trash-undo';
 import { useMoeInteractiveListLayout } from '../moe/MoeCompletionFeedback';
 
 /**
@@ -848,8 +848,22 @@ function SwipeableTaskItemInner({
         const deleteOccurredAt = Date.now();
         cancelRowExit();
         beginInteractiveListLayout();
-        void settleStoreAction(() => onDelete())
+        void deleteTaskWithUndoToast(t, task, onDelete, async () => {
+            const undoOccurredAt = Date.now();
+            beginInteractiveListLayout();
+            const restored = await settleStoreAction(() => restoreTask(task.id));
+            if (!restored.ok) {
+                showActionFailure(restored.message);
+                return;
+            }
+            void emitMoeHaptic({
+                event: 'undoReleased',
+                occurredAt: undoOccurredAt,
+                ownerActive: navigation?.isFocused() !== false,
+            });
+        })
             .then((outcome) => {
+                if (!outcome) return;
                 if (!outcome.ok) {
                     showActionFailure(outcome.message);
                     return;
@@ -859,26 +873,7 @@ function SwipeableTaskItemInner({
                     occurredAt: deleteOccurredAt,
                     ownerActive: navigation?.isFocused() !== false,
                 });
-                showToast(taskTrashUndoToast(
-                    t,
-                    task.title,
-                    () => {
-                        const undoOccurredAt = Date.now();
-                        beginInteractiveListLayout();
-                        return settleStoreAction(() => restoreTask(task.id))
-                            .then((restoreOutcome) => {
-                                if (!restoreOutcome.ok) {
-                                    showActionFailure(restoreOutcome.message);
-                                } else {
-                                    void emitMoeHaptic({
-                                        event: 'undoReleased',
-                                        occurredAt: undoOccurredAt,
-                                        ownerActive: navigation?.isFocused() !== false,
-                                    });
-                                }
-                            });
-                    },
-                ));
+                showToast(outcome.result);
             })
             .finally(() => { deletePendingRef.current = false; });
     };

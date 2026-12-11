@@ -548,9 +548,10 @@ it('can keep the focus star without adding a redundant focus outline', () => {
   expect(tree.root.find((node) => node.props.accessibilityLabel === 'Remove from focus')).toBeTruthy();
 });
 
-  it('deletes immediately with an undo toast instead of a confirmation', async () => {
+  it('deletes immediately and ignores the undo toast if the task has since been purged', async () => {
     const alertSpy = vi.spyOn(Alert, 'alert');
-    const onDelete = vi.fn();
+    const deletedTask = { id: 'task-1', deletedAt: '2026-06-01T12:00:00Z' };
+    const onDelete = vi.fn(() => { storeState._tasksById.set(deletedTask.id, deletedTask); });
 
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
@@ -605,6 +606,10 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       onAction: expect.any(Function),
       replaceKey: 'task-undo',
     }));
+    storeState._tasksById.set(deletedTask.id, { ...deletedTask, purgedAt: '2026-06-01T12:00:01Z' });
+    const undo = showToast.mock.lastCall![0].onAction;
+    await renderer.act(async () => undo());
+    expect(restoreTask).not.toHaveBeenCalled();
   });
 
   it('does not report delete success when the action resolves to a failure', async () => {
@@ -653,7 +658,10 @@ it('can keep the focus star without adding a redundant focus outline', () => {
   });
 
   it('surfaces resolved failures from delete undo and focus-star actions', async () => {
-    const onDelete = vi.fn(async () => ({ success: true }));
+    const onDelete = vi.fn(async () => {
+      storeState._tasksById.set('task-1', { id: 'task-1', deletedAt: '2026-06-01T12:00:00Z' });
+      return { success: true };
+    });
     restoreTask.mockResolvedValueOnce({ success: false, error: 'Restore failed' });
     updateTask.mockResolvedValueOnce({ success: false, error: 'Focus update failed' });
     let tree!: renderer.ReactTestRenderer;
@@ -2032,7 +2040,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
           tc={{ taskItemBg: '#fff', border: '#ddd', text: '#111', secondaryText: '#666', tint: '#2563eb', warning: '#f59e0b' } as any}
           onPress={vi.fn()}
           onStatusChange={vi.fn()}
-          onDelete={vi.fn().mockResolvedValue({ success: true })}
+          onDelete={() => { storeState._tasksById.set(task.id, { ...task, deletedAt: '2026-06-01T12:00:00Z' }); }}
         />,
       );
     });
