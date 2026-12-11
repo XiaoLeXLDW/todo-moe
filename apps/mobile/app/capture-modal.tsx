@@ -267,6 +267,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   const [coordinator] = useState(() => new CaptureSessionCoordinator());
   const [session, setSession] = useState<CaptureSessionId | null>(null);
   const deferredResult = useRef<{ onFocus: () => void; onUnmount?: () => void } | null>(null);
+  const layoutAttached = useRef(false);
   const [saving, setSaving] = useState(false);
   const [descriptionValue, setDescriptionValue] = useState(
     typeof draft.description === 'string' ? draft.description : initialDescription
@@ -285,7 +286,8 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   const copilotMountedRef = useRef(true);
   const copilotAbortRef = useRef<AbortController | null>(null);
 
-  React.useLayoutEffect(() => {
+  // A Suspense freeze detaches layout effects while keeping this draft alive.
+  useEffect(() => {
     const current = coordinator.beginSession();
     setSession(current);
     return () => {
@@ -297,23 +299,32 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
     };
   }, [coordinator]);
 
+  const isDraftFocused = React.useCallback(() => layoutAttached.current && navigation.isFocused(), [navigation]);
   const finishDeferred = React.useCallback(() => {
+    if (!isDraftFocused()) return;
     const result = deferredResult.current;
     deferredResult.current = null;
     result?.onFocus();
-  }, []);
+  }, [isDraftFocused]);
 
-  // A native stack may freeze this tree across blur and focus without a render.
-  React.useLayoutEffect(() => navigation.addListener('focus', finishDeferred), [navigation, finishDeferred]);
+  // The navigator can report focus before the frozen form's layout reattaches.
   React.useLayoutEffect(() => {
-    if (!focused || !navigation.isFocused() || session === null) return;
+    layoutAttached.current = true;
+    const unsubscribe = navigation.addListener('focus', finishDeferred);
+    return () => {
+      layoutAttached.current = false;
+      unsubscribe();
+    };
+  }, [navigation, finishDeferred]);
+  React.useLayoutEffect(() => {
+    if (!focused || !isDraftFocused() || session === null) return;
     finishDeferred();
     const timer = setTimeout(() => {
-      if (navigation.isFocused() && coordinator.isCurrent(session) && !coordinator.isSubmitting(session)
+      if (isDraftFocused() && coordinator.isCurrent(session) && !coordinator.isSubmitting(session)
         && !confirmationRef.current) inputRef.current?.focus();
     }, 120);
     return () => clearTimeout(timer);
-  }, [coordinator, finishDeferred, focused, navigation, session]);
+  }, [coordinator, finishDeferred, focused, isDraftFocused, session]);
 
   useEffect(() => {
     const showListener = Keyboard.addListener('keyboardDidShow', () => setKeyboardVisible(true));
@@ -518,9 +529,9 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
         openTaskScreen(edit.taskId, edit.projectId, 'task', { replace: true });
       }
     };
-    if (navigation.isFocused()) navigate();
+    if (isDraftFocused()) navigate();
     else deferredResult.current = { onFocus: navigate };
-  }, [closeCapture, coordinator, finishCapture, navigation, returnTo]);
+  }, [closeCapture, coordinator, finishCapture, isDraftFocused, returnTo]);
 
   const showConfirmation = React.useCallback((next: CaptureConfirmation) => {
     confirmationRef.current = next;
@@ -528,14 +539,14 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   }, []);
   const dismissConfirmation = React.useCallback((shown: CaptureConfirmation) => {
     // A queued native tap can arrive after Back dismissed this particular prompt.
-    if (!navigation.isFocused() || confirmationRef.current !== shown || !coordinator.isCurrent(shown.session)) return false;
+    if (!isDraftFocused() || confirmationRef.current !== shown || !coordinator.isCurrent(shown.session)) return false;
     confirmationRef.current = null;
     setConfirmation(null);
     return true;
-  }, [coordinator, navigation]);
+  }, [coordinator, isDraftFocused]);
   const canChangeDraft = React.useCallback((id: CaptureSessionId | null): id is CaptureSessionId => (
-    id !== null && navigation.isFocused() && coordinator.isCurrent(id) && !coordinator.isSubmitting(id) && !confirmationRef.current
-  ), [coordinator, navigation]);
+    id !== null && isDraftFocused() && coordinator.isCurrent(id) && !coordinator.isSubmitting(id) && !confirmationRef.current
+  ), [coordinator, isDraftFocused]);
   const dirty = value.trim() !== initialText.trim()
     || descriptionValue.trim() !== initialDescription.trim()
     || hasAppliedCopilot;
@@ -652,7 +663,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
       ], { cancelable: false });
     };
     if (!coordinator.isCurrent(session)) offerRecovery();
-    else if (navigation.isFocused()) showOnDraft();
+    else if (isDraftFocused()) showOnDraft();
     else deferredResult.current = { onFocus: showOnDraft, onUnmount: offerRecovery };
   };
 
@@ -740,14 +751,14 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
   useEffect(() => {
     if (!focused) return;
     const subscription = addHardwareBackPressListener(() => {
-      if (!navigation.isFocused()) return false;
+      if (!isDraftFocused()) return false;
       if (confirmationRef.current) dismissConfirmation(confirmationRef.current);
       else if (dirty) handleCancel();
       else return !canChangeDraft(session); // Preserve normal system Back on an untouched share.
       return true;
     });
     return () => subscription.remove();
-  }, [canChangeDraft, dirty, dismissConfirmation, focused, handleCancel, navigation, session]);
+  }, [canChangeDraft, dirty, dismissConfirmation, focused, handleCancel, isDraftFocused, session]);
 
   return (
     <KeyboardAvoidingView

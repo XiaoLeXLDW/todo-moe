@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
 } from 'react-native';
 import { act, create } from 'react-test-renderer';
+import { Freeze } from 'react-freeze';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAIProvider, type AppData } from '@mindwtr/core';
 import { getAttachmentsDir } from '@/lib/attachment-sync-utils';
@@ -194,8 +195,8 @@ vi.mock('@/lib/attachment-sync-utils', () => ({
   getAttachmentsDir: vi.fn(async () => 'file:///data/mindwtr/attachments/'),
 }));
 
-const findTouchableByText = (tree: ReturnType<typeof create>, label: string) => {
-  const button = tree.root.findAll((node) => (
+const findTouchableByText = (tree: ReturnType<typeof create>, label: string, root = tree.root) => {
+  const button = root.findAll((node) => (
     node.type === TouchableOpacity
     && node.findAllByType(Text).some((child) => child.props.children === label)
   ))[0];
@@ -261,7 +262,7 @@ describe('CaptureScreen', () => {
     expect(openTaskScreen).toHaveBeenCalledTimes(firstAction === 'save and edit' ? 1 : 0);
   });
 
-  it('stores one ID and one attachment after leaving and returning to the same saving draft', async () => {
+  const preparePendingAttachmentShare = async () => {
     const { useTaskStore, setStorageAdapter, flushPendingSave } =
       await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
     let data: AppData = { tasks: [], projects: [], areas: [], sections: [], settings: {} };
@@ -277,6 +278,17 @@ describe('CaptureScreen', () => {
     routeParams.current = { text: 'Same share', initialProps: JSON.stringify({
       attachments: [{ kind: 'file', id: 'file-a', uri: directory + 'picture.jpg' }],
     }) };
+    return {
+      finishLookup: () => release(directory),
+      readSavedTasks: async () => {
+        await flushPendingSave();
+        return data.tasks;
+      },
+    };
+  };
+
+  it('stores one ID and one attachment after leaving and returning to the same saving draft', async () => {
+    const share = await preparePendingAttachmentShare();
     let tree!: ReturnType<typeof create>;
     await act(async () => { tree = create(<CaptureScreen />); });
     await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
@@ -285,12 +297,74 @@ describe('CaptureScreen', () => {
     routeParams.focused = true;
     act(() => tree.update(<CaptureScreen />));
     await act(async () => { tree.root.findByProps({ placeholder: 'Quick add' }).props.onSubmitEditing(); });
-    await act(async () => { release(directory); });
-    await flushPendingSave();
-    expect(data.tasks.map(task => task.id)).toHaveLength(1);
-    expect(data.tasks[0]).toMatchObject({ title: 'Same share', attachments: [{ id: 'file-a' }] });
+    await act(async () => { share.finishLookup(); });
+    const tasks = await share.readSavedTasks();
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ title: 'Same share', attachments: [{ id: 'file-a' }] });
     expect(routerMocks.back).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
+  });
+
+  describe('with a frozen capture route', () => {
+    const screen = (frozen: boolean) => <Freeze freeze={frozen}><CaptureScreen /></Freeze>;
+
+    it.each(['covered', 'regaining focus'])('returns once after an attachment is saved while %s', async phase => {
+      const share = await preparePendingAttachmentShare();
+      let tree!: ReturnType<typeof create>;
+      await act(async () => { tree = create(screen(false)); });
+      await act(async () => { findTouchableByText(tree, 'Save').props.onPress(); });
+      routeParams.focused = false;
+      await act(async () => { tree.update(screen(true)); });
+      expect(tree.toJSON()).toBeNull();
+
+      // Navigation can regain focus before the native stack reveals the form.
+      routeParams.focused = phase === 'regaining focus';
+      await act(async () => { share.finishLookup(); });
+      const tasks = await share.readSavedTasks();
+      expect(tasks).toHaveLength(1);
+      expect(tasks[0]).toMatchObject({ title: 'Same share', attachments: [{ id: 'file-a' }] });
+      expect(routerMocks.back).not.toHaveBeenCalled();
+
+      routeParams.focused = true;
+      await act(async () => { tree.update(screen(false)); });
+      expect(routerMocks.back).toHaveBeenCalledTimes(1);
+      act(() => routeParams.focusListeners.forEach(listener => listener()));
+      expect(routerMocks.back).toHaveBeenCalledTimes(1);
+      expect(routerMocks.replace).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
+
+    it.each(['Cancel', 'Create tasks'])('accepts %s on the bulk confirmation after thawing', async action => {
+      routeParams.current = { text: 'First\nSecond' };
+      routerMocks.canGoBack.mockReturnValue(true);
+      let tree!: ReturnType<typeof create>;
+      await act(async () => { tree = create(screen(false)); });
+      act(() => { findTouchableByText(tree, 'Save').props.onPress(); });
+      expect(tree.root.findByProps({ accessibilityViewIsModal: true })).toBeTruthy();
+      routeParams.focused = false;
+      await act(async () => { tree.update(screen(true)); });
+      expect(tree.toJSON()).toBeNull();
+      routeParams.focused = true;
+      await act(async () => { tree.update(screen(false)); });
+      const dialog = tree.root.findByProps({ accessibilityViewIsModal: true });
+      await act(async () => { findTouchableByText(tree, action, dialog).props.onPress(); });
+
+      expect(tree.root.findAllByProps({ accessibilityViewIsModal: true })).toHaveLength(0);
+      if (action === 'Cancel') {
+        expect(storeState.addTasks).not.toHaveBeenCalled();
+        expect(routerMocks.back).not.toHaveBeenCalled();
+        expect(tree.root.findByType(TextInput).props.value).toBe('First\nSecond');
+        expect(tree.root.findByType(TextInput).props.editable).toBe(true);
+      } else {
+        expect(storeState.addTasks).toHaveBeenCalledTimes(1);
+        expect(storeState.addTasks).toHaveBeenCalledWith([
+          { title: 'First', initialProps: { status: 'inbox' } },
+          { title: 'Second', initialProps: { status: 'inbox' } },
+        ]);
+        expect(routerMocks.back).toHaveBeenCalledTimes(1);
+      }
+      act(() => tree.unmount());
+    });
   });
 
   it.each(['single', 'bulk', 'save and edit'])('delivers a hidden %s success once when the original draft regains focus', async mode => {
