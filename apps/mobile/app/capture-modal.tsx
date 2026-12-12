@@ -922,9 +922,9 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
             <TouchableOpacity
               disabled={saving}
               onPress={() => handleSave()}
-              style={[styles.button, styles.save]}
+              style={[styles.button, { backgroundColor: tc.tint }]}
             >
-              <Text style={styles.saveText}>{t('common.save')}</Text>
+              <Text style={[styles.saveText, { color: tc.onTint }]}>{t('common.save')}</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -1085,14 +1085,10 @@ const styles = StyleSheet.create({
     borderRadius: MOE_VISUAL.controlRadius,
   },
   cancel: {},
-  save: {
-    backgroundColor: '#3B82F6',
-  },
   editAfterSave: {
     borderWidth: 1,
   },
   saveText: {
-    color: '#fff',
     fontWeight: '600',
   },
 });

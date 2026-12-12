@@ -43,8 +43,8 @@ export function PersistenceFailureBannerView({ failure, conflict, onRetry, onDis
           onPress={draft ? onDismissConflict : onRetry}
           style={[styles.retryButton, { backgroundColor: tc.tint }, retrying ? styles.disabled : null]}
         >
-          {retrying ? <ActivityIndicator color="#ffffff" size="small" /> : null}
-          <Text style={styles.retryText}>
+          {retrying ? <ActivityIndicator color={tc.onTint} size="small" /> : null}
+          <Text style={[styles.retryText, { color: tc.onTint }]}>
             {draft ? t('common.dismiss') : t(retrying ? 'persistence.retrying' : 'errorBoundary.retry')}
           </Text>
         </TouchableOpacity>
@@ -108,7 +108,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   retryText: {
-    color: '#ffffff',
     fontSize: 14,
     fontWeight: '600',
   },
