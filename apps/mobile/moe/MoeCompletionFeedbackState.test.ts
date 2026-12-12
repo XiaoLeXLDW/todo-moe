@@ -22,15 +22,15 @@ describe('bounded read-only completion paint state', () => {
         expect(feedbackGeometry(host, { ...row, width: NaN }, check)).toBeNull();
         expect(vi.getTimerCount()).toBe(0);
     });
-    it('keeps at most four snapshots and a single expiry timer per host', () => {
+    it('keeps at most five snapshots and a single expiry timer per host', () => {
         const store = createCompletionFeedbackStore();
         for (let i = 1; i <= 8; i++) store.present(entry(i));
-        expect(store.getSnapshot().map((item) => item.operationId)).toEqual([5, 6, 7, 8]);
+        expect(store.getSnapshot().map((item) => item.operationId)).toEqual([4, 5, 6, 7, 8]);
         expect(vi.getTimerCount()).toBe(1);
         vi.advanceTimersByTime(340);
         expect(store.getSnapshot()).toEqual([]); expect(vi.getTimerCount()).toBe(0);
     });
-    it('accepts the maximal decorative tail without increasing the four-snapshot cap', () => {
+    it('rejects decorative tails longer than the bounded lifetime', () => {
         const store = createCompletionFeedbackStore();
         expect(store.present({ ...entry(1), expiresAt: Date.now() + 1300 })).toBe(true);
         expect(store.present({ ...entry(2), expiresAt: Date.now() + 1401 })).toBe(false);
@@ -60,8 +60,8 @@ describe('bounded read-only completion paint state', () => {
     });
     it('bounds Undo identity tokens and ignores an older completion without adding timers', () => {
         const store = createCompletionFeedbackStore();
-        for (let i = 1; i <= 4; i++) expect(store.beginUndo(`undo-${i}`, i)).toBe(true);
-        expect(store.beginUndo('overflow', 5)).toBe(false);
+        for (let i = 1; i <= 5; i++) expect(store.beginUndo(`undo-${i}`, i)).toBe(true);
+        expect(store.beginUndo('overflow', 6)).toBe(false);
         expect(store.beginUndo('undo-1', 10)).toBe(true);
         store.finishUndo('undo-1', 1);
         expect(store.isUndoing('undo-1')).toBe(true);
@@ -77,14 +77,14 @@ describe('bounded read-only completion paint state', () => {
         store.cancel('a'); expect(store.isUndoing('a')).toBe(false); expect(store.isUndoing('b')).toBe(true);
         store.clear(); expect(store.isUndoing('b')).toBe(false); expect(store.hasFeedback()).toBe(false);
     });
-    it('keeps at most four canceled paint IDs through Undo settlement without retaining task data or a timer', () => {
+    it('keeps at most five canceled paint IDs through Undo settlement without retaining task data or a timer', () => {
         const store = createCompletionFeedbackStore();
         for (let i = 1; i <= 6; i++) {
             const taskId = `task-${i}`;
             store.present(entry(i, taskId)); store.cancel(taskId, i);
             store.beginUndo(taskId, i); store.finishUndo(taskId, i);
         }
-        expect(store.getLayoutGate().canceledOperationIds).toEqual([3, 4, 5, 6]);
+        expect(store.getLayoutGate().canceledOperationIds).toEqual([2, 3, 4, 5, 6]);
         expect(store.getSnapshot()).toEqual([]); expect(vi.getTimerCount()).toBe(0);
         store.present(entry(7, 'task-6')); store.cancel('task-6', 6);
         expect(store.getSnapshot().map((paint) => paint.operationId)).toEqual([7]);

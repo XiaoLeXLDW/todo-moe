@@ -1,8 +1,8 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { Animated as NativeAnimated, AppState, Pressable, StyleSheet, Text } from 'react-native';
-import Reanimated, { measure, useAnimatedStyle } from 'react-native-reanimated';
+import { AppState, Pressable, StyleSheet, Text } from 'react-native';
+import Reanimated, { measure, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
 import { MoeCompletionFeedbackHost, useMoeCompletionFeedback, useMoeCompletionFeedbackActive } from './MoeCompletionFeedback';
 import { MoeCompletionRow, useMoeCompletionRow } from './MoeCompletionRow';
@@ -79,7 +79,11 @@ it('hides only the canceled operation on UI before React removes the old paint',
     geometry(); act(() => transition.arm(60, appearance));
     geometry(); act(() => { other.present('task-b', 61, appearance, 340); });
     const oldPaints = paints();
-    const updaters = vi.mocked(useAnimatedStyle).mock.calls.slice(-2).map(([updater]) => updater);
+    const styles = vi.mocked(useAnimatedStyle).mock;
+    const updaters = styles.calls.filter((_, index) => {
+        const result = styles.results[index].value;
+        return result && Object.keys(result).join() === 'opacity';
+    }).slice(-2).map(([updater]) => updater);
     expect(oldPaints).toHaveLength(2); expect(updaters).toHaveLength(2);
     expect(updaters.map((updater) => updater())).toEqual([{ opacity: 1 }, { opacity: 1 }]);
     act(() => {
@@ -127,7 +131,7 @@ it('keeps non-interactive maximal shards only for their bounded lifetime after t
     act(() => { vi.advanceTimersByTime(560); });
     expect(paints()).toHaveLength(1);
     expect(paints()[0].props.pointerEvents).toBe('none');
-    expect(paints()[0].findAll(node => node.props.profile === 'maximal')).toHaveLength(1);
+    expect(paints()[0].findAllByProps({ operationId: 80, profile: 'maximal' })).toHaveLength(1);
     act(() => { vi.advanceTimersByTime(690); });
     expect(paints()).toHaveLength(0);
     expect(feedbackActive).toBe(false);
@@ -190,6 +194,28 @@ it('reduced motion never captures a completion snapshot', () => {
     expect(cellPaint().props.layout).toBeUndefined();
 });
 
+it('clears all five overlapping bursts on motion reduction and does not replay them', () => {
+    let feedback!: ReturnType<typeof useMoeCompletionFeedback>;
+    function Actions() { feedback = useMoeCompletionFeedback('task'); return null; }
+    const content = () => <MoeCompletionFeedbackHost><Actions /></MoeCompletionFeedbackHost>;
+    act(() => { tree = create(content()); });
+    act(() => tree!.root.findAllByProps({ testID: 'moe-completion-feedback-host' }).at(-1)!.props.onLayout());
+    for (let id = 1; id <= 5; id++) {
+        geometry();
+        act(() => { feedback.present(`task-${id}`, id, appearance, 680); });
+    }
+    expect(paints()).toHaveLength(5);
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => { feedback.cancel('task-3', 3); });
+    expect(paints()).toHaveLength(4);
+    state.reduced = true;
+    act(() => tree!.update(content()));
+    expect(vi.getTimerCount()).toBe(0);
+    state.reduced = false;
+    act(() => tree!.update(content()));
+    expect(paints()).toHaveLength(0);
+});
+
 it('a failed native hide gate cancels the snapshot before falling back to the original exit', () => {
     mount(); geometry();
     vi.mocked(runOnUISync).mockImplementationOnce((worklet, ...args) => worklet(...args))
@@ -246,7 +272,7 @@ it.each([['lively', 160, 680], ['maximal', 420, 1250]] as const)(
     '%s keeps the incoming task visible and tappable while the measured check and fragments finish',
     (motion, checkMs, particleMs) => {
         state.motion = motion;
-        const nativeTiming = vi.spyOn(NativeAnimated, 'timing');
+        const nativeTiming = vi.mocked(withTiming).mockClear();
         const writes = vi.fn();
         const titles = ['File the invoice', 'Call the printer'];
         const operations = new Map<number, Transition>();
@@ -293,9 +319,11 @@ it.each([['lively', 160, 680], ['maximal', 420, 1250]] as const)(
                 return typeof node.type === 'string' && style?.width >= 320 && Boolean(style.backgroundColor);
             })).toHaveLength(0);
             const check = paint.findByType(MoeCompletionCheck);
-            const fragments = paint.findByProps({ profile: motion, seed: 1 });
-            expect(nativeTiming).toHaveBeenCalledWith(check.props.reveal, expect.objectContaining({ duration: checkMs }));
-            expect(nativeTiming).toHaveBeenCalledWith(fragments.props.progress, expect.objectContaining({ duration: particleMs }));
+            const fragments = paint.findByProps({ operationId: 1, profile: motion });
+            expect(check.props.motion.checkMs).toBe(checkMs);
+            expect(nativeTiming).toHaveBeenCalledWith(1, expect.objectContaining({ duration: checkMs }));
+            expect(fragments.props).toMatchObject({ profile: motion, seed: 1, operationId: 1,
+                durationMs: particleMs, originX: 40, originY: 202 });
             act(() => { vi.advanceTimersByTime(180); });
             expect(tree!.root.findByProps({ testID: 'sample-task-1' }).findByType(Text).props.children).toBe(titles[1]);
             expect(paints()).toHaveLength(1);
@@ -308,7 +336,7 @@ it.each([['lively', 160, 680], ['maximal', 420, 1250]] as const)(
             expect(tree!.root.findByProps({ testID: 'sample-task-1' }).findByType(Text).props.children).toBe(titles[1]);
             act(() => { vi.advanceTimersByTime(particleMs - 180); });
             expect(paints()).toHaveLength(0);
-        } finally { nativeTiming.mockRestore(); }
+        } finally { nativeTiming.mockClear(); }
     },
 );
 

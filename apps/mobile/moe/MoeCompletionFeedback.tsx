@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { Animated as NativeAnimated, AppState, Easing, StyleSheet, View, type GestureResponderEvent } from 'react-native';
-import Animated, { measure, useAnimatedRef, useAnimatedStyle, useSharedValue, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
+import { AppState, StyleSheet, View, type GestureResponderEvent } from 'react-native';
+import Animated, { cancelAnimation, measure, withTiming, useAnimatedRef, useAnimatedStyle, useSharedValue, type AnimatedRef, type SharedValue } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
 import { NavigationContext } from '@react-navigation/core';
 import { useMoePreferences } from './preferences';
@@ -8,7 +8,7 @@ import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
 import { MoeCompletionCheck } from './MoeCompletionCheck';
 import { MoeCelebrationLayerHost } from './MoeCelebrationLayer';
-import { MoeCompletionParticles } from './MoeCompletionParticles';
+import { MoeCompletionParticles, MoeParticleCanvas, MoeParticleWindow } from './MoeCompletionParticles';
 import { createCompletionFeedbackStore, feedbackGeometry, type CompletionFeedback, type FeedbackAppearance, type FeedbackLayoutGate } from './MoeCompletionFeedbackState';
 
 export type CompletionMeasureRefs = { row: AnimatedRef<View>; check: AnimatedRef<View> };
@@ -45,6 +45,10 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
     const entries = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
     const hostRef = useAnimatedRef<View>();
     const layoutGate = useSharedValue<FeedbackLayoutGate>(store.getLayoutGate());
+    const reduced = useReducedMotion();
+    useLayoutEffect(() => {
+        if (reduced) store.dismissVisuals();
+    }, [reduced, store]);
     const navigation = useContext(NavigationContext);
     const ready = useRef(false);
     const enabled = useRef(false);
@@ -68,10 +72,11 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
             enabled.current = active && state === 'active' && navigation?.isFocused() !== false;
             if (!enabled.current) store.clear();
         });
+        const windowBlur = AppState.addEventListener('blur', store.dismissVisuals);
         const blur = navigation?.addListener('blur', leave);
         const beforeRemove = navigation?.addListener('beforeRemove', leave);
         const focus = navigation?.addListener('focus', updateEnabled);
-        return () => { enabled.current = false; subscription.remove(); blur?.(); beforeRemove?.(); focus?.(); store.clear(); unsubscribeLayout(); };
+        return () => { enabled.current = false; subscription.remove(); windowBlur.remove(); blur?.(); beforeRemove?.(); focus?.(); store.clear(); unsubscribeLayout(); };
     }, [active, layoutGate, navigation, scopeKey, store]);
     const host = useMemo(() => ({ store, hostRef, layoutGate,
         available: () => enabled.current && ready.current }), [hostRef, layoutGate, store]);
@@ -90,7 +95,8 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
     const forgetTouch = useCallback(() => { touchOrigin.current = null; }, []);
     return (
         <Context.Provider value={host}>
-          <MoeCelebrationLayerHost active={active} scopeKey={scopeKey}>
+          <MoeParticleWindow active={active} scopeKey={scopeKey} hostRef={hostRef} layoutGate={layoutGate}>
+           <MoeCelebrationLayerHost active={active} scopeKey={scopeKey}>
             <View style={styles.host} testID="moe-feedback-touch-host"
                 onTouchStart={rememberTouch} onTouchMove={dismissAfterRealMove}
                 onTouchEnd={forgetTouch} onTouchCancel={forgetTouch}>
@@ -103,9 +109,11 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
                     pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
                     accessibilityElementsHidden style={styles.layer}>
                     {entries.map((entry) => <FeedbackPaint key={`${entry.taskId}:${entry.operationId}`} entry={entry} />)}
+                    <MoeParticleCanvas active={active} />
                 </Animated.View>
             </View>
-          </MoeCelebrationLayerHost>
+           </MoeCelebrationLayerHost>
+          </MoeParticleWindow>
         </Context.Provider>
     );
 }
@@ -148,38 +156,32 @@ function FeedbackPaint({ entry }: { entry: CompletionFeedback }) {
     // The same UI gate that snaps neighboring cells hides this old paint before
     // React commits its removal. Other task feedback remains visible.
     const visibility = useAnimatedStyle(() => ({ opacity: gate?.value.canceledOperationIds.includes(operationId) ? 0 : 1 }), [gate, operationId]);
-    const emphasis = useRef(new NativeAnimated.Value(0)).current;
-    const fragments = useRef(new NativeAnimated.Value(0)).current;
-    const checkExit = useRef(new NativeAnimated.Value(0)).current;
-    const mark = useRef(new NativeAnimated.Value(0)).current;
+    const exit = useSharedValue(0);
+    const { rowExitMs, confirmationHold, travel } = motion;
+    const showCheck = !entry.particlesOnly && !motion.reduced;
     useEffect(() => {
-        if (motion.reduced) { emphasis.setValue(1); checkExit.setValue(1); mark.setValue(1); fragments.setValue(1); return; }
-        const duration = Math.max(1, entry.expiresAt - Date.now());
-        const animation = NativeAnimated.parallel([
-            NativeAnimated.timing(fragments, { toValue: 1, duration: Math.min(motion.particleMs, duration), easing: Easing.linear, useNativeDriver: true }),
-            NativeAnimated.timing(emphasis, { toValue: 1, duration: Math.min(motion.checkMs, duration), easing: Easing.linear, useNativeDriver: true }),
-            NativeAnimated.timing(checkExit, { toValue: 1, duration: Math.min(motion.rowExitMs, duration), easing: cubicRelease, useNativeDriver: true }),
-            NativeAnimated.timing(mark, { toValue: 1, duration: Math.min(motion.checkMs, duration), easing: cubicRelease, useNativeDriver: false }),
-        ]);
-        animation.start();
-        return () => { animation.stop(); emphasis.stopAnimation(); checkExit.stopAnimation(); mark.stopAnimation(); fragments.stopAnimation(); };
-    }, [entry.expiresAt, mark, emphasis, checkExit, fragments, motion.reduced, motion.checkMs, motion.rowExitMs, motion.particleMs]);
+        if (!showCheck) return;
+        const duration = Math.min(rowExitMs, Math.max(1, entry.expiresAt - Date.now()));
+        exit.value = withTiming(1, { duration, easing: cubicRelease });
+        return () => cancelAnimation(exit);
+    }, [entry.expiresAt, exit, rowExitMs, showCheck]);
+    const departure = useAnimatedStyle(() => {
+        const t = Math.max(0, (exit.value - confirmationHold) / (1 - confirmationHold));
+        return { opacity: 1 - t, transform: [{ translateX: travel * t }] };
+    }, [confirmationHold, exit, travel]);
     const { appearance: a, check } = entry;
     return (
         <Animated.View collapsable={false} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
             testID={`moe-completion-feedback-${entry.operationId}`} style={[styles.paintGate, {
                 left: check.x, top: check.y, width: check.width, height: check.height,
             }, visibility]}>
-        {!entry.particlesOnly ? <NativeAnimated.View style={[StyleSheet.absoluteFillObject, {
-                opacity: checkExit.interpolate({ inputRange: [0, motion.confirmationHold, 1], outputRange: [1, 1, 0] }),
-                transform: [{ translateX: checkExit.interpolate({ inputRange: [0, motion.confirmationHold, 1], outputRange: [0, 0, motion.travel] }) }],
-            }]}>
-            <MoeCompletionCheck reveal={mark} emphasis={emphasis} motion={motion} color={a.checkColor}
+        {showCheck ? <Animated.View style={[StyleSheet.absoluteFillObject, departure]}>
+            <MoeCompletionCheck motion={motion} color={a.checkColor}
                 foreground={a.checkForeground} size={Math.min(check.width, check.height)} />
-        </NativeAnimated.View> : null}
-        {motion.particles ? <View pointerEvents="none" style={{ position: 'absolute', left: check.width / 2, top: check.height / 2, overflow: 'visible' }}>
-            <MoeCompletionParticles progress={fragments} color={a.checkColor} secondaryColor={a.tintColor} seed={entry.operationId} profile={motion.particleProfile} />
-        </View> : null}
+        </Animated.View> : null}
+        {motion.particles ? <MoeCompletionParticles color={a.checkColor} secondaryColor={a.tintColor}
+            originX={check.x + check.width / 2} originY={check.y + check.height / 2}
+            operationId={operationId} seed={operationId} durationMs={motion.particleMs} profile={motion.particleProfile} /> : null}
         </Animated.View>
     );
 }

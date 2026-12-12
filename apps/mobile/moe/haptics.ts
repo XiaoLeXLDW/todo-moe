@@ -58,9 +58,9 @@ function accept(request: MoeHapticRequest) {
   if (!Number.isFinite(occurredAt) || now - occurredAt > EVENT_TTL_MS || occurredAt - now > 250) return false;
   if (request.interactionId === undefined) return true;
   const key = `${request.event}:${request.interactionId}`;
+  for (const [identity, at] of identities) if (now - at > 5000) identities.delete(identity);
   if (identities.has(key)) return false;
   identities.set(key, now);
-  for (const [identity, at] of identities) if (now - at > 5000) identities.delete(identity);
   while (identities.size > 64) identities.delete(identities.keys().next().value!);
   return true;
 }
@@ -86,6 +86,7 @@ async function platformEvent(event: MoeHapticEvent) {
           if (await nativeHaptics.performPatternAsync(event, strength, motion === 'maximal')) return;
         } catch { /* Fall through to the system semantic API. */ }
       }
+      if (!enabled() || (AppState.currentState && AppState.currentState !== 'active')) return;
       await Haptics.performAndroidHapticsAsync(androidEvent(event));
       return;
     }

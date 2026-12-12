@@ -9,16 +9,13 @@ export function cubicRelease(t: number) {
   return 1 - (1 - t) ** 3;
 }
 
-// A quarter-sine launch joins the zero-velocity peak of an underdamped spring.
-// Sample once. Animated sends the tables to native along with the clock.
-const impactFrames = Array.from({ length: 51 }, (_, index) => index / 50);
-export function checkImpactScale(pressed: number, peak: number) {
-  return { inputRange: impactFrames, outputRange: impactFrames.map(t => {
-    if (t <= 0.14) return pressed + (peak - pressed) * Math.sin(t / 0.14 * Math.PI / 2);
-    if (t === 1) return 1;
-    const u = (t - 0.14) / 0.86;
-    return 1 + (peak - 1) * Math.exp(-7 * u) * (Math.cos(12 * u) + 7 / 12 * Math.sin(12 * u));
-  }) };
+// Quarter-sine launch, followed by a damped spring with zero velocity at its peak.
+export function checkImpactScale(t: number, pressed: number, peak: number) {
+  'worklet';
+  if (t <= .14) return pressed + (peak - pressed) * Math.sin(t / .14 * Math.PI / 2);
+  if (t >= 1) return 1;
+  const u = (t - .14) / .86;
+  return 1 + (peak - 1) * Math.exp(-7 * u) * (Math.cos(12 * u) + 7 / 12 * Math.sin(12 * u));
 }
 
 /** Completion-only values; changing these never retimes capture or glass. */

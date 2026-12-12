@@ -29,16 +29,19 @@ export function feedbackGeometry(host: FeedbackMeasurement, row: FeedbackMeasure
     return { check: relative(check, host) };
 }
 
+// Five overlapping checks leave one slot for the list reward on the shared canvas.
+const MAX_FEEDBACK = 5;
+
 export function createCompletionFeedbackStore() {
     let entries: readonly CompletionFeedback[] = [];
     // Only identity tokens while the original two-stage Undo promise is pending.
     const undoing = new Map<string, number>();
     let layoutGate: FeedbackLayoutGate = { epoch: 0, pending: false, until: 0, canceledOperationIds: [] };
     // Native paint can outlive React's cancellation commit by a frame. Retain
-    // only the latest four unique visual IDs until host cleanup, without timers.
+    // only recent unique visual IDs until host cleanup, without timers.
     const cancelPaint = (operationIds: readonly number[]) => {
         if (!operationIds.length) return;
-        const canceledOperationIds = [...layoutGate.canceledOperationIds.filter((id) => !operationIds.includes(id)), ...operationIds].slice(-4);
+        const canceledOperationIds = [...layoutGate.canceledOperationIds.filter((id) => !operationIds.includes(id)), ...operationIds].slice(-MAX_FEEDBACK);
         layoutGate = { ...layoutGate, canceledOperationIds };
     };
     const finishLayoutHandoff = () => {
@@ -67,7 +70,7 @@ export function createCompletionFeedbackStore() {
             if (!Number.isSafeInteger(operationId) || operationId < 1) return false;
             const previous = undoing.get(taskId);
             if (previous !== undefined && previous > operationId) return false;
-            if (previous === undefined && undoing.size >= 4) return false;
+            if (previous === undefined && undoing.size >= MAX_FEEDBACK) return false;
             undoing.set(taskId, operationId);
             cancelPaint([operationId]);
             layoutGate = { ...layoutGate, epoch: layoutGate.epoch + 1, pending: true, until: 0 };
@@ -85,7 +88,7 @@ export function createCompletionFeedbackStore() {
             const snapshot = { operationId, taskId, appearance: {
                 tintColor: appearance.tintColor, checkColor: appearance.checkColor, checkForeground: appearance.checkForeground,
             }, check: { x: check.x, y: check.y, width: check.width, height: check.height }, expiresAt };
-            entries = [...entries.filter((item) => item.taskId !== taskId && item.expiresAt > Date.now()), snapshot].slice(-4);
+            entries = [...entries.filter((item) => item.taskId !== taskId && item.expiresAt > Date.now()), snapshot].slice(-MAX_FEEDBACK);
             notify(); schedule(); return true;
         },
         retainParticles(taskId: string, operationId: number) {

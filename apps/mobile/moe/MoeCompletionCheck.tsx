@@ -1,46 +1,64 @@
-import React from 'react';
-import { Animated, StyleSheet } from 'react-native';
+import React, { useLayoutEffect, useState } from 'react';
+import { AppState, StyleSheet } from 'react-native';
+import Animated, {
+  cancelAnimation, Easing, interpolate, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming,
+} from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import { checkImpactScale, type resolveMoeCompletionMotion } from './completion-motion';
+import { checkImpactScale, cubicRelease, type resolveMoeCompletionMotion } from './completion-motion';
+import { requestMotionFrames } from './frame-rate';
 
-// Lightweight render hosts omit the native wrapper; Android always uses it.
-const AnimatedPath = (typeof Animated.createAnimatedComponent === 'function'
-  ? Animated.createAnimatedComponent(Path) : Path) as Animated.AnimatedComponent<typeof Path>;
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 
-/** One check, shared by the retained row and its departing snapshot. */
-export function MoeCompletionCheck({ reveal, emphasis, motion, color, foreground, size = 24 }: {
-  reveal: Animated.Value;
-  emphasis: Animated.Value;
+export function checkDashOffset(progress: number, maximal: boolean) {
+  'worklet';
+  const reveal = cubicRelease(progress);
+  return 17 * (1 - Math.min(1, Math.max(0, maximal ? (reveal - .04) / .26 : reveal / .85)));
+}
+
+/** One UI clock drives the silhouette, spring and SVG stroke. Mounted only
+ * while checked, so Undo removes the entire mark even mid-stroke. */
+export function MoeCompletionCheck({ animate = true, motion, color, foreground, size = 24 }: {
+  animate?: boolean;
   motion: ReturnType<typeof resolveMoeCompletionMotion>;
   color: string;
   foreground: string;
   size?: number;
 }) {
-  const maximal = !motion.reduced && motion.particleProfile === 'maximal';
-  const envelope = React.useMemo(() => checkImpactScale(motion.pressedScale, motion.completedScale), [motion.pressedScale, motion.completedScale]);
+  const { reduced, pressedScale, completedScale, checkMs } = motion;
+  const maximal = motion.particleProfile === 'maximal';
+  const [play] = useState(animate && !reduced);
+  const progress = useSharedValue(play ? 0 : 1);
+  useLayoutEffect(() => {
+    if (!play || reduced) { progress.value = 1; return; }
+    requestMotionFrames(checkMs);
+    progress.value = withTiming(1, { duration: checkMs, easing: Easing.linear });
+    const listener = AppState.addEventListener('change', state => {
+      if (state !== 'active') progress.value = 1;
+    });
+    return () => { listener.remove(); cancelAnimation(progress); };
+  }, [checkMs, play, progress, reduced]);
+  const style = useAnimatedStyle(() => {
+    if (reduced) return { opacity: 1, transform: [{ scale: 1 }, { rotate: '0deg' }] };
+    const t = progress.value;
+    return {
+      opacity: Math.min(1, cubicRelease(t) / (maximal ? .035 : .12)),
+      transform: [
+        { scale: checkImpactScale(t, pressedScale, completedScale) },
+        { rotate: `${maximal ? interpolate(t, [0, .14, .36, .56, 1], [0, -10, 4, -1, 0]) : 0}deg` },
+      ],
+    };
+  }, [reduced, maximal, pressedScale, completedScale, progress]);
+  const stroke = useAnimatedProps(() => ({
+    strokeDashoffset: reduced ? 0 : checkDashOffset(progress.value, maximal),
+  }), [progress, reduced, maximal]);
   return <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden
     importantForAccessibility="no-hide-descendants"
-    style={[styles.check, { width: size, height: size,
-      transform: [
-        { scale: emphasis.interpolate(envelope) },
-        { rotate: emphasis.interpolate({ inputRange: [0, 0.14, 0.36, 0.56, 1],
-          outputRange: maximal ? ['0deg', '-10deg', '4deg', '-1deg', '0deg'] : Array(5).fill('0deg') }) },
-      ],
-    }]}>
-    {/* Keep JS-driven SVG reveal separate from the native-driven spring scale. */}
-    <Animated.View style={{ ...StyleSheet.absoluteFillObject, borderRadius: size * 0.375, backgroundColor: color,
-      opacity: reveal.interpolate(maximal
-        ? { inputRange: [0, 0.035, 0.15, 1], outputRange: [0, 1, 1, 1] }
-        : { inputRange: [0, 0.12, 1], outputRange: [0, 1, 1] }) }}>
+    style={[styles.check, { width: size, height: size, borderRadius: size * .375, backgroundColor: color }, style]}>
     <Svg width={size} height={size} viewBox="0 0 24 24">
       <AnimatedPath d="M 6.5 12.3 L 10.2 16 L 17.8 8.3" fill="none" stroke={foreground}
         strokeWidth={2.7} strokeLinecap="round" strokeLinejoin="round"
-        strokeDasharray="17 17"
-        strokeDashoffset={reveal.interpolate(maximal
-          ? { inputRange: [0, 0.04, 0.3, 1], outputRange: [17, 17, 0, 0] }
-          : { inputRange: [0, 0.85, 1], outputRange: [17, 0, 0] })} />
+        strokeDasharray="17 17" animatedProps={stroke} />
     </Svg>
-    </Animated.View>
   </Animated.View>;
 }
 

@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Easing, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Animated, AppState, StyleSheet, Text, View } from 'react-native';
+import { cancelAnimation, Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useThemeColors } from '../hooks/use-theme-colors';
 import { useLanguage } from '../contexts/language-context';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
@@ -9,7 +10,7 @@ import { MoeCompletionParticles } from './MoeCompletionParticles';
 import { moeHaptic } from './haptics';
 import { MoeCheckButton } from './MoeCheckButton';
 import { MoeCelebrationVisual } from './MoeCelebrationVisual';
-import { MoeCelebrationLayer, MoeCelebrationStage } from './MoeCelebrationLayer';
+import { MoeCelebrationLayer, MoeCelebrationStage, useMoeCelebrationScope } from './MoeCelebrationLayer';
 import { AppPressable } from '../components/app-pressable';
 import { styles as settingsStyles } from '../components/settings/settings.styles';
 
@@ -20,23 +21,23 @@ export function MoeMotionPreview() {
   const zh = language.startsWith('zh');
   const preferences = useMoePreferences();
   const reduced = useReducedMotion();
+  const scope = useMoeCelebrationScope();
   const motion = resolveMoeCompletionMotion(preferences.motion, reduced);
   const labels = zh ? ['给今天一个小小的完成', '整理明天的清单', '留一点时间散步'] :
     ['A little win for today', 'Plan tomorrow', 'Make time for a walk'];
   const [front, setFront] = useState(0);
   const [burstId, setBurstId] = useState(0);
   const nextBurst = useRef(0);
-  const burst = useRef(new Animated.Value(1)).current;
   const [done, setDone] = useState(false);
-  const [celebrating, setCelebrating] = useState(false);
+  const [celebrating, setCelebrating] = useState(0);
   const progress = useRef(new Animated.Value(0)).current;
-  const celebration = useRef(new Animated.Value(1)).current;
+  const celebration = useSharedValue(1);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stopCelebration = useCallback(() => {
     clearTimeout(timer.current);
-    celebration.stopAnimation();
-    celebration.setValue(1);
-    setCelebrating(false);
+    cancelAnimation(celebration);
+    celebration.value = 1;
+    setCelebrating(0);
   }, [celebration]);
   const reset = useCallback(() => {
     progress.stopAnimation();
@@ -62,17 +63,15 @@ export function MoeMotionPreview() {
   }, [done, labels.length, motion.reduced, progress]);
   useEffect(() => {
     if (!burstId || !motion.particles) return;
-    burst.setValue(0);
-    const animation = Animated.timing(burst, { toValue: 1, duration: motion.particleMs,
-      easing: Easing.linear, useNativeDriver: true });
-    animation.start(result => { if (result?.finished) setBurstId(id => id === burstId ? 0 : id); });
-    return () => animation.stop();
-  }, [burst, burstId, motion.particleMs, motion.particles]);
+    const expiry = setTimeout(() => setBurstId(id => id === burstId ? 0 : id), motion.particleMs);
+    return () => clearTimeout(expiry);
+  }, [burstId, motion.particleMs, motion.particles]);
+  useLayoutEffect(() => { reset(); }, [preferences.motion, reduced, reset, scope]);
   useEffect(() => {
-    reset();
     const subscription = AppState.addEventListener('change', state => { if (state !== 'active') reset(); });
-    return () => { subscription.remove(); clearTimeout(timer.current); celebration.stopAnimation(); };
-  }, [preferences.motion, reduced, celebration, reset]);
+    const blur = AppState.addEventListener('blur', reset);
+    return () => { subscription.remove(); blur.remove(); clearTimeout(timer.current); cancelAnimation(celebration); };
+  }, [celebration, reset]);
   const undo = () => { moeHaptic('undoReleased'); reset(); };
   const complete = () => {
     if (done && !motion.reduced) { undo(); return; }
@@ -88,10 +87,10 @@ export function MoeMotionPreview() {
     setBurstId(0);
     setDone(!motion.reduced);
     if (!preferences.celebration) return;
-    setCelebrating(true);
-    celebration.setValue(motion.reduced ? 1 : 0);
-    if (!motion.reduced) Animated.timing(celebration, { toValue: 1, duration: motion.celebrationMs, easing: Easing.linear, useNativeDriver: true }).start();
-    timer.current = setTimeout(() => setCelebrating(false), motion.celebrationMs);
+    setCelebrating(++nextBurst.current);
+    celebration.value = motion.reduced ? 1 : 0;
+    if (!motion.reduced) celebration.value = withTiming(1, { duration: motion.celebrationMs, easing: Easing.linear });
+    timer.current = setTimeout(() => setCelebrating(0), motion.celebrationMs);
   };
   return <View style={[settingsStyles.settingCard, styles.card, { backgroundColor: tc.cardBg }]}>
     <Text style={{ color: tc.text, fontWeight: '700' }}>{zh ? '立即试试' : 'Try the motion'}</Text>
@@ -114,7 +113,7 @@ export function MoeMotionPreview() {
         </Animated.View>
       </View>
       {burstId > 0 && motion.particles && <View pointerEvents="none" style={styles.origin}>
-        <MoeCompletionParticles progress={burst} seed={burstId} profile={motion.particleProfile}
+        <MoeCompletionParticles seed={burstId} durationMs={motion.particleMs} profile={motion.particleProfile}
           color={tc.success} secondaryColor={tc.tint} />
       </View>}
     </View>
@@ -123,7 +122,7 @@ export function MoeMotionPreview() {
       <AppPressable accessibilityRole="button" onPress={undo} style={[settingsStyles.pickerOption, styles.button, { borderColor: tc.border, backgroundColor: tc.inputBg }]}><Text style={{ color: tc.tint }}>{zh ? '撤销 / 重试' : 'Undo / retry'}</Text></AppPressable>
     </View>
     {celebrating ? <MoeCelebrationLayer><MoeCelebrationStage>
-      <MoeCelebrationVisual progress={celebration} motion={motion} tc={tc} label={zh ? '✓ 演示清单已完成' : '✓ Demo list completed'} title={zh ? '我的演示清单' : 'My demo list'} />
+      <MoeCelebrationVisual seed={celebrating} progress={celebration} motion={motion} tc={tc} label={zh ? '✓ 演示清单已完成' : '✓ Demo list completed'} title={zh ? '我的演示清单' : 'My demo list'} />
     </MoeCelebrationStage></MoeCelebrationLayer> : null}
   </View>;
 }

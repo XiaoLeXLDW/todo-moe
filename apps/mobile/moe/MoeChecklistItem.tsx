@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { Check } from 'lucide-react-native';
 
 import type { ThemeColors } from '../hooks/use-theme-colors';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { MoeCompletionParticles } from './MoeCompletionParticles';
 import { useMoePreferences } from './preferences';
-import { resolveMoeCompletionMotion } from './completion-motion';
+import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
 
 export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
   checked: boolean;
@@ -23,7 +23,6 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
   const mark = useRef(new Animated.Value(checked ? 1 : 0)).current;
   const strike = useRef(new Animated.Value(0)).current;
   const textOpacity = useRef(new Animated.Value(checked ? 0.55 : 1)).current;
-  const burst = useRef(new Animated.Value(1)).current;
   const previous = useRef(checked);
   const [bursting, setBursting] = useState(false);
   const [sweeping, setSweeping] = useState(false);
@@ -35,28 +34,19 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
     mark.stopAnimation();
     strike.stopAnimation();
     textOpacity.stopAnimation();
-    burst.stopAnimation();
+
     if (!changed || reduced || AppState.currentState !== 'active') {
       scale.setValue(1);
       mark.setValue(checked ? 1 : 0);
       strike.setValue(0);
       textOpacity.setValue(checked ? 0.55 : 1);
-      burst.setValue(1);
       setBursting(false);
       setSweeping(false);
       return;
     }
-    if (checked) {
-      burst.setValue(0);
-      setBursting(particles);
-      strike.setValue(0);
-      setSweeping(true);
-    } else {
-      setBursting(false);
-      strike.setValue(1);
-      setSweeping(true);
-      burst.setValue(1);
-    }
+    setBursting(checked && particles);
+    strike.setValue(checked ? 0 : 1);
+    setSweeping(true);
     scale.setValue(checked ? (maximal ? 0.7 : particles ? 0.79 : 0.9) : 1.09);
     const animation = Animated.parallel([
       Animated.spring(scale, {
@@ -69,43 +59,41 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
       Animated.timing(mark, {
         toValue: checked ? 1 : 0,
         duration: checked ? 190 : 150,
+        easing: cubicRelease,
         useNativeDriver: true,
       }),
       Animated.timing(strike, {
         toValue: checked ? 1 : 0,
         duration: checked ? 220 : 170,
+        easing: cubicRelease,
         useNativeDriver: true,
       }),
       Animated.timing(textOpacity, {
         toValue: checked ? 0.55 : 1,
         duration: 180,
-        useNativeDriver: true,
-      }),
-      Animated.timing(burst, {
-        toValue: 1,
-        duration: checked && particles ? 430 : 0,
-        easing: Easing.linear,
+        easing: cubicRelease,
         useNativeDriver: true,
       }),
     ]);
+    let current = true;
     animation.start((result) => {
-      if (result?.finished !== false) {
+      if (current && result?.finished !== false) {
         setBursting(false);
         setSweeping(false);
       }
     });
-    return () => animation.stop();
-  }, [burst, checked, mark, maximal, particles, reduced, scale, strike, textOpacity]);
+    return () => { current = false; animation.stop(); };
+  }, [checked, mark, maximal, particles, reduced, scale, strike, textOpacity]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') return;
-      scale.stopAnimation(); mark.stopAnimation(); strike.stopAnimation(); textOpacity.stopAnimation(); burst.stopAnimation();
+      scale.stopAnimation(); mark.stopAnimation(); strike.stopAnimation(); textOpacity.stopAnimation();
       scale.setValue(1); mark.setValue(previous.current ? 1 : 0); strike.setValue(0);
-      textOpacity.setValue(previous.current ? 0.55 : 1); burst.setValue(1); setBursting(false); setSweeping(false);
+      textOpacity.setValue(previous.current ? 0.55 : 1); setBursting(false); setSweeping(false);
     });
     return () => subscription.remove();
-  }, [burst, mark, scale, strike, textOpacity]);
+  }, [mark, scale, strike, textOpacity]);
 
   return (
     <Pressable
@@ -121,7 +109,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
     >
       <View style={styles.target}>
         {checked && bursting && particles ? <View pointerEvents="none" style={styles.particleOrigin}>
-          <MoeCompletionParticles progress={burst} color={tc.success} secondaryColor={tc.tint} variant="checklist" durationMs={430} profile={particleProfile} />
+          <MoeCompletionParticles color={tc.success} secondaryColor={tc.tint} variant="checklist" durationMs={430} profile={particleProfile} />
         </View> : null}
         <Animated.View style={[
           styles.box,

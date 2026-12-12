@@ -1,10 +1,65 @@
-import React, { useMemo } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
-import { colorContrast, mixColor } from './themes';
-import { createCompletionParticles, type CompletionParticleProfile, type CompletionParticleVariant } from './completion-particles';
+import React, { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
+import { AppState, Platform, StyleSheet, View, type ViewProps } from 'react-native';
+import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
+import Animated, {
+  cancelAnimation, Easing, measure, useAnimatedProps, useAnimatedRef, useAnimatedStyle, useSharedValue, withTiming,
+  type AnimatedRef, type SharedValue,
+} from 'react-native-reanimated';
+import { runOnUISync } from 'react-native-worklets';
+import {
+  createBurstRegistry, createCompletionParticles, particlePose, visibleBursts,
+  type BurstUniforms, type CompletionParticleProfile, type CompletionParticleVariant,
+} from './completion-particles';
+import type { FeedbackLayoutGate } from './MoeCompletionFeedbackState';
+
+type NativeProps = ViewProps & { bursts?: number[] };
+let NativeSurface: React.ComponentType<NativeProps> | null = null;
+try {
+  if (Platform.OS === 'android' && requireOptionalNativeModule('MoeParticleBurst')) {
+    NativeSurface = requireNativeViewManager<NativeProps>('MoeParticleBurst');
+  }
+} catch { /* Expo Go uses the small worklet fallback. */ }
+const Surface = NativeSurface ? Animated.createAnimatedComponent(NativeSurface) : null;
+type ParticleWindow = {
+  registry: ReturnType<typeof createBurstRegistry>; hostRef: AnimatedRef<View>;
+  requests: SharedValue<BurstUniforms[]>; layoutGate: SharedValue<FeedbackLayoutGate>;
+};
+const Context = createContext<ParticleWindow | null>(null);
+
+/** One always-mounted canvas serves concurrent checks, checklist steps and
+ * list rewards in this window. Only start/stop events update its props. */
+export function MoeParticleWindow({ children, hostRef, layoutGate, active, scopeKey }: {
+  children: React.ReactNode; hostRef: AnimatedRef<View>; layoutGate: SharedValue<FeedbackLayoutGate>;
+  active: boolean; scopeKey: string;
+}) {
+  const requests = useSharedValue<BurstUniforms[]>([]);
+  const host = useMemo(() => ({
+    hostRef, layoutGate, requests, registry: createBurstRegistry(next => { requests.value = next; }),
+  }), [hostRef, requests, layoutGate]);
+  useLayoutEffect(() => {
+    const clear = host.registry.clear;
+    const change = AppState.addEventListener('change', state => { if (state !== 'active') clear(); });
+    const blur = AppState.addEventListener('blur', clear);
+    return () => { change.remove(); blur.remove(); clear(); };
+  }, [host, active, scopeKey]);
+  return <Context.Provider value={Surface ? host : null}>{children}</Context.Provider>;
+}
+
+/** Keep the native surface inside the existing RN pointerEvents="none" host.
+ * An Expo LinearLayout alone does not own React Native's touch targeting. */
+export function MoeParticleCanvas({ active }: { active: boolean }) {
+  const host = useContext(Context);
+  const requests = host?.requests;
+  const gate = host?.layoutGate;
+  const animatedProps = useAnimatedProps(() => ({
+    bursts: active && requests && gate ? visibleBursts(requests.value, gate.value.canceledOperationIds) : [],
+  }), [active, requests, gate]);
+  if (!Surface) return null;
+  return <Surface pointerEvents="none" accessible={false} accessibilityElementsHidden
+    importantForAccessibility="no-hide-descendants" style={StyleSheet.absoluteFillObject} animatedProps={animatedProps} />;
+}
 
 export interface MoeCompletionParticlesProps {
-  progress: Animated.Value;
   durationMs?: number;
   color: string;
   secondaryColor?: string;
@@ -12,81 +67,73 @@ export interface MoeCompletionParticlesProps {
   profile?: CompletionParticleProfile;
   reduced?: boolean;
   seed?: number;
+  operationId?: number;
+  originX?: number;
+  originY?: number;
 }
 
-/** Place the zero-size origin at the check's centre in an unclipped overlay. */
 export const MoeCompletionParticles = React.memo(function MoeCompletionParticles({
-  progress, color, secondaryColor = color, variant = 'task', profile = 'lively', durationMs = profile === 'maximal' ? 1250 : 680, reduced = false, seed = 1,
+  color, secondaryColor = color, variant = 'task', profile = 'lively', durationMs = profile === 'maximal' ? 1250 : 680,
+  reduced = false, seed = 1, operationId = 0, originX, originY,
 }: MoeCompletionParticlesProps) {
-  const particles = useMemo(() => reduced ? [] : createCompletionParticles(variant, seed, profile), [variant, seed, profile, reduced]);
-  const animatedParticles = useMemo(() => particles.map(particle => {
-    const interpolate = (outputRange: number[]) => progress.interpolate({ inputRange: particle.frames, outputRange, extrapolate: 'clamp' });
-    return {
-      particle,
-      opacity: interpolate(particle.opacity),
-      x: interpolate(particle.x),
-      y: interpolate(particle.y),
-      scale: interpolate(particle.scale),
-      squash: interpolate(particle.squash),
-      rotate: progress.interpolate({ inputRange: particle.frames, outputRange: particle.rotation, extrapolate: 'clamp' }),
-    };
-  }), [particles, progress]);
+  const host = useContext(Context);
+  const anchor = useAnimatedRef<View>();
+  const release = useRef<(() => void) | undefined>(undefined);
+  const measured = originX !== undefined && originY !== undefined;
+  useLayoutEffect(() => {
+    if (!host || reduced || !measured) return;
+    return host.registry.launch({ x: originX, y: originY, color, secondaryColor, variant, profile, durationMs, operationId });
+  }, [host, reduced, measured, originX, originY, color, secondaryColor, variant, profile, durationMs, operationId, seed]);
+  useLayoutEffect(() => () => { release.current?.(); release.current = undefined; }, [host, reduced, seed]);
   if (reduced) return null;
-  // Light themes use much darker success/accent tokens for text contrast.
-  // Blend the actual theme channels into brighter chromatic shard faces.
-  const brightSuccess = colorContrast(color, '#000000') > 7;
-  const primary = mixColor(color, '#32EF92', brightSuccess ? 0.34 : 0.67);
-  const secondary = mixColor(secondaryColor, '#AA91FF', brightSuccess ? 0.30 : 0.55);
-  const amber = brightSuccess ? '#FFDA72' : '#FFB52E';
-  const flareEnd = Math.min(1, 80 / durationMs);
-  return (
-    <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.origin}>
-      {profile === 'maximal' && <Animated.View style={[styles.origin, {
-        opacity: progress.interpolate({ inputRange: [0, flareEnd * 0.16, flareEnd, 1], outputRange: [0.7, 1, 0, 0] }),
-        transform: [{ rotate: '-18deg' }],
-      }]}>
-        <View style={styles.flashAcross} /><View style={styles.flashUp} />
-      </Animated.View>}
-      {animatedParticles.map(({ particle, opacity, x, y, rotate, scale, squash }) => {
-        const fill = particle.tone === 'highlight' ? '#FFFFFF' : particle.tone === 'amber' ? amber : particle.tone === 'secondary' ? secondary : primary;
-        return (
-          <Animated.View key={particle.id} style={[
-            styles.particle,
-            {
-              width: particle.width, height: particle.height,
-              left: -particle.width / 2, top: -particle.height / 2,
-              opacity,
-              transform: [{ translateX: x }, { translateY: y }, { rotate }, { scale }, { scaleX: squash }],
-            },
-          ]}>
-            {particle.shape === 'triangle' ? (
-              <View style={{
-                width: 0, height: 0,
-                borderLeftWidth: particle.width * 0.3, borderRightWidth: particle.width * 0.7,
-                borderBottomWidth: particle.height,
-                borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: fill,
-              }} />
-            ) : (
-              <View style={[
-                styles.fragment,
-                {
-                  backgroundColor: fill,
-                  borderRadius: particle.shape === 'fleck' ? 1 : 0.6,
-                  transform: [{ skewX: `${particle.tilt}deg` }],
-                },
-              ]} />
-            )}
-          </Animated.View>
-        );
-      })}
-    </View>
-  );
+  if (!host) return <FallbackBurst key={seed} {...{ variant, profile, seed, durationMs, color, secondaryColor }} />;
+  if (measured) return null;
+
+  // Local checklist and celebration anchors are outside the feedback store.
+  // Measure once in the same window, never on an animation frame.
+  const onLayout = () => {
+    if (release.current || AppState.currentState !== 'active') return;
+    try {
+      const center = runOnUISync((root, point) => {
+        'worklet';
+        const h = measure(root);
+        const p = measure(point);
+        return h && p ? { x: p.pageX - h.pageX + p.width / 2, y: p.pageY - h.pageY + p.height / 2 } : null;
+      }, host.hostRef, anchor);
+      if (center) release.current = host.registry.launch({ ...center, color, secondaryColor, variant, profile, durationMs, operationId });
+    } catch { /* Unmounted or offscreen before the anchor could be measured. */ }
+  };
+  return <Animated.View key={seed} collapsable={false} ref={anchor} onLayout={onLayout} pointerEvents="none" style={styles.anchor} />;
 });
 
+function FallbackBurst({ color, secondaryColor, variant, profile, seed, durationMs }: Required<Pick<MoeCompletionParticlesProps,
+  'color' | 'secondaryColor' | 'variant' | 'profile' | 'seed' | 'durationMs'>>) {
+  const progress = useSharedValue(0);
+  useLayoutEffect(() => {
+    progress.value = withTiming(1, { duration: durationMs, easing: Easing.linear });
+    return () => cancelAnimation(progress);
+  }, [durationMs, progress]);
+  const particles = useMemo(() => createCompletionParticles(variant, seed, profile), [variant, seed, profile]);
+  return <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" style={styles.origin}>
+    {particles.map(fragment => <FallbackFragment key={fragment.id} fragment={fragment} progress={progress}
+      color={[color, secondaryColor, '#FFBF50'][fragment.id % 3]} />)}
+  </View>;
+}
+
+function FallbackFragment({ fragment, color, progress }: {
+  fragment: ReturnType<typeof createCompletionParticles>[number]; color: string; progress: SharedValue<number>;
+}) {
+  const style = useAnimatedStyle(() => {
+    const pose = particlePose(fragment, progress.value);
+    return { opacity: pose.opacity, transform: [
+      { translateX: pose.x }, { translateY: pose.y }, { rotate: `${pose.rotate}rad` }, { scaleX: pose.squash },
+    ] };
+  }, [fragment, progress]);
+  return <Animated.View style={[{ position: 'absolute', width: fragment.size, height: fragment.size * .8,
+    backgroundColor: color, borderRadius: 1 }, style]} />;
+}
+
 const styles = StyleSheet.create({
-  origin: { position: 'absolute', left: 0, top: 0, width: 0, height: 0, overflow: 'visible' },
-  particle: { position: 'absolute', overflow: 'visible' },
-  flashAcross: { position: 'absolute', left: -17, top: -1, width: 34, height: 2, borderRadius: 1, backgroundColor: '#FFF4C5' },
-  flashUp: { position: 'absolute', left: -1, top: -12, width: 2, height: 24, borderRadius: 1, backgroundColor: '#FFFFFF' },
-  fragment: { width: '100%', height: '100%' },
+  anchor: { position: 'absolute', width: 2, height: 2, left: -1, top: -1 },
+  origin: { position: 'absolute', left: '50%', top: '50%', width: 0, height: 0, overflow: 'visible' },
 });

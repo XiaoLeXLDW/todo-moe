@@ -1,5 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Easing } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
+import { cancelAnimation, Easing, useSharedValue, withTiming } from 'react-native-reanimated';
+import { requestMotionFrames } from './frame-rate';
 import { useIsFocused } from '@react-navigation/native';
 import { useLanguage } from '../contexts/language-context';
 import { useThemeColors } from '../hooks/use-theme-colors';
@@ -9,20 +11,21 @@ import { subscribeListCompleted, type ListCompletedEvent } from './completion';
 import { resolveMoeCompletionMotion } from './completion-motion';
 
 import { MoeCelebrationVisual } from './MoeCelebrationVisual';
-import { MoeCelebrationLayer, MoeCelebrationStage } from './MoeCelebrationLayer';
+import { MoeCelebrationLayer, MoeCelebrationStage, useMoeCelebrationScope } from './MoeCelebrationLayer';
 
 export function MoeCelebration({ active, projectId }: { active?: boolean; projectId?: string } = {}) {
   const [event, setEvent] = useState<ListCompletedEvent | null>(null);
   const preferences = useMoePreferences();
   const reduced = useReducedMotion();
   const focused = useIsFocused();
+  const scope = useMoeCelebrationScope();
   // A native Modal owns its presentation lifecycle; Activity blur describes
   // the window behind it. The tab instance keeps the original Activity gate.
   const hostActive = active ?? focused;
   const ownsModalLifecycle = active !== undefined;
   const tc = useThemeColors();
   const { language } = useLanguage();
-  const progress = useRef(new Animated.Value(1)).current;
+  const progress = useSharedValue(1);
   const disposeCurrent = useRef<() => void>(() => {});
   const expiresAt = useRef(0);
   const appWindowFocused = useRef(AppState.currentState === 'active');
@@ -42,10 +45,11 @@ export function MoeCelebration({ active, projectId }: { active?: boolean; projec
   useEffect(() => {
     if (!event || !preferences.celebration || !hostActive || (projectId !== undefined && event.projectId !== projectId)) return;
     const remainingMs = Math.max(0, expiresAt.current - Date.now());
-    progress.setValue(motion.reduced ? 1 : 1 - remainingMs / motion.celebrationMs);
-    const animation = motion.reduced ? null : Animated.timing(progress, {
-      toValue: 1, duration: remainingMs, easing: Easing.linear, useNativeDriver: true,
-    });
+    progress.value = motion.reduced ? 1 : Math.max(0, 1 - remainingMs / motion.celebrationMs);
+    if (!motion.reduced) {
+      if (!motion.particles) requestMotionFrames(remainingMs);
+      progress.value = withTiming(1, { duration: remainingMs, easing: Easing.linear });
+    }
     let cancelled = false;
     const timer = setTimeout(() => {
       if (!cancelled) setEvent(current => current === event ? null : current);
@@ -54,19 +58,17 @@ export function MoeCelebration({ active, projectId }: { active?: boolean; projec
       if (cancelled) return;
       cancelled = true;
       clearTimeout(timer);
-      animation?.stop();
-      progress.stopAnimation();
+      cancelAnimation(progress);
     };
     disposeCurrent.current = dispose;
     // Visibility belongs to this event's timer; native animation callbacks can
     // arrive after stop and must never dismiss a newer completion.
-    animation?.start();
     return dispose;
-  }, [event, hostActive, motion.reduced, motion.celebrationMs, preferences.celebration, progress, projectId]);
+  }, [event, hostActive, motion.reduced, motion.celebrationMs, motion.particles, preferences.celebration, progress, projectId]);
   useEffect(() => {
     if (!hostActive || !preferences.celebration) clearCurrent();
   }, [hostActive, preferences.celebration, clearCurrent]);
-  useEffect(() => { clearCurrent(); }, [projectId, clearCurrent]);
+  useLayoutEffect(() => { clearCurrent(); }, [scope, projectId, clearCurrent]);
   useEffect(() => {
     const change = AppState.addEventListener('change', state => {
       appWindowFocused.current = state === 'active';
@@ -81,7 +83,7 @@ export function MoeCelebration({ active, projectId }: { active?: boolean; projec
   }, [clearCurrent]);
   if (!event || !preferences.celebration || !hostActive || (projectId !== undefined && event.projectId !== projectId)) return null;
   return <MoeCelebrationLayer><MoeCelebrationStage>
-    <MoeCelebrationVisual progress={progress} motion={motion} tc={tc}
+    <MoeCelebrationVisual seed={event.operationId} operationId={event.operationId} progress={progress} motion={motion} tc={tc}
       label={language.startsWith('zh') ? '✓ 清单已完成' : '✓ List completed'} title={event.title} />
   </MoeCelebrationStage></MoeCelebrationLayer>;
 }

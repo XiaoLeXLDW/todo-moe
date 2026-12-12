@@ -3,6 +3,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, ListChecks } from 'lucide-react-native';
 
 import type { ThemeColors } from '../hooks/use-theme-colors';
+import { requestMotionFrames } from './frame-rate';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 
 type Progress = { completed: number; percent: number; total: number };
@@ -17,17 +18,21 @@ export function MoeChecklistProgress({ disabled = false, expanded, label, onPres
 }) {
   const reduced = useReducedMotion();
   const fill = useRef(new Animated.Value(progress.percent)).current;
+  const lastCompleted = useRef(progress.completed);
   const countScale = useRef(new Animated.Value(1)).current;
   const chevron = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
   useEffect(() => {
     fill.stopAnimation();
     countScale.stopAnimation();
-    if (reduced) {
+    const changed = progress.completed !== lastCompleted.current;
+    lastCompleted.current = progress.completed;
+    if (reduced || !changed) {
       fill.setValue(progress.percent);
       countScale.setValue(1);
       return;
     }
+    requestMotionFrames(340);
     countScale.setValue(0.82);
     Animated.parallel([
       Animated.spring(fill, {
@@ -69,7 +74,9 @@ export function MoeChecklistProgress({ disabled = false, expanded, label, onPres
       hitSlop={4}
       onPress={(event) => {
         event?.stopPropagation?.();
-        if (!disabled) onPress();
+        if (disabled) return;
+        if (!reduced) requestMotionFrames(350);
+        onPress();
       }}
       style={({ pressed }) => [styles.root, pressed ? styles.pressed : null]}
     >
