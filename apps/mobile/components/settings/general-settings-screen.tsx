@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Modal, Pressable, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -232,14 +233,13 @@ export function GeneralSettingsScreen() {
                         <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                     </SettingRow>
                 </View>
-                <Modal
+                <MoeModal
                     transparent
                     visible={languagePickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setLanguagePickerOpen(false)}
                 >
                     <Pressable style={styles.pickerOverlay} onPress={() => setLanguagePickerOpen(false)}>
-                        <View
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -268,9 +268,9 @@ export function GeneralSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
 
                 <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
@@ -281,14 +281,13 @@ export function GeneralSettingsScreen() {
                         <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                     </SettingRow>
                 </View>
-                <Modal
+                <MoeModal
                     transparent
                     visible={weekStartPickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setWeekStartPickerOpen(false)}
                 >
                     <Pressable style={styles.pickerOverlay} onPress={() => setWeekStartPickerOpen(false)}>
-                        <View
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -316,9 +315,9 @@ export function GeneralSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
 
                 <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
@@ -329,14 +328,13 @@ export function GeneralSettingsScreen() {
                         <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                     </SettingRow>
                 </View>
-                <Modal
+                <MoeModal
                     transparent
                     visible={dateFormatPickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setDateFormatPickerOpen(false)}
                 >
                     <Pressable style={styles.pickerOverlay} onPress={() => setDateFormatPickerOpen(false)}>
-                        <View
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -364,9 +362,9 @@ export function GeneralSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
 
                 {showCalendarSystem && (
                     <>
@@ -379,14 +377,13 @@ export function GeneralSettingsScreen() {
                                 <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                             </SettingRow>
                         </View>
-                        <Modal
+                        <MoeModal
                             transparent
                             visible={calendarSystemPickerOpen}
-                            animationType="fade"
                             onRequestClose={() => setCalendarSystemPickerOpen(false)}
                         >
                             <Pressable style={styles.pickerOverlay} onPress={() => setCalendarSystemPickerOpen(false)}>
-                                <View
+                                <MoeModalPanel
                                     style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                     onStartShouldSetResponder={() => true}
                                 >
@@ -414,9 +411,9 @@ export function GeneralSettingsScreen() {
                                             );
                                         })}
                                     </ScrollView>
-                                </View>
+                                </MoeModalPanel>
                             </Pressable>
-                        </Modal>
+                        </MoeModal>
                     </>
                 )}
 
@@ -429,14 +426,13 @@ export function GeneralSettingsScreen() {
                         <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                     </SettingRow>
                 </View>
-                <Modal
+                <MoeModal
                     transparent
                     visible={timeFormatPickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setTimeFormatPickerOpen(false)}
                 >
                     <Pressable style={styles.pickerOverlay} onPress={() => setTimeFormatPickerOpen(false)}>
-                        <View
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -464,9 +460,9 @@ export function GeneralSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
             </ScrollView>
         </SafeAreaView>
     );

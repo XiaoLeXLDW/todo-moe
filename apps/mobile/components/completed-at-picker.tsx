@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { normalizeTimeSpentMinutes, tFallback } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -74,9 +75,9 @@ export function CompletedAtPicker({
     }
 
     return (
-        <Modal visible transparent animationType="fade" onRequestClose={onCancel} accessibilityViewIsModal>
+        <MoeModal visible transparent onRequestClose={onCancel} accessibilityViewIsModal>
             <Pressable style={styles.overlay} onPress={onCancel}>
-                <Pressable
+                <MoeModalPanel pressable
                     style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={(event) => event.stopPropagation()}
                 >
@@ -144,9 +145,9 @@ export function CompletedAtPicker({
                             </Text>
                         </Pressable>
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }
 

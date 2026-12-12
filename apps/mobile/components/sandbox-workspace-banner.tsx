@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { RotateCcw } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isSandboxMode } from '@mindwtr/core';
@@ -21,15 +22,15 @@ export function MobileWorkspaceSwitchOverlay() {
         getWorkspaceSwitching,
     );
     return (
-        <Modal visible={switching} transparent statusBarTranslucent animationType="fade">
+        <MoeModal visible={switching} transparent statusBarTranslucent>
             <View style={styles.overlay} accessibilityViewIsModal accessibilityRole="progressbar">
-                <View style={styles.overlayCard}>
+                <MoeModalPanel style={styles.overlayCard}>
                     <ActivityIndicator size="small" color="#713F12" />
                     {isSandboxMode() ? <Text style={styles.cueText}>{t('sandbox.title')}</Text> : null}
                     <Text style={styles.switchingText}>{t('sandbox.switching')}</Text>
-                </View>
+                </MoeModalPanel>
             </View>
-        </Modal>
+        </MoeModal>
     );
 }
 

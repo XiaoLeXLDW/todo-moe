@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { ChevronRight, ClipboardCheck, X } from 'lucide-react-native';
 import {
   createBulkOrganizeArea,
@@ -274,17 +275,16 @@ export function TaskListBulkOrganizeModal({
   };
 
   return (
-    <Modal
+    <MoeModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={closeModal}
     >
       <Pressable
         style={keyboardInset > 0 ? [styles.modalOverlay, { paddingBottom: keyboardInset }] : styles.modalOverlay}
         onPress={closeModal}
       >
-        <Pressable
+        <MoeModalPanel pressable
           style={[styles.bulkOrganizeCard, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}
           onPress={(event) => event.stopPropagation()}
         >
@@ -510,7 +510,7 @@ export function TaskListBulkOrganizeModal({
               </Text>
             </TouchableOpacity>
           </View>
-        </Pressable>
+        </MoeModalPanel>
       </Pressable>
 
       <TaskEditProjectPicker
@@ -554,6 +554,6 @@ export function TaskListBulkOrganizeModal({
         onSelectArea={(areaId?: string) => { void selectDestination('area', areaId); }}
         onCreateArea={(name) => runDestinationCreate(() => createBulkOrganizeArea(name))}
       />
-    </Modal>
+    </MoeModal>
   );
 }

@@ -14,11 +14,16 @@ export const useAnimatedStyle = (factory: () => unknown) => factory();
 export const useAnimatedProps = (factory: () => unknown) => factory();
 export const useDerivedValue = (factory: () => unknown) => ({ value: factory() });
 export const useAnimatedRef = () => useRef(null);
+export const useFrameCallback = () => useRef({ setActive: (_active: boolean) => {} }).current;
+export const scrollTo = () => {};
 export const measure = (_ref: unknown) => null;
 export const useAnimatedScrollHandler = (handlers: unknown) => handlers;
 export const useAnimatedReaction = (prepare: () => unknown, react: (value: unknown, previous: unknown) => void) => useEffect(() => { react(prepare(), null); }, [prepare, react]);
-export const withTiming = <T,>(value: T, _config?: unknown, _callback?: unknown): T => value;
-export const withSpring = withTiming;
+export const withTiming = <T,>(value: T, _config?: unknown, callback?: (finished: boolean) => void): T => {
+    callback?.(true);
+    return value;
+};
+export const withSpring = <T,>(value: T, _config?: unknown, _callback?: unknown): T => value;
 export const withDelay = <T,>(_delay: number, value: T): T => value;
 export const withSequence = <T,>(...values: T[]): T => values[values.length - 1];
 export const withRepeat = <T,>(value: T): T => value;

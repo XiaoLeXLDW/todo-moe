@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
 
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useLanguage } from '@/contexts/language-context';
@@ -94,7 +95,7 @@ function ThemedAlertOverlay({
       accessibilityLabel={request.title}
       accessibilityViewIsModal={embedded || undefined}
     >
-      <Pressable
+      <MoeModalPanel pressable
         style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
         onPress={() => {}}
       >
@@ -135,7 +136,7 @@ function ThemedAlertOverlay({
             );
           })}
         </View>
-      </Pressable>
+      </MoeModalPanel>
     </Pressable>
   );
 }
@@ -167,15 +168,14 @@ function ThemedAlertModal({
   };
 
   return (
-    <Modal
+    <MoeModal
       visible
       transparent
-      animationType="fade"
       accessibilityViewIsModal
       onRequestClose={handleRequestClose}
     >
       <ThemedAlertOverlay request={request} onButtonPress={onButtonPress} onDismiss={onDismiss} />
-    </Modal>
+    </MoeModal>
   );
 }
 
@@ -250,14 +250,16 @@ export function ThemedAlertProvider({ children }: { children: React.ReactNode })
 
   const handleDismiss = useCallback(() => {
     const currentRequest = requestRef.current;
+    if (!currentRequest || currentRequest !== request) return;
     showNextRequest();
-    getOptionsConfig(currentRequest?.options).onDismiss?.();
-  }, [showNextRequest]);
+    getOptionsConfig(currentRequest.options).onDismiss?.();
+  }, [request, showNextRequest]);
 
   const handleButtonPress = useCallback((button: ThemedAlertButton) => {
+    if (!request || requestRef.current !== request) return;
     showNextRequest();
     button.onPress?.();
-  }, [showNextRequest]);
+  }, [request, showNextRequest]);
 
   const registerHost = useCallback((hostId: ThemedAlertHostId) => {
     // A host only exists while its modal is mounted (RN <Modal> renders its
@@ -282,6 +284,7 @@ export function ThemedAlertProvider({ children }: { children: React.ReactNode })
   return (
     <ThemedAlertHostContext.Provider value={hostContext}>
       {children}
+      <MoeModalPresence>
       {request && !activeHostId ? (
         <ThemedAlertModal
           key={request.id}
@@ -290,6 +293,7 @@ export function ThemedAlertProvider({ children }: { children: React.ReactNode })
           onDismiss={handleDismiss}
         />
       ) : null}
+      </MoeModalPresence>
     </ThemedAlertHostContext.Provider>
   );
 }

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Constants from 'expo-constants';
-import { Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TouchableOpacity } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -623,14 +624,13 @@ export function AISettingsScreen() {
                         whisperSizeLabel={whisperSizeLabel}
                     />
 
-                    <Modal
+                    <MoeModal
                         transparent
                         visible={modelPicker !== null}
-                        animationType="fade"
                         onRequestClose={() => setModelPicker(null)}
                     >
                         <Pressable style={styles.pickerOverlay} onPress={() => setModelPicker(null)}>
-                            <View
+                            <MoeModalPanel
                                 style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                 onStartShouldSetResponder={() => true}
                             >
@@ -680,9 +680,9 @@ export function AISettingsScreen() {
                                         );
                                     })}
                                 </ScrollView>
-                            </View>
+                            </MoeModalPanel>
                         </Pressable>
-                    </Modal>
+                    </MoeModal>
                 </ScrollView>
             </KeyboardAvoidingView>
         </SafeAreaView>

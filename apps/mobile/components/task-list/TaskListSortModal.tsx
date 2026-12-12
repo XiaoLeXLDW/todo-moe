@@ -1,5 +1,6 @@
 import React from 'react';
-import { Modal, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { resolveFeatureFlags, useTaskStore, type TaskSortBy } from '@mindwtr/core';
 
 import { styles } from './task-list.styles';
@@ -46,13 +47,13 @@ export function TaskListSortModal({
     (option) => option !== 'timeEstimate' || timeEstimatesEnabled,
   );
   return (
-    <Modal
+    <MoeModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
     >
       <Pressable style={styles.modalOverlay} onPress={onClose}>
+        <MoeModalPanel style={styles.modalCardOuter}>
         <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={visible} style={styles.modalCard}>
           <Text style={[styles.modalTitle, { color: themeColors.text }]}>{t('sort.label')}</Text>
           <View style={styles.sortList}>
@@ -73,7 +74,8 @@ export function TaskListSortModal({
             ))}
           </View>
         </GlassSurface>
+        </MoeModalPanel>
       </Pressable>
-    </Modal>
+    </MoeModal>
   );
 }

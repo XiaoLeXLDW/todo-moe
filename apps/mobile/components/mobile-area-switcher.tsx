@@ -1,7 +1,6 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { Check, ChevronDown, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -127,8 +127,7 @@ export function MobileAreaSwitcher() {
         <ChevronDown color={isDefaultScope ? tc.secondaryText : tc.tint} size={13} strokeWidth={2.1} />
       </Pressable>
 
-      <Modal
-        animationType="fade"
+      <MoeModal
         onRequestClose={() => setVisible(false)}
         transparent
         visible={visible}
@@ -140,7 +139,7 @@ export function MobileAreaSwitcher() {
             onPress={() => setVisible(false)}
             style={styles.backdrop}
           />
-          <View
+          <MoeModalPanel sheet
             style={[
               styles.sheet,
               {
@@ -227,9 +226,9 @@ export function MobileAreaSwitcher() {
                 );
               })}
             </ScrollView>
-          </View>
+          </MoeModalPanel>
         </View>
-      </Modal>
+      </MoeModal>
     </>
   );
 }

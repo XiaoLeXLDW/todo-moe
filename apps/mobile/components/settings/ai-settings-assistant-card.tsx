@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, Switch, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 
 import { AI_REQUEST_TIMEOUT_OPTIONS, type AIProviderId, type AIReasoningEffort } from '@mindwtr/core';
 
@@ -312,14 +313,13 @@ export function AiSettingsAssistantCard({
                                 </TouchableOpacity>
                             </View>
 
-                            <Modal
+                            <MoeModal
                                 transparent
                                 visible={timeoutPickerOpen}
-                                animationType="fade"
                                 onRequestClose={() => setTimeoutPickerOpen(false)}
                             >
                                 <Pressable style={styles.pickerOverlay} onPress={() => setTimeoutPickerOpen(false)}>
-                                    <View
+                                    <MoeModalPanel
                                         style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                         onStartShouldSetResponder={() => true}
                                     >
@@ -356,9 +356,9 @@ export function AiSettingsAssistantCard({
                                                 );
                                             })}
                                         </ScrollView>
-                                    </View>
+                                    </MoeModalPanel>
                                 </Pressable>
-                            </Modal>
+                            </MoeModal>
                         </>
                     )}
                 </>

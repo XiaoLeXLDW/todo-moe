@@ -3,7 +3,6 @@ import {
     InteractionManager,
     Keyboard,
     KeyboardAvoidingView,
-    Modal,
     Platform,
     ScrollView,
     Text,
@@ -15,6 +14,7 @@ import {
     type NativeSyntheticEvent,
     type TextStyle,
 } from 'react-native';
+import { MoeModal } from '@/moe/MoeModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Eye, Pencil } from 'lucide-react-native';
@@ -453,9 +453,9 @@ export function ExpandedMarkdownEditor({
     ], [isInputFocused]);
 
     return (
-        <Modal
+        <MoeModal
             visible={isOpen}
-            animationType="slide"
+            page
             presentationStyle="fullScreen"
             onRequestClose={handleRequestClose}
             onShow={() => {
@@ -589,6 +589,6 @@ export function ExpandedMarkdownEditor({
                     </KeyboardAvoidingView>
                 </SafeAreaView>
             </KeyboardAccessoryHost>
-        </Modal>
+        </MoeModal>
     );
 }

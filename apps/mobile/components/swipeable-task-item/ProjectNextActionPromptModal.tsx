@@ -1,5 +1,6 @@
 import React from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { tFallback } from '@mindwtr/core';
 import type { Task } from '@mindwtr/core';
 import type { ThemeColors } from '../../hooks/use-theme-colors';
@@ -53,15 +54,14 @@ export function ProjectNextActionPromptModal({
         ).replace('{{project}}', projectTitle);
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onCancel}
             accessibilityViewIsModal
         >
             <Pressable style={styles.modalOverlay} onPress={onCancel}>
-                <Pressable
+                <MoeModalPanel pressable
                     style={[styles.nextActionContainer, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={() => {}}
                     accessibilityLabel={tFallback(t, 'projects.nextActionPromptTitle', "What's the next action?")}
@@ -177,8 +177,8 @@ export function ProjectNextActionPromptModal({
                             )}
                         </Pressable>
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }

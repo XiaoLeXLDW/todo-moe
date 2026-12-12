@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { Database, Download, RefreshCw, X } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -37,14 +38,13 @@ export function MobileOnboardingFlow({
   const stackFooter = fontScale >= 1.5;
 
   return (
-    <Modal
-      animationType="fade"
+    <MoeModal
       transparent
       visible={isOpen}
       onRequestClose={() => { if (!busy) onSkip(); }}
     >
       <SafeAreaView style={styles.overlay}>
-        <View style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+        <MoeModalPanel style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
           <ScrollView bounces={false}>
             <View style={[styles.header, { borderBottomColor: tc.border }]}>
               <View style={styles.headerText}>
@@ -132,9 +132,9 @@ export function MobileOnboardingFlow({
           >
             <X color={tc.secondaryText} size={22} strokeWidth={2.2} />
           </Pressable>
-        </View>
+        </MoeModalPanel>
       </SafeAreaView>
-    </Modal>
+    </MoeModal>
   );
 }
 

@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
 import {
@@ -316,15 +317,14 @@ export function PomodoroPanel({
       )}
 
       {linkTaskEnabled && (
-        <Modal
+        <MoeModal
           visible={isTaskPickerOpen}
           transparent
-          animationType="fade"
           onRequestClose={() => setIsTaskPickerOpen(false)}
         >
           <View style={styles.modalRoot}>
             <Pressable style={styles.modalScrim} onPress={() => setIsTaskPickerOpen(false)} />
-            <View style={[styles.taskPickerSheet, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+            <MoeModalPanel style={[styles.taskPickerSheet, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
               <Text style={[styles.taskPickerSheetTitle, { color: tc.text }]}>{selectedTaskLabel}</Text>
               <Pressable
                 accessibilityRole="button"
@@ -387,9 +387,9 @@ export function PomodoroPanel({
                   <Text style={[styles.noTaskText, { color: tc.secondaryText }]}>{noTaskLabel}</Text>
                 }
               />
-            </View>
+            </MoeModalPanel>
           </View>
-        </Modal>
+        </MoeModal>
       )}
     </View>
   );

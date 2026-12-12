@@ -8,12 +8,12 @@ import {
 } from '@mindwtr/core';
 import React from 'react';
 import {
-  Modal,
   Pressable,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { ScrollView } from 'react-native-gesture-handler';
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -86,9 +86,8 @@ export function CalendarTaskComposerModal({
     : true;
 
   return (
-    <Modal
+    <MoeModal
       accessibilityViewIsModal
-      animationType="fade"
       onRequestClose={closeComposer}
       transparent
       visible={Boolean(composer)}
@@ -101,7 +100,7 @@ export function CalendarTaskComposerModal({
           : styles.composerBackdrop}
       >
         {composer && (
-          <View
+          <MoeModalPanel sheet
             accessibilityViewIsModal
             onTouchEnd={(event) => event.stopPropagation()}
             style={[
@@ -313,9 +312,9 @@ export function CalendarTaskComposerModal({
                 <Text style={[styles.composerActionText, { color: tc.onTint }]}>{t('common.save')}</Text>
               </Pressable>
             </View>
-          </View>
+          </MoeModalPanel>
         )}
       </Pressable>
-    </Modal>
+    </MoeModal>
   );
 }

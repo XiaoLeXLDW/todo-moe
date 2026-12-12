@@ -1,7 +1,6 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
 import {
-  Modal,
   StyleSheet,
   Text,
   TextInput,
@@ -11,6 +10,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { sortViewSectionDefinitions, tFallback, type ViewSectionDefinition } from '@mindwtr/core';
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -113,9 +113,9 @@ export function SomedaySectionPicker({
         </TouchableOpacity>
       </View>
 
-      <Modal visible={createOpen} transparent animationType="fade" onRequestClose={closeCreate} accessibilityViewIsModal>
+      <MoeModal visible={createOpen} transparent onRequestClose={closeCreate} accessibilityViewIsModal>
         <View style={keyboardInset > 0 ? [pickerStyles.overlay, { paddingBottom: keyboardInset }] : pickerStyles.overlay}>
-          <View style={[pickerStyles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+          <MoeModalPanel style={[pickerStyles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
             <Text style={[pickerStyles.title, { color: tc.text }]} accessibilityRole="header">
               {tFallback(t, 'viewSections.add', 'New section…')}
             </Text>
@@ -148,9 +148,9 @@ export function SomedaySectionPicker({
                 <Text style={[pickerStyles.primaryButtonText, { color: tc.onTint }]}>{t('common.save')}</Text>
               </TouchableOpacity>
             </View>
-          </View>
+          </MoeModalPanel>
         </View>
-      </Modal>
+      </MoeModal>
     </>
   );
 }

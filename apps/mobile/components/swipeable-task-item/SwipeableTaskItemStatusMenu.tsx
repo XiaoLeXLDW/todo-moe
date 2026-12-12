@@ -2,8 +2,9 @@ import { isTaskActionable, tFallback, type Project, type Task, type TaskStatus }
 import {
     ArrowLeft, BookOpen, CalendarDays, Check, Folder, Hourglass, Inbox, Star, X, Zap,
 } from 'lucide-react-native';
-import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AppPressable } from '../app-pressable';
@@ -12,7 +13,6 @@ import { useStatusColors } from '../../hooks/use-status-colors';
 import type { ThemeColors } from '../../hooks/use-theme-colors';
 import { GlassSurface } from '../../moe/glass/GlassSurface';
 import { useMoePreferences } from '../../moe/preferences';
-import { MOE_VISUAL } from '../../moe/visual-system';
 
 interface SwipeableTaskItemStatusMenuProps {
     onBackdatedComplete?: () => void;
@@ -41,17 +41,6 @@ export function SwipeableTaskItemStatusMenu({
     const statusColors = useStatusColors();
     const preferences = useMoePreferences();
     const reduced = useReducedMotion();
-    const entry = useRef(new Animated.Value(reduced ? 1 : 0)).current;
-    useEffect(() => {
-        if (reduced) {
-            entry.setValue(1);
-            return;
-        }
-        const animation = Animated.spring(entry, { toValue: 1, ...MOE_VISUAL.motion.sheetSpring, useNativeDriver: true });
-        animation.start();
-        return () => animation.stop();
-    }, [entry, reduced]);
-
     const closeAfter = (action: () => void) => () => {
         action();
         onClose();
@@ -67,14 +56,11 @@ export function SwipeableTaskItemStatusMenu({
     const statusIcons = { inbox: Inbox, next: Zap, waiting: Hourglass, someday: CalendarDays, done: Check, reference: BookOpen };
     const assignable = choosingProject ? projects.filter(project => project.status === 'active' && !project.deletedAt && !project.purgedAt) : [];
     return (
-        <Modal transparent visible statusBarTranslucent navigationBarTranslucent animationType="none" onRequestClose={onClose}>
+        <MoeModal transparent visible statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
             <View style={[styles.overlay, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 8 }]}>
                 <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false}
                     importantForAccessibility="no" />
-                <Animated.View accessibilityViewIsModal style={[styles.sheet, {
-                    opacity: entry.interpolate({ inputRange: [0, 0.7, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' }),
-                    transform: [{ translateY: entry.interpolate({ inputRange: [0, 1], outputRange: [36, 0] }) }],
-                }]}>
+                <MoeModalPanel sheet accessibilityViewIsModal style={styles.sheet}>
                     <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled
                         cornerRadius={28} style={[styles.glass, { borderColor: tc.border }]}>
                         <View style={styles.header}>
@@ -145,9 +131,9 @@ export function SwipeableTaskItemStatusMenu({
                             </>}
                         </ScrollView>
                     </GlassSurface>
-                </Animated.View>
+                </MoeModalPanel>
             </View>
-        </Modal>
+        </MoeModal>
     );
 }
 

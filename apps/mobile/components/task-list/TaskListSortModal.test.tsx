@@ -17,7 +17,8 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
   };
 });
 
-vi.mock('react-native', () => ({
+vi.mock('react-native', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-native')>(),
   Modal: ({ children, visible }: any) => (visible ? React.createElement('div', null, children) : null),
   StyleSheet: { create: (styles: any) => styles },
   Pressable: ({ onPress, testID, style, ...props }: any) =>

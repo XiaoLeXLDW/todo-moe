@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { Image, Modal, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { type Attachment } from '@mindwtr/core';
 
 import { projectsScreenStyles as styles } from '@/components/projects-screen/projects-screen.styles';
@@ -47,14 +48,14 @@ export function ProjectLinkModal({
 }: ProjectLinkModalProps) {
     const keyboardInset = useAndroidKeyboardInset(visible);
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             presentationStyle={presentationStyle}
             onRequestClose={onClose}
         >
             <View style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}>
+                <MoeModalPanel style={styles.pickerFrame}>
                 <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.linkModalCard, { borderColor: tc.border }]}>
                     <Text style={[styles.linkModalTitle, { color: tc.text }]}>{t('attachments.addLink')}</Text>
                     <TextInput
@@ -87,8 +88,9 @@ export function ProjectLinkModal({
                         </TouchableOpacity>
                     </View>
                 </MoeGlassPanel>
+                </MoeModalPanel>
             </View>
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -107,15 +109,14 @@ export function ProjectImagePreviewModal({
     onClose,
 }: ProjectImagePreviewModalProps) {
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             presentationStyle={presentationStyle}
             onRequestClose={onClose}
         >
             <Pressable style={styles.overlay} onPress={onClose}>
-                <Pressable
+                <MoeModalPanel pressable
                     style={styles.previewCardFrame}
                     onPress={(event) => event.stopPropagation()}
                 >
@@ -152,9 +153,9 @@ export function ProjectImagePreviewModal({
                         <Text style={[styles.helperText, { color: tc.secondaryText }]}>{t('attachments.missing')}</Text>
                     )}
                     </MoeGlassPanel>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -184,10 +185,9 @@ export function ProjectTagPickerModal({
 }: ProjectTagPickerModalProps) {
     const keyboardInset = useAndroidKeyboardInset(visible);
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             presentationStyle={presentationStyle}
             onRequestClose={onClose}
         >
@@ -195,7 +195,7 @@ export function ProjectTagPickerModal({
                 style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
                 onPress={onClose}
             >
-                <Pressable
+                <MoeModalPanel pressable
                     onPress={(event) => event.stopPropagation()}
                 >
                     <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.pickerCard, { borderColor: tc.border }]}>
@@ -238,8 +238,8 @@ export function ProjectTagPickerModal({
                         })}
                     </View>
                     </MoeGlassPanel>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }

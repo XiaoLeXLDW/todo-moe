@@ -1,5 +1,6 @@
 import React from 'react';
-import { Keyboard, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import {
     getActiveMarkdownReferenceQuery,
     insertMarkdownReferenceAtQuery,
@@ -81,15 +82,10 @@ export function MarkdownReferenceAutocomplete({
         restoreInputSelection(inputRef, next.selection);
     }, [activeQuery, inputRef, onApplyResult, value]);
 
-    if (!visible || !activeQuery || suggestions.length === 0) {
-        return null;
-    }
-
     return (
-        <Modal
+        <MoeModal
             transparent
-            visible
-            animationType="fade"
+            visible={visible && Boolean(activeQuery) && suggestions.length > 0}
             statusBarTranslucent
             onRequestClose={() => {
                 inputRef.current?.blur();
@@ -104,7 +100,7 @@ export function MarkdownReferenceAutocomplete({
                 }}
             />
             <View pointerEvents="box-none" style={styles.root}>
-                <View
+                <MoeModalPanel sheet
                     style={[
                         styles.container,
                         {
@@ -142,9 +138,9 @@ export function MarkdownReferenceAutocomplete({
                             );
                         })}
                     </ScrollView>
-                </View>
+                </MoeModalPanel>
             </View>
-        </Modal>
+        </MoeModal>
     );
 }
 

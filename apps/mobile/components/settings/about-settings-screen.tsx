@@ -1,12 +1,12 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useState } from 'react';
-import { FlatList, Image, Linking, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, Image, Linking, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal } from '@/moe/MoeModal';
 import Constants from 'expo-constants';
 import * as Application from 'expo-application';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { getAppIdentity, TODO_MOE_RELEASES_URL, TODO_MOE_ISSUES_URL, TODO_MOE_REPOSITORY } from '@/lib/app-identity';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useToast } from '@/contexts/toast-context';
 import { useLanguage } from '@/contexts/language-context';
@@ -20,7 +20,6 @@ import todoMoeIcon from '../../moe/brand/icon.png';
 
 export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChange: (next: boolean) => void }) {
     const tc = useThemeColors();
-    const reduced = useReducedMotion();
     const { showToast } = useToast();
     const { language } = useLanguage();
     const zh = language.startsWith('zh');
@@ -80,7 +79,7 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
                 </View>
                 <Text style={{ color: tc.secondaryText, padding: 16, lineHeight: 22 }}>{label('基于 Mindwtr。感谢上游作者、SukiSU-Ultra、compose-miuix-ui、AndroidLiquidGlass 及所有开源贡献者。', 'Based on Mindwtr. Thanks to its authors, SukiSU-Ultra, compose-miuix-ui, AndroidLiquidGlass, and all open-source contributors.')}</Text>
             </ScrollView>
-            <Modal visible={licensesOpen || document !== null} animationType={reduced ? 'none' : 'slide'} onRequestClose={closeReader}>
+            <MoeModal visible={licensesOpen || document !== null} page onRequestClose={closeReader}>
                 <SafeAreaView style={{ flex: 1, backgroundColor: tc.bg }}>
                     <TouchableOpacity accessibilityRole="button" accessibilityLabel={label('返回', 'Back')} onPress={closeReader} style={{ padding: 20, minHeight: 56 }}>
                         <Text style={{ color: tc.text, fontSize: 18 }}>‹ {document?.title || label('开源许可与致谢', 'Open-source licenses & credits')}</Text>
@@ -91,7 +90,7 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
                         <FlatList keyboardShouldPersistTaps="handled" data={bundledNotices.filter(item => item.title.toLowerCase().includes(query.toLowerCase()))} keyExtractor={item => item.source} renderItem={({ item }) => row(item.title, label('查看完整文本', 'View full text'), () => setDocument(item))} ListFooterComponent={row(label('清单覆盖范围', 'Notice coverage'), label('部分组件未附独立根目录许可文件', 'Some components do not include a separate root license file'), () => setDocument({ title: label('清单覆盖范围', 'Notice coverage'), text: `${noticeCoverage.scope}\n\n${noticeCoverage.missing.join('\n')}` }))} />
                     </>}
                 </SafeAreaView>
-            </Modal>
+            </MoeModal>
         </SafeAreaView>
     );
 }

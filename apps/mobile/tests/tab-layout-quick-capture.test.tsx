@@ -174,6 +174,8 @@ vi.mock('@/lib/session-restore', () => ({
 }));
 
 vi.mock('@react-navigation/native', () => ({
+  NavigationContext: React.createContext(undefined),
+  useIsFocused: () => true,
   CommonActions: {
     navigate: vi.fn((route) => ({ type: 'NAVIGATE', payload: route })),
   },

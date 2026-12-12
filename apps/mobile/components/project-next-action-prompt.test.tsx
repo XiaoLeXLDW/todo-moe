@@ -10,7 +10,10 @@ import {
 } from './project-next-action-prompt';
 
 const promptPreference = vi.hoisted(() => ({ enabled: true }));
-vi.mock('../moe/preferences', () => ({ getMoePreferences: () => ({ nextActionPrompt: promptPreference.enabled }) }));
+vi.mock('../moe/preferences', () => ({
+    getMoePreferences: () => ({ nextActionPrompt: promptPreference.enabled }),
+    useMoePreferences: () => ({ motion: 'standard' }),
+}));
 
 const { addTask, updateTask, updateProject, showToast, parseNextActionInput, storeState } = vi.hoisted(() => ({
     addTask: vi.fn(),

@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { Ban } from 'lucide-react-native';
 import { tFallback, type Area, type Project } from '@mindwtr/core';
 
@@ -187,15 +188,14 @@ export function ProjectAreaModals({
 
     return (
         <>
-            <Modal
+            <MoeModal
                 visible={showAreaPicker}
                 transparent
-                animationType="fade"
                 presentationStyle={overlayModalPresentation}
                 onRequestClose={() => onSetShowAreaPicker(false)}
             >
                 <Pressable style={styles.overlay} onPress={() => onSetShowAreaPicker(false)}>
-                    <Pressable
+                    <MoeModalPanel pressable
                         style={styles.pickerFrame}
                         onPress={(event) => event.stopPropagation()}
                     >
@@ -240,14 +240,13 @@ export function ProjectAreaModals({
                             ))}
                         </ScrollView>
                         </MoeGlassPanel>
-                    </Pressable>
+                    </MoeModalPanel>
                 </Pressable>
-            </Modal>
+            </MoeModal>
 
-            <Modal
+            <MoeModal
                 visible={showAreaManager}
                 transparent
-                animationType="fade"
                 presentationStyle={overlayModalPresentation}
                 onRequestClose={saving ? () => undefined : onCloseAreaManager}
             >
@@ -255,7 +254,7 @@ export function ProjectAreaModals({
                     style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
                     onPress={saving ? undefined : onCloseAreaManager}
                 >
-                    <Pressable
+                    <MoeModalPanel pressable
                         style={[styles.pickerFrame, styles.areaManagerFrame]}
                         onPress={(event) => event.stopPropagation()}
                     >
@@ -432,9 +431,9 @@ export function ProjectAreaModals({
                         </View>
                         </ScrollView>
                         </MoeGlassPanel>
-                    </Pressable>
+                    </MoeModalPanel>
                 </Pressable>
-            </Modal>
+            </MoeModal>
         </>
     );
 }

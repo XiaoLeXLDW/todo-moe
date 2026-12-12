@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { AIResponseModal } from '../ai-response-modal';
+import { MoeModalPresence } from '@/moe/MoeModal';
 import { TaskEditAreaPicker } from './TaskEditAreaPicker';
 import { TaskEditCustomRecurrenceModal } from './TaskEditCustomRecurrenceModal';
 import {
@@ -74,7 +75,7 @@ export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
     } = props;
 
     return (
-        <>
+        <MoeModalPresence>
             {linkModalVisible ? (
                 <TaskEditLinkModal
                     visible
@@ -215,6 +216,6 @@ export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
                     onClose={closeAIModal}
                 />
             ) : null}
-        </>
+        </MoeModalPresence>
     );
 }

@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 
 export type AIResponseAction = {
@@ -21,14 +22,13 @@ export function AIResponseModal({ visible, title, message, actions, onClose }: A
     const tc = useThemeColors();
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
         >
             <Pressable style={styles.overlay} onPress={onClose}>
-                <Pressable style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]} onPress={() => {}}>
+                <MoeModalPanel pressable style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]} onPress={() => {}}>
                     <Text style={[styles.title, { color: tc.text }]}>{title}</Text>
                     {message ? (
                         <ScrollView style={styles.messageContainer}>
@@ -62,9 +62,9 @@ export function AIResponseModal({ visible, title, message, actions, onClose }: A
                             );
                         })}
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }
 

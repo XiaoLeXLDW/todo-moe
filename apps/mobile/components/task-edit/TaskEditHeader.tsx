@@ -1,12 +1,12 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Modal, Pressable, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Pressable, StyleSheet } from 'react-native';
+import { MoeModal, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
 import { MoreHorizontal, X } from 'lucide-react-native';
 
 import { AppPressable } from '../app-pressable';
 
 import { useLanguage } from '../../contexts/language-context';
-import { useReducedMotion } from '../../hooks/use-reduced-motion';
 import { useThemeColors } from '../../hooks/use-theme-colors';
 
 type TaskEditHeaderProps = {
@@ -42,7 +42,6 @@ export function TaskEditHeader({
 }: TaskEditHeaderProps) {
   const { t } = useLanguage();
   const tc = useThemeColors();
-  const reducedMotion = useReducedMotion();
   const [menuVisible, setMenuVisible] = useState(false);
   const createProjectFromTaskLabel = t('task.createProjectFromTask');
   const moreLabel = t('common.more');
@@ -89,11 +88,11 @@ export function TaskEditHeader({
         </View>
       </View>
 
+      <MoeModalPresence>
       {!readOnly && menuVisible ? (
-        <Modal
+        <MoeModal
           visible
           transparent
-          animationType={reducedMotion ? 'none' : 'fade'}
           onRequestClose={() => setMenuVisible(false)}
         >
           <View style={styles.menuOverlay}>
@@ -103,7 +102,7 @@ export function TaskEditHeader({
               accessibilityRole="button"
               accessibilityLabel={closeLabel}
             />
-            <View
+            <MoeModalPanel
               style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
               accessibilityViewIsModal
             >
@@ -192,10 +191,11 @@ export function TaskEditHeader({
               >
                 <Text style={[styles.menuItemText, { color: tc.danger }]}>{t('common.delete')}</Text>
               </AppPressable>
-            </View>
+            </MoeModalPanel>
           </View>
-        </Modal>
+        </MoeModal>
       ) : null}
+      </MoeModalPresence>
     </>
   );
 }

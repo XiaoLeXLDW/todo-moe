@@ -7,9 +7,9 @@ import {
     ActionSheetIOS,
     Platform,
     ScrollView,
-    Modal,
     Pressable
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { tFallback, type TaskStatus } from '@mindwtr/core';
 import { useLanguage } from '../contexts/language-context';
 import { useStatusColors } from '../hooks/use-status-colors';
@@ -81,8 +81,7 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                 </Text>
             </TouchableOpacity>
 
-            <Modal
-                animationType="fade"
+            <MoeModal
                 transparent={true}
                 visible={modalVisible}
                 onRequestClose={() => setModalVisible(false)}
@@ -91,7 +90,7 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                     style={styles.modalOverlay}
                     onPress={() => setModalVisible(false)}
                 >
-                    <Pressable
+                    <MoeModalPanel pressable
                         style={[styles.modalContent, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                         onPress={(e) => e.stopPropagation()}
                     >
@@ -127,9 +126,9 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                         >
                             <Text style={[styles.cancelButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
                         </Pressable>
-                    </Pressable>
+                    </MoeModalPanel>
                 </Pressable>
-            </Modal>
+            </MoeModal>
         </>
     );
 }

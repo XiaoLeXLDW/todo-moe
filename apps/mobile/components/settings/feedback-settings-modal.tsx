@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     KeyboardAvoidingView,
-    Modal,
     Platform,
     Pressable,
     ScrollView,
@@ -13,6 +12,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { Bug, Lightbulb, MessageSquare, X, type LucideIcon } from 'lucide-react-native';
 
 import { FEEDBACK_CATEGORIES, type FeedbackCategory } from '@mindwtr/core';
@@ -151,14 +151,14 @@ export function FeedbackSettingsModal({
     };
 
     return (
-        <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+        <MoeModal visible={visible} transparent onRequestClose={onClose}>
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
                 style={styles.feedbackModalOverlay}
             >
                 <View style={styles.feedbackModalBackdrop}>
                     <Pressable style={styles.feedbackModalBackdropPressable} onPress={onClose} />
-                    <View
+                    <MoeModalPanel
                         style={[styles.feedbackModalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     >
                         <View style={[styles.feedbackModalHeader, { borderBottomColor: tc.border }]}>
@@ -416,9 +416,9 @@ export function FeedbackSettingsModal({
                                 </TouchableOpacity>
                             </View>
                         ) : null}
-                    </View>
+                    </MoeModalPanel>
                 </View>
             </KeyboardAvoidingView>
-        </Modal>
+        </MoeModal>
     );
 }

@@ -1,7 +1,6 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { useLanguage } from '../contexts/language-context';
 import { useThemeColors } from '../hooks/use-theme-colors';
 import { useAndroidKeyboardInset } from '../lib/use-android-keyboard-inset';
@@ -74,17 +74,16 @@ export function TokenPickerModal({
   const canConfirm = confirmValues.length > 0;
 
   return (
-    <Modal
+    <MoeModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
     >
       <Pressable
         style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
         onPress={onClose}
       >
-        <Pressable
+        <MoeModalPanel pressable
           style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
           onPress={(event) => event.stopPropagation()}
         >
@@ -166,9 +165,9 @@ export function TokenPickerModal({
               <Text style={[styles.actionButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
             </TouchableOpacity>
           </View>
-        </Pressable>
+        </MoeModalPanel>
       </Pressable>
-    </Modal>
+    </MoeModal>
   );
 }
 

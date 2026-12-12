@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, FlatList, Modal, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { MoeModal } from '@/moe/MoeModal';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
 import { router } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -649,16 +650,16 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
 
 export function DailyReviewModal({ visible, onClose }: DailyReviewModalProps) {
     return (
-        <Modal
+        <MoeModal
             visible={visible}
-            animationType="slide"
+            page
             presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
             allowSwipeDismissal
             onRequestClose={onClose}
         >
             {visible ? <DailyReviewFlow onClose={onClose} /> : null}
             <ToastViewport />
-        </Modal>
+        </MoeModal>
     );
 }
 

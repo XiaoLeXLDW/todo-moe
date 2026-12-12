@@ -233,6 +233,22 @@ describe('ThemedAlertProvider', () => {
     expect(findOverlays(outer(), 'Delete section?')).toHaveLength(1);
   });
 
+  it('ignores a stale double press and Back event while advancing the native alert queue', () => {
+    setPlatform('android');
+    const confirm = vi.fn();
+    let rendered!: ReturnType<typeof create>;
+    act(() => { tree = rendered = create(<ThemedAlertProvider><View /></ThemedAlertProvider>); });
+    act(() => {
+      Alert.alert('First', undefined, [{ text: 'OK', onPress: confirm }]);
+      Alert.alert('Second');
+    });
+    const press = rendered.root.findByType(TouchableOpacity).props.onPress;
+    const back = rendered.root.findByType(Modal).props.onRequestClose;
+    act(() => { press(); press(); back(); });
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(findOverlays(rendered.root, 'Second')).toHaveLength(1);
+  });
+
   it('presents a queued alert through the host after the first is answered', () => {
     setPlatform('ios');
     const onFirst = vi.fn();

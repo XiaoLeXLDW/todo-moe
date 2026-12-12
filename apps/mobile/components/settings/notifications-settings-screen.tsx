@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Linking, Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -377,14 +378,13 @@ export function NotificationsSettingsScreen() {
                     />
                 </View>
 
-                <Modal
+                <MoeModal
                     transparent
                     visible={weeklyReviewDayPickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setWeeklyReviewDayPickerOpen(false)}
                 >
                     <Pressable style={styles.pickerOverlay} onPress={() => setWeeklyReviewDayPickerOpen(false)}>
-                        <View
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -413,9 +413,9 @@ export function NotificationsSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
 
                 <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
@@ -481,9 +481,9 @@ export function NotificationsSettingsScreen() {
                 </View>
 
                 {digestTimePicker && Platform.OS === 'ios' && (
-                    <Modal transparent visible animationType="fade" onRequestClose={closeDigestTimePicker}>
+                    <MoeModal transparent visible onRequestClose={closeDigestTimePicker}>
                         <Pressable style={styles.pickerOverlay} onPress={closeDigestTimePicker}>
-                            <View
+                            <MoeModalPanel
                                 style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                 onStartShouldSetResponder={() => true}
                             >
@@ -511,9 +511,9 @@ export function NotificationsSettingsScreen() {
                                         </Text>
                                     </TouchableOpacity>
                                 </View>
-                            </View>
+                            </MoeModalPanel>
                         </Pressable>
-                    </Modal>
+                    </MoeModal>
                 )}
 
                 {digestTimePicker && Platform.OS === 'android' && (
@@ -532,9 +532,9 @@ export function NotificationsSettingsScreen() {
                 )}
 
                 {weeklyReviewTimePicker && Platform.OS === 'ios' && (
-                    <Modal transparent visible animationType="fade" onRequestClose={closeWeeklyReviewTimePicker}>
+                    <MoeModal transparent visible onRequestClose={closeWeeklyReviewTimePicker}>
                         <Pressable style={styles.pickerOverlay} onPress={closeWeeklyReviewTimePicker}>
-                            <View
+                            <MoeModalPanel
                                 style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                 onStartShouldSetResponder={() => true}
                             >
@@ -560,9 +560,9 @@ export function NotificationsSettingsScreen() {
                                         </Text>
                                     </TouchableOpacity>
                                 </View>
-                            </View>
+                            </MoeModalPanel>
                         </Pressable>
-                    </Modal>
+                    </MoeModal>
                 )}
 
                 {weeklyReviewTimePicker && Platform.OS === 'android' && (

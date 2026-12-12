@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -774,14 +775,13 @@ export function GtdSettingsScreen({
                     <AndroidCaptureIntentSection />
                     <ContextBroadcastSetting />
                 </ScrollView>
-                <Modal
+                <MoeModal
                     visible={defaultAreaPickerVisible}
                     transparent
-                    animationType="fade"
                     onRequestClose={() => setDefaultAreaPickerVisible(false)}
                 >
                     <Pressable style={styles.pickerOverlay} onPress={() => setDefaultAreaPickerVisible(false)}>
-                        <Pressable
+                        <MoeModalPanel pressable
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onPress={(event) => event.stopPropagation()}
                         >
@@ -816,9 +816,9 @@ export function GtdSettingsScreen({
                                     );
                                 })}
                             </ScrollView>
-                        </Pressable>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
             </SafeAreaView>
         );
     }
@@ -1363,15 +1363,14 @@ export function GtdSettingsScreen({
                 </TouchableOpacity>
             </ScrollView>
 
-            <Modal
+            <MoeModal
                 visible={Boolean(selectedFieldId)}
                 transparent
-                animationType="slide"
                 onRequestClose={() => setTaskEditorSelectedField(null)}
             >
                 <View style={styles.taskEditorSheetOverlay}>
                     <Pressable style={StyleSheet.absoluteFill} onPress={() => setTaskEditorSelectedField(null)} />
-                    <View
+                    <MoeModalPanel sheet
                         style={[
                             styles.taskEditorSheetCard,
                             {
@@ -1460,9 +1459,9 @@ export function GtdSettingsScreen({
                                 </TouchableOpacity>
                             </>
                         )}
-                    </View>
+                    </MoeModalPanel>
                 </View>
-            </Modal>
+            </MoeModal>
         </SafeAreaView>
     );
 }

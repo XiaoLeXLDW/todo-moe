@@ -15,7 +15,8 @@ vi.mock('lucide-react-native', () => ({
   X: () => null,
 }));
 
-vi.mock('react-native', () => ({
+vi.mock('react-native', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-native')>(),
   Modal: ({ children, ...props }: any) => React.createElement('Modal', props, children),
   Pressable: ({ children, ...props }: any) => React.createElement('Pressable', props, children),
   ScrollView: ({ children, ...props }: any) => React.createElement('ScrollView', props, children),
@@ -63,6 +64,9 @@ const renderSwitcher = () => {
   act(() => {
     tree = create(<MobileAreaSwitcher />);
   });
+  const trigger = tree.root.findAll((node) => String(node.type) === 'Pressable'
+    && String(node.props.accessibilityLabel ?? '').startsWith('projects.areaFilter'))[0];
+  act(() => trigger.props.onPress());
   return tree;
 };
 

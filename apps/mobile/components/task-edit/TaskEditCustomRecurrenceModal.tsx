@@ -1,5 +1,6 @@
 import React from 'react';
-import { Modal, Pressable, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { useAndroidKeyboardInset } from '../../lib/use-android-keyboard-inset';
 import { RecurrenceIntervalInput } from './RecurrenceIntervalInput';
@@ -75,17 +76,16 @@ export function TaskEditCustomRecurrenceModal({
         : numberedDaysLabel;
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
         >
             <Pressable
                 style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
                 onPress={onClose}
             >
-                <Pressable
+                <MoeModalPanel pressable
                     style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={(event) => event.stopPropagation()}
                 >
@@ -240,8 +240,8 @@ export function TaskEditCustomRecurrenceModal({
                             <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
                         </TouchableOpacity>
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }

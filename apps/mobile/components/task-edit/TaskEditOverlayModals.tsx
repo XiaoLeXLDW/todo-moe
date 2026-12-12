@@ -1,5 +1,6 @@
 import React from 'react';
-import { Image, Modal, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 
 import { translateWithFallback, type Attachment } from '@mindwtr/core';
 
@@ -44,14 +45,13 @@ export const TaskEditLinkModal = ({
     onClose,
     onSave,
 }: TaskEditLinkModalProps) => (
-    <Modal
+    <MoeModal
         visible={visible}
         transparent
-        animationType="fade"
         onRequestClose={onClose}
     >
         <View style={styles.overlay}>
-            <View style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+            <MoeModalPanel style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                 <Text style={[styles.modalTitle, { color: tc.text }]}>{title}</Text>
                 <TextInput
                     value={linkInput}
@@ -88,9 +88,9 @@ export const TaskEditLinkModal = ({
                         <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
                     </TouchableOpacity>
                 </View>
-            </View>
+            </MoeModalPanel>
         </View>
-    </Modal>
+    </MoeModal>
 );
 
 type TaskEditWaitingAssignmentModalProps = {
@@ -127,14 +127,13 @@ export const TaskEditWaitingAssignmentModal = ({
     );
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
         >
             <Pressable style={styles.overlay} onPress={onClose}>
-                <Pressable
+                <MoeModalPanel pressable
                     style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={(event) => event.stopPropagation()}
                 >
@@ -176,9 +175,9 @@ export const TaskEditWaitingAssignmentModal = ({
                             <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
                         </TouchableOpacity>
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 };
 
@@ -227,14 +226,13 @@ export const TaskEditAudioModal = ({
     const resolveText = (key: string, fallback: string) => translateWithFallback(t, key, fallback);
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
         >
             <Pressable style={styles.overlay} onPress={onClose}>
-                <Pressable
+                <MoeModalPanel pressable
                     style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={(event) => event.stopPropagation()}
                 >
@@ -276,9 +274,9 @@ export const TaskEditAudioModal = ({
                             <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.close')}</Text>
                         </TouchableOpacity>
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 };
 
@@ -297,14 +295,13 @@ export const TaskEditImagePreviewModal = ({
     imagePreviewAttachment,
     onClose,
 }: TaskEditImagePreviewModalProps) => (
-    <Modal
+    <MoeModal
         visible={visible}
         transparent
-        animationType="fade"
         onRequestClose={onClose}
     >
         <Pressable style={styles.previewOverlay} onPress={onClose}>
-            <Pressable
+            <MoeModalPanel pressable
                 style={[styles.previewCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                 onPress={(event) => event.stopPropagation()}
             >
@@ -341,7 +338,7 @@ export const TaskEditImagePreviewModal = ({
                 ) : (
                     <Text style={[styles.modalLabel, { color: tc.secondaryText }]}>{t('attachments.missing')}</Text>
                 )}
-            </Pressable>
+            </MoeModalPanel>
         </Pressable>
-    </Modal>
+    </MoeModal>
 );

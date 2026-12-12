@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import {
   formatTimeEstimateLabel,
   tFallback,
@@ -205,8 +206,7 @@ export function TaskFilterSheet({
   );
 
   return (
-    <Modal
-      animationType="fade"
+    <MoeModal
       accessibilityViewIsModal
       transparent
       visible={visible}
@@ -220,7 +220,7 @@ export function TaskFilterSheet({
           onPress={onClose}
           style={styles.sheetBackdrop}
         />
-        <View
+        <MoeModalPanel sheet
           accessibilityLabel={resolveText('filters.label', 'Filters')}
           style={[styles.sheet, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}
         >
@@ -397,13 +397,13 @@ export function TaskFilterSheet({
               </>
             ) : null}
           </ScrollView>
-        </View>
+        </MoeModalPanel>
       </View>
       )}
       {/* Confirms raised by the host screen while this sheet is up would
           otherwise never reach the screen on iOS (#940). */}
       <ThemedAlertHost />
-    </Modal>
+    </MoeModal>
   );
 }
 

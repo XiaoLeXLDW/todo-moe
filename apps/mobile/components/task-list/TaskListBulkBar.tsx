@@ -10,6 +10,7 @@ import { useLanguage } from '@/contexts/language-context';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { MoeGlassPanel } from '@/moe/glass/MoeGlassPanel';
 import { useRegisterSelectionDock } from '@/moe/MoeSelectionChrome';
+import { useToastDock } from '@/moe/ToastDock';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 
@@ -98,6 +99,8 @@ export function TaskListBulkBar({
   useRegisterSelectionDock();
 
   const bottom = insideSafeArea ? 8 : Math.max(8, insets.bottom);
+  const [height, setHeight] = React.useState(0);
+  useToastDock(height > 0 ? height + bottom + (insideSafeArea ? insets.bottom : 0) : 0);
   const chinese = language?.startsWith('zh');
   const countLabel = chinese
     ? (language === 'zh-Hant' ? `已選 ${selectedCount} 項` : `已选 ${selectedCount} 项`)
@@ -134,7 +137,10 @@ export function TaskListBulkBar({
     <Animated.View collapsable={false} testID={testID} entering={reduced ? undefined : dockEnter} exiting={reduced ? undefined : dockExit}
       pointerEvents="box-none" style={[styles.dock, { bottom,
         left: insideSafeArea ? 12 : Math.max(12, insets.left), right: insideSafeArea ? 12 : Math.max(12, insets.right) }]}
-      onLayout={({ nativeEvent }) => onClearanceChange?.(Math.ceil(nativeEvent.layout.height + bottom + 8))}>
+      onLayout={({ nativeEvent }) => {
+        setHeight(Math.ceil(nativeEvent.layout.height));
+        onClearanceChange?.(Math.ceil(nativeEvent.layout.height + bottom + 8));
+      }}>
       <MoeGlassPanel cornerRadius={MOE_VISUAL.panelRadius} style={styles.panel}>
         <View style={styles.header}>
           <Text accessibilityLiveRegion="polite" style={[styles.count, { color: themeColors.text }]} numberOfLines={2}>{countLabel}</Text>

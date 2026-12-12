@@ -1,7 +1,6 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { ExternalLink, Megaphone, MessageSquare, X } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -38,24 +38,21 @@ export function AppAnnouncementModal({
     if (visible && announcement) onShown?.();
   }, [announcement, onShown, visible]);
 
-  if (!announcement) return null;
-
-  const action = announcement.action;
-  const dismissLabel = announcement.dismissLabel ?? 'Not now';
+  const action = announcement?.action;
+  const dismissLabel = announcement?.dismissLabel ?? 'Not now';
   const actionIcon = action?.type === 'feedback'
     ? <MessageSquare color={tc.onTint} size={16} strokeWidth={2.2} />
     : <ExternalLink color={tc.onTint} size={16} strokeWidth={2.2} />;
 
   return (
-    <Modal
-      animationType="fade"
+    <MoeModal
       onRequestClose={onDismiss}
       transparent
-      visible={visible}
+      visible={visible && Boolean(announcement)}
     >
-      <SafeAreaView style={styles.overlay}>
+      {announcement && <SafeAreaView style={styles.overlay}>
         <Pressable style={styles.backdrop} onPress={onDismiss}>
-          <Pressable
+          <MoeModalPanel pressable
             accessibilityRole="alert"
             accessibilityViewIsModal
             style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
@@ -114,10 +111,10 @@ export function AppAnnouncementModal({
                 </TouchableOpacity>
               ) : null}
             </View>
-          </Pressable>
+          </MoeModalPanel>
         </Pressable>
-      </SafeAreaView>
-    </Modal>
+      </SafeAreaView>}
+    </MoeModal>
   );
 }
 

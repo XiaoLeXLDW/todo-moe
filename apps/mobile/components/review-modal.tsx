@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatI18nTemplate, safeFormatDate, safeParseDate, type Task } from '@mindwtr/core';
 import {
@@ -885,7 +886,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
     };
 
     return (
-        <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={handleClose}>
+        <MoeModal visible={visible} page presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={handleClose}>
             <GestureHandlerRootView style={{ flex: 1 }}>
                 <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top', 'bottom']}>
                     <SandboxWorkspaceCue />
@@ -957,23 +958,22 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                     />
                 </ErrorBoundary>
 
-                <Modal
+                <MoeModal
                     visible={visible && showMindSweep}
-                    animationType="slide"
+                    page
                     presentationStyle="pageSheet"
                     onRequestClose={() => setShowMindSweep(false)}
                 >
                     <MindSweepModalContent onClose={() => setShowMindSweep(false)} />
-                </Modal>
+                </MoeModal>
 
-                <Modal
+                <MoeModal
                     visible={Boolean(projectTaskPrompt)}
                     transparent
-                    animationType="fade"
                     onRequestClose={closeProjectTaskPrompt}
                 >
                     <View style={styles.promptBackdrop}>
-                        <View style={[styles.promptCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+                        <MoeModalPanel style={[styles.promptCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                             <Text style={[styles.promptTitle, { color: tc.text }]}>{labels.addTask}</Text>
                             <Text style={[styles.promptProject, { color: tc.secondaryText }]}>
                                 {projectTaskPrompt?.projectTitle}
@@ -1028,11 +1028,11 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                     <Text style={[styles.promptButtonPrimaryText, { color: onFilled }]}>{labels.add}</Text>
                                 </TouchableOpacity>
                             </View>
-                        </View>
+                        </MoeModalPanel>
                     </View>
-                </Modal>
+                </MoeModal>
                 <ToastViewport />
             </GestureHandlerRootView>
-        </Modal>
+        </MoeModal>
     );
 }

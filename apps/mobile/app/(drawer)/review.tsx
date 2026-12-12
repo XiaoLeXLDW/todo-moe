@@ -1,6 +1,7 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, View, Text, FlatList, Pressable, StyleSheet, TouchableOpacity, Modal, TextInput, Share } from 'react-native';
+import { BackHandler, View, Text, FlatList, Pressable, StyleSheet, TouchableOpacity, TextInput, Share } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import {
@@ -556,14 +557,13 @@ export default function ReviewScreen() {
         }
       />
 
-      <Modal
+      <MoeModal
         visible={reviewPickerVisible}
         transparent
-        animationType="fade"
         onRequestClose={() => setReviewPickerVisible(false)}
       >
         <Pressable style={styles.modalOverlay} onPress={() => setReviewPickerVisible(false)}>
-          <Pressable
+          <MoeModalPanel pressable
             style={[styles.modalCard, { backgroundColor: tc.cardBg }]}
             onPress={(e) => e.stopPropagation()}
           >
@@ -596,18 +596,17 @@ export default function ReviewScreen() {
                 <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
             </View>
-          </Pressable>
+          </MoeModalPanel>
         </Pressable>
-      </Modal>
+      </MoeModal>
 
-      <Modal
+      <MoeModal
         visible={moveModalVisible}
         transparent
-        animationType="fade"
         onRequestClose={() => setMoveModalVisible(false)}
       >
         <Pressable style={styles.modalOverlay} onPress={() => setMoveModalVisible(false)}>
-          <Pressable
+          <MoeModalPanel pressable
             style={[styles.modalCard, { backgroundColor: tc.cardBg }]}
             onPress={(e) => e.stopPropagation()}
           >
@@ -638,18 +637,17 @@ export default function ReviewScreen() {
                 <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
             </View>
-          </Pressable>
+          </MoeModalPanel>
         </Pressable>
-      </Modal>
+      </MoeModal>
 
-      <Modal
+      <MoeModal
         visible={tagModalVisible}
         transparent
-        animationType="fade"
         onRequestClose={() => setTagModalVisible(false)}
       >
         <Pressable style={styles.modalOverlay} onPress={() => setTagModalVisible(false)}>
-          <Pressable
+          <MoeModalPanel pressable
             style={[styles.modalCard, { backgroundColor: tc.cardBg }]}
             onPress={(e) => e.stopPropagation()}
           >
@@ -679,9 +677,9 @@ export default function ReviewScreen() {
                 <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
               </TouchableOpacity>
             </View>
-          </Pressable>
+          </MoeModalPanel>
         </Pressable>
-      </Modal>
+      </MoeModal>
 
       <TokenPickerModal
         visible={removeTagPickerVisible}

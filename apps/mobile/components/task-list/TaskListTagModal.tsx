@@ -1,4 +1,5 @@
-import { Modal, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 
 import { styles } from './task-list.styles';
 import { GlassSurface } from '../../moe/glass/GlassSurface';
@@ -38,14 +39,13 @@ export function TaskListTagModal({
   const reduced = useReducedMotion();
   const { isDark } = useThemeTokens();
   return (
-    <Modal
+    <MoeModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={onClose}
     >
       <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable style={styles.modalCardOuter} onPress={(event) => event.stopPropagation()}>
+        <MoeModalPanel pressable style={styles.modalCardOuter} onPress={(event) => event.stopPropagation()}>
         <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={visible} style={styles.modalCard}>
           <Text style={[styles.modalTitle, { color: themeColors.text }]}>{t('bulk.addTag')}</Text>
           <TextInput
@@ -71,8 +71,8 @@ export function TaskListTagModal({
             </TouchableOpacity>
           </View>
         </GlassSurface>
-        </Pressable>
+        </MoeModalPanel>
       </Pressable>
-    </Modal>
+    </MoeModal>
   );
 }

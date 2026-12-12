@@ -1,5 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
-import { View, Text, Modal, Animated, Platform } from 'react-native';
+import { View, Text, Animated, Platform } from 'react-native';
+import { MoeModal, MoeModalPresence } from '@/moe/MoeModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Task,
     TaskEditorFieldId,
@@ -969,23 +970,21 @@ function TaskEditModalInner({
         || isContextInputFocused
         || isTagInputFocused;
 
-    if (!task) return null;
-
     const previewTask = readOnly ? task : mergedTask;
     const previewAttachments = readOnly
-        ? (task.attachments ?? []).filter((attachment) => !attachment.deletedAt)
+        ? (task?.attachments ?? []).filter((attachment) => !attachment.deletedAt)
         : visibleAttachments;
 
     return (
         <>
-        <Modal
-            visible={visible}
-            animationType="slide"
+        <MoeModal
+            visible={visible && Boolean(task)}
+            page
             presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
             allowSwipeDismissal
             onRequestClose={readOnly ? onClose : handleAttemptClose}
         >
-            <KeyboardAccessoryHost>
+            {task && previewTask && <KeyboardAccessoryHost>
                 <SafeAreaView
                     style={[styles.container, { backgroundColor: tc.bg }]}
                     edges={['top']}
@@ -1252,12 +1251,13 @@ function TaskEditModalInner({
                     </>
                     )}
                 </SafeAreaView>
-            </KeyboardAccessoryHost>
+            </KeyboardAccessoryHost>}
             <ToastViewport />
             {/* Last child so the alert covers the header and the toasts (#940). */}
             <ThemedAlertHost />
-        </Modal>
-        {visible && !readOnly && completedAtPickerVisible ? (
+        </MoeModal>
+        <MoeModalPresence>
+        {visible && task && !readOnly && completedAtPickerVisible ? (
             <CompletedAtPicker
                 initialValue={mergedTask.completedAt ?? (task.status === 'done' ? task.updatedAt : undefined)}
                 initialTimeSpentMinutes={mergedTask.timeSpentMinutes}
@@ -1268,7 +1268,8 @@ function TaskEditModalInner({
                 tc={tc}
             />
         ) : null}
-        {visible && !readOnly ? (
+        </MoeModalPresence>
+        {visible && task && !readOnly ? (
             <ExpandedMarkdownEditor
                 isOpen={descriptionEditor.descriptionExpanded}
                 onClose={descriptionEditor.closeDescriptionExpandedEditor}

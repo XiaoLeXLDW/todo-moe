@@ -1368,8 +1368,7 @@ describe('ProjectDetailModal lifecycle actions', () => {
             tree = create(<ProjectDetailModal {...createProjectDetailModalProps()} />);
         });
 
-        const hiddenArchiveAction = findOptionButton(tree.root, 'project-archive-button');
-        expect(findContainingModal(hiddenArchiveAction)?.props.visible).toBe(false);
+        expect(tree.root.findAllByProps({ testID: 'project-archive-button' })).toHaveLength(0);
 
         act(() => {
             tree.root.findByProps({ testID: 'project-actions-menu-button' }).props.onPress();
@@ -1607,7 +1606,9 @@ describe('project reward native-window placement', () => {
         expect(children.findIndex(child => child.type === MoeCelebration)).toBeLessThan(children.findIndex(child => child.type === ToastViewport));
         expect(children.findIndex(child => child.type === ToastViewport)).toBeLessThan(children.findIndex(child => child.type === ThemedAlertHost));
         act(() => tree.update(<ProjectDetailModal {...props} project={null} />));
-        act(() => originalShow()); expect(reward().props.active).toBe(false);
+        act(() => originalShow());
+        expect(modal().props.visible).toBe(false);
+        expect(tree.root.findAllByType(MoeCelebration)).toHaveLength(0);
         act(() => tree.update(<ProjectDetailModal {...props} project={{ ...props.project!, id: 'project-2' }} />));
         expect(reward().props).toMatchObject({ active: false, projectId: 'project-2' });
         act(() => modal().props.onShow()); expect(reward().props.active).toBe(true);

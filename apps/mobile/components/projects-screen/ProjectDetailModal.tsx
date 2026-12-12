@@ -3,7 +3,6 @@ import {
     Alert,
     type FlatList,
     Keyboard,
-    Modal,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
@@ -12,6 +11,7 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+import { MoeModal, MoeModalContent, MoeModalPanel } from '@/moe/MoeModal';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -249,15 +249,15 @@ function ProjectSectionManagerModal({
     }, [canMutateProject, projectId, reorderSections, sectionReorderFailed, sectionTitle, sections]);
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
             accessibilityViewIsModal
         >
             <View style={styles.overlay}>
-                <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.sectionManagerCard, { borderColor: tc.border }]}>
+                <MoeModalPanel style={[styles.pickerFrame, { maxHeight: '82%' }]}>
+                <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.sectionManagerCard, { maxHeight: '100%', borderColor: tc.border }]}>
                     <View style={styles.sectionManagerHeader}>
                         <Text style={[styles.sectionManagerTitle, { color: tc.text }]} accessibilityRole="header">
                             {sectionTitle}
@@ -418,10 +418,11 @@ function ProjectSectionManagerModal({
                         </ScrollView>
                     )}
                 </MoeGlassPanel>
+                </MoeModalPanel>
             </View>
             {/* Its own delete/reorder confirms fire while this sheet is up (#940). */}
             <ThemedAlertHost />
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -465,14 +466,14 @@ function ProjectOptionsModal({
     tc: ThemeColors;
 }) {
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
             accessibilityViewIsModal
         >
             <View style={styles.overlay}>
+                <MoeModalPanel style={styles.pickerFrame}>
                 <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.projectOptionsCard, { borderColor: tc.border }]}>
                     <View style={styles.projectOptionsHeader}>
                         <Text style={[styles.projectOptionsTitle, { color: tc.text }]} accessibilityRole="header">
@@ -491,8 +492,9 @@ function ProjectOptionsModal({
                         {children}
                     </View>
                 </MoeGlassPanel>
+                </MoeModalPanel>
             </View>
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -1694,12 +1696,13 @@ export function ProjectDetailModal({
     ) : null;
 
     return (
-        <Modal
+        <MoeModal
             visible={overlayVisible}
+            live
             onShow={() => {
                 if (selectedProject && selectedProjectRef.current?.id === selectedProject.id) setNativeModalShown(true);
             }}
-            animationType="slide"
+            page
             presentationStyle={presentationStyle}
             transparent={false}
             allowSwipeDismissal
@@ -1710,6 +1713,7 @@ export function ProjectDetailModal({
                 https://docs.swmansion.com/react-native-gesture-handler/docs/fundamentals/installation/#android */}
             <GestureHandlerRootView style={{ flex: 1 }}>
                 <MoeCompletionFeedbackHost active={overlayVisible} scopeKey={selectedProject?.id ?? ''}>
+                <MoeModalContent visible={overlayVisible}>
                 <KeyboardAccessoryHost backgroundColor={tc.bg}>
                     <SafeAreaView style={[styles.projectDetailRoot, { backgroundColor: tc.bg }]} edges={safeAreaEdges}>
                         <SandboxWorkspaceCue />
@@ -1974,13 +1978,14 @@ export function ProjectDetailModal({
                         ) : null}
                     </SafeAreaView>
                 </KeyboardAccessoryHost>
+                </MoeModalContent>
                 <MoeCelebration active={Boolean(celebrationActive)} projectId={selectedProject?.id} />
                 </MoeCompletionFeedbackHost>
                 <ToastViewport />
                 {/* Last child so the alert covers the header and the toasts (#940). */}
                 <ThemedAlertHost />
             </GestureHandlerRootView>
-        </Modal>
+        </MoeModal>
     );
 }
 
