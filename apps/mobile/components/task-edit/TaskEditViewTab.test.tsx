@@ -3,11 +3,15 @@ import renderer from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TaskEditViewTab } from './TaskEditViewTab';
+import { MoeChecklistItem } from '@/moe/MoeChecklistItem';
+import { moeHaptic } from '@/moe/haptics';
 import { brandMobileText } from '@/moe/brand-text';
 import { zhHans } from '../../../../packages/core/src/i18n/locales/zh-Hans';
 import { styles as taskEditStyles } from './task-edit-modal.styles';
 
 vi.mock('expo-constants', () => ({ default: { expoConfig: { name: 'Todo Moe Dev' } } }));
+vi.mock('@/moe/haptics', () => ({ moeHaptic: vi.fn() }));
+vi.mock('@/moe/preferences', () => ({ useMoePreferences: () => ({ motion: 'lively' }) }));
 
 function MockTaskStatusBadge(props: any) {
   return React.createElement('TaskStatusBadge', props);
@@ -419,6 +423,7 @@ describe('TaskEditViewTab', () => {
           <TaskEditViewTab
             t={(key) => ({ 'taskEdit.addItem': 'Add Item', 'taskEdit.checklist': 'Checklist' }[key] ?? key)}
             tc={{
+              success: '#16a34a',
               text: '#fff',
               secondaryText: '#aaa',
               inputBg: '#111',
@@ -468,6 +473,15 @@ describe('TaskEditViewTab', () => {
 
     // A task with no checklist must not grow a new field.
     expect(findAddInputs(renderPreview([]))).toHaveLength(0);
+
+    const toggle = vi.fn();
+    const formatted = renderPreview([{ id: 'step', title: '**Bread**', isCompleted: false }], toggle);
+    const step = formatted.root.findByType(MoeChecklistItem);
+    expect(step.props.finalStep).toBe(true);
+    expect(step.findByType('MarkdownInlineText' as never).props.markdown).toBe('**Bread**');
+    renderer.act(() => step.props.onPress());
+    expect(toggle).toHaveBeenCalledWith([{ id: 'step', title: '**Bread**', isCompleted: true }]);
+    expect(moeHaptic).toHaveBeenCalledWith('checklistStepConfirmed');
 
     const tree = renderPreview([{ id: 'item-1', title: 'Bread', isCompleted: false }]);
     expect(findAddInputs(tree)).toHaveLength(1);

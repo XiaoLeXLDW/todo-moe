@@ -11,7 +11,9 @@ import {
 } from '@mindwtr/core';
 
 import { TaskEditModal } from './task-edit-modal';
+import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 import { TaskEditCustomRecurrenceModal } from './task-edit/TaskEditCustomRecurrenceModal';
+import { TaskEditWaitingAssignmentModal } from './task-edit/TaskEditOverlayModals';
 import { MarkdownFormatToolbar } from './markdown-format-toolbar';
 import { syncTaskEditPagerPosition } from './task-edit/task-edit-modal.utils';
 
@@ -183,10 +185,10 @@ describe('TaskEditModal', () => {
     }
   });
 
-  it('renders without crashing', () => {
-    expect(() => {
-      act(() => {
-        renderer.create(
+  it('scopes checklist particles to the native editor window and task', () => {
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(
         <TaskEditModal
           visible
           task={{
@@ -201,9 +203,13 @@ describe('TaskEditModal', () => {
           onClose={vi.fn()}
           onSave={vi.fn()}
         />
-        );
-      });
-    }).not.toThrow();
+      );
+    });
+    const host = tree.root.findByType(MoeCompletionFeedbackHost);
+    expect(host.props).toMatchObject({ active: true, scopeKey: 't1' });
+    expect(host.findByType('TaskEditViewTab' as any)).toBeTruthy();
+    expect(host.findByProps({ testID: 'moe-completion-feedback-host' })).toBeTruthy();
+    act(() => tree.unmount());
   });
 
   it.each(['done', 'reference'] as const)('does not offer cancellation for a %s task', (status) => {
@@ -851,8 +857,16 @@ describe('TaskEditModal', () => {
       waitingInput.props.onChangeText('Alex');
     });
 
+    const dialog = tree!.root.findByType(TaskEditWaitingAssignmentModal).findByType(Modal);
+    expect(dialog.props.visible).toBe(true);
+    act(() => dialog.props.onRequestClose());
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
+    act(() => viewTab.props.onStatusUpdate('waiting'));
+    const reopened = tree!.root.findByProps({ placeholder: 'Who is this waiting for?' });
+    expect(reopened.props.value).toBe('Alex');
     await act(async () => {
-      waitingInput.props.onSubmitEditing();
+      reopened.props.onSubmitEditing();
     });
 
     const header = tree!.root.find((node) =>

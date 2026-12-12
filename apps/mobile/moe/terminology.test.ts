@@ -34,10 +34,29 @@ describe('Chinese mobile entity terminology', () => {
   });
 
   it('preserves English and every other non-Chinese locale', () => {
-    for (const key of ['projects.addPlaceholder', 'projects.empty', 'projects.areaFilter', 'taskEdit.sectionLabel']) {
+    for (const key of ['projects.addPlaceholder', 'projects.empty', 'projects.areaFilter', 'taskEdit.sectionLabel', 'taskEdit.checklist', 'taskEdit.addItem']) {
       expect(adaptMobileEntityTerminology(key, en[key], 'en')).toBe(en[key]);
       expect(adaptMobileEntityTerminology(key, '用户项目与领域', 'de')).toBe('用户项目与领域');
     }
+  });
+
+  it.each([['zh', zhHans], ['zh-Hans', zhHans], ['zh-Hant', zhHant]] as const)('distinguishes checklist controls, hints and import counts from Projects in %s', (language, translations) => {
+    const item = language === 'zh-Hant' ? '檢查項' : '检查项';
+    const project = language === 'zh-Hant' ? '清單' : '清单';
+    const translate = (key: string) => adaptMobileEntityTerminology(key, translations[key], language);
+    expect(translate('taskEdit.checklist')).toBe(item);
+    expect(translate('taskEdit.projectLabel')).toBe(project);
+    expect(translate('nav.projects')).toBe(project);
+    const keys = Object.keys(translations).filter(key => /checklist/i.test(key));
+    for (const key of [...keys, 'taskEdit.tab.list', 'taskEdit.addItem', 'taskEdit.itemNamePlaceholder', 'taskEdit.shoppingListPrompt']) {
+      const text = translate(key);
+      expect(text, key).toContain(item);
+      expect(text, key).not.toContain(project);
+      expect(text.match(/{{\w+}}/g)).toEqual(translations[key].match(/{{\w+}}/g));
+    }
+    expect(translate('settings.backupMobile.ticktickProjectsWillBeCreated')).toContain(`TickTick ${project}`);
+    const title = '清单项 · 清單子項 · 项目';
+    expect(adaptMobileEntityTerminology('task.title', title, language)).toBe(title);
   });
 
   it('preserves user values, placeholders, provider names, import formats and generic item meanings', () => {
@@ -51,7 +70,7 @@ describe('Chinese mobile entity terminology', () => {
     expect(adaptMobileEntityTerminology('settings.backupMobile.importedTaskProjectSectionAreaCounts',
       zhHans['settings.backupMobile.importedTaskProjectSectionAreaCounts'], 'zh-Hans'))
       .toBe('已导入 {{taskCount}} 个任务、{{projectCount}} 个清单、{{sectionCount}} 个分组和 {{areaCount}} 个文件夹。');
-    for (const key of ['settings.syncBackendGroupAdvancedDesc', 'settings.importMindwtrCsvDesc', 'starter.projectNotes', 'markdown.toolbar.bulletList', 'taskEdit.addItem', 'review.summaryInboxCount']) {
+    for (const key of ['settings.syncBackendGroupAdvancedDesc', 'settings.importMindwtrCsvDesc', 'starter.projectNotes', 'markdown.toolbar.bulletList', 'review.summaryInboxCount']) {
       expect(adaptMobileEntityTerminology(key, zhHans[key], 'zh-Hans'), key).toBe(zhHans[key]);
     }
     expect(adaptMobileEntityTerminology('about.source', 'Mindwtr 项目 https://github.com/dongdongbh/Mindwtr', 'zh-Hans')).toBe('Mindwtr 项目 https://github.com/dongdongbh/Mindwtr');

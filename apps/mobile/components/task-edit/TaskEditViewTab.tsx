@@ -22,6 +22,8 @@ import type {
   TimeEstimate,
 } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
+import { MoeChecklistItem } from '@/moe/MoeChecklistItem';
+import { moeHaptic } from '@/moe/haptics';
 import { MarkdownInlineText, MarkdownText } from '../markdown-text';
 import { AttachmentProgressIndicator } from '../AttachmentProgressIndicator';
 import { TaskStatusBadge } from '../task-status-badge';
@@ -149,6 +151,7 @@ function TaskEditViewTabComponent({
   const description = String(mergedTask.description || '').trim();
   const area = areas.find((a) => a.id === mergedTask.areaId);
   const checklist = mergedTask.checklist || [];
+  const remainingSteps = checklist.filter(item => !item.isCompleted).length;
 
   const statusLabel = isTaskCancelled(mergedTask as Task)
     ? tFallback(t, 'task.cancelled', 'Cancelled')
@@ -265,19 +268,12 @@ function TaskEditViewTabComponent({
           <View style={styles.viewChecklist}>
             {checklist.map((item) => {
               const content = (
-                <>
-                {item.isCompleted ? (
-                  <CheckSquare size={18} color={tc.tint} strokeWidth={2} />
-                ) : (
-                  <Square size={18} color={tc.secondaryText} strokeWidth={2} />
-                )}
                 <MarkdownInlineText
                   markdown={item.title}
                   tc={tc}
                   direction={resolvedDirection}
                   style={[styles.viewChecklistText, textDirectionStyle, { color: tc.text }]}
                 />
-                </>
               );
               if (readOnly) {
                 return (
@@ -286,26 +282,30 @@ function TaskEditViewTabComponent({
                     style={styles.viewChecklistItem}
                     accessibilityLabel={`${item.title}. ${item.isCompleted ? t('common.done') : t('status.active')}`}
                   >
+                    {item.isCompleted ? <CheckSquare size={18} color={tc.tint} strokeWidth={2} />
+                      : <Square size={18} color={tc.secondaryText} strokeWidth={2} />}
                     {content}
                   </View>
                 );
               }
               return (
-                <TouchableOpacity
+                <MoeChecklistItem
                   key={item.id}
-                  style={styles.viewChecklistItem}
+                  label={item.title}
+                  checked={item.isCompleted}
+                  finalStep={remainingSteps === Number(!item.isCompleted)}
+                  disabled={false}
+                  tc={tc}
                   onPress={() => {
                     const nextChecklist = checklist.map((entry) =>
                       entry.id === item.id ? { ...entry, isCompleted: !entry.isCompleted } : entry
                     );
                     applyChecklistUpdate(nextChecklist);
+                    moeHaptic(item.isCompleted ? 'checklistStepReopened' : 'checklistStepConfirmed');
                   }}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: item.isCompleted }}
-                  accessibilityLabel={item.title}
                 >
                   {content}
-                </TouchableOpacity>
+                </MoeChecklistItem>
               );
             })}
             {!readOnly ? <TextInput

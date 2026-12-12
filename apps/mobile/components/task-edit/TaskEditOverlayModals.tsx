@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 
 import { translateWithFallback, type Attachment } from '@mindwtr/core';
@@ -101,6 +101,7 @@ type TaskEditWaitingAssignmentModalProps = {
     suggestions?: string[];
     onChangeValue: (value: string) => void;
     onClose: () => void;
+    onDismiss: () => void;
     onSave: () => void;
 };
 
@@ -112,6 +113,7 @@ export const TaskEditWaitingAssignmentModal = ({
     suggestions = [],
     onChangeValue,
     onClose,
+    onDismiss,
     onSave,
 }: TaskEditWaitingAssignmentModalProps) => {
     const title = translateWithFallback(t, 'process.waitingFor', 'Who/what are you waiting for?');
@@ -130,13 +132,14 @@ export const TaskEditWaitingAssignmentModal = ({
         <MoeModal
             visible={visible}
             transparent
-            onRequestClose={onClose}
+            onRequestClose={onDismiss}
         >
-            <Pressable style={styles.overlay} onPress={onClose}>
+            <Pressable style={styles.overlay} onPress={onDismiss}>
                 <MoeModalPanel pressable
-                    style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
+                    style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border, maxHeight: '100%' }]}
                     onPress={(event) => event.stopPropagation()}
                 >
+                    <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
                     <Text style={[styles.modalTitle, { color: tc.text }]}>{title}</Text>
                     <Text style={[styles.modalLabel, { color: tc.secondaryText }]}>{description}</Text>
                     <TextInput
@@ -175,6 +178,7 @@ export const TaskEditWaitingAssignmentModal = ({
                             <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
                         </TouchableOpacity>
                     </View>
+                    </ScrollView>
                 </MoeModalPanel>
             </Pressable>
         </MoeModal>

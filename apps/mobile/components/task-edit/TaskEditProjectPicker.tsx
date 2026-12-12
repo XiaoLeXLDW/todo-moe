@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { getProjectChoiceState, tFallback, type Project } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -127,6 +127,57 @@ export function TaskEditProjectPicker({
         onClose();
     };
 
+    const header = (
+        <>
+            {leadingOptions.map((option) => (
+                <Pressable
+                    key={option.key}
+                    onPress={() => {
+                        option.onPress();
+                        closePicker();
+                    }}
+                    disabled={option.disabled || isCreating}
+                    style={styles.pickerItem}
+                    accessibilityRole="button"
+                    accessibilityLabel={option.accessibilityLabel ?? option.label}
+                    accessibilityState={{ selected: Boolean(option.selected), disabled: Boolean(option.disabled) || isCreating }}
+                >
+                    <Text style={[styles.pickerItemText, { color: option.disabled ? tc.secondaryText : tc.text }]}>{option.label}</Text>
+                </Pressable>
+            ))}
+            <Pressable
+                onPress={() => {
+                    onSelectProject(undefined);
+                    closePicker();
+                }}
+                disabled={isCreating}
+                style={styles.pickerItem}
+                accessibilityRole="button"
+                accessibilityLabel={t('taskEdit.noProjectOption')}
+                accessibilityState={{ selected: selectedProjectId === null, disabled: isCreating }}
+            >
+                <Text style={[styles.pickerItemText, { color: tc.text }]}>{t('taskEdit.noProjectOption')}</Text>
+            </Pressable>
+        </>
+    );
+    const renderProject = (project: Project) => (
+        <Pressable
+            key={project.id}
+            onPress={() => {
+                onSelectProject(project.id);
+                closePicker();
+            }}
+            disabled={isCreating}
+            style={styles.pickerItem}
+            accessibilityRole="button"
+            accessibilityLabel={project.title}
+            accessibilityState={{ selected: selectedProjectId === project.id, disabled: isCreating }}
+        >
+            <Text style={[styles.pickerItemText, { color: tc.text }]}>{project.title}</Text>
+        </Pressable>
+    );
+    const listStyle = [styles.pickerList, { borderColor: tc.border, backgroundColor: tc.inputBg }];
+
     return (
         <MoeModal
             visible={visible}
@@ -189,67 +240,35 @@ export function TaskEditProjectPicker({
                             </Text>
                         </View>
                     ) : null}
-                    <ScrollView
-                        style={[styles.pickerList, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
-                        contentContainerStyle={{ paddingVertical: 4 }}
-                    >
-                        {leadingOptions.map((option) => (
-                            <Pressable
-                                key={option.key}
-                                onPress={() => {
-                                    option.onPress();
-                                    closePicker();
-                                }}
-                                disabled={option.disabled || isCreating}
-                                style={styles.pickerItem}
-                                accessibilityRole="button"
-                                accessibilityLabel={option.accessibilityLabel ?? option.label}
-                                accessibilityState={{ selected: Boolean(option.selected), disabled: Boolean(option.disabled) || isCreating }}
-                            >
-                                <Text style={[styles.pickerItemText, { color: option.disabled ? tc.secondaryText : tc.text }]}>{option.label}</Text>
-                            </Pressable>
-                        ))}
-                        <Pressable
-                            onPress={() => {
-                                onSelectProject(undefined);
-                                closePicker();
-                            }}
-                            disabled={isCreating}
-                            style={styles.pickerItem}
-                            accessibilityRole="button"
-                            accessibilityLabel={t('taskEdit.noProjectOption')}
-                            accessibilityState={{ selected: selectedProjectId === null, disabled: isCreating }}
-                        >
-                            <Text style={[styles.pickerItemText, { color: tc.text }]}>{t('taskEdit.noProjectOption')}</Text>
-                        </Pressable>
-                        {filteredProjects.map((project) => (
-                            <Pressable
-                                key={project.id}
-                                onPress={() => {
-                                    onSelectProject(project.id);
-                                    closePicker();
-                                }}
-                                disabled={isCreating}
-                                style={styles.pickerItem}
-                                accessibilityRole="button"
-                                accessibilityLabel={project.title}
-                                accessibilityState={{ selected: selectedProjectId === project.id, disabled: isCreating }}
-                            >
-                                <Text style={[styles.pickerItemText, { color: tc.text }]}>{project.title}</Text>
-                            </Pressable>
-                        ))}
-                        {filteredProjects.length === 0 && (
-                            <View style={styles.pickerItem}>
-                                <Text
-                                    style={[styles.pickerItemText, { color: tc.secondaryText }]}
-                                    accessibilityRole="text"
-                                    accessibilityLiveRegion="polite"
-                                >
-                                    {normalizedProjectQuery ? (noMatchesLabel ?? t('common.noMatches')) : (emptyLabel ?? noMatchesLabel ?? t('common.noMatches'))}
-                                </Text>
-                            </View>
-                        )}
-                    </ScrollView>
+                    {filteredProjects.length > 12 ? (
+                        <FlatList
+                            style={listStyle}
+                            contentContainerStyle={{ paddingVertical: 4 }}
+                            keyboardShouldPersistTaps="handled"
+                            data={filteredProjects}
+                            ListHeaderComponent={header}
+                            keyExtractor={(item) => item.id}
+                            initialNumToRender={8}
+                            maxToRenderPerBatch={8}
+                            renderItem={({ item }) => renderProject(item)}
+                        />
+                    ) : (
+                        <ScrollView style={listStyle} contentContainerStyle={{ paddingVertical: 4 }} keyboardShouldPersistTaps="handled">
+                            {header}
+                            {filteredProjects.map(renderProject)}
+                            {filteredProjects.length === 0 && (
+                                <View style={styles.pickerItem}>
+                                    <Text
+                                        style={[styles.pickerItemText, { color: tc.secondaryText }]}
+                                        accessibilityRole="text"
+                                        accessibilityLiveRegion="polite"
+                                    >
+                                        {normalizedProjectQuery ? (noMatchesLabel ?? t('common.noMatches')) : (emptyLabel ?? noMatchesLabel ?? t('common.noMatches'))}
+                                    </Text>
+                                </View>
+                            )}
+                        </ScrollView>
+                    )}
                     <View style={styles.modalButtons}>
                         <TouchableOpacity
                             onPress={closePicker}

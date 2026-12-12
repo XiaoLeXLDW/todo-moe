@@ -10,7 +10,6 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import {
     AlignLeft,
-    Check,
     Eye,
     ListChecks,
     Paperclip,
@@ -32,6 +31,8 @@ import {
 
 import { MarkdownReferenceAutocomplete } from '../markdown-reference-autocomplete';
 import { MarkdownText } from '../markdown-text';
+import { MoeCheckButton } from '../../moe/MoeCheckButton';
+import { moeHaptic } from '../../moe/haptics';
 import { FieldHeading } from './FieldHeading';
 import { getControlledTextInputSelection } from '../text-input-selection';
 import {
@@ -616,7 +617,7 @@ export function TaskEditContentField({
         case 'checklist': {
             const checklistItems = checklist || [];
             const canReorderChecklist = checklistItems.length > 1;
-            const hasEmptyChecklistItem = checklistItems.some((item) => item.title.trim().length === 0);
+            const emptyIndex = checklistItems.findIndex((item) => !item.title.trim());
 
             return (
                 <View style={styles.formGroup}>
@@ -711,26 +712,19 @@ export function TaskEditContentField({
                                                 { borderBottomColor: tc.border },
                                             ]}
                                         >
-                                            <TouchableOpacity
-                                                accessibilityRole="checkbox"
-                                                accessibilityLabel={item.title.trim() || t('taskEdit.itemNamePlaceholder')}
-                                                accessibilityState={{ checked: item.isCompleted }}
+                                            <MoeCheckButton
+                                                label={item.title.trim() || t('taskEdit.itemNamePlaceholder')}
+                                                checked={item.isCompleted}
+                                                disabled={false}
+                                                tc={tc}
                                                 onPress={() => {
-                                            const nextChecklist = (checklist || []).map((entry, entryIndex) =>
+                                                    const nextChecklist = checklistItems.map((entry, entryIndex) =>
                                                         entryIndex === index ? { ...entry, isCompleted: !entry.isCompleted } : entry
                                                     );
                                                     applyChecklistUpdate(nextChecklist);
+                                                    moeHaptic(item.isCompleted ? 'checklistStepReopened' : 'checklistStepConfirmed');
                                                 }}
-                                                style={styles.checkboxTouch}
-                                            >
-                                                <View style={[
-                                                    styles.checkbox,
-                                                    { borderColor: tc.tint },
-                                                    item.isCompleted && { backgroundColor: tc.tint },
-                                                ]}>
-                                                    {item.isCompleted && <Check size={13.5} strokeWidth={2.8} color={tc.onTint} />}
-                                                </View>
-                                            </TouchableOpacity>
+                                            />
                                             <TextInput
                                                 ref={(node) => {
                                                     checklistInputRefs.current[checklistItemKey] = node;
@@ -769,9 +763,10 @@ export function TaskEditContentField({
                                                 onSubmitEditing={() => handleChecklistSubmit(index, checklistItemKey)}
                                             />
                                             <TouchableOpacity
+                                                accessibilityRole="button"
+                                                accessibilityLabel={`${t('common.delete')}: ${item.title.trim() || t('taskEdit.itemNamePlaceholder')}`}
                                                 onPress={() => {
-                                            const nextChecklist = (checklist || []).filter((_, entryIndex) => entryIndex !== index);
-                                                    applyChecklistUpdate(nextChecklist);
+                                                    applyChecklistUpdate(checklistItems.filter((_, entryIndex) => entryIndex !== index));
                                                 }}
                                                 style={styles.deleteBtn}
                                             >
@@ -781,25 +776,33 @@ export function TaskEditContentField({
                                     );
                                 })}
                                 <TouchableOpacity
+                                    accessibilityRole="button"
+                                    accessibilityLabel={t('taskEdit.addItem')}
                                     style={[styles.addChecklistBtn, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                     onPress={() => {
-                                        if (hasEmptyChecklistItem) return;
+                                        if (emptyIndex >= 0) {
+                                            const key = getChecklistItemKey(checklistItems[emptyIndex], emptyIndex);
+                                            if (pendingChecklistFocusKeyRef.current !== key) checklistInputRefs.current[key]?.focus();
+                                            return;
+                                        }
                                         const nextItem = {
                                             id: generateUUID(),
                                             title: '',
                                             isCompleted: false,
                                         };
                                         pendingChecklistFocusKeyRef.current = nextItem.id;
-                                applyChecklistUpdate([...(checklist || []), nextItem]);
+                                        applyChecklistUpdate([...checklistItems, nextItem]);
                                     }}
                                     testID="mobile-checklist-add-item"
                                 >
                                     <Plus size={14} color={tc.tint} accessible={false} />
                                     <Text style={[styles.addChecklistText, { color: tc.tint }]}>{t('taskEdit.addItem')}</Text>
                                 </TouchableOpacity>
-                    {(checklist?.length ?? 0) > 0 && (
+                                {checklistItems.length > 0 && (
                                     <View style={styles.checklistActions}>
                                         <TouchableOpacity
+                                            accessibilityRole="button"
+                                            accessibilityLabel={t('taskEdit.resetChecklist')}
                                             style={[styles.checklistActionButton, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                             onPress={handleResetChecklist}
                                         >

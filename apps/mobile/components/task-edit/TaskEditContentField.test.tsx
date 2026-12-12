@@ -1,12 +1,15 @@
 import React from 'react';
-import { Platform, Text, TextInput, View } from 'react-native';
-import { Check } from 'lucide-react-native';
+import { Platform, Text, TextInput } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useTaskStore } from '@mindwtr/core';
 
 import { TaskEditContentField } from './TaskEditContentField';
+import { MoeCompletionCheck } from '../../moe/MoeCompletionCheck';
+
+const haptic = vi.hoisted(() => vi.fn());
+vi.mock('../../moe/haptics', () => ({ moeHaptic: haptic }));
 
 const mockFindNodeHandle = vi.hoisted(() => vi.fn(() => 314));
 
@@ -40,16 +43,6 @@ const withPlatform = (os: typeof Platform.OS, run: () => void) => {
       value: originalPlatformOs,
     });
   }
-};
-
-const flattenStyle = (style: unknown): Record<string, unknown> => {
-  if (Array.isArray(style)) {
-    return style.reduce<Record<string, unknown>>(
-      (result, item) => Object.assign(result, flattenStyle(item)),
-      {},
-    );
-  }
-  return style && typeof style === 'object' ? style as Record<string, unknown> : {};
 };
 
 const baseProps: any = {
@@ -230,12 +223,30 @@ describe('TaskEditContentField', () => {
       accessibilityLabel: 'Item 1',
       accessibilityRole: 'checkbox',
     });
-    const checkboxVisual = checkbox.findByType(View);
-    const checkmark = checkbox.findByType(Check);
+    const checkmark = checkbox.findByType(MoeCompletionCheck);
+    expect(checkbox.props.accessibilityState).toMatchObject({ checked: true, disabled: false });
+    expect(checkmark.props).toMatchObject({ color: baseProps.tc.success, foreground: baseProps.tc.onTint, animate: false });
+    act(() => tree.unmount());
+  });
 
-    expect(checkbox.props.accessibilityState).toEqual({ checked: true });
-    expect(flattenStyle(checkboxVisual.props.style).backgroundColor).toBe(baseProps.tc.tint);
-    expect(checkmark.props).toMatchObject({ color: baseProps.tc.onTint, size: 13.5, strokeWidth: 2.8 });
+  it('toggles only the checklist draft, preserves text editing and labels removal', () => {
+    const { getState, applyChecklistUpdate } = createChecklistState();
+    let tree!: ReturnType<typeof create>;
+    const render = () => <TaskEditContentField {...baseProps} fieldId="checklist"
+      checklist={getState().checklist} applyChecklistUpdate={applyChecklistUpdate} />;
+    act(() => { tree = create(render()); });
+    const check = () => tree.root.findByProps({ accessibilityLabel: 'Item 1', accessibilityRole: 'checkbox' });
+    const input = tree.root.findByProps({ accessibilityLabel: 'taskEdit.checklist 1' });
+    for (const done of [true, false]) {
+      act(() => check().props.onPress({ stopPropagation: vi.fn() }));
+      expect(getState().checklist[0]).toMatchObject({ title: 'Item 1', isCompleted: done });
+      expect(haptic).toHaveBeenLastCalledWith(done ? 'checklistStepConfirmed' : 'checklistStepReopened');
+      act(() => tree.update(render()));
+      expect(tree.root.findByProps({ accessibilityLabel: 'taskEdit.checklist 1' })).toBe(input);
+    }
+    act(() => tree.root.findByProps({ accessibilityLabel: 'common.delete: Item 1' }).props.onPress());
+    expect(getState().checklist).toEqual([]);
+    act(() => tree.unmount());
   });
 
   it('registers the iOS description input as a keyboard auto-scroll target', () => {
@@ -717,7 +728,8 @@ describe('TaskEditContentField', () => {
     expect(focus).toHaveBeenCalledTimes(1);
   });
 
-  it('does not add another blank checklist item while one is already empty', () => {
+  it('focuses the existing empty row instead of adding another blank item', () => {
+    const focus = vi.fn();
     const { getState, applyChecklistUpdate } = createChecklistState([
       { id: 'check-1', title: '', isCompleted: false },
     ]);
@@ -730,7 +742,8 @@ describe('TaskEditContentField', () => {
           fieldId="checklist"
           checklist={getState().checklist}
           applyChecklistUpdate={applyChecklistUpdate}
-        />
+        />,
+        { createNodeMock: () => ({ focus }) },
       );
     });
 
@@ -742,6 +755,7 @@ describe('TaskEditContentField', () => {
     });
 
     expect(applyChecklistUpdate).not.toHaveBeenCalled();
+    expect(focus).toHaveBeenCalledTimes(2);
   });
 
   it('wraps selected checklist item text from native mobile text changes', () => {

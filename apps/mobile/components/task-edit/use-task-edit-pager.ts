@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
     Animated,
     Keyboard,
@@ -8,6 +8,7 @@ import {
     type ScrollView,
 } from 'react-native';
 
+import { useReducedMotion } from '../../hooks/use-reduced-motion';
 import type { TaskEditTab } from './use-task-edit-state';
 import {
     getInitialWindowWidth,
@@ -31,8 +32,16 @@ export function useTaskEditPager({
     visible,
 }: TaskEditPagerParams) {
     const [containerWidth, setContainerWidth] = useState(getInitialWindowWidth);
-    const scrollX = useRef(new Animated.Value(0)).current;
+    const reducedMotion = useReducedMotion();
+    const [initialContentOffset] = useState(() => ({ x: getTaskEditTabOffset(editTab, containerWidth), y: 0 }));
+    const [scrollX] = useState(() => new Animated.Value(initialContentOffset.x));
+    const handleScroll = useMemo(() => Animated.event(
+        [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+        { useNativeDriver: true }
+    ), [scrollX]);
     const scrollRef = useRef<ScrollView | null>(null);
+    const pendingPress = useRef<TaskEditTab | null>(null);
+    const position = useRef<{ tab: TaskEditTab; taskId?: string; containerWidth: number; reducedMotion: boolean } | null>(null);
     const [scrollTaskFormToEnd, setScrollTaskFormToEnd] = useState<((targetInput?: number | string) => void) | null>(null);
     const lastFocusedInputRef = useRef<number | string | undefined>(undefined);
     const pendingScrollTaskFormTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -59,28 +68,25 @@ export function useTaskEditPager({
         });
     }, [containerWidth, scrollX]);
 
-    const alignPagerToActiveTab = useCallback(() => {
-        if (isMarkdownOverlayOpen) return;
-        if (!visible || !containerWidth) return;
-        requestAnimationFrame(() => {
-            scrollToTab(editTab, false);
-        });
-    }, [containerWidth, editTab, isMarkdownOverlayOpen, scrollToTab, visible]);
+    const rememberPosition = useCallback((tab: TaskEditTab) => {
+        position.current = { tab, taskId, containerWidth, reducedMotion };
+    }, [containerWidth, reducedMotion, taskId]);
 
-    useEffect(() => {
-        if (isMarkdownOverlayOpen) return;
-        if (!visible || !containerWidth) return;
+    useLayoutEffect(() => {
+        if (!visible || !containerWidth || isMarkdownOverlayOpen) {
+            position.current = null;
+            pendingPress.current = null;
+            return;
+        }
+        // A press or swipe already positioned the native pager. Calibrate only
+        // when it opens, its geometry changes, or the editor resets the task.
+        const previous = position.current;
+        if (previous?.tab === editTab && previous.taskId === taskId
+            && previous.containerWidth === containerWidth && previous.reducedMotion === reducedMotion) return;
+        pendingPress.current = null;
+        rememberPosition(editTab);
         scrollToTab(editTab, false);
-    }, [containerWidth, editTab, isMarkdownOverlayOpen, scrollToTab, taskId, visible]);
-
-    useEffect(() => {
-        if (isMarkdownOverlayOpen) return;
-        if (!visible || !containerWidth) return;
-        const alignmentTimer = setTimeout(() => {
-            scrollToTab(editTab, false);
-        }, 90);
-        return () => clearTimeout(alignmentTimer);
-    }, [containerWidth, editTab, isMarkdownOverlayOpen, scrollToTab, taskId, visible]);
+    }, [containerWidth, editTab, isMarkdownOverlayOpen, reducedMotion, rememberPosition, scrollToTab, taskId, visible]);
 
     useEffect(() => () => {
         if (pendingScrollTaskFormTimerRef.current) {
@@ -95,7 +101,6 @@ export function useTaskEditPager({
         if (typeof Keyboard?.addListener !== 'function') return;
 
         const handleKeyboardShow = () => {
-            alignPagerToActiveTab();
             if (pendingScrollTaskFormTimerRef.current) {
                 clearTimeout(pendingScrollTaskFormTimerRef.current);
                 pendingScrollTaskFormTimerRef.current = null;
@@ -106,7 +111,6 @@ export function useTaskEditPager({
             focusScrollPendingRef.current = false;
         };
         const handleKeyboardHide = () => {
-            alignPagerToActiveTab();
             focusScrollPendingRef.current = false;
         };
         const showListener = Keyboard.addListener('keyboardDidShow', handleKeyboardShow);
@@ -115,7 +119,7 @@ export function useTaskEditPager({
             showListener.remove();
             hideListener.remove();
         };
-    }, [alignPagerToActiveTab, isMarkdownOverlayOpen, scrollTaskFormToEnd, visible]);
+    }, [isMarkdownOverlayOpen, scrollTaskFormToEnd, visible]);
 
     const handleInputFocus = useCallback((targetInput?: number | string) => {
         if (targetInput === undefined && focusScrollPendingRef.current) {
@@ -141,34 +145,43 @@ export function useTaskEditPager({
     }, [scrollTaskFormToEnd]);
 
     const handleTabPress = useCallback((mode: TaskEditTab) => {
+        if (!visible || isMarkdownOverlayOpen || position.current?.tab === mode) return;
+        if (mode === 'view') Keyboard.dismiss();
+        pendingPress.current = reducedMotion ? null : mode;
+        rememberPosition(mode);
         setEditTab(mode);
-        scrollToTab(mode);
-    }, [scrollToTab, setEditTab]);
+        scrollToTab(mode, !reducedMotion);
+    }, [isMarkdownOverlayOpen, reducedMotion, rememberPosition, scrollToTab, setEditTab, visible]);
 
     const handleContainerLayout = useCallback((event: LayoutChangeEvent) => {
-        const nextWidth = Math.round(event.nativeEvent.layout.width);
-        if (nextWidth > 0 && nextWidth !== containerWidth) {
+        const nextWidth = event.nativeEvent.layout.width;
+        if (Number.isFinite(nextWidth) && nextWidth > 0 && nextWidth !== containerWidth) {
             setContainerWidth(nextWidth);
         }
     }, [containerWidth]);
 
+    const handleScrollBeginDrag = useCallback(() => { pendingPress.current = null; }, []);
     const handleMomentumScrollEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-        if (!containerWidth) return;
+        if (!containerWidth || !visible || isMarkdownOverlayOpen || reducedMotion) return;
         const offsetX = event.nativeEvent.contentOffset.x;
+        // A superseded smooth scroll can finish after the opposite tab was tapped.
+        if (pendingPress.current && Math.abs(offsetX - getTaskEditTabOffset(pendingPress.current, containerWidth)) > 1) return;
+        pendingPress.current = null;
         const target = offsetX >= containerWidth * 0.5 ? 'view' : 'task';
+        rememberPosition(target);
         setEditTab(target);
-        const targetX = getTaskEditTabOffset(target, containerWidth);
-        if (Math.abs(offsetX - targetX) > 1) {
-            scrollToTab(target, false);
-        }
-    }, [containerWidth, scrollToTab, setEditTab]);
+    }, [containerWidth, isMarkdownOverlayOpen, reducedMotion, rememberPosition, setEditTab, visible]);
 
     return {
         containerWidth,
         handleContainerLayout,
         handleInputFocus,
         handleMomentumScrollEnd,
+        handleScroll,
+        handleScrollBeginDrag,
         handleTabPress,
+        initialContentOffset,
+        reducedMotion,
         registerScrollTaskFormToEnd,
         scrollRef,
         scrollX,

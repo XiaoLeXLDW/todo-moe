@@ -74,6 +74,27 @@ const SECTION_KEYS = new Set([
   'viewSections.rename', 'viewSections.manageHint', 'viewSections.nameHint', 'viewSections.updateFailed',
 ]);
 
+// A checklist belongs to one task. "List" is already used for Project on mobile.
+const CHECKLIST_LABELS = new Map<string, [string, string]>([
+  ['checklist.progress', ['检查项进度', '檢查項進度']],
+  ['taskEdit.checklist', ['检查项', '檢查項']],
+  ['taskEdit.tab.list', ['检查项', '檢查項']],
+  ['taskEdit.shoppingListPrompt', ['用检查项记录购物内容？', '用檢查項記錄購物內容？']],
+  ['taskEdit.openChecklistMode', ['打开检查项模式', '開啟檢查項模式']],
+  ['taskEdit.addItem', ['添加检查项', '新增檢查項']],
+  ['taskEdit.itemNamePlaceholder', ['检查项名称', '檢查項名稱']],
+  ['taskEdit.noChecklistItems', ['还没有检查项', '還沒有檢查項']],
+  ['taskEdit.resetChecklist', ['重置检查项', '重設檢查項']],
+  ['task.aria.expandChecklistHint', ['双击展开检查项。', '點兩下展開檢查項。']],
+  ['task.aria.collapseChecklistHint', ['双击收起检查项。', '點兩下收合檢查項。']],
+]);
+const CHECKLIST_IMPORT_KEYS = new Set([
+  'settings.backupMobile.importedTasksKeepOmnifocusNotesDatesTagsRecurrenceAndChecklist',
+  'settings.backupMobile.checklistItemsPreserved', 'settings.backupMobile.checklistItemsWillBePreserved',
+  'settings.backupMobile.nestedTasksBecameChecklistItems', 'settings.backupMobile.nestedTasksWillBecomeChecklistItems',
+  'settings.backupMobile.subtasksBecameChecklistItems', 'settings.backupMobile.subtasksWillBecomeChecklistItems',
+]);
+
 const INBOX_KEYS = new Set([
   'nav.inbox', 'tab.inbox', 'list.inbox', 'status.inbox', 'keybindings.goInbox',
   'inbox.title', 'inbox.processButton', 'inbox.addPlaceholder', 'inbox.empty', 'inbox.emptyAddHint',
@@ -91,6 +112,12 @@ const INBOX_KEYS = new Set([
 export function adaptMobileEntityTerminology(key: string, template: string, language: string): string {
   // Core uses zh at runtime and zh-Hans as its locale source filename.
   if (language !== 'zh' && language !== 'zh-Hans' && language !== 'zh-Hant') return template;
+  const traditional = language === 'zh-Hant';
+  const checklist = CHECKLIST_LABELS.get(key);
+  if (checklist) return checklist[traditional ? 1 : 0];
+  if (CHECKLIST_IMPORT_KEYS.has(key)) {
+    return template.replace(/清单子?项|清單子?項/g, traditional ? '檢查項' : '检查项');
+  }
   if (key === 'process.modeQuick') return language === 'zh-Hant' ? '快速直達' : '快速直达';
   if (key === 'process.modeGuided') return language === 'zh-Hant' ? '分步引導' : '分步引导';
   if (key === 'inbox.processButton') return language === 'zh-Hant' ? '整理收件匣' : '整理收件箱';
@@ -103,7 +130,6 @@ export function adaptMobileEntityTerminology(key: string, template: string, lang
   const section = SECTION_KEYS.has(key);
   const inbox = INBOX_KEYS.has(key);
   if (!project && !area && !section && !inbox) return template;
-  const traditional = language === 'zh-Hant';
   // Keep interpolation placeholders intact, including a future localized name.
   // Components substitute actual user values only after LanguageContext.t().
   return template.replace(/\{\{[^}]*\}\}|项目|項目|專案|领域|領域|区域|區域|分区|分區|分节|分節|区段|區段|收集箱|收集匣/g, (token) => {

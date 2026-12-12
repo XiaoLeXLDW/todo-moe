@@ -1,6 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import renderer, { act } from 'react-test-renderer';
+import { FlatList } from 'react-native';
 
 import { TaskEditAreaPicker } from './TaskEditAreaPicker';
 import { TaskEditProjectPicker } from './TaskEditProjectPicker';
@@ -28,6 +29,31 @@ const deferred = <T,>() => {
 };
 
 describe('Task edit pickers', () => {
+    it('windows a long list, keeps selections reachable and filters to a short list without dismissing the keyboard', () => {
+        const projects = Array.from({ length: 40 }, (_, index) => ({
+            id: String(index), title: `Project ${index}`, order: index, status: 'active' as const, color: '#3b82f6', tagIds: [],
+            createdAt: '2025-01-01T00:00:00.000Z', updatedAt: '2025-01-01T00:00:00.000Z',
+        }));
+        const select = vi.fn();
+        const close = vi.fn();
+        let tree!: renderer.ReactTestRenderer;
+        act(() => {
+            tree = renderer.create(<TaskEditProjectPicker visible projects={projects} tc={tc} t={key => key}
+                onClose={close} onSelectProject={select} onCreateProject={vi.fn()} />);
+        });
+        const list = tree.root.findByType(FlatList);
+        expect(list.props.data).toHaveLength(40);
+        expect(list.props.initialNumToRender).toBeLessThan(projects.length);
+        expect(list.props.keyboardShouldPersistTaps).toBe('handled');
+        expect(list.props.renderItem({ item: projects[39] }).props.accessibilityLabel).toBe('Project 39');
+        act(() => tree.root.findByProps({ accessibilityLabel: 'taskEdit.projectLabel' }).props.onChangeText('Project 39'));
+        expect(tree.root.findAllByType(FlatList)).toHaveLength(0);
+        act(() => tree.root.findByProps({ accessibilityLabel: 'Project 39' }).props.onPress());
+        expect(select).toHaveBeenCalledWith('39');
+        expect(close).toHaveBeenCalledOnce();
+        act(() => tree.unmount());
+    });
+
     it('adds modal accessibility metadata to the area picker', () => {
         let tree: renderer.ReactTestRenderer;
         act(() => {

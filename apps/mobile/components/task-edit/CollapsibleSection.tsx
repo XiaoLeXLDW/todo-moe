@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useThemeColors } from '@/hooks/use-theme-colors';
@@ -25,19 +25,15 @@ export function CollapsibleSection({
     resetKey,
     children,
 }: CollapsibleSectionProps) {
-    const [expanded, setExpanded] = useState(defaultExpanded);
+    const [state, setState] = useState({ resetKey, expanded: defaultExpanded });
+    if (state.resetKey !== resetKey) setState({ resetKey, expanded: defaultExpanded });
+    const expanded = state.expanded;
     const tc = useThemeColors();
     const reduced = useReducedMotion();
-    const latestDefaultExpandedRef = useRef(defaultExpanded);
-    latestDefaultExpandedRef.current = defaultExpanded;
-
-    useEffect(() => {
-        setExpanded(latestDefaultExpandedRef.current);
-    }, [resetKey]);
 
     const toggle = () => {
         if (!reduced) requestMotionFrames(320);
-        setExpanded((prev) => !prev);
+        setState(current => ({ resetKey, expanded: !current.expanded }));
     };
 
     return (

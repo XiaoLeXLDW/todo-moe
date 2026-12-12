@@ -127,7 +127,6 @@ export function useTaskEditState({
     const [pendingDueDate, setPendingDueDate] = React.useState<Date | null>(null);
     const [editTab, setEditTab] = React.useState<TaskEditTab>(() => resolveInitialTaskEditTab(defaultTab, task));
     const [showDescriptionPreview, setShowDescriptionPreview] = React.useState(false);
-    const [showAreaPicker, setShowAreaPicker] = React.useState(false);
     const [titleDraft, setTitleDraft] = React.useState('');
     const titleDraftRef = React.useRef('');
     const titleDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -138,8 +137,6 @@ export function useTaskEditState({
     const [tagInputDraft, setTagInputDraft] = React.useState('');
     const [isContextInputFocused, setIsContextInputFocused] = React.useState(false);
     const [isTagInputFocused, setIsTagInputFocused] = React.useState(false);
-    const [showProjectPicker, setShowProjectPicker] = React.useState(false);
-    const [showSectionPicker, setShowSectionPicker] = React.useState(false);
     const [customWeekdays, setCustomWeekdays] = React.useState<RecurrenceWeekday[]>([]);
     const [isAIWorking, setIsAIWorking] = React.useState(false);
     const [aiModal, setAiModal] = React.useState<{ title: string; message?: string; actions: { label: string; variant?: 'primary' | 'secondary'; onPress: () => void }[] } | null>(null);
@@ -533,18 +530,12 @@ export function useTaskEditState({
         setIsTagInputFocused,
         setPendingDueDate,
         setPendingStartDate,
-        setShowAreaPicker,
         setShowDatePicker,
         setShowDescriptionPreview,
-        setShowProjectPicker,
-        setShowSectionPicker,
         setTagInputDraft,
         setTitleDraft,
-        showAreaPicker,
         showDatePicker,
         showDescriptionPreview,
-        showProjectPicker,
-        showSectionPicker,
         tagInputDraft,
         taskEditDraft,
         draftLifecycle,
