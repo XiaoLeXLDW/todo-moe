@@ -7,7 +7,8 @@ export const MOE_VISUAL = {
     fieldRadius: 16,
     controlRadius: 14,
     pillRadius: 999,
-    bar: { height: 64, inset: 4, gap: 12, maxWidth: 520, captureSize: 60 },
+    // Three 104dp slots at most, plus the 4dp lens gutter on each side.
+    bar: { height: 64, inset: 4, gap: 12, maxWidth: 396, captureSize: 64, bottomGap: 14 },
     motion: {
         pressMs: 110,
         settleMs: 180,

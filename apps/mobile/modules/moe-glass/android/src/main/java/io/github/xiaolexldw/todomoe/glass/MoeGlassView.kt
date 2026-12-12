@@ -35,6 +35,8 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
   private var dark = false
   private var reducedMotion = false
   private var samplingEnabled = true
+  private val frameRate = MotionFrameRate(this)
+  private val releaseHidden = Runnable { if (!samplingEnabled) releaseBuffer() }
   private var cornerRadiusDp = 28f
   private var surfaceTint = Color.rgb(248, 247, 253)
   private var fallbackSurface = Color.rgb(248, 247, 253)
@@ -129,11 +131,19 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
     lensRimDirty = true
     effectDirty = true
     // UI-thread animatedProps update only optics. No JS capture or native timer.
-    if (mode == "liquid" && !reducedMotion && Build.VERSION.SDK_INT >= 33) invalidate()
+    if (mode == "liquid" && !reducedMotion && Build.VERSION.SDK_INT >= 33) {
+      if (next.enabled && canSample()) frameRate.pulse() else frameRate.release()
+      invalidate()
+    }
   }
   fun setSamplingEnabled(value: Boolean) {
     if (samplingEnabled == value) return
     samplingEnabled = value
+    removeCallbacks(releaseHidden)
+    if (!value && isAttachedToWindow) {
+      frameRate.release()
+      postDelayed(releaseHidden, 240L)
+    }
     if (Build.VERSION.SDK_INT >= 31) sourceLeases.forEach { (it as HardwareBackdropScene.Lease).setActive(value) }
     updateObservers()
     // Retain the recorded backdrop for keyboard-driven opacity/translation exit.
@@ -196,6 +206,7 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
     updateObservers()
   }
   override fun onDetachedFromWindow() {
+    removeCallbacks(releaseHidden)
     removeObservers()
     releaseBuffer()
     super.onDetachedFromWindow()
@@ -229,6 +240,7 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
     clip.addRoundRect(bounds, radius, radius, Path.Direction.CW)
   }
   private fun releaseBuffer() {
+    frameRate.dispose()
     if (Build.VERSION.SDK_INT >= 31) {
       (effectNode as? RenderNode)?.discardDisplayList()
       sourceLeases.forEach { (it as HardwareBackdropScene.Lease).release() }

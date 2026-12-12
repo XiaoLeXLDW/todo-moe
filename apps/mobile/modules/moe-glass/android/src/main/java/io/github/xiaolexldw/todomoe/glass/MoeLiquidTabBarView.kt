@@ -33,6 +33,10 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
   internal var activeWindow by mutableStateOf(true)
     private set
   private var source: Any? = null
+  private val frameRate = MotionFrameRate(this)
+  private val releaseHiddenSource = Runnable {
+    if (Build.VERSION.SDK_INT >= 33 && !maySample()) (source as? HardwareComposeBackdrop)?.release()
+  }
   private val compose = ComposeView(context).apply {
     clipChildren = false
     clipToPadding = false
@@ -40,7 +44,7 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
     setContent { LiquidTabBarContent(this@MoeLiquidTabBarView) }
   }
   private val preDraw = ViewTreeObserver.OnPreDrawListener {
-    if (Build.VERSION.SDK_INT >= 33) backdrop().updateSources()
+    if (fullEffects() && props.samplingEnabled) backdrop().updateSources()
     true
   }
   init {
@@ -52,12 +56,29 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
   fun update(block: LiquidTabBarProps.() -> LiquidTabBarProps) {
     val old = props
     props = old.block()
+    if (old == props) return
+    if (!fullEffects() || !props.samplingEnabled) frameRate.release()
     if (Build.VERSION.SDK_INT >= 33 && source != null) {
       val backdrop = source as HardwareComposeBackdrop
       if (old.mode != props.mode) backdrop.resetFailure()
+      if (!fullEffects()) {
+        removeCallbacks(releaseHiddenSource)
+        backdrop.release()
+        return
+      }
+      if (old.samplingEnabled != props.samplingEnabled) {
+        removeCallbacks(releaseHiddenSource)
+        // Freeze the last source through the 220ms RN keyboard/capture fade,
+        // then relinquish even the idle lease while the bar remains mounted.
+        if (!props.samplingEnabled && isAttachedToWindow) postDelayed(releaseHiddenSource, 240L)
+      }
       if (old.dark != props.dark || old.surfaceColor != props.surfaceColor) backdrop.invalidateSource()
       backdrop.updateSources()
     }
+  }
+
+  internal fun onMotionChanged(running: Boolean) {
+    if (running && maySample()) frameRate.hold() else frameRate.release()
   }
 
   internal fun fullEffects() = Build.VERSION.SDK_INT >= 33 && isHardwareAccelerated &&
@@ -72,7 +93,7 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
     return if (activity != null && activity !== own && activity.isAttachedToWindow) listOf(activity, own) else listOf(own)
   }
   internal fun select(index: Int) {
-    if (index !in props.labels.indices || !isAttachedToWindow || !isShown || !props.samplingEnabled) return
+    if (index !in props.labels.indices || !isAttachedToWindow || !isShown || !props.samplingEnabled || !activeWindow) return
     onSelect(mapOf("index" to index))
   }
 
@@ -91,6 +112,8 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
     }
   }
   override fun onDetachedFromWindow() {
+    removeCallbacks(releaseHiddenSource)
+    frameRate.dispose()
     if (viewTreeObserver.isAlive) viewTreeObserver.removeOnPreDrawListener(preDraw)
     if (Build.VERSION.SDK_INT >= 33) (source as? HardwareComposeBackdrop)?.release()
     source = null
@@ -99,6 +122,10 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
   override fun onWindowVisibilityChanged(visibility: Int) {
     super.onWindowVisibilityChanged(visibility)
     activeWindow = visibility == View.VISIBLE
+    if (!activeWindow) {
+      removeCallbacks(releaseHiddenSource)
+      frameRate.release()
+    }
     if (Build.VERSION.SDK_INT >= 33 && source != null) {
       if (visibility != View.VISIBLE) (source as HardwareComposeBackdrop).release()
       else (source as HardwareComposeBackdrop).updateSources()

@@ -1,16 +1,32 @@
 package io.github.xiaolexldw.todomoe.glass
 
 import android.os.Build
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class MoeGlassModule : Module() {
+  private var activityMotion: MotionFrameRate? = null
+
   override fun definition() = ModuleDefinition {
     Name("MoeGlass")
-    Constants(
-      "soft" to (Build.VERSION.SDK_INT >= 31),
-      "liquid" to (Build.VERSION.SDK_INT >= 33)
-    )
+    Constant("soft") { Build.VERSION.SDK_INT >= 31 }
+    Constant("liquid") { Build.VERSION.SDK_INT >= 33 }
+    AsyncFunction("requestMotionFrames") { durationMs: Int ->
+      val root = appContext.currentActivity?.window?.decorView
+      if (root != null && Build.VERSION.SDK_INT >= 34) {
+        val rate = activityMotion ?: MotionFrameRate(root).also { activityMotion = it }
+        rate.pulse(durationMs)
+      }
+    }.runOnQueue(Queues.MAIN)
+    OnActivityEntersBackground {
+      activityMotion?.dispose()
+      activityMotion = null
+    }
+    OnActivityDestroys {
+      activityMotion?.dispose()
+      activityMotion = null
+    }
     View(MoeGlassView::class) {
       // Exclude RN foreground children from background sampling as a group.
       GroupView<MoeGlassView> { }

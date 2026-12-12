@@ -1,7 +1,8 @@
 // Todo Moe adaptation of pinned SukiSU 9fbe8fe8ca90c62c259c5894bf96d02ac31209b9.
 // Adapted from compose-miuix-ui example (IosLiquidGlassNavigationBar) — Apache 2.0.
 // Modified for LanMoe: namespace/palette adapters and API guard.
-// Exact source mapping and changes: android/third-party/SOURCES.md.
+// Todo Moe uses Mana Moe's optical profile with a weighted three-tab frame.
+// Exact source mapping and changes: assets/moe-glass/SUKISU-COMPOSE-SOURCES.md.
 
 package io.github.xiaolexldw.todomoe.glass.vendor.sukisu
 
@@ -10,15 +11,14 @@ import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -26,10 +26,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -55,9 +55,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import io.github.xiaolexldw.todomoe.glass.LiquidBarGeometry
+import io.github.xiaolexldw.todomoe.glass.LiquidPill
 import io.github.xiaolexldw.todomoe.glass.vendor.sukisu.liquid.InnerShadow
 import io.github.xiaolexldw.todomoe.glass.vendor.sukisu.liquid.innerShadow
 import io.github.xiaolexldw.todomoe.glass.vendor.sukisu.liquid.lens
@@ -67,6 +67,7 @@ import io.github.xiaolexldw.todomoe.glass.vendor.sukisu.animation.DampedDragAnim
 import io.github.xiaolexldw.todomoe.glass.vendor.sukisu.animation.InteractiveHighlight
 import androidx.annotation.RequiresApi
 import io.github.xiaolexldw.todomoe.glass.vendor.blur.Backdrop
+import io.github.xiaolexldw.todomoe.glass.vendor.blur.BackdropEffectScope
 import io.github.xiaolexldw.todomoe.glass.vendor.blur.blur
 import io.github.xiaolexldw.todomoe.glass.vendor.blur.drawBackdrop
 import io.github.xiaolexldw.todomoe.glass.vendor.blur.highlight.BloomStroke
@@ -75,6 +76,7 @@ import io.github.xiaolexldw.todomoe.glass.vendor.blur.highlight.LightPosition
 import io.github.xiaolexldw.todomoe.glass.vendor.blur.highlight.LightSource
 import io.github.xiaolexldw.todomoe.glass.vendor.blur.layerBackdrop
 import io.github.xiaolexldw.todomoe.glass.vendor.blur.rememberLayerBackdrop
+import io.github.xiaolexldw.todomoe.glass.vendor.blur.sensor.DeviceTilt
 import io.github.xiaolexldw.todomoe.glass.vendor.blur.sensor.rememberDeviceTilt
 
 import kotlin.math.PI
@@ -84,24 +86,24 @@ import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-val LocalFloatingBottomBarTabScale = staticCompositionLocalOf { { 1f } }
+private val LocalFloatingBottomBarTabScale = staticCompositionLocalOf<(() -> Float)?> { null }
 internal val LocalContentColor = staticCompositionLocalOf { Color.Unspecified }
 
 private val iosIndicatorSpecular: Highlight = Highlight(
-    width = 1.dp,
+    width = 1.25.dp,
     alpha = 1f,
     style = BloomStroke(
-        color = Color.White.copy(alpha = 0.12f),
-        innerBlurRadius = 2.0.dp,
+        color = Color.White.copy(alpha = 0.24f),
+        innerBlurRadius = 2.4.dp,
         primaryLight = LightSource(
-            position = LightPosition(0.5f, -0.3f, -0.05f),
+            position = LightPosition(0.5f, -0.35f, -0.05f),
             color = Color.White,
-            intensity = 1f,
+            intensity = 1.35f,
         ),
         secondaryLight = LightSource(
-            position = LightPosition(0.5f, 0.8f, -0.5f),
-            color = Color.White,
-            intensity = 0.4f,
+            position = LightPosition(0.5f, 0.85f, -0.45f),
+            color = Color(0xFFD8F6FF),
+            intensity = 0.65f,
         ),
         dualPeak = true,
     ),
@@ -116,11 +118,15 @@ private const val GRAVITY_DIR_THRESHOLD_SQ = 0.01f // |g_xy| > 0.1, ≈ 6° tilt
 @Composable
 private fun rememberGravityRotatedHighlight(
     base: Highlight,
+    tiltState: State<DeviceTilt>,
     extraDegrees: Float = 0f,
-): Highlight {
+): State<Highlight> = remember(base, tiltState, extraDegrees) {
     val baseStyle = base.style as BloomStroke
-    val tilt by rememberDeviceTilt()
-    val rotatedPrimary = remember(tilt, baseStyle.primaryLight, extraDegrees) {
+    val rad = extraDegrees * PI / 180.0
+    val c = cos(rad).toFloat()
+    val s = sin(rad).toFloat()
+    derivedStateOf {
+        val tilt = tiltState.value
         val basePrimary = baseStyle.primaryLight
         val gx = tilt.gravityX
         val gy = tilt.gravityY
@@ -131,22 +137,29 @@ private fun rememberGravityRotatedHighlight(
         } else {
             0f to -1f
         }
-        val rad = extraDegrees * PI / 180.0
-        val c = cos(rad).toFloat()
-        val s = sin(rad).toFloat()
         val lx = c * lx0 - s * ly0
         val ly = s * lx0 + c * ly0
-        basePrimary.copy(
+        val rotatedPrimary = basePrimary.copy(
             position = LightPosition(
                 x = LIGHT_REF_X + lx,
                 y = LIGHT_REF_Y + ly,
                 z = basePrimary.position.z,
             ),
         )
-    }
-    return remember(base, rotatedPrimary) {
         base.copy(style = baseStyle.copy(primaryLight = rotatedPrimary))
     }
+}
+
+private fun BackdropEffectScope.glassPlate(blurPx: Float, liquid: Boolean) {
+    if (liquid) padding = LiquidBarGeometry.sourcePadding(density)
+    vibrancy()
+    blur(blurPx)
+    if (liquid) lens(
+        refractionHeight = 28.dp.toPx(),
+        refractionAmount = LiquidBarGeometry.RefractionAmount.dp.toPx(),
+        depthEffect = true,
+        chromaticAberration = 0.35f,
+    )
 }
 
 @Composable
@@ -157,22 +170,20 @@ fun RowScope.FloatingBottomBarItem(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val scale = LocalFloatingBottomBarTabScale.current
+    // The hidden tinted copy paints into the lens, never into the hit-test tree.
+    val item = if (scale == null) {
+        modifier.clickable(
+            enabled = enabled,
+            interactionSource = null,
+            indication = null,
+            role = Role.Tab,
+            onClick = onClick
+        )
+    } else {
+        Modifier.graphicsLayer { scaleX = scale(); scaleY = scaleX }
+    }
     Column(
-        modifier
-            .clickable(
-                enabled = enabled,
-                interactionSource = null,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick
-            )
-            .fillMaxHeight()
-            .weight(1f)
-            .graphicsLayer {
-                val scale = scale()
-                scaleX = scale
-                scaleY = scale
-            },
+        item.fillMaxHeight().weight(1f),
         verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
         content = content
@@ -187,6 +198,7 @@ internal fun FloatingBottomBar(
     selectionRevision: Int = 0,
     isLiquid: Boolean = true,
     interactionsEnabled: Boolean = true,
+    onMotionChanged: (Boolean) -> Unit,
     onSelected: (index: Int) -> Unit,
     backdrop: Backdrop,
     tabsCount: Int,
@@ -198,7 +210,12 @@ internal fun FloatingBottomBar(
     content: @Composable RowScope.() -> Unit
 ) {
     val pillShape = remember { CircleShape }
-    val containerColor = if (isBlurEnabled) surfaceContainer.copy(0.4f) else surfaceContainer
+    val containerColor = when {
+        !isBlurEnabled -> surfaceContainer
+        !isLiquid -> surfaceContainer.copy(alpha = 0.48f)
+        isInDark -> Color(0xFF0E1626).copy(alpha = 0.24f)
+        else -> Color.White.copy(alpha = 0.28f)
+    }
 
     val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
@@ -223,7 +240,6 @@ internal fun FloatingBottomBar(
 
     val externalIndex by rememberUpdatedState(selectedIndex())
     val dispatchSelected by rememberUpdatedState(onSelected)
-    var currentIndex by remember { mutableIntStateOf(selectedIndex()) }
 
     class DampedDragAnimationHolder {
         var instance: DampedDragAnimation? = null
@@ -253,10 +269,16 @@ internal fun FloatingBottomBar(
                 }
                 globalTouchX in 0f..totalWidthPx
             },
-            onDragStarted = {},
+            onDragStarted = { down ->
+                // A fast second tap may hit the travelling lens. Start this
+                // gesture in the slot under the finger, not at the old target.
+                if (tabWidthPx > 0f && abs(targetValue - value) > 0.01f) {
+                    val touched = LiquidBarGeometry.touchedSlot(value, down.x, tabWidthPx, tabsCount, isLtr)
+                    updateValue(touched.toFloat())
+                }
+            },
             onDragStopped = {
                 val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                currentIndex = targetIndex
                 if (targetIndex != externalIndex) dispatchSelected(targetIndex)
                 animateToValue(targetIndex.toFloat())
                 animationScope.launch {
@@ -264,12 +286,11 @@ internal fun FloatingBottomBar(
                 }
             },
             onDragCancelled = {
-                currentIndex = externalIndex
                 animateToValue(externalIndex.toFloat())
                 animationScope.launch { offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f)) }
             },
             onDrag = { _, dragAmount ->
-                if (tabWidthPx > 0) {
+                if (tabWidthPx > 0 && dragAmount.x != 0f) {
                     updateValue(
                         (targetValue + dragAmount.x / tabWidthPx * if (isLtr) 1f else -1f)
                             .fastCoerceIn(0f, (tabsCount - 1).toFloat())
@@ -282,15 +303,9 @@ internal fun FloatingBottomBar(
         ).also { holder.instance = it }
     }
 
-    LaunchedEffect(externalIndex, selectionRevision) {
-        if (currentIndex != externalIndex || dampedDragAnimation.targetValue != externalIndex.toFloat()) {
-            currentIndex = externalIndex
+    LaunchedEffect(externalIndex, selectionRevision, dampedDragAnimation) {
+        if (dampedDragAnimation.targetValue != externalIndex.toFloat()) {
             dampedDragAnimation.animateToValue(externalIndex.toFloat())
-        }
-    }
-    LaunchedEffect(dampedDragAnimation) {
-        snapshotFlow { currentIndex }.drop(1).collectLatest { index ->
-            dampedDragAnimation.animateToValue(index.toFloat())
         }
     }
 
@@ -307,50 +322,51 @@ internal fun FloatingBottomBar(
         )
     }
 
-    val baseHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = -45f)
-    val pillHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = 90f)
+    LaunchedEffect(dampedDragAnimation, interactiveHighlight, interactionsEnabled) {
+        if (!interactionsEnabled) return@LaunchedEffect
+        try {
+            snapshotFlow {
+                dampedDragAnimation.isRunning || offsetAnimation.isRunning || interactiveHighlight.isRunning
+            }.collect { onMotionChanged(it) }
+        } finally {
+            onMotionChanged(false)
+        }
+    }
+    // One sensor per bar. Read the derived lights in draw, outside composition.
+    val tilt = rememberDeviceTilt()
+    val baseHighlight by rememberGravityRotatedHighlight(iosIndicatorSpecular, tilt, extraDegrees = -45f)
+    val pillHighlight by rememberGravityRotatedHighlight(iosIndicatorSpecular, tilt, extraDegrees = 90f)
 
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
 
     Box(
-        modifier = modifier.width(IntrinsicSize.Min),
+        modifier = modifier,
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
             Modifier
+                .fillMaxWidth()
                 .onGloballyPositioned { coords ->
                     totalWidthPx = coords.size.width.toFloat()
-                    val contentWidthPx = totalWidthPx - with(density) { 8.dp.toPx() }
-                    tabWidthPx = (contentWidthPx / tabsCount).coerceAtLeast(0f)
+                    val inset = with(density) { LiquidBarGeometry.Inset.dp.roundToPx().toFloat() }
+                    tabWidthPx = LiquidBarGeometry.slotWidth(totalWidthPx, inset, tabsCount)
                 }
                 .graphicsLayer { translationX = panelOffset }
                 .dropShadow(
                     shape = pillShape,
                     shadow = Shadow(
-                        radius = 10.dp,
+                        radius = 18.dp,
                         color = Color.Black,
-                        alpha = if (isInDark) 0.2f else 0.1f,
+                        alpha = if (isInDark) 0.36f else 0.16f,
                     ),
-                )
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {}
                 )
                 .then(
                     if (isBlurEnabled) {
                         Modifier.drawBackdrop(
                             backdrop = backdrop,
                             shape = { pillShape },
-                            effects = {
-                                vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
-                                if (isLiquid) lens(
-                                    refractionHeight = 24.dp.toPx(),
-                                    refractionAmount = 24.dp.toPx(),
-                                )
-                            },
-                            highlight = { baseHighlight.copy(alpha = 0.75f) },
+                            effects = { glassPlate(8.dp.toPx(), isLiquid) },
+                            highlight = { baseHighlight.copy(alpha = if (isInDark) 0.92f else 0.96f) },
                             layerBlock = {
                                 val width = size.width.coerceAtLeast(1f)
                                 val s = lerp(1f, 1f + 16.dp.toPx() / width, (if (isLiquid) dampedDragAnimation.pressProgress else 0f))
@@ -364,11 +380,11 @@ internal fun FloatingBottomBar(
                     }
                 )
                 .then(if (isBlurEnabled) interactiveHighlight.modifier else Modifier)
-                .height(64.dp)
-                .padding(4.dp),
+                .height(LiquidBarGeometry.Height.dp)
+                .padding(LiquidBarGeometry.Inset.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CompositionLocalProvider(LocalContentColor provides tabContentColor) {
+            CompositionLocalProvider(LocalContentColor provides tabContentColor.copy(alpha = 0.78f)) {
                 content()
             }
         }
@@ -376,12 +392,13 @@ internal fun FloatingBottomBar(
         if (isBlurEnabled) {
             CompositionLocalProvider(
                 LocalFloatingBottomBarTabScale provides {
-                    lerp(1f, 1.2f, if (isLiquid) dampedDragAnimation.pressProgress else 0f)
+                    if (isLiquid) LiquidPill(dampedDragAnimation.pressProgress).contentScale else 1f
                 },
                 LocalContentColor provides accentColor,
             ) {
                 Row(
                     Modifier
+                        .fillMaxWidth()
                         .clearAndSetSemantics {}
                         .alpha(0f)
                         .layerBackdrop(tabsBackdrop)
@@ -389,19 +406,12 @@ internal fun FloatingBottomBar(
                         .drawBackdrop(
                             backdrop = backdrop,
                             shape = { pillShape },
-                            effects = {
-                                vibrancy()
-                                blur(4.dp.toPx(), 4.dp.toPx())
-                                if (isLiquid) lens(
-                                    refractionHeight = 24.dp.toPx(),
-                                    refractionAmount = 24.dp.toPx(),
-                                )
-                            },
+                            effects = { glassPlate(6.dp.toPx(), isLiquid) },
                             onDrawSurface = { drawRect(containerColor) },
                         )
                         .then(interactiveHighlight.modifier)
-                        .height(56.dp)
-                        .padding(horizontal = 4.dp),
+                        .height(LiquidBarGeometry.PillHeight.dp)
+                        .padding(horizontal = LiquidBarGeometry.Inset.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     content = content
                 )
@@ -413,7 +423,7 @@ internal fun FloatingBottomBar(
             if (isBlurEnabled) {
                 Box(
                     Modifier
-                        .padding(horizontal = 4.dp)
+                        .padding(horizontal = LiquidBarGeometry.Inset.dp)
                         .graphicsLayer {
                             val progressOffset = dampedDragAnimation.value * tabWidthPx
                             translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
@@ -424,45 +434,60 @@ internal fun FloatingBottomBar(
                             backdrop = combinedBackdrop,
                             shape = { pillShape },
                             effects = {
-                                val progress = if (isLiquid) dampedDragAnimation.pressProgress else 0f
-                                if (isLiquid) lens(
-                                    refractionHeight = 10.dp.toPx() * progress,
-                                    refractionAmount = 14.dp.toPx() * progress,
-                                    depthEffect = true,
-                                    chromaticAberration = 0.5f,
-                                )
+                                if (isLiquid) {
+                                    val pill = LiquidPill(dampedDragAnimation.pressProgress)
+                                    lens(
+                                        refractionHeight = pill.heightDp.dp.toPx(),
+                                        refractionAmount = pill.amountDp.dp.toPx(),
+                                        depthEffect = true,
+                                        chromaticAberration = pill.dispersion,
+                                    )
+                                }
                             },
-                            highlight = { pillHighlight.copy(alpha = if (isLiquid) dampedDragAnimation.pressProgress else 0f) },
+                            highlight = {
+                                if (isLiquid) pillHighlight.copy(alpha = LiquidPill(dampedDragAnimation.pressProgress).highlight)
+                                else null
+                            },
                             layerBlock = {
                                 scaleX = dampedDragAnimation.scaleX
                                 scaleY = dampedDragAnimation.scaleY
                                 val velocity = if (isLiquid) dampedDragAnimation.velocity / 10f else 0f
-                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                                scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                                scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.22f, 0.22f)
+                                scaleY *= 1f - (velocity * 0.28f).fastCoerceIn(-0.22f, 0.22f)
+                                scaleX = minOf(scaleX, LiquidBarGeometry.maxScaleX(
+                                    tabWidthPx, dampedDragAnimation.value, tabsCount, panelOffset, this.density,
+                                ))
+                                scaleY = minOf(scaleY, 88f / LiquidBarGeometry.PillHeight)
                             },
                             onDrawSurface = {
-                                val progress = dampedDragAnimation.pressProgress
+                                val progress = if (isLiquid) dampedDragAnimation.pressProgress else 0f
                                 drawRect(
-                                    color = if (!isInDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
-                                    alpha = 1f - progress,
+                                    color = Color.White.copy(alpha = if (isInDark) 0.14f else 0.28f),
+                                    alpha = lerp(1f, 0.35f, progress),
                                 )
-                                drawRect(Color.Black.copy(alpha = 0.03f * progress))
+                                drawRect(
+                                    color = accentColor.copy(alpha = if (isInDark) 0.10f else 0.08f),
+                                    alpha = 1f - progress * 0.5f,
+                                )
                             },
                         )
                         .innerShadow(shape = pillShape) {
-                            InnerShadow(
-                                radius = 8.dp * (if (isLiquid) dampedDragAnimation.pressProgress else 0f),
-                                color = Color.Black.copy(alpha = 0.15f),
-                                alpha = if (isLiquid) dampedDragAnimation.pressProgress else 0f,
-                            )
+                            if (!isLiquid) null else {
+                                val pill = LiquidPill(dampedDragAnimation.pressProgress)
+                                InnerShadow(
+                                    radius = pill.shadowRadiusDp.dp,
+                                    color = if (isInDark) Color.White.copy(alpha = 0.16f) else Color.Black.copy(alpha = 0.12f),
+                                    alpha = pill.shadowAlpha,
+                                )
+                            }
                         }
-                        .height(56.dp)
+                        .height(LiquidBarGeometry.PillHeight.dp)
                         .width(tabWidthDp)
                 )
             } else {
                 Box(
                     Modifier
-                        .padding(horizontal = 4.dp)
+                        .padding(horizontal = LiquidBarGeometry.Inset.dp)
                         .graphicsLayer {
                             val progressOffset = dampedDragAnimation.value * tabWidthPx
                             translationX = if (isLtr) progressOffset + panelOffset else -progressOffset + panelOffset
@@ -470,7 +495,7 @@ internal fun FloatingBottomBar(
                         .then(if (interactionsEnabled) dampedDragAnimation.modifier else Modifier)
                         .clip(pillShape)
                         .background(accentColor.copy(alpha = 0.15f), pillShape)
-                        .height(56.dp)
+                        .height(LiquidBarGeometry.PillHeight.dp)
                         .width(tabWidthDp)
                 )
             }

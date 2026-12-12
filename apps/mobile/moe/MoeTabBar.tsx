@@ -19,6 +19,8 @@ import { useMoePreferences } from './preferences';
 import { moeHaptic } from './haptics';
 import { MOE_TABS, moeTabLabel } from './navigation';
 import { MOE_VISUAL } from './visual-system';
+import { cubicRelease } from './completion-motion';
+import { requestMotionFrames } from './frame-rate';
 import { useTabHasSelection } from './MoeSelectionChrome';
 import { clampLensCenter, lensSlotAt, lensSlotCenter } from './tab-lens';
 
@@ -43,7 +45,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   const reduced = useReducedMotion();
   const materialLens = preferences.glass === 'liquid' && !reduced && glassCapabilities().liquid;
   const longPress = useRef(false);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible?.() ?? false);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [measuredWidth, setMeasuredWidth] = useState(1);
   const [selectionRevision, setSelectionRevision] = useState(0);
@@ -54,17 +56,26 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   const center = useSharedValue(lensSlotCenter(selectedIndex, 1, TAB_COUNT, BAR.inset));
   const lensWidth = useSharedValue(1 / TAB_COUNT);
   const capturePress = useSharedValue(0);
+  const captureCenter = useSharedValue(0.5);
+  const captureWidth = useSharedValue(0.94);
+  const captureVelocity = useSharedValue(0);
+  const captureLens = useMemo(() => ({ center: captureCenter, width: captureWidth, height: 0.94,
+    press: capturePress, velocity: captureVelocity }), [captureCenter, captureWidth, capturePress, captureVelocity]);
   const press = useSharedValue(0);
   const velocity = useSharedValue(0);
   const selected = useSharedValue(selectedIndex);
   const dragging = useSharedValue(false);
   const suppressTap = useSharedValue(false);
-  const hidden = useSharedValue(0);
+  const hidden = useSharedValue(Number(unavailable));
+  const wasUnavailable = useRef(unavailable);
 
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
     const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardVisible(false));
-    const app = AppState.addEventListener('change', (next) => setAppActive(next === 'active'));
+    const app = AppState.addEventListener('change', (next) => {
+      if (next === 'active') setKeyboardVisible(Keyboard.isVisible?.() ?? false);
+      setAppActive(next === 'active');
+    });
     return () => { show.remove(); hide.remove(); app.remove(); };
   }, []);
 
@@ -84,8 +95,12 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
     velocity.value = 0;
     const destination = lensSlotCenter(selected.value, width.value, TAB_COUNT, BAR.inset);
     center.value = reduced || unavailable ? destination : withSpring(destination, SPRING);
-    hidden.value = reduced ? Number(unavailable) : withTiming(Number(unavailable), { duration: MOE_VISUAL.motion.keyboardMs });
-  }, [center, dragging, hidden, press, reduced, selected, unavailable, velocity, width]);
+    if (reduced || unavailable) capturePress.value = 0;
+    if (!reduced && appActive && wasUnavailable.current !== unavailable) requestMotionFrames(MOE_VISUAL.motion.keyboardMs);
+    wasUnavailable.current = unavailable;
+    hidden.value = reduced || !appActive ? Number(unavailable) :
+      withTiming(Number(unavailable), { duration: MOE_VISUAL.motion.keyboardMs, easing: cubicRelease });
+  }, [appActive, capturePress, center, dragging, hidden, press, reduced, selected, unavailable, velocity, width]);
 
   const selectTab = useCallback((index: number) => {
     const name = MOE_TABS[index];
@@ -99,7 +114,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
     }
     closeMoreSheet();
     if (state.routes[state.index]?.key === route.key) return;
-    moeHaptic();
+    moeHaptic('tabSelected');
     navigation.dispatch({ ...CommonActions.navigate(route), target: state.key });
   }, [center, closeMoreSheet, measuredWidth, navigation, reduced, selectedIndex, state]);
 
@@ -114,7 +129,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
     })
     .onUpdate((event) => {
       if (!dragging.value) return;
-      center.value = clampLensCenter(event.x, width.value, TAB_COUNT, BAR.inset);
+      if (!reduced) center.value = clampLensCenter(event.x, width.value, TAB_COUNT, BAR.inset);
       velocity.value = reduced ? 0 : Math.max(-3, Math.min(3, event.velocityX / width.value));
     })
     .onEnd((event, succeeded) => {
@@ -140,7 +155,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   }));
   const shellStyle = useAnimatedStyle(() => ({
     opacity: 1 - hidden.value,
-    transform: [{ translateY: hidden.value * (BAR.height + tabBarBottomInset + 24) }],
+    transform: [{ translateY: reduced ? 0 : hidden.value * (BAR.height + tabBarBottomInset + 24) }],
   }));
   const lensStyle = useAnimatedStyle(() => ({
     width: lensWidth.value * width.value,
@@ -155,14 +170,14 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
 
   return (
     <View pointerEvents="box-none" style={[styles.container, {
-      paddingBottom: Math.max(8, tabBarBottomInset), paddingLeft: Math.max(16, safeArea.left), paddingRight: Math.max(16, safeArea.right),
+      paddingBottom: BAR.bottomGap + tabBarBottomInset, paddingLeft: Math.max(MOE_VISUAL.pageGutter, safeArea.left), paddingRight: Math.max(MOE_VISUAL.pageGutter, safeArea.right),
     }]}>
       <Animated.View style={[styles.shell, shellStyle]} pointerEvents={unavailable ? 'none' : 'auto'}
         accessibilityElementsHidden={unavailable} importantForAccessibility={unavailable ? 'no-hide-descendants' : 'auto'}>
         {NativeLiquidTabBar ? (
           <NativeLiquidTabBar labels={MOE_TABS.map(name => moeTabLabel(name, chinese))}
             selectedIndex={selectedIndex} selectionRevision={selectionRevision} dark={isDark} accentColor={tc.tint}
-            surfaceColor={tc.cardBg} contentColor={tc.secondaryText}
+            surfaceColor={tc.cardBg} contentColor={tc.text}
             mode={preferences.glass} reducedMotion={reduced} samplingEnabled={!unavailable}
             style={styles.barFrame}
             onSelect={({ nativeEvent }) => {
@@ -203,7 +218,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
                       onPressOut={() => { if (!dragging.value) press.value = withTiming(0, { duration: MOE_VISUAL.motion.settleMs }); }}
                       onPress={() => { if (!suppressTap.value) selectTab(index); }}
                       onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}>
-                      <Icon size={22} strokeWidth={1.9} color={focused ? tc.tint : tc.secondaryText} />
+                      <Icon size={22} strokeWidth={focused ? 2.5 : 2.15} opacity={focused ? 1 : 0.78} color={focused ? tc.tint : tc.secondaryText} />
                       <Text numberOfLines={1} maxFontSizeMultiplier={1.35} style={[styles.label, { color: focused ? tc.tint : tc.secondaryText }]}>{moeTabLabel(name, chinese)}</Text>
                     </Pressable>
                   );
@@ -215,7 +230,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
         <AppPressable accessibilityRole="button"
           accessibilityLabel={defaultAutoRecord ? t('quickAdd.audioCaptureLabel') : t('nav.addTask')}
           accessibilityHint={defaultAutoRecord ? t('quickAdd.holdForText') : t('quickAdd.holdForVoice')}
-          testID="moe-capture" style={[styles.capture, { backgroundColor: tc.tint, shadowColor: tc.tint }]}
+          testID="moe-capture" style={[styles.capture, { shadowColor: tc.tint }]}
           onPressIn={() => {
             longPress.current = false;
             capturePress.value = reduced ? 0 : withSpring(1, MOE_VISUAL.motion.sheetSpring);
@@ -223,8 +238,13 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
           onPressOut={() => { capturePress.value = reduced ? 0 : withSpring(0, { damping: 12, stiffness: 310, mass: 0.58 }); }}
           onPress={() => { if (!longPress.current) capture(defaultAutoRecord); }}
           onLongPress={() => { longPress.current = true; capture(!defaultAutoRecord); }}>
-          <View pointerEvents="none" style={styles.captureRim} />
-          <Animated.View style={captureIconStyle}>{defaultAutoRecord ? <Mic size={25} strokeWidth={1.9} color={tc.onTint} /> : <Plus size={29} strokeWidth={1.9} color={tc.onTint} />}</Animated.View>
+          <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={!unavailable}
+            accent lens={captureLens} cornerRadius={BAR.captureSize / 2} style={styles.captureGlass}>
+            <View pointerEvents="none" style={styles.captureRim} />
+            <Animated.View pointerEvents="none" style={captureIconStyle}>{defaultAutoRecord
+              ? <Mic size={26} strokeWidth={2.2} color={tc.onTint} />
+              : <Plus size={28} strokeWidth={2.5} color={tc.onTint} />}</Animated.View>
+          </GlassSurface>
         </AppPressable>
       </Animated.View>
     </View>
@@ -239,8 +259,9 @@ const styles = StyleSheet.create({
   lens: { position: 'absolute', left: 0, top: BAR.inset, height: BAR.height - BAR.inset * 2, borderRadius: BAR.height / 2, borderWidth: StyleSheet.hairlineWidth },
   tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', minWidth: 0 },
   label: { fontSize: 11, marginTop: 1, fontWeight: '500' },
-  captureRim: { ...StyleSheet.absoluteFillObject, borderRadius: BAR.captureSize / 2,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: '#FFFFFF40', borderTopColor: '#FFFFFFB3', borderTopWidth: 1.2 },
+  captureGlass: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
+  captureRim: { ...StyleSheet.absoluteFillObject, margin: 1.5, borderRadius: BAR.captureSize / 2,
+    borderWidth: 1, borderColor: '#FFFFFF14', borderTopColor: '#FFFFFF94', borderBottomColor: '#D8F6FF66' },
   capture: { height: BAR.captureSize, width: BAR.captureSize, borderRadius: BAR.captureSize / 2, alignItems: 'center', justifyContent: 'center',
     shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.26, shadowRadius: 10, elevation: 5 },
 });

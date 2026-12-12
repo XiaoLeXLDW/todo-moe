@@ -27,11 +27,13 @@ import { MOE_VISUAL } from '@/moe/visual-system';
 import { GlassSurface } from '@/moe/glass/GlassSurface';
 import { useMoePreferences } from '@/moe/preferences';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { requestMotionFrames } from '@/moe/frame-rate';
 import { MoeTabBar } from '@/moe/MoeTabBar';
 import { MoeSelectionChromeProvider, MoeSelectionRouteContext } from '@/moe/MoeSelectionChrome';
-import { moeTabLabel } from '@/moe/navigation';
+import { MOE_TABS, moeTabLabel } from '@/moe/navigation';
+import { MoeTabScene } from '@/moe/MoeTabScene';
 import { MoeCelebration } from '@/moe/MoeCelebration';
-import { MOE_TAB_BOTTOM_PADDING, MoeTabInsetContext } from '@/moe/tab-insets';
+import { MOE_TAB_BOTTOM_PADDING, MOE_TAB_OCCUPIED, MoeTabInsetContext } from '@/moe/tab-insets';
 
 type IconSymbolName = Parameters<typeof IconSymbol>[0]['name'];
 type Translate = (key: string) => string;
@@ -187,6 +189,7 @@ function MoreNavigationSheet({
       onClose();
       return;
     }
+    requestMotionFrames(150);
     Animated.timing(sheetTranslateY, {
       toValue: hiddenTranslateY,
       duration: 150, easing: Easing.in(Easing.cubic),
@@ -201,6 +204,7 @@ function MoreNavigationSheet({
       return;
     }
     sheetTranslateY.setValue(hiddenTranslateY);
+    requestMotionFrames(370);
     Animated.spring(sheetTranslateY, {
       toValue: 0, ...MOE_VISUAL.motion.sheetSpring,
       useNativeDriver: true,
@@ -211,6 +215,7 @@ function MoreNavigationSheet({
       sheetTranslateY.setValue(0);
       return;
     }
+    requestMotionFrames(370);
     Animated.spring(sheetTranslateY, {
       toValue: 0, ...MOE_VISUAL.motion.sheetSpring,
       useNativeDriver: true,
@@ -391,10 +396,10 @@ export default function TabLayout() {
   const { selectedAreaIdForNewTasks } = useMobileAreaFilter();
   const defaultAreaMode = getDefaultTaskAreaMode(settings);
   const tabBarBottomInset = Math.max(0, insets.bottom);
-  const tabBarBottomOffset = 0;
-  const tabBarHeight = 80 + tabBarBottomInset;
+  const lastTab = useRef<number | null>(null);
+  const tabBarHeight = MOE_TAB_OCCUPIED + tabBarBottomInset;
   // Undo toasts must sit above the tab bar, not on top of it (#1044).
-  useToastBottomOffset(tabBarHeight + tabBarBottomOffset);
+  useToastBottomOffset(tabBarHeight);
   const [captureState, setCaptureState] = useState<{
     visible: boolean;
     presented: boolean;
@@ -480,7 +485,11 @@ export default function TabLayout() {
       <Tabs
         initialRouteName={MOBILE_HOME_TAB_ROUTE}
         screenLayout={({ route, children }) => (
-          <MoeSelectionRouteContext.Provider value={route.key}>{children}</MoeSelectionRouteContext.Provider>
+          <MoeSelectionRouteContext.Provider value={route.key}>
+            {MOE_TABS.some(tab => tab === route.name)
+              ? <MoeTabScene name={route.name} lastTab={lastTab}>{children}</MoeTabScene>
+              : children}
+          </MoeSelectionRouteContext.Provider>
         )}
         tabBar={(props) => (
           <MoeTabBar

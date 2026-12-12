@@ -27,19 +27,20 @@ const AnimatedNativeGlass = NativeGlass ? Animated.createAnimatedComponent(Nativ
 
 export const glassCapabilities = () => platformGlassCapabilities(Platform.OS, Number(Platform.Version), NativeGlass !== null);
 
-export function GlassSurface({ mode, dark = false, reducedMotion = false, samplingEnabled = true, cornerRadius = 28, lens, style, children }: {
+export function GlassSurface({ mode, dark = false, reducedMotion = false, samplingEnabled = true, cornerRadius = 28, lens, accent, style, children }: {
     mode: GlassMode;
     dark?: boolean;
     reducedMotion?: boolean;
     samplingEnabled?: boolean;
     cornerRadius?: number;
     lens?: GlassLensMotion;
+    accent?: boolean;
     style?: StyleProp<ViewStyle>;
     children?: React.ReactNode;
 }) {
     const tc = useThemeColors();
     const effective = resolveGlassMode(mode, glassCapabilities(), reducedMotion);
-    const recipe = resolveGlassRecipe(effective, dark, tc);
+    const recipe = resolveGlassRecipe(effective, dark, tc, accent);
     const animatedProps = useAnimatedProps(() => ({
         // Atomically update the optical pose, in normalized surface coordinates.
         lensState: lens ? [1, lens.center.value, 0.5, lens.width.value, lens.height,

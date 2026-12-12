@@ -22,4 +22,14 @@ describe('semantic glass recipe', () => {
     expect(resolveGlassRecipe('soft', false, theme)).toMatchObject({ refractionDp: 0, chromaticEdge: 0, pressResponse: 0, velocityResponse: 0 });
     expect(resolveGlassRecipe('off', false, theme)).toMatchObject({ blurDp: 0, refractionDp: 0, tintOpacity: 1 });
   });
+
+  it('keeps the capture tint and a solid fallback for every glass preference', () => {
+    for (const dark of [false, true]) {
+      const theme = customTheme('#FFFFFF', dark);
+      const accent = (mode: 'liquid' | 'soft' | 'off') => resolveGlassRecipe(mode, dark, theme, true);
+      expect(accent('liquid')).toMatchObject({ surfaceTint: theme.tint, tintOpacity: 0.86, refractionDp: 18 });
+      expect(accent('soft')).toMatchObject({ tintOpacity: 0.94, refractionDp: 0 });
+      expect(accent('off')).toMatchObject({ fallbackSurface: theme.tint, tintOpacity: 1, blurDp: 0 });
+    }
+  });
 });
