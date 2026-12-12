@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
@@ -10,7 +11,7 @@ export const styles = StyleSheet.create({
   modalContainer: {
     width: '90%',
     height: '85%',
-    borderRadius: 20,
+    borderRadius: MOE_VISUAL.panelRadius,
     overflow: 'hidden',
   },
   header: {
@@ -123,7 +124,7 @@ export const styles = StyleSheet.create({
   },
   aiActionButton: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 12,
     paddingVertical: 8,
     flexDirection: 'row',
@@ -168,7 +169,7 @@ export const styles = StyleSheet.create({
   },
   buttonSecondary: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingVertical: 10,
     minHeight: 44,
     alignItems: 'center',
@@ -183,7 +184,7 @@ export const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 16,
     paddingVertical: 14,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.fieldRadius,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-start',
@@ -211,14 +212,14 @@ export const styles = StyleSheet.create({
   },
   refineTitleInput: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
   },
   refineDescriptionInput: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
@@ -226,7 +227,7 @@ export const styles = StyleSheet.create({
   },
   waitingInput: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
@@ -245,7 +246,7 @@ export const styles = StyleSheet.create({
   startDateButton: {
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
   },
   startDateButtonText: {
@@ -254,7 +255,7 @@ export const styles = StyleSheet.create({
   startDateClear: {
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
   },
   startDateClearText: {
@@ -262,7 +263,7 @@ export const styles = StyleSheet.create({
   },
   selectedContextsContainer: {
     padding: 12,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     marginBottom: 12,
   },
   selectedTokensRow: {
@@ -273,7 +274,7 @@ export const styles = StyleSheet.create({
   selectedTokenChip: {
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.pillRadius,
   },
   selectedContextChip: {
   },
@@ -288,7 +289,7 @@ export const styles = StyleSheet.create({
   },
   priorityChip: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
@@ -305,14 +306,14 @@ export const styles = StyleSheet.create({
   contextInput: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   addContextButton: {
     width: 44,
     height: 44,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -322,13 +323,13 @@ export const styles = StyleSheet.create({
   },
   tokenSuggestionsContainer: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     padding: 8,
     marginBottom: 8,
     gap: 6,
   },
   tokenSuggestionChip: {
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
@@ -348,7 +349,7 @@ export const styles = StyleSheet.create({
   },
   suggestionChip: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
@@ -377,7 +378,7 @@ export const styles = StyleSheet.create({
   projectSearchInput: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
@@ -389,7 +390,7 @@ export const styles = StyleSheet.create({
   projectDecisionButton: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 10,
     paddingVertical: 10,
     alignItems: 'center',
@@ -442,7 +443,7 @@ export const styles = StyleSheet.create({
   createProjectButton: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
   },
   createProjectButtonText: {
     fontWeight: '700',
@@ -453,7 +454,7 @@ export const styles = StyleSheet.create({
   projectChip: {
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.pillRadius,
     marginBottom: 8,
     flexDirection: 'row',
     alignItems: 'center',
@@ -481,7 +482,7 @@ export const styles = StyleSheet.create({
     paddingTop: 12,
   },
   bottomNextButton: {
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.fieldRadius,
     minHeight: 48,
     paddingVertical: 14,
     alignItems: 'center',
@@ -494,7 +495,7 @@ export const styles = StyleSheet.create({
   advancedOptionsButton: {
     minHeight: 48,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 14,
     marginBottom: 18,
     flexDirection: 'row',
@@ -515,7 +516,7 @@ export const styles = StyleSheet.create({
   // subject in view.
   anchorCard: {
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.cardRadius,
     paddingHorizontal: 14,
     paddingVertical: 12,
     marginBottom: 20,
@@ -553,7 +554,7 @@ export const styles = StyleSheet.create({
   },
   stepPrimaryButton: {
     minHeight: 56,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 18,
     alignItems: 'center',
     justifyContent: 'center',
@@ -577,7 +578,7 @@ export const styles = StyleSheet.create({
     flexBasis: 96,
     minHeight: 48,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
     flexDirection: 'row',
@@ -611,12 +612,26 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingRight: 12,
   },
-  modeToggleButton: {
-    minWidth: 44,
+  modeSwitch: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    marginHorizontal: MOE_VISUAL.pageGutter,
+    marginVertical: 8,
+    padding: 3,
+    borderRadius: MOE_VISUAL.pillRadius,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  modeOption: {
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 14,
+    flexShrink: 1,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: MOE_VISUAL.pillRadius,
   },
+  modeLabel: { fontSize: 14, fontWeight: '600', flexShrink: 1, textAlign: 'center' },
   stepBackText: {
     fontSize: 14,
     fontWeight: '600',

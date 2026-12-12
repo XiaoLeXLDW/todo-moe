@@ -2769,12 +2769,13 @@ describe('InboxProcessingModal', () => {
 
       expect(asyncStorageMock.setItem).toHaveBeenCalledWith('mindwtr:view:inboxProcessingMode:v1', 'quick');
       expect(findNodesWithText(root, 'inbox.isActionable')).toHaveLength(0);
-      expect(findNodesWithText(root, 'inbox.illDoIt').length).toBeGreaterThan(0);
+      expect(findNodesWithText(root, 'Move to Next').length).toBeGreaterThan(0);
       // The synced GTD settings document is never touched by a layout choice.
       expect(storeState.updateSettings).not.toHaveBeenCalled();
       const guidedAction = root.findByProps({ accessibilityLabel: 'Guided', accessibilityRole: 'button' });
       expect(guidedAction).toBeTruthy();
-      expect(guidedAction.props.accessibilityState).toBeUndefined();
+      expect(guidedAction.props.accessibilityState).toEqual({ selected: false });
+      expect(root.findByProps({ accessibilityLabel: 'Quick', accessibilityRole: 'button' }).props.accessibilityState).toEqual({ selected: true });
     });
 
     it('walks the guided tree by default', async () => {
@@ -2789,7 +2790,7 @@ describe('InboxProcessingModal', () => {
       const root = await openFlow();
 
       expect(findNodesWithText(root, 'inbox.isActionable')).toHaveLength(0);
-      for (const label of ['inbox.illDoIt', 'taskEdit.projectLabel', 'Start later', 'inbox.delegate', 'inbox.someday', 'nav.reference', 'inbox.trash']) {
+      for (const label of ['Move to Next', 'taskEdit.projectLabel', 'Start later', 'inbox.delegate', 'inbox.someday', 'nav.reference', 'inbox.trash']) {
         expect(findNodesWithText(root, label).length).toBeGreaterThan(0);
       }
     });
@@ -2815,10 +2816,32 @@ describe('InboxProcessingModal', () => {
       storeState.tasks = [carriedTask()];
 
       const quick = await openFlow();
-      await pressAsync(quick, 'inbox.illDoIt');
+      await pressAsync(quick, 'Move to Next');
 
       expect(updateTask).toHaveBeenCalledTimes(1);
       expect(updateTask.mock.calls[0]).toEqual(guidedCall);
+    });
+
+    it('applies the project and date chosen on the quick entry screen in one write', async () => {
+      asyncStorageMock.getItem.mockResolvedValue('quick');
+      mockSettings.gtd.inboxProcessing = { scheduleEnabled: true };
+      mockSettings.gtd.taskEditor = { hidden: [] };
+      storeState.projects = [workProject];
+      const root = await openFlow();
+      expandMoreOptions(root);
+      pressStep(root, 'Work Project');
+      act(() => {
+        root.findByProps({ accessibilityLabel: 'taskEdit.dueDateLabel', accessibilityRole: 'button' }).props.onPress();
+      });
+      act(() => {
+        root.findByType('DateTimePicker' as any).props.onChange({ type: 'set' }, new Date(2026, 2, 23, 12));
+      });
+      expect(updateTask).not.toHaveBeenCalled();
+      await pressAsync(root, 'Move to Next');
+      expect(updateTask).toHaveBeenCalledTimes(1);
+      expectInboxDecisionWrite('inbox-1', expect.objectContaining({
+        status: 'next', projectId: workProject.id, dueDate: '2026-03-23',
+      }));
     });
 
     it('trashes identically in both modes', async () => {
@@ -2852,7 +2875,7 @@ describe('InboxProcessingModal', () => {
 
       pressStep(root, '‹ Back');
 
-      expect(findNodesWithText(root, 'inbox.illDoIt').length).toBeGreaterThan(0);
+      expect(findNodesWithText(root, 'Move to Next').length).toBeGreaterThan(0);
     });
 
     it('files Waiting identically in both modes', async () => {
@@ -2981,7 +3004,7 @@ describe('InboxProcessingModal', () => {
       const root = await openMode('quick');
 
       expect(findNodesWithText(root, 'inbox.doneIt')).toHaveLength(0);
-      expect(findNodesWithText(root, 'inbox.illDoIt').length).toBeGreaterThan(0);
+      expect(findNodesWithText(root, 'Move to Next').length).toBeGreaterThan(0);
     });
 
     it('can still split a capture into a project from quick mode', async () => {

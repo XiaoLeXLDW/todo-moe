@@ -281,6 +281,34 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     ? 'waiting'
     : (step === 'incubate' || step === 'someday' ? 'someday' : 'next');
 
+  const renderProjectSection = (allowConversion: boolean) => (
+    <InboxProjectSection
+      t={t}
+      tc={tc}
+      show={controller.showProjectSection}
+      showProjectField={showProjectField}
+      showAreaField={controller.showAreaField}
+      currentProject={controller.currentProject}
+      currentArea={controller.currentArea}
+      selectedProjectId={controller.selectedProjectId}
+      selectedAreaId={controller.selectedAreaId}
+      setSelectedAreaId={controller.setSelectedAreaId}
+      projectSearch={controller.projectSearch}
+      setProjectSearch={controller.setProjectSearch}
+      convertToProject={allowConversion && convertToProject}
+      nextActionDraft={controller.nextActionDraft}
+      setNextActionDraft={controller.setNextActionDraft}
+      extraActionDrafts={controller.extraActionDrafts}
+      setExtraActionDrafts={controller.setExtraActionDrafts}
+      filteredProjects={controller.filteredProjects}
+      areaById={controller.areaById}
+      hasExactProjectMatch={controller.hasExactProjectMatch}
+      handleCreateProjectEarly={controller.handleCreateProjectEarly}
+      handleConvertToProject={controller.handleConvertToProject}
+      selectProjectEarly={controller.selectProjectEarly}
+    />
+  );
+
   const moreOptionsDisclosure = (
     <>
       <TouchableOpacity
@@ -298,6 +326,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
       </TouchableOpacity>
       {showAdvancedOptions && (
         <>
+          {step === 'decisions' && renderProjectSection(false)}
           <InboxSchedulingSection
             t={t}
             show={controller.showSchedulingSection}
@@ -370,34 +399,6 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     </>
   );
 
-  const renderProjectSection = (allowConversion: boolean) => (
-    <InboxProjectSection
-      t={t}
-      tc={tc}
-      show={controller.showProjectSection}
-      showProjectField={showProjectField}
-      showAreaField={controller.showAreaField}
-      currentProject={controller.currentProject}
-      currentArea={controller.currentArea}
-      selectedProjectId={controller.selectedProjectId}
-      selectedAreaId={controller.selectedAreaId}
-      setSelectedAreaId={controller.setSelectedAreaId}
-      projectSearch={controller.projectSearch}
-      setProjectSearch={controller.setProjectSearch}
-      convertToProject={allowConversion && convertToProject}
-      nextActionDraft={controller.nextActionDraft}
-      setNextActionDraft={controller.setNextActionDraft}
-      extraActionDrafts={controller.extraActionDrafts}
-      setExtraActionDrafts={controller.setExtraActionDrafts}
-      filteredProjects={controller.filteredProjects}
-      areaById={controller.areaById}
-      hasExactProjectMatch={controller.hasExactProjectMatch}
-      handleCreateProjectEarly={controller.handleCreateProjectEarly}
-      handleConvertToProject={controller.handleConvertToProject}
-      selectProjectEarly={controller.selectProjectEarly}
-    />
-  );
-
   const renderSomedaySection = () => (
     <View style={styles.stepChoiceSection}>
       <Text style={[styles.stepHint, { color: tc.secondaryText }]}>
@@ -425,11 +426,12 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
         return (
           <View>
             <PrimaryButton
-              label={t('inbox.illDoIt')}
-              background={filledButton.backgroundColor}
-              foreground={primaryForeground}
+              label={tFallback(t, 'waiting.moveToNext', 'Move to Next')}
+              background={tc.tint}
+              foreground={tc.onTint}
               onPress={() => { void commit('next', () => finalizeNextAction(controller.selectedProjectId)); }}
             />
+            {moreOptionsDisclosure}
             <View style={styles.stepSecondaryRow}>
               {twoMinuteEnabled && (
                 <SecondaryButton

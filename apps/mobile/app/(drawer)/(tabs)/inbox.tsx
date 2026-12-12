@@ -13,6 +13,7 @@ import { useLanguage } from '../../../contexts/language-context';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { CompactText } from '@/components/compact-text';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { useQuickCapture } from '../../../contexts/quick-capture-context';
@@ -100,8 +101,11 @@ export default function InboxScreen() {
             style={[styles.actionLabel, { color: processLabelColor }]}
             numberOfLines={2}
           >
-            {t('inbox.processButton')} ({processCount})
+            {t('inbox.processButton')}
           </CompactText>
+          <View style={[styles.processCount, { backgroundColor: tc.tint }]}>
+            <CompactText style={[styles.processCountText, { color: tc.onTint }]}>{processCount}</CompactText>
+          </View>
         </TouchableOpacity>
       ) : (
         <TouchableOpacity
@@ -159,7 +163,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'stretch',
     gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     // The toolbar row above ends at 6dp of padding; 6 more here separates the
     // process action from the list controls without orphaning it (#grouping).
     paddingTop: 6,
@@ -172,10 +176,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 12,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
+    borderRadius: MOE_VISUAL.fieldRadius,
     borderWidth: StyleSheet.hairlineWidth * 2,
   },
+  processCount: {
+    minWidth: 24, minHeight: 24, paddingHorizontal: 6, borderRadius: MOE_VISUAL.pillRadius,
+    justifyContent: 'center', alignItems: 'center',
+  },
+  processCountText: { fontSize: 12, fontWeight: '700' },
   actionLabel: {
     flexShrink: 1,
     fontSize: 15,

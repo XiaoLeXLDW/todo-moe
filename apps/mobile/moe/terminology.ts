@@ -91,6 +91,9 @@ const INBOX_KEYS = new Set([
 export function adaptMobileEntityTerminology(key: string, template: string, language: string): string {
   // Core uses zh at runtime and zh-Hans as its locale source filename.
   if (language !== 'zh' && language !== 'zh-Hans' && language !== 'zh-Hant') return template;
+  if (key === 'process.modeQuick') return language === 'zh-Hant' ? '快速直達' : '快速直达';
+  if (key === 'process.modeGuided') return language === 'zh-Hant' ? '分步引導' : '分步引导';
+  if (key === 'inbox.processButton') return language === 'zh-Hant' ? '整理收件匣' : '整理收件箱';
   // Here the second 项目 translates inbox "items", not another Project.
   if (['settings.gettingStartedContentDesc', 'settings.gettingStartedContentConfirmDesc', 'settings.gettingStartedContentContinueDesc'].includes(key) && language !== 'zh-Hant') {
     return template.replaceAll('“快速上手”项目', '“快速上手”清单').replace('示例收集箱项目', '示例收件箱任务');

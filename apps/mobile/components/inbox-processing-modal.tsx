@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Text, TouchableOpacity, View } from 'react-native';
-import { LayoutList, Layers, X } from 'lucide-react-native';
+import { LayoutList, X, Zap } from 'lucide-react-native';
 import { tFallback } from '@mindwtr/core';
 
 import { AIResponseModal } from './ai-response-modal';
@@ -50,13 +50,6 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
   else if (remaining > sessionTotalRef.current) sessionTotalRef.current = remaining;
   const sessionTotal = sessionTotalRef.current;
   const sessionProcessed = Math.max(0, sessionTotal - remaining);
-
-  const quick = processingMode === 'quick';
-  // Presentation only — switching mid-queue keeps the same item on screen.
-  const modeToggleLabel = quick
-    ? tFallback(t, 'process.modeGuided', 'Guided')
-    : tFallback(t, 'process.modeQuick', 'Quick');
-  const ModeToggleIcon = quick ? LayoutList : Layers;
 
   if (!visible) return null;
 
@@ -146,16 +139,6 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
       >
         <View style={[styles.fullScreenContainer, { backgroundColor: tc.bg }]}>
           {progressHeader(
-            <>
-            <TouchableOpacity
-              style={styles.modeToggleButton}
-              onPress={() => setProcessingMode(quick ? 'guided' : 'quick')}
-              accessibilityRole="button"
-              accessibilityLabel={modeToggleLabel}
-              hitSlop={8}
-            >
-              <ModeToggleIcon size={20} color={tc.tint} strokeWidth={2} />
-            </TouchableOpacity>
             <TouchableOpacity
               style={[styles.headerActionButton, styles.headerActionButtonRight]}
               onPress={handleSkipTask}
@@ -165,9 +148,26 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
               <Text style={[styles.skipBtn, { color: tc.tint }]}>
                 {tFallback(t, 'inbox.skip', 'Skip')}
               </Text>
-            </TouchableOpacity>
-            </>,
+            </TouchableOpacity>,
           )}
+          <View style={[styles.modeSwitch, { backgroundColor: tc.inputBg, borderColor: tc.border }]}>
+            {(['quick', 'guided'] as const).map((mode) => {
+              const selected = mode === processingMode;
+              const Icon = mode === 'quick' ? Zap : LayoutList;
+              const label = mode === 'quick'
+                ? tFallback(t, 'process.modeQuick', 'Quick')
+                : tFallback(t, 'process.modeGuided', 'Guided');
+              const color = selected ? tc.onTint : tc.secondaryText;
+              return (
+                <TouchableOpacity key={mode} accessibilityRole="button" accessibilityLabel={label}
+                  accessibilityState={{ selected }} onPress={() => setProcessingMode(mode)}
+                  style={[styles.modeOption, selected && { backgroundColor: tc.tint }]}>
+                  <Icon size={16} color={color} />
+                  <Text style={[styles.modeLabel, { color }]}>{label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
 
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
