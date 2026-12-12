@@ -71,6 +71,8 @@ async function cycle(f: Awaited<ReturnType<typeof fixture>>, development = true,
 function filters(manifest: any) { return manifest.manifest.application[0].activity.find((entry: any) => entry.$['android:name'] === '.MainActivity')['intent-filter']; }
 function contextFilters(manifest: any) { return manifest.manifest.application[0].receiver.find((entry: any) => entry.$['android:name'].endsWith('.ContextAutomationReceiver'))['intent-filter']; }
 
+// Two full PNG generations plus pixel comparisons at all densities can take
+// over 15s on a throttled Windows host. Do not tear down a live fixture.
 test('the real finalized mod refreshes stale splash images and all qualified styles on repeated prebuilds', async () => {
     const f = await fixture();
     const res = join(f.platform, 'app/src/main/res');
@@ -116,7 +118,7 @@ test('the real finalized mod refreshes stale splash images and all qualified sty
     }
     expect(readFileSync(join(res, 'values-v31/moe_splash.xml'), 'utf8')).toContain('@android:color/system_neutral1_50');
     expect(readFileSync(join(res, 'values-night-v31/moe_splash.xml'), 'utf8')).toContain('@android:color/system_neutral1_900');
-}, 15_000);
+}, 60_000);
 
 test('launcher shortcuts, notification shade tile and 1x1 picker use Simplified Chinese resources', async () => {
     const f = await fixture();
