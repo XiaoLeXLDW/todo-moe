@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { verifyGeneratedSplash } from './apk-splash.mjs';
 
 const { AndroidConfig } = require('@expo/config-plugins');
 const brand = require('../../apps/mobile/moe/brand/with-todo-moe.cjs');
@@ -46,10 +47,10 @@ async function fixture(manifest: any = fresh()) {
     await AndroidConfig.Manifest.writeAndroidManifestAsync(file, manifest);
     return { directory, platform, file };
 }
-async function finalize(f: Awaited<ReturnType<typeof fixture>>, development = true) {
+async function finalize(f: Awaited<ReturnType<typeof fixture>>, development = true, plugins: unknown[] = []) {
     const scheme = development ? 'todomoe-dev' : 'todomoe';
     const packageName = `io.github.xiaolexldw.todomoe${development ? '.dev' : ''}`;
-    const config = brand({ android: { package: packageName } }, { scheme });
+    const config = brand({ android: { package: packageName }, plugins }, { scheme });
     await config.mods.android.finalized({ ...config, modRequest: { projectRoot: f.directory, platformProjectRoot: f.platform, platform: 'android', modName: 'finalized' } });
     return AndroidConfig.Manifest.readAndroidManifestAsync(f.file);
 }
@@ -69,6 +70,53 @@ async function cycle(f: Awaited<ReturnType<typeof fixture>>, development = true,
 }
 function filters(manifest: any) { return manifest.manifest.application[0].activity.find((entry: any) => entry.$['android:name'] === '.MainActivity')['intent-filter']; }
 function contextFilters(manifest: any) { return manifest.manifest.application[0].receiver.find((entry: any) => entry.$['android:name'].endsWith('.ContextAutomationReceiver'))['intent-filter']; }
+
+test('the real finalized mod refreshes stale splash images and all qualified styles on repeated prebuilds', async () => {
+    const f = await fixture();
+    const res = join(f.platform, 'app/src/main/res');
+    const mobile = resolve(import.meta.dir, '../../apps/mobile');
+    const options = require('../../apps/mobile/app.json').expo.plugins.find((entry: any) => entry[0] === 'expo-splash-screen')[1];
+    const image = resolve(mobile, options.image);
+    const plugins = [['expo-splash-screen', { ...options, image, dark: { ...options.dark, image } }]];
+    const Jimp = require('jimp-compact');
+    const style = '<style name="Theme.App.SplashScreen" parent="Theme.SplashScreen"><item name="android:windowSplashScreenBehavior">icon_preferred</item><item name="postSplashScreenTheme">@style/AppTheme</item></style>';
+    const sibling = '<style name="Other"><item name="android:windowSplashScreenBehavior">icon_preferred</item></style>';
+    for (const dir of ['values', 'values-night-v31']) {
+        mkdirSync(join(res, dir), { recursive: true });
+        writeFileSync(join(res, dir, 'styles.xml'), '<resources>' + style + sibling + '</resources>');
+    }
+    const stale = join(res, 'drawable-mdpi');
+    mkdirSync(stale, { recursive: true });
+    await new Jimp(288, 288, 0x141a20ff).writeAsync(join(stale, 'splashscreen_logo.png'));
+    for (const [dir, color] of [['values', options.backgroundColor], ['values-night', options.dark.backgroundColor]]) {
+        mkdirSync(join(res, dir), { recursive: true });
+        writeFileSync(join(res, dir, 'colors.xml'), '<resources><color name="splashscreen_background">' + color + '</color></resources>');
+    }
+    await expect(verifyGeneratedSplash(res)).rejects.toThrow('Stale forced splash icon');
+    await finalize(f, true, plugins);
+    const firstRun = readFileSync(join(stale, 'splashscreen_logo.png'));
+    await finalize(f, true, plugins);
+    expect(await verifyGeneratedSplash(res)).toHaveLength(10);
+    expect(readFileSync(join(stale, 'splashscreen_logo.png'))).toEqual(firstRun);
+    for (const dir of ['values', 'values-night-v31']) {
+        const xml = await AndroidConfig.Resources.readResourcesXMLAsync({ path: join(res, dir, 'styles.xml') });
+        const [splash, other] = xml.resources.style;
+        expect(splash.item).toEqual([{ $: { name: 'postSplashScreenTheme' }, _: '@style/AppTheme' }]);
+        expect(other.item[0]._).toBe('icon_preferred');
+    }
+    for (const [density, scale] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 })) {
+        const day = readFileSync(join(res, 'drawable-' + density, 'splashscreen_logo.png'));
+        expect(day.equals(readFileSync(join(res, 'drawable-night-' + density, 'splashscreen_logo.png')))).toBe(true);
+        const bitmap = await Jimp.read(day);
+        const side = 288 * scale;
+        expect([bitmap.bitmap.width, bitmap.bitmap.height]).toEqual([side, side]);
+        const alpha = (x: number, y: number) => bitmap.getPixelColor(x, y) & 255;
+        expect([alpha(0, 0), alpha(side - 1, 0), alpha(0, side - 1), alpha(side - 1, side - 1)]).toEqual([0, 0, 0, 0]);
+        expect(alpha(side / 2, side / 2)).toBe(255);
+    }
+    expect(readFileSync(join(res, 'values-v31/moe_splash.xml'), 'utf8')).toContain('@android:color/system_neutral1_50');
+    expect(readFileSync(join(res, 'values-night-v31/moe_splash.xml'), 'utf8')).toContain('@android:color/system_neutral1_900');
+}, 15_000);
 
 test('launcher shortcuts, notification shade tile and 1x1 picker use Simplified Chinese resources', async () => {
     const f = await fixture();

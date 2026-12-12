@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,29 +41,15 @@ process.env.EXPO_IMAGE_UTILS_NO_SHARP = '1';
 const { generateIcon } = require('../../apps/mobile/scripts/generate_android_monochrome_icon');
 await generateIcon(mobile);
 
-// Match expo-splash-screen's 288dp canvas and the imageWidth configured by this app.
-const { generateImageAsync, generateImageBackgroundAsync, compositeImagesAsync } = require('@expo/image-utils');
+// Use the same transparent composition as the final Android prebuild mod.
+const { writeSplashImages } = require('../../apps/mobile/moe/brand/splash-screen.cjs');
 const config = require('../../apps/mobile/app.json').expo.plugins.find(plugin => plugin[0] === 'expo-splash-screen')[1];
-for (const [density, scale] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 })) {
-  const side = 288 * scale;
-  const width = config.imageWidth * scale;
-  const background = await generateImageBackgroundAsync({ width: side, height: side, backgroundColor: '#0D141B' });
-  const { source: foreground } = await generateImageAsync({}, {
-    src: path.join(brand, 'icon.png'), width, height: width, resizeMode: 'contain',
-  });
-  const offset = (side - width) / 2;
-  const splash = await compositeImagesAsync({ background, foreground, x: offset, y: offset });
-  for (const theme of ['', '-night']) {
-    const dir = path.join(mobile, 'android/app/src/main/res', 'drawable' + theme + '-' + density);
-    await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, 'splashscreen_logo.png'), splash);
-  }
-}
+await writeSplashImages(mobile, path.join(mobile, 'android/app/src/main/res'), config);
 
 const historical = (await readdir(brand)).filter(name => /^family-mascot-v[1-6]-.*\.png$/.test(name)).sort();
 if (historical.length !== 6) throw new Error('The six historical mascot masters must all be present.');
 const files = [...historical, ...(await readdir(source)).sort().map(file => 'v2/' + file),
-  'foreground.png', 'background.png', 'icon.png', 'monochrome.svg', 'monochrome.png'];
+  'foreground.png', 'background.png', 'icon.png', 'splash-icon.png', 'monochrome.svg', 'monochrome.png'];
 const manifest = {
   artwork: 'v2-checklist-personal-mascot-18dp',
   layout: 'v2/layout.json',

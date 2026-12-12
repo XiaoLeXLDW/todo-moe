@@ -51,6 +51,9 @@ const env = { ...process.env, APP_VARIANT: channel, MOE_VERSION_CODE: String(ver
 if (!/^(arm64-v8a|armeabi-v7a|x86_64)(,(arm64-v8a|armeabi-v7a|x86_64))*$/.test(env.MINDWTR_ANDROID_ARCHS)) throw new Error('Invalid Android architecture list.');
 run(bun, ['x', '--no-install', 'expo', 'prebuild', '--platform', 'android', '--no-install'], mobile, false, env);
 writeFileSync(marker, JSON.stringify(report, null, 2) + '\n');
+const { verifyGeneratedSplash, verifyApkSplash } = await import('./apk-splash.mjs');
+const generatedSplash = await verifyGeneratedSplash(join(native, 'app/src/main/res'));
+console.log(`Verified ${generatedSplash.length} generated splash bitmaps, colors and styles before Gradle.`);
 if (process.platform === 'win32') {
     const gradle = join(native, 'app/build.gradle');
     const source = readFileSync(gradle, 'utf8');
@@ -87,7 +90,8 @@ assertAutolinkingPackage(root, config.android.package);
 const apkDirectory = join(native, 'app/build/outputs/apk/release');
 const apks = selectCurrentApkFiles(JSON.parse(readFileSync(join(apkDirectory, 'output-metadata.json'), 'utf8')),
     { packageName: config.android.package, versionCode, version: config.version });
-const artifacts = apks.map((name) => {
+const artifacts = [];
+for (const name of apks) {
     const targetName = `todo-moe-${config.version}-${channel}-vc${versionCode}-${name}`;
     const target = join(output, targetName);
     copyFileSync(join(native, 'app/build/outputs/apk/release', name), target);
@@ -95,7 +99,7 @@ const artifacts = apks.map((name) => {
     verifyEmbeddedAppConfig(contents, { ...config.extra.todoMoe, sourceSha, dirty, versionCode,
         name: config.name, version: config.version, packageName: config.android.package, scheme: config.scheme, channel });
     const sdkTools=join(sdk,'build-tools/36.0.0');
-    const aapt=join(sdkTools,process.platform==='win32'?'aapt.exe':'aapt');
+    const aapt=join(sdkTools,process.platform==='win32'?'aapt2.exe':'aapt2');
     const badging=run(aapt,['dump','badging',target],root,true);
     const pkg=badging.match(/^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'/m);
     if(!pkg||pkg[1]!==config.android.package||Number(pkg[2])!==versionCode||pkg[3]!==config.version) throw new Error(`APK identity differs from requested build: ${targetName}`);
@@ -106,8 +110,9 @@ const artifacts = apks.map((name) => {
         certificateSha256=verified.match(/Signer #1 certificate SHA-256 digest: ([a-f0-9]+)/i)?.[1]?.toLowerCase();
         if(!certificateSha256) throw new Error('Dev APK signing certificate was not verified.');
     }
-    return { file: targetName, bytes: contents.length, sha256: createHash('sha256').update(contents).digest('hex'), certificateSha256, embeddedConfigVerified: true };
-});
+    const splashScreen = await verifyApkSplash(target, sdk, contents);
+    artifacts.push({ file: targetName, bytes: contents.length, sha256: createHash('sha256').update(contents).digest('hex'), certificateSha256, embeddedConfigVerified: true, splashScreen });
+}
 const releaseNotesIdentity = releaseNotes ? { releaseNotes: writeReleaseNotesInput(output, releaseNotes) } : {};
 writeFileSync(join(output, 'build-manifest.json'), JSON.stringify({ ...report, ...config.extra.todoMoe, androidPackage: config.android.package, ...releaseNotesIdentity, artifacts }, null, 2) + '\n');
 writeFileSync(join(output, 'SHA256SUMS'), artifacts.map((item) => `${item.sha256}  ${item.file}`).join('\n') + '\n');

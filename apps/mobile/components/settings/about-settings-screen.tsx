@@ -57,9 +57,11 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar title={label('关于 Todo Moe', 'About Todo Moe')} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <View style={[styles.aboutAppHeader, { borderBottomColor: tc.border }]}>
-                        <Image source={todoMoeIcon} style={styles.aboutAppIcon} resizeMode="cover" />
+                        <View style={styles.aboutAppIcon}>
+                            <Image source={todoMoeIcon} resizeMode="cover" style={{ width: '100%', height: '100%' }} />
+                        </View>
                         <Text style={[styles.aboutAppName, { color: tc.text }]}>Todo Moe{identity.channel === 'development' ? ' Dev' : ''}</Text>
                         <Text selectable style={[styles.aboutAppVersion, { color: tc.secondaryText }]}>{label('版本', 'Version')} {version} · {versionCode}</Text>
                         <Text style={{ color: tc.secondaryText, marginTop: 8 }}>{label('轻巧、顺手的待办清单', 'A lightweight, comfortable task list')}</Text>

@@ -36,10 +36,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
             disableIOS: true,
         }] as typeof entry;
         if (entry[0] === './plugins/android-widget') return [entry[0], { ...entry[1], label: identity.name }] as typeof entry;
-        if (entry[0] === 'expo-splash-screen') return [entry[0], {
-            ...entry[1], image: './moe/brand/icon.png', backgroundColor: '#0D141B',
-            dark: { ...entry[1]?.dark, image: './moe/brand/icon.png', backgroundColor: '#0D141B' },
-        }] as typeof entry;
+        // Both channels use the same transparent splash and day/night colors from app.json.
         return entry;
     });
     const { eas: _eas, ...baseExtra } = base.extra ?? {};

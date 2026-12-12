@@ -131,12 +131,13 @@ def main():
     color.save(BRAND / "foreground.png")
     bg = background(layout)
     bg.save(BRAND / "background.png")
-    # The launch / About artwork displays the central 72dp, at genuine 4x master detail.
+    # About and the system splash share the launcher's central 72dp composition.
     hd = foreground(layout, 4)
     full = Image.alpha_composite(bg.resize(hd.size, Image.Resampling.BICUBIC), hd)
     inset = (layout["canvasDp"] - layout["visibleDp"]) * hd.width // (2 * layout["canvasDp"])
-    full.crop((inset, inset, full.width - inset, full.height - inset)).resize(
-        (1024, 1024), Image.Resampling.LANCZOS).save(BRAND / "icon.png")
+    viewport = (inset, inset, hd.width - inset, hd.height - inset)
+    hd.crop(viewport).save(BRAND / "splash-icon.png")
+    full.crop(viewport).resize((1024, 1024), Image.Resampling.LANCZOS).save(BRAND / "icon.png")
 
 
 if __name__ == "__main__":

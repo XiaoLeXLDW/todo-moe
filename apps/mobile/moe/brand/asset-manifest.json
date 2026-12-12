@@ -51,8 +51,8 @@
     },
     {
       "file": "family-mascot-v6-reference.png",
-      "bytes": 1342108,
-      "sha256": "3a186c3423dfd142bdfd8128cf8fa8647c3ae705e5cf62ead8aab1648b4a6f2f"
+      "bytes": 1215393,
+      "sha256": "2b231b15f20bd759c6063ac84ea7e53907e18745123e52cfebde3d740ceddc27"
     },
     {
       "file": "v2/checklist-2048.png",
@@ -98,6 +98,11 @@
       "file": "icon.png",
       "bytes": 426604,
       "sha256": "76f9356d0a2a3219e317aeb84c1585d07828c653a3336c38c864ecfe7cf4c785"
+    },
+    {
+      "file": "splash-icon.png",
+      "bytes": 456089,
+      "sha256": "a00a42e01f3c8e7f9671c2aa9674799677b00a405216e3631d3953914457d4c6"
     },
     {
       "file": "monochrome.svg",

@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { AndroidConfig, withFinalizedMod } = require('@expo/config-plugins');
 const { deduplicateManifestIntents, removeOtherChannelLegacyWidgetReceiver } = require('./manifest-intents.cjs');
+const { removeForcedSplashIcon, writeSplashImages, writeSystemSplashColors } = require('./splash-screen.cjs');
 
 function rewriteTree(root, scheme, packageName) {
     if (!fs.existsSync(root)) return;
@@ -32,9 +33,16 @@ module.exports = (config, { scheme }) => {
     // registration order. Finalized is required for generated identity changes.
     return withFinalizedMod(config, ['android', async (mod) => {
         rewriteTree(path.join(mod.modRequest.platformProjectRoot, 'app', 'src'), scheme, packageName);
-        const chineseResources = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res/values-b+zh+Hans');
+        const res = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res');
+        const chineseResources = path.join(res, 'values-b+zh+Hans');
         await fs.promises.mkdir(chineseResources, { recursive: true });
         await fs.promises.copyFile(require.resolve('./launcher-zh-Hans.xml'), path.join(chineseResources, 'moe_launcher.xml'));
+        await removeForcedSplashIcon(res);
+        const splash = mod.plugins?.find(entry => Array.isArray(entry) && entry[0] === 'expo-splash-screen')?.[1];
+        if (splash) {
+            await writeSplashImages(mod.modRequest.projectRoot, res, splash);
+            await writeSystemSplashColors(res);
+        }
         // Upstream plugins append share filters or look for the pre-brand
         // identity. Repeated prebuilds therefore recreate equivalent entries.
         // Normalize only exact duplicates after all identity rewrites finished.

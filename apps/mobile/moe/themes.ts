@@ -30,7 +30,9 @@ export function customTheme(seed: string, dark: boolean): ThemeColors {
   const key = `${safe}:${dark}`;
   const cached = generated.get(key); if (cached) return cached;
   const neutral = (lightWeight: number, darkWeight: number) => mixColor(safe, dark ? '#000000' : '#FFFFFF', dark ? darkWeight : lightWeight);
-  const bg = neutral(.965, .94), cardBg = neutral(.99, .86), inputBg = neutral(.91, .78);
+  // The Android starting window uses these same neutrals when system colors are unavailable.
+  const bg = safe === DEFAULT_SEED ? (dark ? '#100F13' : '#F8F7FA') : neutral(.965, .94);
+  const cardBg = neutral(.99, .86), inputBg = neutral(.91, .78);
   const tint = readableAccent(safe, [bg, cardBg, inputBg], dark);
   const onTint = colorContrast(tint, '#FFFFFF') >= colorContrast(tint, '#000000') ? '#FFFFFF' : '#000000';
   const text = dark ? '#F4F1F5' : '#211E25';
