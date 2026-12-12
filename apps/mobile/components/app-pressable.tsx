@@ -3,6 +3,8 @@ import { Animated, Platform, Pressable, StyleSheet, View, type GestureResponderE
 import { useThemeTokens } from '../hooks/use-theme-tokens';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { resolveMoeMotion } from '../moe/preference-model';
+import { cubicRelease } from '../moe/completion-motion';
+import { requestMotionFrames } from '../moe/frame-rate';
 import { useMoePreferences } from '../moe/preferences';
 
 type AppPressableProps = PressableProps & {
@@ -54,14 +56,17 @@ export function AppPressable({ style, children, pressedColor, scaleOnPress = tru
         setPressed(true);
         pressScale.stopAnimation();
         if (motion.reduced || !scaleOnPress) pressScale.setValue(1);
-        else Animated.timing(pressScale, { toValue: motion.pressScale, duration: 90, useNativeDriver: true }).start();
+        else Animated.timing(pressScale, { toValue: motion.pressScale, duration: 90, easing: cubicRelease, useNativeDriver: true }).start();
         onPressIn?.(event);
     }, [motion.pressScale, motion.reduced, onPressIn, pressScale, scaleOnPress]);
     const handlePressOut = useCallback((event: GestureResponderEvent) => {
         setPressed(false);
         pressScale.stopAnimation();
         if (motion.reduced || !scaleOnPress) pressScale.setValue(1);
-        else Animated.spring(pressScale, { toValue: 1, damping: 14, stiffness: 280, mass: 0.7, useNativeDriver: true }).start();
+        else {
+            requestMotionFrames(310);
+            Animated.spring(pressScale, { toValue: 1, damping: 16, stiffness: 320, mass: 0.65, useNativeDriver: true }).start();
+        }
         onPressOut?.(event);
     }, [motion.reduced, onPressOut, pressScale, scaleOnPress]);
 

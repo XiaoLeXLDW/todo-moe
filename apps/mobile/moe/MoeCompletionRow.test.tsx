@@ -5,6 +5,7 @@ import { Animated as NativeAnimated, AppState } from 'react-native';
 import { NavigationContext } from '@react-navigation/core';
 import { withTiming } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
+import { markTaskEntry } from './motion';
 import { MoeCompletionRow, MoeCompletionTitle, useMoeCompletionListLayout, useMoeCompletionRow } from './MoeCompletionRow';
 
 const mocks = vi.hoisted(() => ({ preference: 'standard' as 'simple' | 'standard' | 'lively', reduced: false, deferWrites: false, onUI: false, appListeners: new Set<(state: string) => void>() }));
@@ -54,6 +55,19 @@ beforeEach(() => { mocks.preference = 'standard'; mocks.reduced = false; mocks.d
 afterEach(() => { for (const tree of mounted.splice(0)) act(() => tree.unmount()); mocks.appListeners.clear(); vi.useRealTimers(); });
 
 describe('completion-only native row configuration (not a Fabric animation simulation)', () => {
+    it('animates only the first focused insertion and consumes reduced-motion receipts', () => {
+        expect(mount('existing-row').handle.current.entering).toBeUndefined();
+        markTaskEntry('new-row');
+        const row = mount('new-row');
+        expect(row.handle.current.entering!().initialValues).toMatchObject({ transform: [{ translateY: 14 }, { scale: 0.968 }] });
+        act(() => row.tree.unmount());
+        expect(mount('new-row').handle.current.entering).toBeUndefined();
+        mocks.reduced = true;
+        markTaskEntry('quiet-row');
+        expect(mount('quiet-row').handle.current.entering).toBeUndefined();
+        mocks.reduced = false;
+        expect(mount('quiet-row').handle.current.entering).toBeUndefined();
+    });
     it('overrides an unfinished restoration entry when the intermediate row leaves', () => {
         const old = mount('undo-intermediate');
         act(() => { old.handle.current.arm(22); old.tree.unmount(); });
@@ -211,9 +225,9 @@ describe('completion-only native row configuration (not a Fabric animation simul
         mounted.push(tree);
         expect(timing).not.toHaveBeenCalled();
         act(() => tree.update(<MoeCompletionTitle completed>Visible task text</MoeCompletionTitle>));
-        expect(timing).toHaveBeenLastCalledWith(expect.anything(), { toValue: 0.5, duration: 180, useNativeDriver: true });
+        expect(timing).toHaveBeenLastCalledWith(expect.anything(), { toValue: 0.5, duration: 180, easing: expect.any(Function), useNativeDriver: true });
         act(() => tree.update(<MoeCompletionTitle completed={false}>Visible task text</MoeCompletionTitle>));
-        expect(timing).toHaveBeenLastCalledWith(expect.anything(), { toValue: 1, duration: 180, useNativeDriver: true });
+        expect(timing).toHaveBeenLastCalledWith(expect.anything(), { toValue: 1, duration: 180, easing: expect.any(Function), useNativeDriver: true });
         act(() => tree.unmount());
         expect(vi.getTimerCount()).toBe(0);
         timing.mockRestore();

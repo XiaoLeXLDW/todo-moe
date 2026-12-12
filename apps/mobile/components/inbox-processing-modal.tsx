@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPresence } from '@/moe/MoeModal';
 import { LayoutList, X, Zap } from 'lucide-react-native';
 import { tFallback } from '@mindwtr/core';
 
@@ -51,8 +52,6 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
   const sessionTotal = sessionTotalRef.current;
   const sessionProcessed = Math.max(0, sessionTotal - remaining);
 
-  if (!visible) return null;
-
   const progressHeader = (skipAction: React.ReactNode) => (
     <View style={headerStyle}>
       <TouchableOpacity
@@ -84,53 +83,18 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
     </View>
   );
 
-  if (!currentTask) {
-    const loadingLabel = t('common.loading') !== 'common.loading'
-      ? t('common.loading')
-      : 'Loading next item...';
-
-    return (
-      <Modal
-        visible={visible}
-        animationType="slide"
-        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined}
-        // Android renders this as a transparent full-cover window that paints
-        // its own opaque background, matching the app's other sheets. A
-        // non-transparent full-screen Modal window mishandles adjustResize on
-        // some OEM Android 15 builds (OnePlus 13): the dialog surface is
-        // letterboxed instead of resized, leaving a black band between the
-        // lifted content and the keyboard while typing a note.
-        transparent={Platform.OS === 'android'}
-        statusBarTranslucent
-        navigationBarTranslucent
-        allowSwipeDismissal
-        onRequestClose={handleClose}
-      >
-        <View style={[styles.fullScreenContainer, { backgroundColor: tc.bg }]}>
-          {progressHeader(<View style={styles.headerActionSpacer} />)}
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={tc.tint} />
-            <Text style={[styles.loadingText, { color: tc.secondaryText }]}>
-              {loadingLabel}
-            </Text>
-          </View>
-        </View>
-      </Modal>
-    );
-  }
-
   const androidKeyboardLift = Platform.OS === 'android' && androidKeyboardInset > 0
     ? { paddingBottom: androidKeyboardInset }
     : null;
 
   return (
     <>
-      <Modal
+      <MoeModal
         visible={visible}
-        animationType="slide"
+        page
         presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined}
-        // See the loading-state Modal above: transparent-with-own-background on
-        // Android avoids the OEM letterboxed-resize black band (OnePlus 13).
+        // A transparent window with an opaque body avoids letterboxing when
+        // Android resizes the IME on the OnePlus 13.
         transparent={Platform.OS === 'android'}
         statusBarTranslucent
         navigationBarTranslucent
@@ -138,6 +102,15 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
         onRequestClose={handleClose}
       >
         <View style={[styles.fullScreenContainer, { backgroundColor: tc.bg }]}>
+          {!currentTask ? <>
+            {progressHeader(<View style={styles.headerActionSpacer} />)}
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color={tc.tint} />
+              <Text style={[styles.loadingText, { color: tc.secondaryText }]}>
+                {tFallback(t, 'common.loading', 'Loading next item...')}
+              </Text>
+            </View>
+          </> : <>
           {progressHeader(
             <TouchableOpacity
               style={[styles.headerActionButton, styles.headerActionButtonRight]}
@@ -176,12 +149,14 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
           >
             <InboxStepFlow controller={controller} mode={processingMode} />
           </KeyboardAvoidingView>
+          </>}
         </View>
         <ToastViewport />
         {/* The AI failure alert fires while this modal is up (#940). */}
         <ThemedAlertHost />
-      </Modal>
-      {aiModal && (
+      </MoeModal>
+      <MoeModalPresence>
+      {visible && aiModal && (
         <AIResponseModal
           visible={Boolean(aiModal)}
           title={aiModal.title}
@@ -190,6 +165,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
           onClose={closeAIModal}
         />
       )}
+      </MoeModalPresence>
     </>
   );
 }

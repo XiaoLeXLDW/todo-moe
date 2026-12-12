@@ -8,15 +8,13 @@ import {
   StyleSheet,
   Pressable,
   ScrollView,
-  Modal,
   TouchableOpacity,
   TextInput,
   Alert,
-  LayoutAnimation,
   Platform,
   RefreshControl,
-  UIManager,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import * as Haptics from '@/moe/haptics';
 import { useLocalSearchParams } from 'expo-router';
@@ -62,6 +60,9 @@ import {
   type SortField,
 } from '@mindwtr/core';
 import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
+import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
+import { MOE_TAB_BOTTOM_PADDING } from '@/moe/tab-insets';
+import { requestMotionFrames } from '@/moe/frame-rate';
 import { MoeCompletionCell } from '@/moe/MoeCompletionCell';
 import { useMoeCompletionFeedbackActive } from '@/moe/MoeCompletionFeedback';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
@@ -118,7 +119,6 @@ const FOCUS_REORDER_ITEM_HEIGHT = 80;
 const FOCUS_LIST_INITIAL_RENDER_COUNT = 12;
 const FOCUS_LIST_BATCH_RENDER_COUNT = 12;
 const FOCUS_LIST_WINDOW_SIZE = 5;
-const FOCUS_LIST_BOTTOM_CLEARANCE = 150;
 const DEFAULT_EXPANDED_SECTIONS = {
   focus: true,
   schedule: true,
@@ -127,17 +127,6 @@ const DEFAULT_EXPANDED_SECTIONS = {
   reviewDue: true,
   reviewProjects: true,
 };
-
-const isFabricEnabled = Boolean((globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager);
-
-if (Platform.OS === 'android' && !isFabricEnabled && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
-
-function animateFocusReorderLayout() {
-  const preset = LayoutAnimation?.Presets?.easeInEaseOut;
-  if (preset) LayoutAnimation.configureNext(preset);
-}
 
 type FocusExpandedSections = typeof DEFAULT_EXPANDED_SECTIONS;
 
@@ -927,20 +916,20 @@ export default function FocusScreen() {
     && focusedTasks.length > 0;
 
   const enterFocusReorder = useCallback(() => {
-    animateFocusReorderLayout();
+    if (!reducedMotion) requestMotionFrames(200);
     setFocusReorderDraft(focusedTasks);
     focusReorderPositionRef.current = null;
     setFocusReorderPosition(null);
     setShowFocusReorderHint(true);
     setFocusReorderMode(true);
-  }, [focusedTasks]);
+  }, [focusedTasks, reducedMotion]);
 
   const exitFocusReorder = useCallback(() => {
-    animateFocusReorderLayout();
+    if (!reducedMotion) requestMotionFrames(200);
     focusReorderPositionRef.current = null;
     setFocusReorderPosition(null);
     setFocusReorderMode(false);
-  }, []);
+  }, [reducedMotion]);
 
   const handleFocusReorderDragBegin = useCallback((index: number) => {
     focusReorderPositionRef.current = index;
@@ -1274,6 +1263,7 @@ export default function FocusScreen() {
   }, [updateTask]);
 
   const toggleSection = useCallback((sectionType: FocusSectionType) => {
+    if (!reducedMotion) requestMotionFrames(320);
     didToggleSectionRef.current = true;
     setExpandedSections((current) => {
       const next = {
@@ -1283,8 +1273,9 @@ export default function FocusScreen() {
       AsyncStorage.setItem(FOCUS_VIEW_STATE_STORAGE_KEY, serializeFocusViewState(next, showDetails)).catch(() => {});
       return next;
     });
-  }, [showDetails]);
+  }, [reducedMotion, showDetails]);
   const toggleOtherSections = useCallback(() => {
+    if (!reducedMotion) requestMotionFrames(320);
     didToggleSectionRef.current = true;
     const expanded = !collapseOtherSections;
     setExpandedSections(() => {
@@ -1299,7 +1290,7 @@ export default function FocusScreen() {
       AsyncStorage.setItem(FOCUS_VIEW_STATE_STORAGE_KEY, serializeFocusViewState(next, showDetails)).catch(() => {});
       return next;
     });
-  }, [collapseOtherSections, showDetails]);
+  }, [collapseOtherSections, reducedMotion, showDetails]);
   const toggleShowDetails = useCallback(() => {
     didToggleDetailsRef.current = true;
     setShowDetails((current) => {
@@ -1564,12 +1555,12 @@ export default function FocusScreen() {
     resolveText,
     tc,
   ]);
-  const listBottomPadding = FOCUS_LIST_BOTTOM_CLEARANCE + Math.max(0, insets.bottom);
+  const listBottomPadding = MOE_TAB_BOTTOM_PADDING + Math.max(0, insets.bottom);
 
   return (
     <View onLayout={onStartupLayout} style={[styles.container, { backgroundColor: tc.bg }]}>
       {focusReorderMode ? (
-        <View style={styles.reorderContainer}>
+        <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(160)} style={styles.reorderContainer}>
           <View style={[styles.reorderHeader, { borderBottomColor: tc.border }]}>
             <CompactText
               style={[styles.reorderTitle, { color: tc.text }]}
@@ -1616,7 +1607,7 @@ export default function FocusScreen() {
               </Text>
             ) : null}
           />
-        </View>
+        </Animated.View>
       ) : (
       <SectionList
         CellRendererComponent={MoeCompletionCell}
@@ -1822,9 +1813,7 @@ export default function FocusScreen() {
                 section.type === firstVisibleSectionType ? styles.firstSectionHeader : null,
               ]}
             >
-              <Text style={[styles.sectionChevron, { color: tc.secondaryText }]}>
-                {section.expanded ? '▾' : '▸'}
-              </Text>
+              <MoeSectionChevron collapsed={!section.expanded} size={15} color={tc.secondaryText} reduced={reducedMotion} />
               <CompactText
                 style={[styles.sectionTitle, { color: tc.secondaryText }]}
                 numberOfLines={2}
@@ -2002,8 +1991,7 @@ export default function FocusScreen() {
         ) : undefined}
       />
       {deferPickerTask && Platform.OS === 'ios' ? (
-        <Modal
-          animationType="fade"
+        <MoeModal
           transparent
           visible
           onRequestClose={closeDeferDatePicker}
@@ -2015,7 +2003,7 @@ export default function FocusScreen() {
               onPress={closeDeferDatePicker}
               style={styles.sheetBackdrop}
             />
-            <View style={[styles.sheet, styles.deferPickerSheet, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+            <MoeModalPanel sheet style={[styles.sheet, styles.deferPickerSheet, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
               <View style={styles.sheetHeader}>
                 <Text style={[styles.sheetTitle, { color: tc.text }]}>
                   {resolveText('review.startTime', 'Defer until')}
@@ -2058,9 +2046,9 @@ export default function FocusScreen() {
                 display="inline"
                 onChange={handleDeferDateChange}
               />
-            </View>
+            </MoeModalPanel>
           </View>
-        </Modal>
+        </MoeModal>
       ) : null}
       {deferPickerTask && Platform.OS !== 'ios' ? (
         <DateTimePicker
@@ -2348,11 +2336,6 @@ const styles = StyleSheet.create({
     minWidth: 0,
     textTransform: 'uppercase',
     letterSpacing: 1,
-  },
-  sectionChevron: {
-    fontSize: 12,
-    width: 14,
-    textAlign: 'center',
   },
   sectionCount: {
     fontSize: 12,

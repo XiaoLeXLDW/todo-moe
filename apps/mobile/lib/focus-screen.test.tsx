@@ -597,9 +597,9 @@ describe('FocusScreen', () => {
 
     const list = tree.root.findByType(SectionList);
     expect(list.props.contentContainerStyle).toEqual(
-      expect.arrayContaining([expect.objectContaining({ paddingBottom: 174 })])
+      expect.arrayContaining([expect.objectContaining({ paddingBottom: 120 })])
     );
-    expect(list.props.scrollIndicatorInsets).toEqual(expect.objectContaining({ bottom: 174 }));
+    expect(list.props.scrollIndicatorInsets).toEqual(expect.objectContaining({ bottom: 120 }));
   });
 
   it('uses a compact lead-in before the first visible Focus section', () => {

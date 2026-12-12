@@ -1,9 +1,11 @@
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Animated as NativeAnimated, AppState, type TextProps } from 'react-native';
 import { NavigationContext } from '@react-navigation/core';
-import Animated, { LinearTransition, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { LinearTransition, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
+import { requestMotionFrames } from './frame-rate';
+import { hasTaskEntry, consumeTaskEntry } from './motion';
 import { useMoePreferences } from './preferences';
 import { cubicRelease, MOE_LIST_REFLOW_MS, resolveMoeCompletionMotion } from './completion-motion';
 import { useMoeCompletionFeedback } from './MoeCompletionFeedback';
@@ -45,6 +47,15 @@ export function useMoeCompletionRow(taskId: string, completed: boolean, skipUnme
         beginUndo: beginHostUndo, finishUndo: finishHostUndo, undoPending } = useMoeCompletionFeedback(taskId);
     const restored = useRef<boolean | undefined>(undefined);
     if (restored.current === undefined) restored.current = takeRestore(taskId);
+    const inserted = useRef<boolean | undefined>(undefined);
+    if (inserted.current === undefined) inserted.current = !completed && !restored.current && !motion.reduced
+        && hasTaskEntry(taskId) && AppState.currentState === 'active' && navigation?.isFocused() !== false;
+    useLayoutEffect(() => {
+        // A mount in quiet mode must not replay if the preference changes
+        // and FlatList recycles the cell before the receipt expires.
+        consumeTaskEntry(taskId);
+        if (inserted.current) requestMotionFrames(340);
+    }, [taskId]);
     const visual = useSharedValue({ operationId: 0, armed: false });
     const nativeExitArmed = useRef(false);
     const setVisual = useCallback((operationId: number, armed: boolean) => {
@@ -75,6 +86,7 @@ export function useMoeCompletionRow(taskId: string, completed: boolean, skipUnme
         undoneOperation.current = null;
         cancelFeedback(taskId);
         const allowed = !motion.reduced && AppState.currentState === 'active' && navigation?.isFocused() !== false;
+        if (allowed) requestMotionFrames(motion.rowExitMs);
         const painted = Boolean(allowed && appearance && presentFeedback(taskId, operationId, appearance, motion.tailMs));
         feedbackOperation.current = painted ? operationId : null;
         // Today's exit worklet always hides the card. Its measured check and
@@ -87,7 +99,7 @@ export function useMoeCompletionRow(taskId: string, completed: boolean, skipUnme
             feedbackOperation.current = null;
             setVisual(operationId, allowed);
         }
-    }, [cancelFeedback, motion.reduced, motion.tailMs, navigation, presentFeedback, setVisual, skipUnmeasuredExit, taskId]);
+    }, [cancelFeedback, motion.reduced, motion.rowExitMs, motion.tailMs, navigation, presentFeedback, setVisual, skipUnmeasuredExit, taskId]);
     const settle = useCallback((operationId: number, succeeded: boolean) => {
         if (operation.current !== operationId || undoneOperation.current === operationId) return false;
         // A successful promise can settle before React commits the filter's
@@ -147,7 +159,16 @@ export function useMoeCompletionRow(taskId: string, completed: boolean, skipUnme
         };
     }, [motion.reduced, motion.rowExitMs, motion.travel, skipUnmeasuredExit, visual]);
     const entering = useMemo(() => {
-        if (!restored.current || motion.reduced) return undefined;
+        if (motion.reduced || (!restored.current && !inserted.current)) return undefined;
+        if (inserted.current) return () => {
+            'worklet';
+            const spring = { damping: 19, stiffness: 330, mass: 0.62 };
+            return {
+                initialValues: { opacity: 0.40, transform: [{ translateY: 14 }, { scale: 0.968 }] },
+                animations: { opacity: withTiming(1, { duration: 160, easing: cubicRelease }),
+                    transform: [{ translateY: withSpring(0, spring) }, { scale: withSpring(1, spring) }] },
+            };
+        };
         return () => {
             'worklet';
             return { initialValues: { opacity: 0 }, animations: { opacity: withTiming(1, { duration: motion.enterMs }) } };
@@ -182,7 +203,7 @@ export function MoeCompletionTitle({ completed, style, ...props }: TextProps & {
         previousTarget.current = target;
         if (motion.reduced || AppState.currentState !== 'active') { opacity.setValue(target); return; }
         if (!changed) return;
-        const animation = NativeAnimated.timing(opacity, { toValue: target, duration: motion.textMs, useNativeDriver: true });
+        const animation = NativeAnimated.timing(opacity, { toValue: target, duration: motion.textMs, easing: cubicRelease, useNativeDriver: true });
         animation.start();
         const subscription = AppState.addEventListener('change', (state) => {
             if (state !== 'active') { animation.stop(); opacity.setValue(target); }

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView } from 'react-native';
+import * as Reanimated from 'react-native-reanimated';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -2696,7 +2697,7 @@ describe('InboxProcessingModal', () => {
     });
 
     it('transitions each answered question forward within the motion budget', async () => {
-      const timing = vi.spyOn(Animated, 'timing');
+      const timing = vi.spyOn(Reanimated, 'withTiming');
       try {
         const root = await openFlow();
         timing.mockClear();
@@ -2704,7 +2705,10 @@ describe('InboxProcessingModal', () => {
         pressStep(root, 'inbox.yes');
 
         expect(timing).toHaveBeenCalled();
+        pressStep(root, '‹ Back');
+        expect(timing).toHaveBeenCalledTimes(2);
         for (const [, config] of timing.mock.calls) {
+          expect((config as any).easing(0.5)).toBeGreaterThan(0.75);
           expect((config as any).duration).toBeGreaterThanOrEqual(150);
           expect((config as any).duration).toBeLessThanOrEqual(250);
         }
@@ -2715,7 +2719,7 @@ describe('InboxProcessingModal', () => {
 
     it('lands each step flat instead of animating when reduce motion is on', async () => {
       reducedMotionMock.value = true;
-      const timing = vi.spyOn(Animated, 'timing');
+      const timing = vi.spyOn(Reanimated, 'withTiming');
       try {
         const root = await openFlow();
         timing.mockClear();

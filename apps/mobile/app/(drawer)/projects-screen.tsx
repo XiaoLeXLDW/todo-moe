@@ -6,7 +6,7 @@ import type { GettingStartedAction } from '@/components/GettingStartedActions';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AREA_PRESET_COLORS, Attachment, DEFAULT_PROJECT_COLOR, getProjectSectionsForView, Project, shallow, Task, type Section, type TaskSortBy, useTaskStore } from '@mindwtr/core';
 import { useFocusEffect, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
-import { ChevronDown, ChevronRight, Plus } from 'lucide-react-native';
+import { Plus } from 'lucide-react-native';
 
 import {
   DEFAULT_PROJECT_LIST_VIEW_STATE,
@@ -57,7 +57,10 @@ import { consumePendingCaptureTaskOpen, openContextsScreen, openProjectScreen } 
 import { CompactText, CompactTextInput } from '@/components/compact-text';
 import { useMoeTabInset } from '@/moe/tab-insets';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import { animateMoeListMutation } from '@/moe/motion';
+import Animated, { LinearTransition } from 'react-native-reanimated';
+import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { cubicRelease, MOE_LIST_REFLOW_MS } from '@/moe/completion-motion';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import { MoeFolderIcon } from '@/moe/MoeFolderIcon';
 
@@ -72,6 +75,8 @@ export default function ProjectsScreen() {
   const { height: windowHeight } = useWindowDimensions();
   const moeTabInset = useMoeTabInset();
   const reducedMotion = useReducedMotion();
+  const listLayout = useMemo(() => reducedMotion ? undefined :
+    LinearTransition.duration(MOE_LIST_REFLOW_MS).easing(cubicRelease), [reducedMotion]);
   const onStartupLayout = useStartupScreenReady('projects');
   const {
     projects,
@@ -580,7 +585,7 @@ export default function ProjectsScreen() {
   };
 
   const toggleAreaCollapse = useCallback((areaId: string) => {
-    animateMoeListMutation(reducedMotion);
+    if (!reducedMotion) requestMotionFrames(320);
     projectListViewStateTouchedRef.current = true;
     const current = projectListViewStateRef.current;
     const collapsedAreas = { ...current.collapsedAreas };
@@ -598,7 +603,7 @@ export default function ProjectsScreen() {
   }, [persistProjectListViewState, reducedMotion]);
 
   const toggleProjectSection = useCallback((sectionKind: Extract<ProjectListRow, { type: 'section-toggle' }>['sectionKind']) => {
-    animateMoeListMutation(reducedMotion);
+    if (!reducedMotion) requestMotionFrames(320);
     projectListViewStateTouchedRef.current = true;
     const current = projectListViewStateRef.current;
     if (sectionKind === 'deferred') {
@@ -627,6 +632,8 @@ export default function ProjectsScreen() {
       const showTopBorder = index > 0;
       return (
         <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ expanded: item.expanded }}
           onPress={() => {
             toggleProjectSection(item.sectionKind);
           }}
@@ -638,9 +645,7 @@ export default function ProjectsScreen() {
           <Text style={[styles.collapsibleSectionToggleText, { color: tc.secondaryText }]}>
             {item.title}
           </Text>
-          {item.expanded
-            ? <ChevronDown size={16} color={tc.secondaryText} strokeWidth={2.2} />
-            : <ChevronRight size={16} color={tc.secondaryText} strokeWidth={2.2} />}
+          <MoeSectionChevron collapsed={!item.expanded} color={tc.secondaryText} reduced={reducedMotion} />
         </TouchableOpacity>
       );
     }
@@ -669,9 +674,7 @@ export default function ProjectsScreen() {
               {item.title}
             </Text>
           </View>
-          {item.collapsed
-            ? <ChevronRight size={16} color={tc.secondaryText} strokeWidth={2.2} />
-            : <ChevronDown size={16} color={tc.secondaryText} strokeWidth={2.2} />}
+          <MoeSectionChevron collapsed={!!item.collapsed} color={tc.secondaryText} reduced={reducedMotion} />
         </TouchableOpacity>
         {item.sectionKind === 'active' ? (
           <TouchableOpacity
@@ -1133,7 +1136,8 @@ export default function ProjectsScreen() {
         </View>
       </View>
 
-      <FlatList
+      <Animated.FlatList
+        itemLayoutAnimation={listLayout}
         ref={projectListRef}
         onScroll={event => { projectListOffsetRef.current = Math.max(0, event.nativeEvent.contentOffset.y); }}
         scrollEventThrottle={16}

@@ -1,5 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { cubicRelease } from '@/moe/completion-motion';
+import { markTaskEntry } from '@/moe/motion';
 import * as Haptics from '@/moe/haptics';
 import {
   BookOpen,
@@ -46,8 +50,8 @@ type Committed = 'trash' | Extract<TaskStatus, 'next' | 'waiting' | 'someday' | 
 
 type Step = 'actionable' | 'decisions' | 'someday' | 'later' | 'incubate' | 'twoMinute' | 'execution' | 'oneAction' | 'waiting' | 'file';
 
-const STEP_TRANSITION_MS = 200;
-const STEP_TRANSITION_OFFSET = 24;
+const STEP_TRANSITION_MS = 178;
+const STEP_TRANSITION_OFFSET = 20;
 const DATED_QUICK_DATE_PRESETS = QUICK_DATE_PRESETS.filter((preset) => preset !== 'no_date');
 
 function PrimaryButton({
@@ -142,8 +146,9 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
   const [oneActionAnswered, setOneActionAnswered] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const submittingRef = useRef(false);
-  const fade = useRef(new Animated.Value(1)).current;
-  const slide = useRef(new Animated.Value(0)).current;
+  const slide = useSharedValue(0);
+  const card = useSharedValue(0);
+  const back = useRef(false);
   const taskId = currentTask?.id;
 
   const dateOnlyLabel = t('taskEdit.dateOnly');
@@ -182,19 +187,34 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     setNotesOpen(false);
   }, [taskId]);
 
-  // Answering a question moves the next one in from the side; reduced motion
-  // lands it flat. Two plain Values — the RN shim has no interpolate().
-  useEffect(() => {
-    if (reducedMotion) {
-      fade.setValue(1);
-      slide.setValue(0);
+  const previous = useRef({ taskId, step });
+  useLayoutEffect(() => {
+    const nextCard = previous.current.taskId !== taskId;
+    const changed = nextCard || previous.current.step !== step;
+    previous.current = { taskId, step };
+    const direction = back.current && !nextCard ? -1 : 1;
+    back.current = false;
+    if (reducedMotion || !changed) {
+      slide.value = 0;
+      card.value = 0;
       return;
     }
-    fade.setValue(0);
-    slide.setValue(STEP_TRANSITION_OFFSET);
-    Animated.timing(fade, { toValue: 1, duration: STEP_TRANSITION_MS, useNativeDriver: true }).start();
-    Animated.timing(slide, { toValue: 0, duration: STEP_TRANSITION_MS, useNativeDriver: true }).start();
-  }, [fade, reducedMotion, slide, step, taskId]);
+    requestMotionFrames(nextCard ? 350 : STEP_TRANSITION_MS);
+    slide.value = direction * STEP_TRANSITION_OFFSET;
+    slide.value = withTiming(0, { duration: STEP_TRANSITION_MS, easing: cubicRelease });
+    if (nextCard) {
+      card.value = 1;
+      card.value = withSpring(0, { damping: 20, stiffness: 320, mass: 0.65 });
+    }
+  }, [card, reducedMotion, slide, step, taskId]);
+  const stepStyle = useAnimatedStyle(() => ({
+    opacity: 1 - 0.45 * Math.abs(slide.value) / STEP_TRANSITION_OFFSET,
+    transform: [{ translateX: slide.value }],
+  }));
+  const cardStyle = useAnimatedStyle(() => ({
+    opacity: 1 - 0.45 * Math.abs(card.value),
+    transform: [{ translateX: 30 * card.value }, { scale: 1 - 0.035 * card.value }],
+  }));
 
   const commit = useCallback(async (committed: Committed, run: () => Promise<InboxDecisionResult>) => {
     if (submittingRef.current) return;
@@ -213,6 +233,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
       submittingRef.current = false;
     }
     if (!result) return;
+    if (result.updatedTask && committed !== 'done' && committed !== 'trash') markTaskEntry(result.updatedTask.id);
     // Same completion feedback a task row's own done button gives.
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     let message: string;
@@ -236,6 +257,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
   }, [controller.processingTitle, createDecisionUndoReceipt, currentTask?.title, showToast, t, undoDecision]);
 
   const goBack = useCallback(() => {
+    back.current = true;
     if (quick) {
       clearDecision('actionability');
       setOneActionAnswered(false);
@@ -754,30 +776,30 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
         nestedScrollEnabled
         showsVerticalScrollIndicator={false}
       >
-        <InboxCaptureCard
-          t={t}
-          tc={tc}
-          titleInputRef={controller.titleInputRef}
-          processingTitle={controller.processingTitle}
-          setProcessingTitle={controller.setProcessingTitle}
-          convertToProject={step === 'file' && convertToProject}
-          processingDescription={controller.processingDescription}
-          setProcessingDescription={controller.setProcessingDescription}
-          isReturningItem={controller.isReturningItem}
-          processingTitleFocused={controller.processingTitleFocused}
-          setProcessingTitleFocused={controller.setProcessingTitleFocused}
-          titleDirectionStyle={controller.titleDirectionStyle}
-          aiEnabled={controller.aiEnabled}
-          isAIWorking={controller.isAIWorking}
-          handleAIClarifyInbox={controller.handleAIClarifyInbox}
-          aiWorkingText={aiWorkingText}
-          notesOpen={notesOpen}
-          setNotesOpen={setNotesOpen}
-        />
+        <Animated.View style={reducedMotion ? undefined : cardStyle}>
+          <InboxCaptureCard
+            t={t}
+            tc={tc}
+            titleInputRef={controller.titleInputRef}
+            processingTitle={controller.processingTitle}
+            setProcessingTitle={controller.setProcessingTitle}
+            convertToProject={step === 'file' && convertToProject}
+            processingDescription={controller.processingDescription}
+            setProcessingDescription={controller.setProcessingDescription}
+            isReturningItem={controller.isReturningItem}
+            processingTitleFocused={controller.processingTitleFocused}
+            setProcessingTitleFocused={controller.setProcessingTitleFocused}
+            titleDirectionStyle={controller.titleDirectionStyle}
+            aiEnabled={controller.aiEnabled}
+            isAIWorking={controller.isAIWorking}
+            handleAIClarifyInbox={controller.handleAIClarifyInbox}
+            aiWorkingText={aiWorkingText}
+            notesOpen={notesOpen}
+            setNotesOpen={setNotesOpen}
+          />
+        </Animated.View>
 
-        <Animated.View
-          style={[styles.stepBody, { opacity: fade, transform: [{ translateX: slide }] }]}
-        >
+        <Animated.View style={[styles.stepBody, !reducedMotion && stepStyle]}>
           {renderStep()}
         </Animated.View>
 

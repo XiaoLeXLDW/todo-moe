@@ -7,7 +7,9 @@ import { TaskListView, type TaskListViewProps } from './task-list-view';
 
 vi.mock('../hooks/use-reduced-motion', () => ({ useReducedMotion: () => false }));
 
+vi.mock('expo-modules-core', () => ({ requireOptionalNativeModule: () => null }));
 vi.mock('react-native', async (importOriginal) => ({
+  Platform: { OS: 'android', Version: 37 },
   Animated: {
     createAnimatedComponent: (component: unknown) => component,
   },

@@ -28,6 +28,7 @@ import React, { useCallback, useContext, useEffect, useRef, useState } from 'rea
 import { Animated as NativeAnimated } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { MoreHorizontal, Trash2, Zap } from 'lucide-react-native';
+import { markTaskEntry } from '../moe/motion';
 import { emitMoeHaptic, moeHaptic } from '../moe/haptics';
 import { beginMoeCompletion, cancelMoeCompletion, finishMoeCompletion, publishListCompleted, recurringUndoOptions } from '../moe/completion';
 import { MoeCompletionRow, useMoeCompletionRow } from '../moe/MoeCompletionRow';
@@ -42,6 +43,7 @@ import {
     SwipeableTaskItemContent,
 } from './swipeable-task-item/SwipeableTaskItemContent';
 import { ProjectNextActionPromptModal } from './swipeable-task-item/ProjectNextActionPromptModal';
+import { MoeModalPresence } from '@/moe/MoeModal';
 import { SwipeableTaskItemStatusMenu } from './swipeable-task-item/SwipeableTaskItemStatusMenu';
 import { CompletedAtPicker } from './completed-at-picker';
 import {
@@ -572,6 +574,7 @@ function SwipeableTaskItemInner({
                 }
                 const write = outcome.result as StoreActionResult | undefined;
                 if (status !== 'done') {
+                    if (write?.updatedTask && status !== previousStatus) markTaskEntry(task.id);
                     if (options?.fromMenu) moeHaptic(status === 'next' ? 'taskConfirmed' : 'selectionTick');
                     if (write?.updatedTask) {
                         showToast(taskQuickChangeToast(previous, write,
@@ -740,7 +743,10 @@ function SwipeableTaskItemInner({
         if (!patch) return;
         void settleStoreAction(() => updateTask(task.id, patch))
             .then((outcome) => {
-                if (!outcome.ok) {
+                if (outcome.ok) {
+                    if (patch.isFocusedToday) markTaskEntry(task.id);
+                    moeHaptic('selectionTick');
+                } else {
                     showActionFailure(outcome.message);
                 }
             });
@@ -784,6 +790,7 @@ function SwipeableTaskItemInner({
             const write = await updateTask(latest.id, updates, { captureUpdatedTask: true, expectedTask: latest });
             if (!write.success) return write;
             if (write.updatedTask) {
+                if (updates.isFocusedToday || updates.projectId || updates.status) markTaskEntry(task.id);
                 moeHaptic('taskConfirmed');
                 showToast(taskQuickChangeToast(latest, write, message, t, showActionFailure));
             }
@@ -1123,6 +1130,7 @@ function SwipeableTaskItemInner({
             )}
             </MoeCompletionRow>
 
+            <MoeModalPresence>
             {!interactionDisabled && !selectionMode && !disableSwipe && showStatusMenu && <SwipeableTaskItemStatusMenu
                 onClose={() => setShowStatusMenu(false)}
                 onStatusChange={changeMenuStatus}
@@ -1167,6 +1175,7 @@ function SwipeableTaskItemInner({
                     onNewTitleChange={setProjectNextActionTitle}
                 />
             ) : null}
+            </MoeModalPresence>
         </>
     );
 }

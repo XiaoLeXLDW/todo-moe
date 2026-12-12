@@ -1,11 +1,12 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
-import { View, Text, ScrollView, StyleSheet, Platform, Pressable, TextInput } from 'react-native';
+import { AppState, View, Text, StyleSheet, Pressable, TextInput } from 'react-native';
 import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture, Swipeable } from 'react-native-gesture-handler';
 import { Clock3, Copy, Filter, Folder, Trash2, X } from 'lucide-react-native';
 import Animated, {
-  useSharedValue,
+  measure, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useFrameCallback,
+  type FrameInfo, useSharedValue,
   useAnimatedStyle,
   withSpring,
   runOnJS,
@@ -22,6 +23,7 @@ import {
   MoeSwipeActionsTrack, moeSwipeActionStyles,
 } from '@/moe/MoeSwipeActionsTrack';
 
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useLanguage } from '../../contexts/language-context';
 import { AppPressable } from '../app-pressable';
 import { CompactText } from '../compact-text';
@@ -114,6 +116,7 @@ function DraggableTask({
   timeEstimatesEnabled,
   onLayout,
 }: DraggableTaskProps) {
+  const reduced = useReducedMotion();
   const translateY = useSharedValue(0);
   const scale = useSharedValue(1);
   const zIndex = useSharedValue(1);
@@ -155,21 +158,21 @@ function DraggableTask({
     .failOffsetX([-24, 24])
     .onStart(() => {
       isDragging.value = true;
-      scale.value = withSpring(1.05);
+      scale.value = reduced ? 1 : withSpring(1.04, { damping: 18, stiffness: 310, mass: 0.7 });
       zIndex.value = 1000;
       runOnJS(onDragStart)(task.id, currentColumnIndex);
     })
     .onUpdate((event) => {
       translateY.value = event.translationY;
-      runOnJS(onDragMove)(event.absoluteY, event.translationY);
+      onDragMove(event.absoluteY, event.translationY);
     })
     .onEnd((event, success) => {
       isDragging.value = false;
-      if (success) runOnJS(handleDropAndEndFromGesture)(task.id, event.translationY);
+      if (success) runOnJS(handleDropAndEndFromGesture)(task.id, event.translationY + dragScrollCompensation.value);
       else runOnJS(onDragEnd)();
 
-      translateY.value = withSpring(0);
-      scale.value = withSpring(1);
+      translateY.value = reduced ? 0 : withSpring(0, { damping: 23, stiffness: 320, mass: 0.7 });
+      scale.value = reduced ? 1 : withSpring(1);
       zIndex.value = 1;
     });
 
@@ -423,23 +426,35 @@ export function BoardView() {
   const [searchQuery, setSearchQuery] = useState('');
   const [criteria, setCriteria] = useState<FilterCriteria>({});
   const insets = useSafeAreaInsets();
-  const boardScrollRef = useRef<ScrollView | null>(null);
+  const boardScrollRef = useAnimatedRef<Animated.ScrollView>();
   const draggingTaskIdRef = useRef<string | null>(null);
-  const scrollOffsetRef = useRef(0);
-  const viewportHeightRef = useRef(0);
-  const contentHeightRef = useRef(0);
-  const dragStartScrollOffsetRef = useRef(0);
-  const currentDragTranslationYRef = useRef(0);
-  const dragScrollCompensationRef = useRef(0);
+  const scrollOffset = useSharedValue(0);
+  const dragStartOffset = useSharedValue(0);
+  const viewportHeight = useSharedValue(0);
+  const contentHeight = useSharedValue(0);
   const dragScrollCompensationSv = useSharedValue(0);
-  const autoScrollDirectionRef = useRef<-1 | 0 | 1>(0);
-  const autoScrollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const edgeSpeed = useSharedValue(0);
+  const scrollHandler = useAnimatedScrollHandler(event => {
+    scrollOffset.value = event.contentOffset.y;
+  });
+  // Physical speed stays constant across 60/90/120Hz. No per-move JS dispatch.
+  const autoScroll = useFrameCallback(useCallback(({ timeSincePreviousFrame }: FrameInfo) => {
+    'worklet';
+    if (!timeSincePreviousFrame || !edgeSpeed.value) return;
+    const maxOffset = Math.max(0, contentHeight.value - viewportHeight.value);
+    const next = Math.min(maxOffset, Math.max(0, scrollOffset.value +
+      edgeSpeed.value * Math.min(timeSincePreviousFrame, 32) / 1000));
+    if (next === scrollOffset.value) return;
+    scrollOffset.value = next;
+    dragScrollCompensationSv.value = next - dragStartOffset.value;
+    scrollTo(boardScrollRef, 0, next, false);
+  }, [boardScrollRef, contentHeight, dragScrollCompensationSv, dragStartOffset, edgeSpeed, scrollOffset, viewportHeight]), false);
   const columnLayoutsRef = useRef<Record<number, ColumnLayout>>({});
   const columnContentOffsetRef = useRef<Record<number, number>>({});
   const taskLayoutsRef = useRef<Record<string, RelativeTaskLayout>>({});
   const dragStartMetricsRef = useRef<DragStartMetrics | null>(null);
 
-  const navBarInset = Platform.OS === 'android' && insets.bottom >= 24 ? insets.bottom : 0;
+  const navBarInset = Math.max(0, insets.bottom);
   const boardContentStyle = useMemo(
     () => (navBarInset ? [styles.boardContent, { paddingBottom: 16 + navBarInset }] : styles.boardContent),
     [navBarInset],
@@ -554,7 +569,8 @@ export function BoardView() {
   }, []);
 
   const handleDrop = useCallback((taskId: string, translationYDelta: number) => {
-    const effectiveTranslationY = translationYDelta + dragScrollCompensationRef.current;
+    if (draggingTaskIdRef.current !== taskId) return;
+    const effectiveTranslationY = translationYDelta;
     const currentTask = tasks.find((item) => item.id === taskId);
     const currentStatus = currentTask?.status;
     const currentColumnIndex = COLUMNS.findIndex((column) => column.id === currentStatus);
@@ -658,51 +674,13 @@ export function BoardView() {
     }
   }, [duplicateTask, showToast, t]);
 
-  const stopAutoScroll = useCallback(() => {
-    autoScrollDirectionRef.current = 0;
-    if (autoScrollIntervalRef.current) {
-      clearInterval(autoScrollIntervalRef.current);
-      autoScrollIntervalRef.current = null;
-    }
-  }, []);
-
-  const startAutoScroll = useCallback((direction: -1 | 1) => {
-    if (autoScrollDirectionRef.current === direction && autoScrollIntervalRef.current) {
-      return;
-    }
-    stopAutoScroll();
-    autoScrollDirectionRef.current = direction;
-    autoScrollIntervalRef.current = setInterval(() => {
-      const maxOffset = Math.max(0, contentHeightRef.current - viewportHeightRef.current);
-      if (maxOffset <= 0) {
-        stopAutoScroll();
-        return;
-      }
-      const edgeDistanceTop = currentDragTranslationYRef.current;
-      const speed = Math.max(6, Math.min(14, Math.floor(Math.abs(edgeDistanceTop) / 24)));
-      const nextOffset = Math.max(0, Math.min(maxOffset, scrollOffsetRef.current + (direction * speed)));
-      if (nextOffset === scrollOffsetRef.current) {
-        stopAutoScroll();
-        return;
-      }
-      scrollOffsetRef.current = nextOffset;
-      if (draggingTaskIdRef.current) {
-        const nextCompensation = nextOffset - dragStartScrollOffsetRef.current;
-        dragScrollCompensationRef.current = nextCompensation;
-        dragScrollCompensationSv.value = nextCompensation;
-      }
-      boardScrollRef.current?.scrollTo({ y: nextOffset, animated: false });
-    }, 16);
-  }, [dragScrollCompensationSv, stopAutoScroll]);
-
   const handleDragStart = useCallback((taskId: string, columnIndex: number) => {
     setDraggingTaskId(taskId);
     draggingTaskIdRef.current = taskId;
     setDragSourceColumnIndex(columnIndex);
-    dragStartScrollOffsetRef.current = scrollOffsetRef.current;
-    currentDragTranslationYRef.current = 0;
-    dragScrollCompensationRef.current = 0;
+    dragStartOffset.value = scrollOffset.value;
     dragScrollCompensationSv.value = 0;
+    autoScroll.setActive(true);
     const dragTaskHeight = taskLayoutsRef.current[taskId]?.height;
     const dragTaskTopY = getTaskTopInContent(taskId);
     if (
@@ -719,41 +697,33 @@ export function BoardView() {
     } else {
       dragStartMetricsRef.current = null;
     }
-    stopAutoScroll();
-  }, [dragScrollCompensationSv, getTaskTopInContent, stopAutoScroll]);
+  }, [autoScroll, dragScrollCompensationSv, dragStartOffset, getTaskTopInContent, scrollOffset]);
 
   const handleDragMove = useCallback((absoluteY: number, translationY: number) => {
-    currentDragTranslationYRef.current = translationY;
-    const viewportHeight = viewportHeightRef.current;
-    if (viewportHeight <= 0) return;
-    const edgeThreshold = 72;
-    if (absoluteY <= edgeThreshold) {
-      startAutoScroll(-1);
-      return;
-    }
-    if (absoluteY >= (viewportHeight - edgeThreshold)) {
-      startAutoScroll(1);
-      return;
-    }
-    stopAutoScroll();
-  }, [startAutoScroll, stopAutoScroll]);
+    'worklet';
+    const viewport = measure(boardScrollRef);
+    if (!viewport) { edgeSpeed.value = 0; return; }
+    const y = absoluteY - viewport.pageY;
+    const direction = y < 72 ? -1 : y > viewport.height - 72 ? 1 : 0;
+    edgeSpeed.value = direction * Math.max(375, Math.min(875, Math.abs(translationY) * 2.6));
+  }, [boardScrollRef, edgeSpeed]);
 
   const handleDragEnd = useCallback(() => {
     setDraggingTaskId(null);
     draggingTaskIdRef.current = null;
     setDragSourceColumnIndex(null);
-    currentDragTranslationYRef.current = 0;
-    dragScrollCompensationRef.current = 0;
+    edgeSpeed.value = 0;
     dragScrollCompensationSv.value = 0;
     dragStartMetricsRef.current = null;
-    stopAutoScroll();
-  }, [dragScrollCompensationSv, stopAutoScroll]);
+    autoScroll.setActive(false);
+  }, [autoScroll, dragScrollCompensationSv, edgeSpeed]);
 
   useEffect(() => {
-    return () => {
-      stopAutoScroll();
-    };
-  }, [stopAutoScroll]);
+    const listener = AppState.addEventListener('change', state => {
+      if (state !== 'active' && draggingTaskIdRef.current) handleDragEnd();
+    });
+    return () => listener.remove();
+  }, [handleDragEnd]);
 
   useEffect(() => {
     const liveTaskIds = new Set(tasks.map((task) => task.id));
@@ -762,10 +732,8 @@ export function BoardView() {
         delete taskLayoutsRef.current[taskId];
       }
     }
-    if (dragStartMetricsRef.current && !liveTaskIds.has(dragStartMetricsRef.current.taskId)) {
-      dragStartMetricsRef.current = null;
-    }
-  }, [tasks]);
+    if (draggingTaskIdRef.current && !liveTaskIds.has(draggingTaskIdRef.current)) handleDragEnd();
+  }, [handleDragEnd, tasks]);
 
   return (
     <View style={[styles.container, { backgroundColor: tc.bg }]}>
@@ -955,26 +923,16 @@ export function BoardView() {
           </View>
         )}
       </View>
-      <ScrollView
+      <Animated.ScrollView
         ref={boardScrollRef}
         showsVerticalScrollIndicator={false}
         style={styles.boardScroll}
         contentContainerStyle={boardContentStyle}
         onLayout={(event) => {
-          viewportHeightRef.current = event.nativeEvent.layout.height;
+          viewportHeight.value = event.nativeEvent.layout.height;
         }}
-        onContentSizeChange={(_w, h) => {
-          contentHeightRef.current = h;
-        }}
-        onScroll={(event) => {
-          const nextOffset = event.nativeEvent.contentOffset.y;
-          scrollOffsetRef.current = nextOffset;
-          if (draggingTaskIdRef.current) {
-            const nextCompensation = nextOffset - dragStartScrollOffsetRef.current;
-            dragScrollCompensationRef.current = nextCompensation;
-            dragScrollCompensationSv.value = nextCompensation;
-          }
-        }}
+        onContentSizeChange={(_w, h) => { contentHeight.value = h; }}
+        onScroll={scrollHandler}
         scrollEventThrottle={16}
       >
         {COLUMNS.map((col, index) => (
@@ -1005,7 +963,7 @@ export function BoardView() {
             onTaskLayout={handleTaskLayout}
           />
         ))}
-      </ScrollView>
+      </Animated.ScrollView>
 
       {/* Task Edit Modal */}
       <TaskEditModal

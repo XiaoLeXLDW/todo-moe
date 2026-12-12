@@ -25,7 +25,7 @@ export function useQuickCaptureDismissGesture({ enabled, presented, reduced, onD
         && gesture.dy > 6 && gesture.dy > Math.abs(gesture.dx) * 1.2,
       onPanResponderGrant: () => offset.stopAnimation(),
       onPanResponderMove: (_event, gesture) => {
-        if (current.current.enabled && active.current) offset.setValue(Math.max(0, Math.min(120, gesture.dy * 0.72)));
+        if (!current.current.reduced && current.current.enabled && active.current) offset.setValue(Math.max(0, Math.min(120, gesture.dy * 0.72)));
       },
       onPanResponderRelease: (_event, gesture) => {
         if (current.current.enabled && active.current && gesture.dy > Math.abs(gesture.dx) * 1.2
@@ -40,8 +40,8 @@ export function useQuickCaptureDismissGesture({ enabled, presented, reduced, onD
     });
   }, [offset]);
   useEffect(() => {
-    if (!presented) { offset.stopAnimation(); offset.setValue(0); }
-  }, [offset, presented]);
+    if (!presented || reduced) { offset.stopAnimation(); offset.setValue(0); }
+  }, [offset, presented, reduced]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       active.current = state === 'active';

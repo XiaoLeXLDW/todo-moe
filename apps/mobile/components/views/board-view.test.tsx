@@ -24,6 +24,7 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
 });
 vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ t: (key: string) => key }) }));
 vi.mock('@/contexts/toast-context', () => ({ TASK_UNDO_TOAST_KEY: 'task-undo', useToast: () => ({ showToast }) }));
+vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => false }));
 vi.mock('@/hooks/use-theme-colors', () => ({ useThemeColors: () => ({}) }));
 vi.mock('@/lib/task-meta-navigation', () => ({ openTaskScreen, openContextsScreen: vi.fn(), openProjectScreen: vi.fn() }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));

@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, LayoutAnimation, Platform, UIManager } from 'react-native';
-import { ChevronDown, ChevronRight } from 'lucide-react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
 import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
+import { cubicRelease, MOE_LIST_REFLOW_MS } from '@/moe/completion-motion';
+import { requestMotionFrames } from '@/moe/frame-rate';
 
-const isFabricEnabled = Boolean((globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager);
-
-if (Platform.OS === 'android' && !isFabricEnabled && UIManager.setLayoutAnimationEnabledExperimental) {
-    UIManager.setLayoutAnimationEnabledExperimental(true);
-}
+const resize = LinearTransition.duration(MOE_LIST_REFLOW_MS).easing(cubicRelease);
+const reveal = FadeIn.duration(150).easing(cubicRelease);
 
 type CollapsibleSectionProps = {
     title: string;
@@ -26,6 +27,7 @@ export function CollapsibleSection({
 }: CollapsibleSectionProps) {
     const [expanded, setExpanded] = useState(defaultExpanded);
     const tc = useThemeColors();
+    const reduced = useReducedMotion();
     const latestDefaultExpandedRef = useRef(defaultExpanded);
     latestDefaultExpandedRef.current = defaultExpanded;
 
@@ -34,12 +36,12 @@ export function CollapsibleSection({
     }, [resetKey]);
 
     const toggle = () => {
-        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+        if (!reduced) requestMotionFrames(320);
         setExpanded((prev) => !prev);
     };
 
     return (
-        <View style={[styles.container, { borderColor: tc.border }]}>
+        <Animated.View layout={reduced ? undefined : resize} style={[styles.container, { borderColor: tc.border }]}>
             <Pressable
                 style={styles.header}
                 onPress={toggle}
@@ -47,9 +49,7 @@ export function CollapsibleSection({
                 accessibilityLabel={title}
                 accessibilityState={{ expanded }}
             >
-                {expanded
-                    ? <ChevronDown size={16} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />
-                    : <ChevronRight size={16} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />}
+                <MoeSectionChevron collapsed={!expanded} color={tc.secondaryText} reduced={reduced} />
                 <Text style={[styles.title, { color: tc.text }]}>{title}</Text>
                 {badge > 0 && (
                     <View style={[styles.badge, { backgroundColor: tc.tint }]}>
@@ -57,14 +57,15 @@ export function CollapsibleSection({
                     </View>
                 )}
             </Pressable>
-            {expanded && <View style={styles.content}>{children}</View>}
-        </View>
+            {expanded && <Animated.View entering={reduced ? undefined : reveal} style={styles.content}>{children}</Animated.View>}
+        </Animated.View>
     );
 }
 
 const styles = StyleSheet.create({
     container: {
-        borderTopWidth: 1,
+        overflow: 'hidden',
+        borderTopWidth: StyleSheet.hairlineWidth,
         marginTop: 8,
     },
     header: {

@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { Animated as NativeAnimated, View, FlatList, Text, RefreshControl, Modal, Pressable, TouchableOpacity, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { View, FlatList, Text, RefreshControl, Pressable, TouchableOpacity, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { router } from 'expo-router';
-import { ArrowDown, ArrowUp, ChevronDown, GripVertical } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react-native';
 import DraggableFlatList, { type DragEndParams, type RenderItemParams } from 'react-native-draggable-flatlist';
 import {
   useTaskStore,
@@ -39,7 +40,9 @@ import { useLanguage } from '../contexts/language-context';
 import { buildTaskGroupSections, getTaskGroupByLabel, type TaskGroupBy } from '@/lib/task-group-sections';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
 import { useMoeCompletionListLayout } from '@/moe/MoeCompletionRow';
 import { useMoeCompletionFeedbackActive } from '@/moe/MoeCompletionFeedback';
 import { MoeGlassPanel } from '@/moe/glass/MoeGlassPanel';
@@ -114,32 +117,16 @@ const PROJECT_REORDER_ANIMATION_CONFIG = {
 const SLOW_TASK_LIST_DERIVE_MS = 250;
 const SLOW_TASK_LIST_COMMIT_MS = 500;
 
-function MoeSectionChevron({ collapsed, color, reduced }: { collapsed: boolean; color: string; reduced: boolean }) {
-  const open = useRef(new NativeAnimated.Value(collapsed ? 0 : 1)).current;
-  useEffect(() => {
-    open.stopAnimation();
-    if (reduced) open.setValue(collapsed ? 0 : 1);
-    else NativeAnimated.spring(open, { toValue: collapsed ? 0 : 1, damping: 15, stiffness: 260, mass: 0.55, useNativeDriver: true }).start();
-    return () => open.stopAnimation();
-  }, [collapsed, open, reduced]);
-  return <NativeAnimated.View style={{ transform: [
-    { rotate: open.interpolate({ inputRange: [0, 1], outputRange: ['-90deg', '0deg'] }) },
-    { scale: open.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) },
-  ] }}><ChevronDown size={15} color={color} /></NativeAnimated.View>;
-}
-
 function MoeDragLift({ active, reduced, children }: { active: boolean; reduced: boolean; children: React.ReactNode }) {
-  const lift = useRef(new NativeAnimated.Value(active ? 1 : 0)).current;
+  const lift = useSharedValue(0);
   useEffect(() => {
-    lift.stopAnimation();
-    if (reduced) lift.setValue(active ? 1 : 0);
-    else NativeAnimated.spring(lift, { toValue: active ? 1 : 0, damping: 17, stiffness: 280, mass: 0.6, useNativeDriver: true }).start();
-    return () => lift.stopAnimation();
+    lift.value = reduced ? 0 : withSpring(active ? 1 : 0, { damping: 17, stiffness: 280, mass: 0.6 });
   }, [active, lift, reduced]);
-  return <NativeAnimated.View style={{ zIndex: active ? 4 : 0, opacity: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 0.96] }), transform: [
-    { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.045] }) },
-    { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [0, -3] }) },
-  ] }}>{children}</NativeAnimated.View>;
+  const style = useAnimatedStyle(() => ({
+    opacity: 1 - lift.value * 0.04,
+    transform: [{ scale: 1 + lift.value * 0.045 }, { translateY: -3 * lift.value }],
+  }));
+  return <Animated.View style={[{ zIndex: active ? 4 : 0 }, !reduced && style]}>{children}</Animated.View>;
 }
 
 export type TaskListGroupBy = TaskGroupBy;
@@ -417,7 +404,8 @@ function TaskListComponent({
   const shouldGroupCompletedTasks = Boolean(groupCompletedTasksLast && projectId && statusFilter === 'all');
   const projectReorderMode = projectReorderModeProp ?? internalProjectReorderMode;
   const { paddingBottom, setClearance, onScroll } = useSelectionDockPadding(
-    effectiveBulkActions && selectionMode && !projectReorderMode, 12 + Math.max(0, contentPaddingBottom ?? moeTabInset), onListScroll,
+    effectiveBulkActions && selectionMode && !projectReorderMode,
+    contentPaddingBottom == null && moeTabInset > 0 ? moeTabInset : 12 + Math.max(0, contentPaddingBottom ?? 0), onListScroll,
   );
   const listContentStyle = useMemo(() => paddingBottom > 12
     ? [styles.listContent, { paddingBottom }]
@@ -1385,6 +1373,7 @@ function TaskListComponent({
   ]);
 
   const toggleSection = useCallback((sectionId: string) => {
+    if (!reduceMotion) requestMotionFrames(320);
     // The project Completed pile is a fixed part of that screen with its own
     // single boolean; every other collapsible header is a grouping heading.
     if (sectionId === PROJECT_COMPLETED_SECTION_ID) {
@@ -1392,7 +1381,7 @@ function TaskListComponent({
       return;
     }
     toggleGroup(sectionId);
-  }, [toggleGroup]);
+  }, [reduceMotion, toggleGroup]);
 
   const renderListItem = useCallback(({ item }: { item: ListItem }) => {
     if (item.type === 'section') {
@@ -1732,13 +1721,13 @@ function TaskListComponent({
       />
 
       {showGroupControl && (
-        <Modal
+        <MoeModal
           visible={referenceGroupModalVisible}
           transparent
-          animationType="fade"
           onRequestClose={() => setReferenceGroupModalVisible(false)}
         >
           <Pressable style={styles.modalOverlay} onPress={() => setReferenceGroupModalVisible(false)}>
+            <MoeModalPanel style={styles.modalCardOuter}>
             <MoeGlassPanel active={referenceGroupModalVisible} cornerRadius={MOE_VISUAL.panelRadius} style={styles.modalCard}>
               <Text style={[styles.modalTitle, { color: themeColors.text }]}>{groupLabel}</Text>
               <View style={styles.sortList}>
@@ -1761,8 +1750,9 @@ function TaskListComponent({
                 ))}
               </View>
             </MoeGlassPanel>
+            </MoeModalPanel>
           </Pressable>
-        </Modal>
+        </MoeModal>
       )}
 
       <ErrorBoundary>

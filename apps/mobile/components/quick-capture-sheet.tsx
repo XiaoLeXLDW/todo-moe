@@ -70,7 +70,7 @@ import { QuickCaptureSheetPickers } from './quick-capture-sheet/QuickCaptureShee
 import { useQuickCaptureAudio } from './use-quick-capture-audio';
 import { useAndroidQuickCaptureExpand } from './quick-capture-sheet/useAndroidQuickCaptureExpand';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
-import { animateMoeListMutation } from '../moe/motion';
+import { captureWithMotion } from '../moe/motion';
 import { moeHaptic } from '../moe/haptics';
 import { captureDraftFingerprint, hasCaptureDraftChanges } from './quick-capture-sheet/capture-draft';
 
@@ -180,6 +180,9 @@ export function QuickCaptureSheet({
   const [resumeTitleFocusSession, setResumeTitleFocusSession] = useState<CaptureSessionId | null>(null);
   const draftBaselineRef = useRef('');
   const reducedMotion = useReducedMotion();
+  const addCapturedTask = useCallback<typeof addTask>((...args) =>
+    captureWithMotion(reducedMotion, () => useTaskStore.getState()._allTasks, () => addTask(...args)),
+  [addTask, reducedMotion]);
   const [saving, setSaving] = useState(false);
   // Refreshed by resetDraftState — which runs on open AND after each capture in
   // an "Add another" burst, so a context/tag/person created by one capture is
@@ -657,7 +660,7 @@ export function QuickCaptureSheet({
     startRecording,
     stopRecording,
   } = useQuickCaptureAudio({
-    addTask,
+    addTask: addCapturedTask,
     autoRecord,
     buildTaskProps,
     getActiveSubmissionSession,
@@ -735,7 +738,7 @@ export function QuickCaptureSheet({
     const request = await buildCaptureRequestForInput(inputValue, inputValue.trim());
     const result = await executeCaptureTransaction(
       request.input,
-      { addProject, addTask: (title, props) => { animateMoeListMutation(reducedMotion); return addTask(title, props); } },
+      { addProject, addTask: addCapturedTask },
       request.options,
     );
     if (!result.success && result.reason === 'invalid-date-command') {
@@ -748,7 +751,7 @@ export function QuickCaptureSheet({
       createdTaskId: result.createdTaskId ?? null,
       props: result.props,
     };
-  }, [addProject, addTask, buildCaptureRequestForInput, reducedMotion, showToast, t]);
+  }, [addCapturedTask, addProject, buildCaptureRequestForInput, showToast, t]);
 
   const createBulkTasks = useCallback(async (lines: string[]) => {
     const session = activeSubmissionSessionRef.current;
@@ -784,7 +787,7 @@ export function QuickCaptureSheet({
         taskInputs.push({ title: prepared.title, initialProps: prepared.props });
         if (prepared.createdProject) currentProjects = [...currentProjects, prepared.createdProject];
       }
-      const result = await addTasks(taskInputs);
+      const result = await captureWithMotion(reducedMotion, () => useTaskStore.getState()._allTasks, () => addTasks(taskInputs));
       if (!submissionCoordinatorRef.current.isCurrent(session)) return;
       if (result && typeof result === 'object' && result.success === false) return;
       finalizeClose();
@@ -793,7 +796,7 @@ export function QuickCaptureSheet({
         setSaving(false);
       }
     }
-  }, [addProject, addTasks, buildCaptureRequestForInput, finalizeClose, projects, showToast, t]);
+  }, [addProject, addTasks, buildCaptureRequestForInput, finalizeClose, projects, reducedMotion, showToast, t]);
 
   // Confirm inside this sheet rather than through Alert. The sheet is a native
   // Modal, and an alert raised while it is presented is a second native
