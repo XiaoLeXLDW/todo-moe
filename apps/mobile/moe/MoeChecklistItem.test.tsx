@@ -11,6 +11,8 @@ vi.mock('./preferences', () => ({ useMoePreferences: () => ({ motion: controls.m
 vi.mock('../hooks/use-reduced-motion', () => ({ useReducedMotion: () => controls.reduced }));
 vi.mock('./MoeCompletionParticles', () => ({
   MoeCompletionParticles: (props: any) => React.createElement('MoeCompletionParticles', props),
+  useMoeParticleOrigin: () => ({ ref: null, locate: () => null }),
+  useMoeParticleRegistry: () => undefined,
 }));
 
 const tc = {
@@ -83,5 +85,20 @@ describe('checklist item feedback', () => {
     act(() => { tree!.update(<MoeChecklistItem checked disabled label="Upload" onPress={write} tc={tc} />); });
     expect(timing).not.toHaveBeenCalled();
     expect(write).not.toHaveBeenCalled();
+  });
+
+  it('keeps a final-step flight alive past the row animation and cancels on reopen', () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(Animated, 'parallel').mockReturnValue({ start: (done: any) => done({ finished: true }), stop: vi.fn() } as any);
+      const props = { disabled: false, label: 'Step', onPress: vi.fn(), tc, finalStep: true };
+      act(() => { tree = create(<MoeChecklistItem {...props} checked={false} />); });
+      act(() => tree!.update(<MoeChecklistItem {...props} checked />));
+      act(() => { vi.advanceTimersByTime(430); });
+      expect(tree!.root.findByType('MoeCompletionParticles' as never).props).toMatchObject({ profile: 'maximal', durationMs: 680 });
+      act(() => tree!.update(<MoeChecklistItem {...props} checked={false} />));
+      expect(tree!.root.findAllByType('MoeCompletionParticles' as never)).toHaveLength(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
   });
 });

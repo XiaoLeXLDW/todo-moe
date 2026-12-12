@@ -113,11 +113,13 @@ export function createCompletionFeedbackStore() {
         },
         dismissVisuals() {
             if (!entries.length) return;
-            cancelPaint(entries.map((entry) => entry.operationId));
+            // Moving content invalidates the old check position. A launched
+            // burst is in window coordinates and keeps its own trajectory.
             entries = [];
             notify(); schedule();
         },
         clear() {
+            if (!entries.length && !undoing.size && !layoutGate.canceledOperationIds.length && !layoutGate.until) return;
             if (timer !== undefined) clearTimeout(timer);
             timer = undefined;
             entries = []; undoing.clear();

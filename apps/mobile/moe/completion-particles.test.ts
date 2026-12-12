@@ -14,11 +14,11 @@ describe('native particle commands', () => {
     const registry = createBurstRegistry(next => { active = next; });
     const cancel = registry.launch(request(23));
     registry.launch(request(42));
-    registry.launch({ ...request(23), variant: 'list', durationMs: 2100 });
+    registry.launch({ ...request(23), x: .5, y: .5, variant: 'list', durationMs: 2100 });
     const values = visibleBursts(active, []);
     expect(values).toHaveLength(3 * 8);
     expect(values.slice(0, 6)).toEqual([1, 32, 260, 1250, 0, 1]);
-    expect(values.slice(16, 22)).toEqual([3, 32, 260, 2100, 1, 1]);
+    expect(values.slice(16, 22)).toEqual([3, .5, .5, 2100, 1, 1]);
     expect(values.every(Number.isFinite)).toBe(true);
     expect(visibleBursts(active, [23])).toEqual(values.slice(8, 16));
     cancel();

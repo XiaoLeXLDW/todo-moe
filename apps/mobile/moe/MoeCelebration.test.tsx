@@ -72,6 +72,17 @@ afterEach(() => {
 });
 
 describe('Moe Moment completion feedback', () => {
+  it('keeps the newest reward through a dialog and an earlier operation’s Undo', async () => {
+    await mount();
+    complete(11);
+    act(() => native.appListeners.get('blur')?.forEach(listener => listener()));
+    complete(12, '第二张清单');
+    expect(visibleText()).toContain('第二张清单');
+    act(() => cancelMoeCompletion('previous', 11));
+    expect(visibleText()).toContain('第二张清单');
+    act(() => cancelMoeCompletion('latest', 12));
+    expect(tree?.toJSON()).toBeNull();
+  });
   it('cancels a retained tab reward on scope change, including its timer and later re-renders', async () => {
     const route = (scope: string) => <MoeCelebrationLayerHost scopeKey={scope}><MoeCelebration /></MoeCelebrationLayerHost>;
     await act(async () => { tree = create(route('today')); });
@@ -91,14 +102,14 @@ describe('Moe Moment completion feedback', () => {
     const visual = tree!.root.findByType(MoeCelebrationVisual);
     expect(visual.props.motion).toMatchObject({ celebrationMs: 2100, particleProfile: 'maximal' });
     expect(tree!.root.findAllByProps({ variant: 'list', profile: 'maximal', operationId: 76 })).toHaveLength(1);
-    expect(renderedStyle(tree!.root.findByProps({ testID: 'moe-celebration-emblem' }).props.style)).toMatchObject({ width: 112, height: 112 });
+    expect(renderedStyle(tree!.root.findByProps({ testID: 'moe-celebration-emblem' }).props.style)).toMatchObject({ width: 62, height: 62 });
     act(() => cancelMoeCompletion('completed-task'));
   });
   it('keeps amplified lively feedback for one second and cancels it immediately on Undo', async () => {
     await setMoePreferences({ motion: 'lively' });
     await mount(); complete(77);
     expect(tree!.root.findByType(MoeCelebrationVisual).props.motion.celebrationMs).toBe(1000);
-    expect(renderedStyle(tree!.root.findByProps({ testID: 'moe-celebration-emblem' }).props.style)).toMatchObject({ width: 80, height: 80 });
+    expect(renderedStyle(tree!.root.findByProps({ testID: 'moe-celebration-emblem' }).props.style)).toMatchObject({ width: 56, height: 56 });
     act(() => { vi.advanceTimersByTime(650); });
     expect(visibleText()).toContain('清单已完成');
     act(() => cancelMoeCompletion('completed-task'));
@@ -152,9 +163,9 @@ describe('Moe Moment completion feedback', () => {
     act(() => { vi.advanceTimersByTime(300); });
     act(() => {
       cancelMoeCompletion('completed-task');
-      expect(Reanimated.cancelAnimation).toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
     });
+    expect(Reanimated.cancelAnimation).toHaveBeenCalled();
     expect(tree?.toJSON()).toBeNull();
     complete(2, '第二张清单');
     act(() => { vi.advanceTimersByTime(300); });
@@ -182,21 +193,21 @@ describe('Moe Moment completion feedback', () => {
     expect(Reanimated.withTiming).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['background', 'inactive', 'blur'])('immediately clears feedback on native %s and ignores events until active again', async state => {
+  it.each(['background', 'inactive'])('immediately clears feedback on native %s and ignores events until active again', async state => {
     await mount();
     complete(1);
     act(() => {
-      if (state !== 'blur') AppState.currentState = state as typeof AppState.currentState;
-      native.appListeners.get(state === 'blur' ? 'blur' : 'change')?.forEach(listener => listener(state));
-      expect(Reanimated.cancelAnimation).toHaveBeenCalled();
+      AppState.currentState = state as typeof AppState.currentState;
+      native.appListeners.get('change')?.forEach(listener => listener(state));
       expect(vi.getTimerCount()).toBe(0);
     });
+    expect(Reanimated.cancelAnimation).toHaveBeenCalled();
     expect(tree?.toJSON()).toBeNull();
     complete(2);
     expect(tree?.toJSON()).toBeNull();
     act(() => {
       AppState.currentState = 'active';
-      native.appListeners.get(state === 'blur' ? 'focus' : 'change')?.forEach(listener => listener('active'));
+      native.appListeners.get('change')?.forEach(listener => listener('active'));
     });
     expect(tree?.toJSON()).toBeNull();
     complete(3, '恢复前台后的新清单');
@@ -209,7 +220,7 @@ describe('Moe Moment completion feedback', () => {
     const cards = tree!.root.findAll(node => typeof node.type === 'string' && node.props.accessibilityLiveRegion === 'polite');
     expect(renderedStyle(cards[0].props.style).opacity).toBe(0);
     const emblem = tree!.root.findByProps({ testID: 'moe-celebration-emblem' });
-    expect(renderedStyle(emblem.props.style)).toMatchObject({ width: 80, height: 80 });
+    expect(renderedStyle(emblem.props.style)).toMatchObject({ width: 56, height: 56 });
     expect(emblem.props.pointerEvents).toBe('none');
     expect(emblem.props.accessibilityElementsHidden).toBe(true);
     expect(Reanimated.withTiming).toHaveBeenCalledWith(1, expect.objectContaining({ duration: 600 }));

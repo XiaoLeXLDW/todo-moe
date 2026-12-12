@@ -12,6 +12,7 @@ const controls = vi.hoisted(() => ({ reduced: false, motion: 'standard', listene
 vi.mock('./preferences', () => ({ useMoePreferences: () => ({ motion: controls.motion }) }));
 vi.mock('../hooks/use-reduced-motion', () => ({ useReducedMotion: () => controls.reduced }));
 vi.mock('./MoeCompletionParticles', () => ({
+  useMoeParticleRegistry: () => undefined,
   MoeCompletionParticles: (props: any) => React.createElement('MoeCompletionParticles', props),
 }));
 vi.mock('react-native', async importOriginal => {

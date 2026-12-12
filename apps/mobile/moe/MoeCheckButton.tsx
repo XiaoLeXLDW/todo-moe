@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming, type AnimatedRef } from 'react-native-reanimated';
 import { Check } from 'lucide-react-native';
@@ -7,7 +7,7 @@ import type { ThemeColors } from '../hooks/use-theme-colors';
 import { useMoePreferences } from './preferences';
 import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
 import { MoeCompletionCheck } from './MoeCompletionCheck';
-import { MoeCompletionParticles } from './MoeCompletionParticles';
+import { MoeCompletionParticles, useMoeParticleRegistry } from './MoeCompletionParticles';
 
 export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurementRef, particleFeedback = 'local' }: {
   checked: boolean; disabled: boolean; label: string; onPress: () => void; tc: ThemeColors;
@@ -15,6 +15,8 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
   particleFeedback?: 'local' | 'host';
 }) {
   const scale = useSharedValue(1);
+  const owner = useId();
+  const registry = useMoeParticleRegistry();
   const [bursting, setBursting] = useState(false);
   const expiry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const previous = useRef(checked);
@@ -27,6 +29,7 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
   useLayoutEffect(() => {
     const changed = previous.current !== checked;
     previous.current = checked;
+    if (!checked && changed && particleFeedback === 'local') registry?.cancelOwner(owner);
     scale.value = 1;
     if (!changed || !checked || !particles || particleFeedback === 'host' || AppState.currentState !== 'active') {
       setBursting(false);
@@ -36,7 +39,7 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
     const timer = setTimeout(() => setBursting(false), particleMs);
     expiry.current = timer;
     return () => clearTimeout(timer);
-  }, [checked, particles, particleMs, particleFeedback, reduced, scale]);
+  }, [checked, particles, particleMs, particleFeedback, reduced, scale, registry, owner]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') return;
@@ -62,9 +65,9 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
         scale.value = withTiming(motion.pressedScale, { duration: motion.pressMs, easing: cubicRelease });
       }}
       onPressOut={release}
-      onPress={(event) => { event.stopPropagation(); if (!disabled) onPress(); }} style={styles.target}>
+      onPress={(event) => { event?.stopPropagation?.(); if (!disabled) onPress(); }} style={styles.target}>
       {checked && bursting && particles ? <View pointerEvents="none" style={styles.particleOrigin}>
-        <MoeCompletionParticles durationMs={particleMs} color={tc.success} secondaryColor={tc.tint} profile={motion.particleProfile} />
+        <MoeCompletionParticles owner={owner} durationMs={particleMs} color={tc.success} secondaryColor={tc.tint} profile={motion.particleProfile} />
       </View> : null}
       <Animated.View style={style}>
         <Animated.View ref={measurementRef} collapsable={false} style={styles.checkFrame}>

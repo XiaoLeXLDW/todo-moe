@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useLayoutEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
 import { cubicRelease } from '@/moe/completion-motion';
 import { requestMotionFrames } from '@/moe/frame-rate';
@@ -14,19 +14,20 @@ type PullSyncIndicatorProps = {
 };
 
 export function PullSyncIndicator({ state }: PullSyncIndicatorProps) {
+  return state === 'idle' ? null : <SyncPhase key={state} state={state} />;
+}
+
+function SyncPhase({ state }: PullSyncIndicatorProps) {
   const tc = useThemeColors();
   const reduced = useReducedMotion();
-  const phase = useSharedValue(0);
-  useEffect(() => {
-    if (state === 'idle' || reduced) {
-      phase.value = state === 'idle' ? 0 : 1;
-      return;
-    }
-    phase.value = 0;
+  const phase = useSharedValue(reduced ? 1 : 0);
+  useLayoutEffect(() => {
+    if (reduced) { phase.value = 1; return; }
     requestMotionFrames(350);
     phase.value = state === 'success'
       ? withSpring(1, { damping: 13, stiffness: 280, mass: 0.55 })
       : withTiming(1, { duration: 340, easing: state === 'error' ? Easing.linear : cubicRelease });
+    return () => cancelAnimation(phase);
   }, [phase, reduced, state]);
   const color = state === 'error'
     ? tc.danger
@@ -47,7 +48,6 @@ export function PullSyncIndicator({ state }: PullSyncIndicatorProps) {
     };
   });
 
-  if (state === 'idle') return null;
   return (
     <View pointerEvents="none" style={styles.root}>
       <Animated.View testID="pull-sync-motion-bar" style={[styles.bar, motion]} />

@@ -8,7 +8,7 @@ import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
 import { MoeCompletionCheck } from './MoeCompletionCheck';
 import { MoeCelebrationLayerHost } from './MoeCelebrationLayer';
-import { MoeCompletionParticles, MoeParticleCanvas, MoeParticleWindow } from './MoeCompletionParticles';
+import { MoeCompletionParticles, MoeParticleCanvas, MoeParticleWindow, useMoeParticleRegistry } from './MoeCompletionParticles';
 import { createCompletionFeedbackStore, feedbackGeometry, type CompletionFeedback, type FeedbackAppearance, type FeedbackLayoutGate } from './MoeCompletionFeedbackState';
 
 export type CompletionMeasureRefs = { row: AnimatedRef<View>; check: AnimatedRef<View> };
@@ -53,8 +53,16 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
     const ready = useRef(false);
     const enabled = useRef(false);
     const touchOrigin = useRef<{ x: number; y: number } | null>(null);
+    const previousScope = useRef(scopeKey);
     useLayoutEffect(() => {
-        let previous: FeedbackLayoutGate | undefined;
+        if (previousScope.current !== scopeKey) {
+            previousScope.current = scopeKey;
+            touchOrigin.current = null;
+            store.clear();
+        }
+    }, [scopeKey, store]);
+    useLayoutEffect(() => {
+        let previous = store.getLayoutGate();
         const syncLayoutGate = () => {
             const next = store.getLayoutGate();
             if (previous === next) return;
@@ -67,17 +75,15 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
         const updateEnabled = () => { enabled.current = active && AppState.currentState === 'active' && navigation?.isFocused() !== false; };
         const leave = () => { enabled.current = false; store.clear(); };
         updateEnabled();
-        store.clear();
         const subscription = AppState.addEventListener('change', (state) => {
             enabled.current = active && state === 'active' && navigation?.isFocused() !== false;
             if (!enabled.current) store.clear();
         });
-        const windowBlur = AppState.addEventListener('blur', store.dismissVisuals);
         const blur = navigation?.addListener('blur', leave);
         const beforeRemove = navigation?.addListener('beforeRemove', leave);
         const focus = navigation?.addListener('focus', updateEnabled);
-        return () => { enabled.current = false; subscription.remove(); windowBlur.remove(); blur?.(); beforeRemove?.(); focus?.(); store.clear(); unsubscribeLayout(); };
-    }, [active, layoutGate, navigation, scopeKey, store]);
+        return () => { enabled.current = false; subscription.remove(); blur?.(); beforeRemove?.(); focus?.(); store.clear(); unsubscribeLayout(); };
+    }, [active, layoutGate, navigation, store]);
     const host = useMemo(() => ({ store, hostRef, layoutGate,
         available: () => enabled.current && ready.current }), [hostRef, layoutGate, store]);
     const rememberTouch = useCallback((event: GestureResponderEvent) => {
@@ -95,7 +101,7 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
     const forgetTouch = useCallback(() => { touchOrigin.current = null; }, []);
     return (
         <Context.Provider value={host}>
-          <MoeParticleWindow active={active} scopeKey={scopeKey} hostRef={hostRef} layoutGate={layoutGate}>
+          <MoeParticleWindow active={active && !reduced} scopeKey={scopeKey} hostRef={hostRef} layoutGate={layoutGate}>
            <MoeCelebrationLayerHost active={active} scopeKey={scopeKey}>
             <View style={styles.host} testID="moe-feedback-touch-host"
                 onTouchStart={rememberTouch} onTouchMove={dismissAfterRealMove}
@@ -109,7 +115,7 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
                     pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
                     accessibilityElementsHidden style={styles.layer}>
                     {entries.map((entry) => <FeedbackPaint key={`${entry.taskId}:${entry.operationId}`} entry={entry} />)}
-                    <MoeParticleCanvas active={active} />
+                    <MoeParticleCanvas active={active && !reduced} />
                 </Animated.View>
             </View>
            </MoeCelebrationLayerHost>
@@ -120,6 +126,7 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
 
 export function useMoeCompletionFeedback(taskId: string) {
     const host = useContext(Context);
+    const particles = useMoeParticleRegistry();
     const undoPending = useMoeCompletionUndoPending(taskId);
     const row = useAnimatedRef<View>();
     const check = useAnimatedRef<View>();
@@ -139,7 +146,10 @@ export function useMoeCompletionFeedback(taskId: string) {
                 ...geometry, expiresAt: Date.now() + Math.min(1400, Math.max(300, durationMs)) });
         } catch { return false; }
     }, [check, host, row]);
-    const cancel = useCallback((taskId: string, operationId?: number) => host?.store.cancel(taskId, operationId), [host]);
+    const cancel = useCallback((taskId: string, operationId?: number) => {
+        host?.store.cancel(taskId, operationId);
+        if (operationId) particles?.cancelOperation(operationId);
+    }, [host, particles]);
     const retainParticles = useCallback((taskId: string, operationId: number) => host?.store.retainParticles(taskId, operationId) ?? false, [host]);
     const beginUndo = useCallback((taskId: string, operationId: number) => host?.available() && AppState.currentState === 'active'
         ? host.store.beginUndo(taskId, operationId) : false, [host]);

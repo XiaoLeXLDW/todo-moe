@@ -7,7 +7,8 @@ export type ListCompletedEvent = { operationId: number; projectId: string; title
 const pending = new Map<string, CompletionOperation>();
 type CompletionBatch = { id: number; pending: Set<number>; before: Set<string>; successful: Set<string>; cancelled: boolean };
 const batches = new Map<string, CompletionBatch>();
-const listeners = new Set<(event: ListCompletedEvent | null) => void>();
+type CompletionListener = (event: ListCompletedEvent | null, canceledId?: number) => void;
+const listeners = new Map<CompletionListener, { projectId?: string; modal?: boolean }>();
 let sequence = 0;
 
 export function recurringUndoOptions(
@@ -74,15 +75,26 @@ export function finishMoeCompletion(operation: CompletionOperation, succeeded: b
   return { operationId: operation.id, projectId: project.id, title: project.title };
 }
 
-export function publishListCompleted(event: ListCompletedEvent) { listeners.forEach((listener) => listener(event)); }
-export function subscribeListCompleted(listener: (event: ListCompletedEvent | null) => void) {
-  listeners.add(listener);
+export function publishListCompleted(event: ListCompletedEvent) {
+  // A shown project dialog owns its own canvas. Activity input focus alone
+  // cannot tell a project window apart from a temporary picker or prompt.
+  const modal = [...listeners].reverse().find(([, scope]) => scope.modal &&
+    (!scope.projectId || scope.projectId === event.projectId));
+  if (modal) modal[0](event);
+  else listeners.forEach((scope, listener) => { if (!scope.modal) listener(event); });
+}
+export function subscribeListCompleted(listener: CompletionListener, scope: { projectId?: string; modal?: boolean } = {}) {
+  listeners.set(listener, scope);
   return () => { listeners.delete(listener); };
 }
 
 /** Undo invalidates a pending operation; a stale async success cannot celebrate it. */
-export function cancelMoeCompletion(taskId: string) {
+export function cancelMoeCompletion(taskId: string, operationId?: number) {
   const operation = pending.get(taskId);
+  if (operation && operationId !== undefined && operationId !== operation.id) {
+    listeners.forEach((_, listener) => listener(null, operationId));
+    return;
+  }
   if (operation?.projectId) {
     const batch = batches.get(operation.projectId);
     if (batch && batch.id === operation.batchId) {
@@ -92,5 +104,5 @@ export function cancelMoeCompletion(taskId: string) {
     }
   }
   pending.delete(taskId);
-  listeners.forEach((listener) => listener(null));
+  listeners.forEach((_, listener) => listener(null, operationId ?? operation?.id));
 }

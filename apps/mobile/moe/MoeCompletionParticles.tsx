@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { AppState, Platform, StyleSheet, View, type ViewProps } from 'react-native';
+import { NavigationContext } from '@react-navigation/core';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import Animated, {
   cancelAnimation, Easing, measure, useAnimatedProps, useAnimatedRef, useAnimatedStyle, useSharedValue, withTiming,
@@ -25,6 +26,27 @@ type ParticleWindow = {
   requests: SharedValue<BurstUniforms[]>; layoutGate: SharedValue<FeedbackLayoutGate>;
 };
 const Context = createContext<ParticleWindow | null>(null);
+export function useMoeParticleRegistry() { return useContext(Context)?.registry; }
+
+function measureOrigin(host: ParticleWindow, anchor: AnimatedRef<View>) {
+  try {
+    return runOnUISync((root, point) => {
+      'worklet';
+      const h = measure(root);
+      const p = measure(point);
+      return h && p && p.width > 0 && p.height > 0
+        ? { x: p.pageX - h.pageX + p.width / 2, y: p.pageY - h.pageY + p.height / 2 } : null;
+    }, host.hostRef, anchor);
+  } catch { return null; }
+}
+
+/** Measure the already-visible target in the press turn, before a completed
+ * parent can leave its list. A null result falls back to the keyed anchor. */
+export function useMoeParticleOrigin() {
+  const host = useContext(Context);
+  const ref = useAnimatedRef<View>();
+  return { ref, locate: () => host && measureOrigin(host, ref) };
+}
 
 /** One always-mounted canvas serves concurrent checks, checklist steps and
  * list rewards in this window. Only start/stop events update its props. */
@@ -33,14 +55,22 @@ export function MoeParticleWindow({ children, hostRef, layoutGate, active, scope
   active: boolean; scopeKey: string;
 }) {
   const requests = useSharedValue<BurstUniforms[]>([]);
+  const navigation = useContext(NavigationContext);
   const host = useMemo(() => ({
     hostRef, layoutGate, requests, registry: createBurstRegistry(next => { requests.value = next; }),
   }), [hostRef, requests, layoutGate]);
   useLayoutEffect(() => {
     const clear = host.registry.clear;
     const change = AppState.addEventListener('change', state => { if (state !== 'active') clear(); });
-    const blur = AppState.addEventListener('blur', clear);
-    return () => { change.remove(); blur.remove(); clear(); };
+    // A retained root route may freeze before it re-renders with a new
+    // pathname. A navigation blur is distinct from Android window focus.
+    const leave = navigation?.addListener('blur', clear);
+    return () => { change.remove(); leave?.(); clear(); };
+  }, [host, navigation]);
+  const previousScope = useRef(scopeKey);
+  useLayoutEffect(() => {
+    if (!active || previousScope.current !== scopeKey) host.registry.clear();
+    previousScope.current = scopeKey;
   }, [host, active, scopeKey]);
   return <Context.Provider value={Surface ? host : null}>{children}</Context.Provider>;
 }
@@ -68,43 +98,77 @@ export interface MoeCompletionParticlesProps {
   reduced?: boolean;
   seed?: number;
   operationId?: number;
+  owner?: string;
   originX?: number;
   originY?: number;
 }
 
 export const MoeCompletionParticles = React.memo(function MoeCompletionParticles({
   color, secondaryColor = color, variant = 'task', profile = 'lively', durationMs = profile === 'maximal' ? 1250 : 680,
-  reduced = false, seed = 1, operationId = 0, originX, originY,
+  reduced = false, seed = 1, operationId = 0, owner, originX, originY,
 }: MoeCompletionParticlesProps) {
   const host = useContext(Context);
-  const anchor = useAnimatedRef<View>();
-  const release = useRef<(() => void) | undefined>(undefined);
-  const measured = originX !== undefined && originY !== undefined;
-  useLayoutEffect(() => {
-    if (!host || reduced || !measured) return;
-    return host.registry.launch({ x: originX, y: originY, color, secondaryColor, variant, profile, durationMs, operationId });
-  }, [host, reduced, measured, originX, originY, color, secondaryColor, variant, profile, durationMs, operationId, seed]);
-  useLayoutEffect(() => () => { release.current?.(); release.current = undefined; }, [host, reduced, seed]);
   if (reduced) return null;
   if (!host) return <FallbackBurst key={seed} {...{ variant, profile, seed, durationMs, color, secondaryColor }} />;
-  if (measured) return null;
-
-  // Local checklist and celebration anchors are outside the feedback store.
-  // Measure once in the same window, never on an animation frame.
-  const onLayout = () => {
-    if (release.current || AppState.currentState !== 'active') return;
-    try {
-      const center = runOnUISync((root, point) => {
-        'worklet';
-        const h = measure(root);
-        const p = measure(point);
-        return h && p ? { x: p.pageX - h.pageX + p.width / 2, y: p.pageY - h.pageY + p.height / 2 } : null;
-      }, host.hostRef, anchor);
-      if (center) release.current = host.registry.launch({ ...center, color, secondaryColor, variant, profile, durationMs, operationId });
-    } catch { /* Unmounted or offscreen before the anchor could be measured. */ }
-  };
-  return <Animated.View key={seed} collapsable={false} ref={anchor} onLayout={onLayout} pointerEvents="none" style={styles.anchor} />;
+  return <NativeBurst key={seed} host={host}
+    request={{ color, secondaryColor, variant, profile, durationMs, operationId, owner }} x={originX} y={originY} />;
 });
+
+type Launch = Parameters<ParticleWindow['registry']['launch']>[0];
+
+/** One measurement lifecycle per event, including retries. A prop refresh
+ * (e.g. theming) must never relaunch the same token or cancel a live one. */
+function NativeBurst({ host, request, x, y }: {
+  host: ParticleWindow; request: Omit<Launch, 'x' | 'y'>; x?: number; y?: number;
+}) {
+  const anchor = useAnimatedRef<View>();
+  const start = useRef<() => void>(() => {});
+  const initial = useRef({ request, x, y }).current;
+  useLayoutEffect(() => {
+    const { request, x, y } = initial;
+    const epoch = host.registry.epoch;
+    let disposed = false;
+    let launched = false;
+    let frame: number | undefined;
+    let attempts = 0;
+    const valid = () => !disposed && !launched && host.registry.epoch === epoch && AppState.currentState === 'active';
+    const fire = (x: number, y: number) => {
+      if (!valid() || !Number.isFinite(x) || !Number.isFinite(y)) return;
+      launched = true;
+      host.registry.launch({ ...request, x, y });
+    };
+    if (x !== undefined && y !== undefined) { fire(x, y); return; }
+    const locate = () => {
+      if (!valid() || frame !== undefined || attempts >= 5) return;
+      attempts++;
+      const center = measureOrigin(host, anchor);
+      if (center) fire(center.x, center.y);
+      if (!valid()) return;
+      if (attempts < 5) {
+        frame = requestAnimationFrame(() => { frame = undefined; locate(); });
+        return;
+      }
+      // Last resort for a mounted RN view without a Reanimated shadow node.
+      host.hostRef.current?.measureInWindow((left, top, width, height) => {
+        if (!valid() || !width || !height) return;
+        anchor.current?.measureInWindow((ax, ay, w, h) => {
+          if (w && h) fire(ax - left + w / 2, ay - top + h / 2);
+        });
+      });
+    };
+    start.current = locate;
+    // Fabric may coalesce layout events for a same-size replacement. Start
+    // next frame even if no onLayout arrives. Both paths share the guard.
+    const watchdog = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(locate) : undefined;
+    return () => {
+      disposed = true;
+      if (watchdog !== undefined) cancelAnimationFrame(watchdog);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
+  }, [anchor, host, initial]);
+  if (x !== undefined && y !== undefined) return null;
+  return <Animated.View collapsable={false} ref={anchor} onLayout={() => start.current()} pointerEvents="none" style={styles.anchor} />;
+}
 
 function FallbackBurst({ color, secondaryColor, variant, profile, seed, durationMs }: Required<Pick<MoeCompletionParticlesProps,
   'color' | 'secondaryColor' | 'variant' | 'profile' | 'seed' | 'durationMs'>>) {

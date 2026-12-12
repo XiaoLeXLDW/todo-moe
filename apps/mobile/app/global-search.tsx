@@ -14,6 +14,13 @@ import {
     Pressable,
 } from 'react-native';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
+import Reanimated from 'react-native-reanimated';
+import { MoeCompletionFeedbackHost, useMoeCompletionFeedback } from '@/moe/MoeCompletionFeedback';
+import { MoeCelebration } from '@/moe/MoeCelebration';
+import { resolveMoeCompletionMotion } from '@/moe/completion-motion';
+import { useMoePreferences } from '@/moe/preferences';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { emitMoeHaptic } from '@/moe/haptics';
 import { useTaskStore,
     generateUUID,
     SavedSearch,
@@ -45,6 +52,7 @@ import {
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useLanguage } from '../contexts/language-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { NavigationContext } from '@react-navigation/core';
 import { Search, X, Folder, CheckCircle, ChevronRight, SlidersHorizontal, XCircle } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TaskEditModal } from '@/components/task-edit-modal';
@@ -53,7 +61,7 @@ import { settleStoreAction } from '@/components/store-action-result';
 import { TASK_COMPLETION_TOAST_KEY, useToast, ToastViewport } from '../contexts/toast-context';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { useFutureStartRevealTick, useLocalDayKey } from '@/hooks/use-local-day-key';
-import { recurringUndoOptions } from '@/moe/completion';
+import { beginMoeCompletion, cancelMoeCompletion, finishMoeCompletion, publishListCompleted, recurringUndoOptions } from '@/moe/completion';
 
 const firstSearchParam = (value: string | string[] | undefined): string => {
     if (Array.isArray(value)) return value[0] ?? '';
@@ -70,6 +78,23 @@ const decodeSearchParam = (value: string | string[] | undefined): string => {
     }
 };
 
+type SearchFeedback = ReturnType<typeof useMoeCompletionFeedback>;
+function SearchCheck({ taskId, label, color, complete }: {
+    taskId: string; label: string; color: string; complete: (feedback: SearchFeedback) => void;
+}) {
+    const feedback = useMoeCompletionFeedback(taskId);
+    return (
+        <Reanimated.View ref={feedback.refs.row} collapsable={false}>
+            <TouchableOpacity onPress={() => complete(feedback)} hitSlop={10}
+                accessibilityRole="button" accessibilityLabel={label}>
+                <Reanimated.View ref={feedback.refs.check} collapsable={false}>
+                    <CheckCircle size={24} color={color} />
+                </Reanimated.View>
+            </TouchableOpacity>
+        </Reanimated.View>
+    );
+}
+
 export default function SearchScreen() {
     const { _allTasks, _tasksById, projects, areas, settings, updateSettings, updateTask, setHighlightTask } = useTaskStore((state) => ({
         _allTasks: state._allTasks,
@@ -82,9 +107,11 @@ export default function SearchScreen() {
         setHighlightTask: state.setHighlightTask,
     }), shallow);
     const tc = useThemeColors();
+    const motion = resolveMoeCompletionMotion(useMoePreferences().motion, useReducedMotion());
     const { t, language } = useLanguage();
     const { showToast } = useToast();
     const router = useRouter();
+    const navigation = React.useContext(NavigationContext);
   const params = useLocalSearchParams<{ q?: string }>();
   const requestedQuery = decodeSearchParam(params.q);
   const [query, setQuery] = useState(requestedQuery);
@@ -337,15 +364,28 @@ export default function SearchScreen() {
 
     // The row's check icon completes the task in place (#1051) — same
     // immediate-complete-with-undo-toast contract as the task list rows.
-    const completeTaskFromSearch = (result: SearchTaskResult) => {
-        const task = _allTasks.find((item) => item.id === result.id && !item.deletedAt);
-        if (!task || isTaskFinished(task)) return;
+    const completeTaskFromSearch = (result: SearchTaskResult, feedback: SearchFeedback) => {
+        const before = useTaskStore.getState();
+        const task = before._tasksById.get(result.id);
+        if (!task || task.deletedAt || isTaskFinished(task)) return;
+        const operation = beginMoeCompletion(task.id, { tasks: before._allTasks, projects: before._allProjects });
+        if (!operation) return;
+        if (!motion.reduced) feedback.present(task.id, operation.id, {
+            tintColor: tc.tint, checkColor: tc.success, checkForeground: tc.onTint,
+        }, motion.tailMs);
         void settleStoreAction(() => updateTask(task.id, { status: 'done' }))
             .then((outcome) => {
+                const after = useTaskStore.getState();
+                const reward = finishMoeCompletion(operation, outcome.ok, { tasks: after._allTasks, projects: after._allProjects });
                 if (!outcome.ok) {
+                    feedback.cancel(task.id, operation.id);
                     showTaskActionFailure(outcome.message);
                     return;
                 }
+                const ownerActive = navigation?.isFocused() !== false;
+                if (reward && ownerActive) publishListCompleted(reward);
+                void emitMoeHaptic({ event: reward ? 'listCompleted' : 'taskConfirmed',
+                    interactionId: operation.id, occurredAt: operation.occurredAt, ownerActive });
                 const completion = outcome.result?.completion;
                 if (!completion?.before) return;
                 const { status, isFocusedToday } = completion.before;
@@ -354,11 +394,14 @@ export default function SearchScreen() {
                     tone: 'info',
                     actionLabel: tFallback(t, 'common.undo', 'Undo'),
                     onAction: async () => {
+                        cancelMoeCompletion(task.id, operation.id);
+                        feedback.cancel(task.id, operation.id);
                         const undoOutcome = await settleStoreAction(() => (
                             undoTaskCompletion(task.id, status, isFocusedToday === true,
                                 recurringUndoOptions(completion, language, showToast))
                         ));
                         if (!undoOutcome.ok) showTaskActionFailure(undoOutcome.message);
+                        else void emitMoeHaptic({ event: 'undoReleased', interactionId: operation.id });
                     },
                     replaceKey: TASK_COMPLETION_TOAST_KEY,
                     durationMs: 5200,
@@ -513,6 +556,7 @@ export default function SearchScreen() {
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top', 'left', 'right', 'bottom']}>
+            <MoeCompletionFeedbackHost>
             <View style={[styles.header, { borderBottomColor: tc.border }]}>
                 <Search size={20} color={tc.secondaryText} style={styles.searchIcon} />
                 <TextInput
@@ -760,14 +804,9 @@ export default function SearchScreen() {
                             ) : isTaskFinished(item.item as SearchTaskResult) ? (
                                 <CheckCircle size={24} color={tc.tint} />
                             ) : (
-                                <TouchableOpacity
-                                    onPress={() => completeTaskFromSearch(item.item as SearchTaskResult)}
-                                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                    accessibilityRole="button"
-                                    accessibilityLabel={tFallback(t, 'review.markDone', 'Mark Done')}
-                                >
-                                    <CheckCircle size={24} color={tc.secondaryText} />
-                                </TouchableOpacity>
+                                <SearchCheck taskId={item.item.id} color={tc.secondaryText}
+                                    label={tFallback(t, 'review.markDone', 'Mark Done')}
+                                    complete={feedback => completeTaskFromSearch(item.item as SearchTaskResult, feedback)} />
                             )}
                             <View style={styles.resultText}>
                                 <Text style={[styles.resultTitle, { color: tc.text }]}>{item.item.title}</Text>
@@ -836,6 +875,8 @@ export default function SearchScreen() {
                     router.push(`/check-focus?id=${taskId}`);
                 }}
             />
+            <MoeCelebration />
+            </MoeCompletionFeedbackHost>
             {/* This route is presented modally, so a root-level alert never
                 reaches the screen on iOS (#940). */}
             <ThemedAlertHost />

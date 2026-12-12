@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, ListChecks } from 'lucide-react-native';
 
@@ -22,7 +22,8 @@ export function MoeChecklistProgress({ disabled = false, expanded, label, onPres
   const countScale = useRef(new Animated.Value(1)).current;
   const chevron = useRef(new Animated.Value(expanded ? 1 : 0)).current;
 
-  useEffect(() => {
+  const complete = progress.total > 0 && progress.completed === progress.total;
+  useLayoutEffect(() => {
     fill.stopAnimation();
     countScale.stopAnimation();
     const changed = progress.completed !== lastCompleted.current;
@@ -33,8 +34,7 @@ export function MoeChecklistProgress({ disabled = false, expanded, label, onPres
       return;
     }
     requestMotionFrames(340);
-    countScale.setValue(0.82);
-    Animated.parallel([
+    const animation = Animated.parallel([
       Animated.spring(fill, {
         toValue: progress.percent,
         damping: 18,
@@ -42,17 +42,16 @@ export function MoeChecklistProgress({ disabled = false, expanded, label, onPres
         mass: 0.7,
         useNativeDriver: true,
       }),
-      Animated.spring(countScale, {
-        toValue: 1,
-        damping: 13,
-        stiffness: 260,
-        mass: 0.55,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [countScale, fill, progress.completed, progress.percent, reduced]);
+      Animated.sequence([
+        Animated.timing(countScale, { toValue: complete ? 1.18 : 1.07, duration: 85, useNativeDriver: true }),
+        Animated.spring(countScale, { toValue: 1, damping: 13, stiffness: 260, mass: .55, useNativeDriver: true }),
+      ]),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [complete, countScale, fill, progress.completed, progress.percent, reduced]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     chevron.stopAnimation();
     if (reduced) chevron.setValue(expanded ? 1 : 0);
     else Animated.spring(chevron, {
@@ -80,20 +79,20 @@ export function MoeChecklistProgress({ disabled = false, expanded, label, onPres
       }}
       style={({ pressed }) => [styles.root, pressed ? styles.pressed : null]}
     >
-      <ListChecks size={15} color={tc.tint} strokeWidth={2.2} />
+      <ListChecks size={15} color={complete ? tc.success : tc.tint} strokeWidth={2.2} />
       <View style={[styles.track, { backgroundColor: tc.border }]}>
         <Animated.View
           style={[
             styles.fill,
             {
-              backgroundColor: progress.completed === progress.total ? tc.success : tc.tint,
+              backgroundColor: complete ? tc.success : tc.tint,
               transform: [{ scaleX: fill }],
             },
           ]}
         />
       </View>
-      <Animated.View style={{ transform: [{ scale: countScale }] }}>
-        <Text style={[styles.count, { color: tc.secondaryText }]}>
+      <Animated.View style={!reduced && { transform: [{ scale: countScale }] }}>
+        <Text style={[styles.count, { color: complete ? tc.success : tc.secondaryText }]}>
           {progress.completed}/{progress.total}
         </Text>
       </Animated.View>

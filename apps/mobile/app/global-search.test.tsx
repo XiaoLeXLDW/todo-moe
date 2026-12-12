@@ -2,7 +2,9 @@ import React from 'react';
 import { FlatList, Text, TouchableOpacity } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildEntityMap, safeFormatDate, type Task } from '@mindwtr/core';
+import { buildEntityMap, safeFormatDate, type Project, type Task } from '@mindwtr/core';
+import { emitMoeHaptic } from '@/moe/haptics';
+import { MoeCelebrationVisual } from '@/moe/MoeCelebrationVisual';
 
 const routerPushMock = vi.hoisted(() => vi.fn());
 const setHighlightTaskMock = vi.hoisted(() => vi.fn());
@@ -24,7 +26,8 @@ const storeState = vi.hoisted(() => ({
     get _tasksById() {
         return buildEntityMap(this._allTasks);
     },
-    projects: [],
+    projects: [] as Project[],
+    get _allProjects() { return this.projects; },
     areas: [],
     settings: {
         savedSearches: [],
@@ -41,7 +44,8 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
         undoTaskCompletion: undoCompletion,
         getStorageAdapter: () => (storageAdapterState.searchAll ? { searchAll: storageAdapterState.searchAll } : {}),
         shallow: Object.is,
-        useTaskStore: (selector: (state: typeof storeState) => unknown) => selector(storeState),
+        useTaskStore: Object.assign((selector: (state: typeof storeState) => unknown) => selector(storeState),
+            { getState: () => storeState }),
     };
 });
 
@@ -49,6 +53,9 @@ vi.mock('expo-router', () => ({
     useLocalSearchParams: () => routeParams,
     useRouter: () => ({ push: routerPushMock }),
 }));
+vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
+vi.mock('@/moe/preferences', () => ({ useMoePreferences: () => ({ motion: 'lively', celebration: true }) }));
+vi.mock('@/moe/haptics', () => ({ emitMoeHaptic: vi.fn() }));
 
 vi.mock('react-native-safe-area-context', () => ({
     SafeAreaView: ({ children }: any) => children,
@@ -87,6 +94,7 @@ vi.mock('@/hooks/use-theme-colors', () => ({
 
 vi.mock('../contexts/language-context', () => ({
     useLanguage: () => ({
+        language: 'en',
         t: (key: string) => ({
             'common.cancel': 'Cancel',
             'common.clear': 'Clear',
@@ -196,7 +204,12 @@ describe('SearchScreen task results', () => {
     it('completes a task from the search row check icon with an undo toast', async () => {
         // #1051: the check icon is a real completion toggle, not decoration.
         const completion = { taskId: 'task-1', before: { status: 'waiting', isFocusedToday: true } };
-        updateTaskMock.mockResolvedValue({ success: true, completion });
+        storeState.projects = [{ id: 'p', title: 'Project', status: 'active' } as Project];
+        storeState._allTasks[0].projectId = 'p';
+        updateTaskMock.mockImplementationOnce(async () => {
+            storeState._allTasks[0] = { ...storeState._allTasks[0], status: 'done' };
+            return { success: true, completion };
+        });
         let tree!: ReturnType<typeof create>;
         act(() => {
             tree = trackTree(create(<SearchScreen />));
@@ -222,11 +235,14 @@ describe('SearchScreen task results', () => {
         });
 
         expect(updateTaskMock).toHaveBeenCalledWith('task-1', { status: 'done' });
+        expect(emitMoeHaptic).toHaveBeenCalledWith(expect.objectContaining({ event: 'listCompleted' }));
+        expect(tree.root.findAllByType(MoeCelebrationVisual)).toHaveLength(1);
         expect(showToastMock).toHaveBeenCalledWith(expect.objectContaining({
             actionLabel: expect.any(String),
             onAction: expect.any(Function),
         }));
         await act(async () => { await showToastMock.mock.lastCall![0].onAction(); });
+        expect(tree.root.findAllByType(MoeCelebrationVisual)).toHaveLength(0);
         expect(undoCompletion).toHaveBeenCalledWith('task-1', 'waiting', true, expect.objectContaining({ recurringCompletion: completion }));
         // Completing from the icon must not open the editor.
         expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({

@@ -5,7 +5,7 @@ export type CompletionParticleProfile = 'lively' | 'maximal';
 export type BurstUniforms = { operationId: number; values: number[] };
 type BurstRequest = {
   x: number; y: number; durationMs: number; variant: CompletionParticleVariant;
-  profile: CompletionParticleProfile; color: string; secondaryColor: string; operationId: number;
+  profile: CompletionParticleProfile; color: string; secondaryColor: string; operationId: number; owner?: string;
 };
 
 function palette(color: string, secondaryColor: string) {
@@ -13,30 +13,47 @@ function palette(color: string, secondaryColor: string) {
   return [mixColor(color, '#32EF92', bright ? .34 : .67), mixColor(secondaryColor, '#AA91FF', bright ? .30 : .55)];
 }
 
-/** Only visual tokens and dp geometry cross the native boundary. Keep STRIDE
+/** List coordinates are fractions of the canvas, local coordinates are dp. Keep STRIDE
  * and BurstKind in ParticleBurst.kt in sync. One writer per window. */
 export function createBurstRegistry(publish: (requests: BurstUniforms[]) => void) {
   let token = 0;
-  let active: BurstUniforms[] = [];
+  let epoch = 0;
+  // The window owns flights, not the row or badge that launched them. Keep
+  // timers and owner IDs on JS only, outside the shareable paint uniforms.
+  type Flight = { request: BurstUniforms; expiry: ReturnType<typeof setTimeout>; owner?: string };
+  let active: Flight[] = [];
+  const send = () => publish(active.map(flight => flight.request));
+  function remove(match: (flight: Flight) => boolean) {
+    const next = active.filter(flight => {
+      if (!match(flight)) return true;
+      clearTimeout(flight.expiry);
+      return false;
+    });
+    if (next.length === active.length) return;
+    active = next;
+    send();
+  }
   return {
-    launch({ x, y, durationMs, variant, profile, color, secondaryColor, operationId }: BurstRequest) {
+    get epoch() { return epoch; },
+    launch({ x, y, durationMs, variant, profile, color, secondaryColor, operationId, owner }: BurstRequest) {
       const [primary, accent] = palette(color, secondaryColor);
       const request = { operationId, values: [
         ++token, x, y, durationMs, variant === 'task' ? 0 : variant === 'list' ? 1 : 2,
         profile === 'maximal' ? 1 : 0, parseInt(primary.slice(1), 16), parseInt(accent.slice(1), 16),
       ] };
-      active = [...active.slice(-5), request];
-      publish(active);
-      return () => {
-        if (!active.includes(request)) return;
-        active = active.filter(item => item !== request);
-        publish(active);
-      };
+      const cancel = () => remove(flight => flight.request === request);
+      if (active.length === 6) clearTimeout(active.shift()!.expiry);
+      // Android ends the flight on its own vsync clock. Allow for the initial
+      // Fabric commit before retiring its command from the JS snapshot.
+      active.push({ request, owner, expiry: setTimeout(cancel, durationMs + 100) });
+      send();
+      return cancel;
     },
+    cancelOperation: (id: number) => remove(flight => flight.request.operationId === id),
+    cancelOwner: (owner: string) => remove(flight => flight.owner === owner),
     clear() {
-      if (!active.length) return;
-      active = [];
-      publish(active);
+      epoch++;
+      remove(() => true);
     },
   };
 }

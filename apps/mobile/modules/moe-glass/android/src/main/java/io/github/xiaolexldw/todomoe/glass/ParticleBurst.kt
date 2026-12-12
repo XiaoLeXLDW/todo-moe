@@ -13,6 +13,10 @@ internal data class BurstSpec(
   val token: Int, val x: Float, val y: Float, val durationMs: Float,
   val kind: BurstKind, val maximal: Boolean, val primary: Int, val accent: Int,
 ) {
+  // A list reward is relative to this window. Row and checklist anchors are in dp.
+  fun originX(widthDp: Float) = if (kind == BurstKind.LIST) x * widthDp else x
+  fun originY(heightDp: Float) = if (kind == BurstKind.LIST) y * heightDp else y
+
   companion object {
     // The JS side sends a bounded flat list of numeric paint uniforms. No task data.
     const val STRIDE = 8
@@ -20,6 +24,7 @@ internal data class BurstSpec(
       if (index < 0 || index + STRIDE > values.size) return null
       for (i in index until index + STRIDE) if (!values[i].isFinite()) return null
       val kind = BurstKind.entries.getOrNull(values[index + 4].toInt()) ?: return null
+      if (kind == BurstKind.LIST && (values[index + 1] !in 0.0..1.0 || values[index + 2] !in 0.0..1.0)) return null
       if (values[index] !in 1.0..Int.MAX_VALUE.toDouble() || values[index + 3] !in 1.0..2200.0 ||
         abs(values[index + 1]) > 10000 || abs(values[index + 2]) > 10000) return null
       return BurstSpec(
@@ -84,7 +89,7 @@ internal class ParticleBurst(val spec: BurstSpec, val startNs: Long, viewportWid
     val small = spec.kind == BurstKind.CHECKLIST
     val maximal = spec.maximal
     val count = when {
-      small -> 10
+      small -> if (maximal) 32 else 18
       list -> if (maximal) 140 else 72
       else -> if (maximal) 60 else 32
     }
@@ -92,7 +97,7 @@ internal class ParticleBurst(val spec: BurstSpec, val startNs: Long, viewportWid
       else (1f - 2f * spec.x / viewportWidth).coerceIn(-1f, 1f)
     val angle0 = range(-3.14f, 3.14f)
     val reach = when {
-      small -> 30f
+      small -> if (maximal) 70f else 48f
       list -> if (maximal) 246f else 176f
       else -> if (maximal) 168f else 103f
     }
@@ -123,7 +128,7 @@ internal class ParticleBurst(val spec: BurstSpec, val startNs: Long, viewportWid
         second || kind == Fragment.DUST -> range(.88f, 1f)
         else -> range(.65f, .96f)
       }
-      val drag = range(3.8f, 6.4f) * if (small) 1.9f else if (list) .72f else 1f
+      val drag = range(3.8f, 6.4f) * if (small) 1.45f else if (list) .72f else 1f
       val angle = angle0 + i * 2.399963f + range(-.29f, .29f)
       val distance = reach * when {
         second -> range(.28f, .78f)
@@ -133,11 +138,11 @@ internal class ParticleBurst(val spec: BurstSpec, val startNs: Long, viewportWid
       }
       val velocity = distance * drag
       val drop = when {
-        small -> range(12f, 23f)
+        small -> range(24f, 46f)
         list -> range(235f, 455f)
         else -> range(66f, 152f)
       } * if (kind == Fragment.DUST) .56f else 1f
-      val size = if (small) range(2.4f, 4.5f) else range(4.6f, 9f) * if (list) 1.25f else 1f
+      val size = if (small) range(3.2f, 5.6f) else range(4.6f, 9f) * if (list) 1.25f else 1f
       val width = when (kind) {
         Fragment.SPARK -> size * .23f
         Fragment.DUST -> size * .35f
@@ -164,30 +169,56 @@ internal class ParticleBurst(val spec: BurstSpec, val startNs: Long, viewportWid
   }
 }
 
-/** Reconcile the latest requested set by token, not by index. A React commit for
- * another check may include an expired or suppressed token; never relaunch it. */
+/** The per-window registry publishes a full, monotonically numbered snapshot.
+ * Missing tokens are cancelled, expired or displaced by the six-burst FIFO.
+ * Fabric can deliver that snapshot before the canvas is attached and laid out. */
 internal class BurstTimeline {
-  val active = ArrayList<ParticleBurst>(6)
-  private var latest = 0
+  private companion object { const val CAPACITY = 6 }
+  private class Pending(val spec: BurstSpec, val receivedNs: Long)
+  val active = ArrayList<ParticleBurst>(CAPACITY)
+  private val pending = LinkedHashMap<Int, Pending>(CAPACITY)
+  private var settledThrough = 0
 
   fun update(values: List<Double>, nowNs: Long, viewportWidth: Float, visible: Boolean) {
-    val requested = HashSet<Int>(6)
-    val previous = latest
+    val requested = HashSet<Int>(CAPACITY)
     if (values.size % BurstSpec.STRIDE == 0) {
-      for (index in 0 until minOf(values.size, 6 * BurstSpec.STRIDE) step BurstSpec.STRIDE) {
+      val start = (values.size - CAPACITY * BurstSpec.STRIDE).coerceAtLeast(0)
+      for (index in start until values.size step BurstSpec.STRIDE) {
         val spec = BurstSpec.decode(values, index) ?: continue
-        latest = maxOf(latest, spec.token)
-        if (requested.add(spec.token) && spec.token > previous && visible) {
-          active.add(ParticleBurst(spec, nowNs, viewportWidth))
+        if (requested.add(spec.token) && spec.token > settledThrough) {
+          // Repeated snapshots must never extend an unlaunched request's lifetime.
+          pending.getOrPut(spec.token) { Pending(spec, nowNs) }
         }
       }
     }
     for (i in active.lastIndex downTo 0) if (active[i].spec.token !in requested) active.removeAt(i)
+    pending.keys.removeAll { token ->
+      if (token in requested) false else {
+        settledThrough = maxOf(settledThrough, token)
+        true
+      }
+    }
+    if (visible) launchPending(nowNs, viewportWidth)
+  }
+
+  fun launchPending(nowNs: Long, viewportWidth: Float) {
+    if (pending.isEmpty()) return
+    for ((token, request) in pending) {
+      if ((nowNs - request.receivedNs) * .000001 < request.spec.durationMs) {
+        active.add(ParticleBurst(request.spec, nowNs, viewportWidth))
+      }
+      settledThrough = maxOf(settledThrough, token)
+    }
+    pending.clear()
   }
 
   fun advance(frameNs: Long) {
     for (i in active.lastIndex downTo 0) if (!active[i].advance(frameNs)) active.removeAt(i)
   }
 
-  fun dismiss() = active.clear()
+  fun dismiss() {
+    active.clear()
+    for (token in pending.keys) settledThrough = maxOf(settledThrough, token)
+    pending.clear()
+  }
 }

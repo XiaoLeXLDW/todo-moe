@@ -1,24 +1,36 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { Check } from 'lucide-react-native';
 
 import type { ThemeColors } from '../hooks/use-theme-colors';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
-import { MoeCompletionParticles } from './MoeCompletionParticles';
+import { MoeCompletionParticles, useMoeParticleOrigin, useMoeParticleRegistry } from './MoeCompletionParticles';
+import { colorContrast } from './themes';
 import { useMoePreferences } from './preferences';
 import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
 
-export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
+export function MoeChecklistItem({ checked, disabled, label, onPress, tc, finalStep, children }: {
   checked: boolean;
   disabled: boolean;
   label: string;
   onPress: () => void;
   tc: ThemeColors;
+  finalStep?: boolean;
+  children?: React.ReactNode;
 }) {
   const reduced = useReducedMotion();
   const { motion: preference } = useMoePreferences();
-  const { particles, particleProfile } = resolveMoeCompletionMotion(preference, reduced);
-  const maximal = particles && particleProfile === 'maximal';
+  const motion = resolveMoeCompletionMotion(preference, reduced);
+  const { particles } = motion;
+  const maximal = particles && (motion.particleProfile === 'maximal' || !!finalStep);
+  const particleProfile = maximal ? 'maximal' : 'lively';
+  const durationMs = maximal ? 680 : 560;
+  const owner = useId();
+  const checkColor = tc.success ?? tc.tint;
+  const foreground = checkColor && colorContrast(checkColor, '#fff') < 4.5 ? '#000' : '#fff';
+  const registry = useMoeParticleRegistry();
+  const origin = useMoeParticleOrigin();
+  const launched = useRef(false);
   const scale = useRef(new Animated.Value(1)).current;
   const mark = useRef(new Animated.Value(checked ? 1 : 0)).current;
   const strike = useRef(new Animated.Value(0)).current;
@@ -27,7 +39,14 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
   const [bursting, setBursting] = useState(false);
   const [sweeping, setSweeping] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!checked || !particles) {
+      registry?.cancelOwner(owner);
+      launched.current = false;
+    }
+  }, [checked, owner, particles, registry]);
+
+  useLayoutEffect(() => {
     const changed = previous.current !== checked;
     previous.current = checked;
     scale.stopAnimation();
@@ -35,7 +54,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
     strike.stopAnimation();
     textOpacity.stopAnimation();
 
-    if (!changed || reduced || AppState.currentState !== 'active') {
+    if (!changed || motion.reduced || AppState.currentState !== 'active') {
       scale.setValue(1);
       mark.setValue(checked ? 1 : 0);
       strike.setValue(0);
@@ -44,18 +63,16 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
       setSweeping(false);
       return;
     }
-    setBursting(checked && particles);
+    const fallback = checked && particles && !launched.current;
+    setBursting(fallback);
+    const expiry = fallback ? setTimeout(() => setBursting(false), durationMs) : undefined;
     strike.setValue(checked ? 0 : 1);
     setSweeping(true);
-    scale.setValue(checked ? (maximal ? 0.7 : particles ? 0.79 : 0.9) : 1.09);
     const animation = Animated.parallel([
-      Animated.spring(scale, {
-        toValue: 1,
-        damping: checked && particles ? (maximal ? 8 : 11) : 16,
-        stiffness: checked ? 310 : 230,
-        mass: 0.55,
-        useNativeDriver: true,
-      }),
+      Animated.sequence([
+        Animated.timing(scale, { toValue: checked ? (maximal ? 1.25 : 1.12) : .92, duration: 75, easing: cubicRelease, useNativeDriver: true }),
+        Animated.spring(scale, { toValue: 1, damping: 13, stiffness: 310, mass: .55, useNativeDriver: true }),
+      ]),
       Animated.timing(mark, {
         toValue: checked ? 1 : 0,
         duration: checked ? 190 : 150,
@@ -78,12 +95,11 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
     let current = true;
     animation.start((result) => {
       if (current && result?.finished !== false) {
-        setBursting(false);
         setSweeping(false);
       }
     });
-    return () => { current = false; animation.stop(); };
-  }, [checked, mark, maximal, particles, reduced, scale, strike, textOpacity]);
+    return () => { current = false; clearTimeout(expiry); animation.stop(); };
+  }, [checked, mark, maximal, durationMs, particles, motion.reduced, scale, strike, textOpacity]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -104,28 +120,34 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
       onPress={disabled ? undefined : (event) => {
         event?.stopPropagation?.();
         onPress();
+        if (checked || !particles || !registry || AppState.currentState !== 'active') return;
+        const center = origin.locate();
+        if (!center) return;
+        launched.current = true;
+        registry.launch({ ...center, variant: 'checklist', profile: particleProfile, color: checkColor, secondaryColor: tc.tint,
+          durationMs, owner, operationId: 0 });
       }}
       style={styles.row}
     >
-      <View style={styles.target}>
+      <View ref={origin.ref} collapsable={false} style={styles.target}>
         {checked && bursting && particles ? <View pointerEvents="none" style={styles.particleOrigin}>
-          <MoeCompletionParticles color={tc.success} secondaryColor={tc.tint} variant="checklist" durationMs={430} profile={particleProfile} />
+          <MoeCompletionParticles owner={owner} color={checkColor} secondaryColor={tc.tint} variant="checklist" durationMs={durationMs} profile={particleProfile} />
         </View> : null}
         <Animated.View style={[
           styles.box,
           {
-            backgroundColor: checked ? tc.success : 'transparent',
-            borderColor: checked ? tc.success : tc.secondaryText,
-            transform: [{ scale }],
+            backgroundColor: checked ? checkColor : 'transparent',
+            borderColor: checked ? checkColor : tc.secondaryText,
+            transform: motion.reduced ? undefined : [{ scale }],
           },
         ]}>
-          <Animated.View style={{ opacity: mark, transform: [{ scale: mark }] }}>
-            <Check size={13.5} color={tc.onTint} strokeWidth={2.8} />
+          <Animated.View style={{ opacity: mark, transform: motion.reduced ? undefined : [{ scale: mark }] }}>
+            <Check size={13.5} color={foreground} strokeWidth={2.8} />
           </Animated.View>
         </Animated.View>
       </View>
       <View style={styles.labelWrap}>
-        <Animated.Text numberOfLines={2} style={[
+        <Animated.Text numberOfLines={children ? undefined : 2} style={[
           styles.label,
           {
             color: tc.text,
@@ -134,7 +156,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
             textDecorationLine: checked ? 'line-through' : 'none',
           },
         ]}>
-          {label}
+          {children ?? label}
         </Animated.Text>
         {sweeping ? <Animated.View pointerEvents="none" style={[
           styles.strike,

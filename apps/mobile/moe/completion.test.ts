@@ -5,7 +5,7 @@ import { beginMoeCompletion, cancelMoeCompletion, finishMoeCompletion, isMoePend
 const project = { id: 'p', title: '我的清单', status: 'active' } as Project;
 const task = (id: string, extra: Partial<Task> = {}) => ({ id, title: id, status: 'next', projectId: 'p', ...extra }) as Task;
 const snapshot = (tasks: Task[], projects = [project]) => ({ tasks, projects });
-afterEach(() => ['a', 'b'].forEach(cancelMoeCompletion));
+afterEach(() => ['a', 'b'].forEach(id => cancelMoeCompletion(id)));
 
 describe('local list completion boundary', () => {
   it('celebrates exactly once after a successful local last task', () => {

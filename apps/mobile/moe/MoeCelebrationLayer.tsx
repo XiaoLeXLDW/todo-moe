@@ -19,8 +19,7 @@ export function MoeCelebrationLayerHost({ children, active = true, scopeKey = ''
   }, [active, clear, scopeKey]);
   useEffect(() => {
     const change = AppState.addEventListener('change', state => { if (state !== 'active') clear(); });
-    const blur = AppState.addEventListener('blur', clear);
-    return () => { change.remove(); blur.remove(); };
+    return () => change.remove();
   }, [clear]);
   const put = useCallback((id: string, node: React.ReactNode) => {
     setEntries(current => {

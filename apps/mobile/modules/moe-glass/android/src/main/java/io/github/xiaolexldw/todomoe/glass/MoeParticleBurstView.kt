@@ -38,9 +38,22 @@ class MoeParticleBurstView(context: Context, appContext: AppContext) :
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
   }
 
+  // A native dialog can take input focus while this canvas remains visible.
+  private fun ready() = isAttachedToWindow && isShown && windowVisibility == View.VISIBLE &&
+    width > 0 && height > 0
+
   fun update(values: List<Double>) {
-    timeline.update(values, System.nanoTime(), width / density,
-      isAttachedToWindow && isShown && hasWindowFocus() && windowVisibility == View.VISIBLE)
+    timeline.update(values, System.nanoTime(), width / density, ready())
+    syncDrawing()
+  }
+
+  private fun launchWhenReady() {
+    if (!ready()) return
+    timeline.launchPending(System.nanoTime(), width / density)
+    syncDrawing()
+  }
+
+  private fun syncDrawing() {
     if (timeline.active.isEmpty()) stop()
     else {
       if (!running) {
@@ -68,22 +81,31 @@ class MoeParticleBurstView(context: Context, appContext: AppContext) :
     if (!running) return
     running = false
     Choreographer.getInstance().removeFrameCallback(this)
-    timeline.dismiss()
     frameRate.release()
     invalidate() // discard the last recorded drawing, including on Undo
   }
 
-  override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-    super.onWindowFocusChanged(hasWindowFocus)
-    if (!hasWindowFocus) stop()
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    launchWhenReady()
+  }
+
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    launchWhenReady()
   }
 
   override fun onVisibilityAggregated(isVisible: Boolean) {
     super.onVisibilityAggregated(isVisible)
-    if (!isVisible) stop()
+    if (isVisible) launchWhenReady()
+    else if (running) {
+      timeline.dismiss()
+      stop()
+    }
   }
 
   override fun onDetachedFromWindow() {
+    timeline.dismiss()
     stop()
     frameRate.dispose()
     super.onDetachedFromWindow()
@@ -97,11 +119,11 @@ class MoeParticleBurstView(context: Context, appContext: AppContext) :
     for (i in timeline.active.indices) {
       val burst = timeline.active[i]
       val saved = canvas.save()
-      canvas.translate(burst.spec.x, burst.spec.y)
+      canvas.translate(burst.spec.originX(width / density), burst.spec.originY(height / density))
       val radius = when (burst.spec.kind) {
         BurstKind.LIST -> 90f
         BurstKind.TASK -> 32f
-        BurstKind.CHECKLIST -> 12f
+        BurstKind.CHECKLIST -> if (burst.spec.maximal) 32f else 24f
       }
       flare(canvas, burst.elapsedMs, radius)
       for (particle in burst.particles) {
