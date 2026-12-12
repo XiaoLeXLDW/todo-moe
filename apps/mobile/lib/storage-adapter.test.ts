@@ -1788,7 +1788,7 @@ describe('mobile storage adapter', () => {
       expect(stored.get('mindwtr-data:startup-backup-updated-at')).toBe(updatedAt);
     }, 10_000);
 
-    it('marks the JSON backup as ahead when it takes a write SQLite rejected', async () => {
+    it('marks the JSON backup as ahead after persisting the snapshot SQLite rejected', async () => {
       const { mobileStorage, __mobileStorageTestUtils } = await import('./storage-adapter');
       __mobileStorageTestUtils.setSqliteInitializerForTests(() => Promise.reject(new Error('disk I/O error')));
 
@@ -1797,21 +1797,37 @@ describe('mobile storage adapter', () => {
       expect(asyncStorageMock.setItem).toHaveBeenCalledWith('mindwtr-data:json-ahead-of-sqlite', '1');
       expect(asyncStorageMock.setItem).toHaveBeenCalledWith('mindwtr-data', JSON.stringify(jsonBackup));
       const persistedKeys = asyncStorageMock.setItem.mock.calls.map(([key]) => key);
-      expect(persistedKeys.indexOf('mindwtr-data:json-ahead-of-sqlite'))
-        .toBeLessThan(persistedKeys.indexOf('mindwtr-data'));
+      expect(persistedKeys).toEqual([
+        'mindwtr-data',
+        'mindwtr-data:startup-backup-version',
+        'mindwtr-data:startup-backup-updated-at',
+        'mindwtr-data:json-ahead-of-sqlite',
+      ]);
     }, 10_000);
 
-    it('reports failure instead of accepting an unmarked JSON-only write', async () => {
-      asyncStorageMock.setItem.mockImplementation((key: string) => (
-        key === 'mindwtr-data:json-ahead-of-sqlite'
-          ? Promise.reject(new Error('marker write failed'))
-          : Promise.resolve()
-      ));
+    it.each([
+      ['mindwtr-data', 'snapshot write failed'],
+      ['mindwtr-data:json-ahead-of-sqlite', 'marker write failed'],
+    ] as const)('reports failure and does not publish a fallback when %s rejects', async (failingKey, error) => {
+      const stored = new Map([['mindwtr-data', JSON.stringify(staleSqliteData)]]);
+      asyncStorageMock.getItem.mockImplementation(async (key: string) => stored.get(key) ?? null);
+      asyncStorageMock.setItem.mockImplementation(async (key: string, value: string) => {
+        if (key === failingKey) throw new Error(error);
+        stored.set(key, value);
+      });
       const { mobileStorage, __mobileStorageTestUtils } = await import('./storage-adapter');
       __mobileStorageTestUtils.setSqliteInitializerForTests(() => Promise.reject(new Error('disk I/O error')));
 
-      await expect(mobileStorage.saveData(jsonBackup)).rejects.toThrow('marker write failed');
-      expect(asyncStorageMock.setItem).not.toHaveBeenCalledWith('mindwtr-data', JSON.stringify(jsonBackup));
+      await expect(mobileStorage.saveData(jsonBackup)).rejects.toThrow(error);
+      if (failingKey === 'mindwtr-data') {
+        expect(stored.get('mindwtr-data')).toBe(JSON.stringify(staleSqliteData));
+        expect(asyncStorageMock.setItem).not.toHaveBeenCalledWith('mindwtr-data:json-ahead-of-sqlite', '1');
+      } else {
+        expect(stored.get('mindwtr-data')).toBe(JSON.stringify(jsonBackup));
+      }
+      expect(stored.has('mindwtr-data:json-ahead-of-sqlite')).toBe(false);
+      await __mobileStorageTestUtils.flushPendingWidgetRefresh();
+      expect(updateMobileWidgetFromDataMock).not.toHaveBeenCalled();
     }, 10_000);
 
     it('merges those writes back into SQLite on the next launch and clears the marker', async () => {

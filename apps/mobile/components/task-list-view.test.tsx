@@ -236,7 +236,7 @@ describe('TaskListView', () => {
     const normalStyle = [{ padding: 16 }, { paddingBottom: 40 }];
     const tree = renderView({ selection: makeSelection({ selectionMode: true }), contentContainerStyle: normalStyle });
     const list = () => tree.root.findByType('FlatList' as never);
-    const props = tree.root.findByType(TaskListView).props;
+    const props = tree.root.findByType(TaskListView).props as TaskListViewProps;
     const scroll = (y: number) => list().props.onScroll({ nativeEvent: {
       contentOffset: { y }, contentSize: { height: 1000 }, layoutMeasurement: { height: 400 },
     } });

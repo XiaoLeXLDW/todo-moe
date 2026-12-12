@@ -238,6 +238,7 @@ describe('CaptureScreen', () => {
     let tree!: ReturnType<typeof create>;
     act(() => { tree = create(<CaptureScreen />); });
     const save = findTouchableByText(tree, 'Save').props.onPress;
+    const queuedCancel = findTouchableByText(tree, 'Cancel').props.onPress;
 
     await act(async () => {
       if (firstAction === 'keyboard') tree.root.findByType(TextInput).props.onSubmitEditing();
@@ -248,8 +249,9 @@ describe('CaptureScreen', () => {
     if (entry === 'project') {
       expect(storeState.addTask).toHaveBeenCalledWith('Project task', { projectId: 'project-1', status: 'next' });
     }
+    expect(findTouchableByText(tree, 'Cancel').props.disabled).toBe(true);
     act(() => {
-      findTouchableByText(tree, 'Cancel').props.onPress();
+      queuedCancel();
       expect(hardwareBack.handler?.()).toBe(true);
     });
     expect(routerMocks.back).not.toHaveBeenCalled();
@@ -260,6 +262,7 @@ describe('CaptureScreen', () => {
     await act(async () => { save(); });
     expect(storeState.addTask).toHaveBeenCalledTimes(1);
     expect(routerMocks.back).toHaveBeenCalledTimes(firstAction === 'keyboard' ? 1 : 0);
+    expect(routerMocks.replace).not.toHaveBeenCalled();
     expect(openTaskScreen).toHaveBeenCalledTimes(firstAction === 'save and edit' ? 1 : 0);
   });
 
@@ -740,19 +743,32 @@ describe('CaptureScreen', () => {
     expect(storeState.addTask).toHaveBeenCalledTimes(1);
   });
 
-  it('closes once when cancellation follows an already-issued save', async () => {
+  it('closes a cancelled system share once when an earlier Save & edit finishes afterwards', async () => {
     let acknowledge!: (result: { success: boolean; id: string }) => void;
     storeState.addTask.mockImplementationOnce(() => new Promise((resolve) => { acknowledge = resolve; }));
     let tree!: ReturnType<typeof create>;
     act(() => { tree = create(<CaptureScreen />); });
-    let saving!: Promise<void>;
-    await act(async () => { saving = findTouchableByText(tree, 'Save & edit').props.onPress(); });
+    await act(async () => { findTouchableByText(tree, 'Save & edit').props.onPress(); });
     expect(storeState.addTask).toHaveBeenCalledOnce();
-    act(() => { findTouchableByText(tree, 'Cancel').props.onPress(); });
-    await act(async () => { acknowledge({ success: true, id: 'committed' }); await saving; });
+    expect(findTouchableByText(tree, 'Cancel').props.disabled).toBe(true);
+
+    // A new incoming share owns a fresh, cancellable draft while the old write settles.
+    routeParams.current = { text: 'Second share', origin: 'system' };
+    act(() => tree.update(<CaptureScreen />));
+    const cancel = findTouchableByText(tree, 'Cancel');
+    expect(cancel.props.disabled).toBe(false);
+    act(() => cancel.props.onPress());
+    expect(routerMocks.replace).toHaveBeenCalledExactlyOnceWith('/inbox');
+    expect(returnToPreviousApp).toHaveBeenCalledOnce();
+    await act(async () => { acknowledge({ success: true, id: 'committed' }); });
     expect(storeState.addTask).toHaveBeenCalledOnce();
-    expect(routerMocks.replace).toHaveBeenCalledTimes(1);
+    expect(storeState.addTasks).not.toHaveBeenCalled();
+    expect(routerMocks.replace).toHaveBeenCalledExactlyOnceWith('/inbox');
+    expect(routerMocks.back).not.toHaveBeenCalled();
+    expect(returnToPreviousApp).toHaveBeenCalledOnce();
     expect(openTaskScreen).not.toHaveBeenCalled();
+    expect(stashPendingCaptureTaskOpen).not.toHaveBeenCalled();
+    act(() => tree.unmount());
   });
 
   it('saves App Action capture details from initial props after confirmation', async () => {

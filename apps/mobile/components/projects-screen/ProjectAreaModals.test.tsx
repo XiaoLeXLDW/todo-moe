@@ -127,7 +127,7 @@ describe('folder management from the lists screen', () => {
     let tree!: ReturnType<typeof create>;
     act(() => { tree = create(<ProjectAreaModals {...props} />); });
     try {
-      const panel = tree.root.findByProps({ active: true, cornerRadius: 14 });
+      const panel = tree.root.findByProps({ active: true, cornerRadius: 28 });
       expect(StyleSheet.flatten(panel.props.style)).toMatchObject({ maxHeight: 288, flexShrink: 1 });
       const scroll = panel.findByType(ScrollView);
       expect(scroll.findByType(TextInput).props.value).toBe(longName);

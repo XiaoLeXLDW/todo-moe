@@ -1,5 +1,6 @@
 import React from 'react';
 import { Platform, Text, TextInput, View } from 'react-native';
+import { Check } from 'lucide-react-native';
 import { act, create } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -230,11 +231,11 @@ describe('TaskEditContentField', () => {
       accessibilityRole: 'checkbox',
     });
     const checkboxVisual = checkbox.findByType(View);
-    const checkmark = checkbox.findByType(Text);
+    const checkmark = checkbox.findByType(Check);
 
     expect(checkbox.props.accessibilityState).toEqual({ checked: true });
     expect(flattenStyle(checkboxVisual.props.style).backgroundColor).toBe(baseProps.tc.tint);
-    expect(flattenStyle(checkmark.props.style).color).toBe(baseProps.tc.onTint);
+    expect(checkmark.props).toMatchObject({ color: baseProps.tc.onTint, size: 13.5, strokeWidth: 2.8 });
   });
 
   it('registers the iOS description input as a keyboard auto-scroll target', () => {

@@ -3,6 +3,7 @@ import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as ts from 'typescript';
 import { getTranslationsSync } from '@mindwtr/core';
+import { mobileRecoveryTranslation } from '../moe/recovery-text';
 
 // vitest runs with apps/mobile as the root; tolerate a repo-root invocation too.
 const LOCAL_ROOT = join(process.cwd(), 'app');
@@ -183,10 +184,10 @@ describe('mobile i18n keys', () => {
   const references = collectKeyReferences();
   const missing = new Map<string, string>();
   for (const { key, site } of references) {
-    if (!englishKeys.has(key) && !missing.has(key)) missing.set(key, site);
+    if (!englishKeys.has(key) && !mobileRecoveryTranslation(key, 'en') && !missing.has(key)) missing.set(key, site);
   }
 
-  it('names only keys that exist in en.ts', () => {
+  it('resolves each key through the mobile or upstream English catalog', () => {
     const unlisted = [...missing.entries()]
       .filter(([key]) => !KNOWN_MISSING_KEYS.has(key))
       .map(([key, site]) => `${key} (${site})`);
