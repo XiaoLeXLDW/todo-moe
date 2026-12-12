@@ -3,6 +3,8 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, Area, Project, Task } from '@mindwtr/core';
 import { MoeCompletionFeedbackHost, useMoeCompletionFeedback } from '../moe/MoeCompletionFeedback';
+import { TaskList } from './task-list';
+import { useTaskListSelection } from './use-task-list-selection';
 
 const addTaskMock = vi.hoisted(() => vi.fn());
 const updateTaskMock = vi.hoisted(() => vi.fn());
@@ -299,7 +301,7 @@ vi.mock('../lib/app-log', () => ({
 }));
 
 vi.mock('./use-task-list-selection', () => ({
-  useTaskListSelection: () => taskListSelectionState.current,
+  useTaskListSelection: vi.fn(() => taskListSelectionState.current),
   usePruneSelectionToVisible: () => undefined,
 }));
 
@@ -362,8 +364,6 @@ vi.mock('./task-list/TaskListSortModal', () => ({
 vi.mock('./task-list/TaskListTagModal', () => ({
   TaskListTagModal: () => null,
 }));
-
-import { TaskList } from './task-list';
 
 const latestHeaderProps = () => taskListHeaderPropsSpy.mock.calls.at(-1)?.[0];
 
@@ -439,6 +439,50 @@ describe('TaskList', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it.each([320, 740])('preserves the Inbox anchor at %i and reclaims dock padding when its normal range fits', async (offset) => {
+    const { useTaskListSelection: realSelection } = await vi.importActual<typeof import('./use-task-list-selection')>('./use-task-list-selection');
+    await vi.mocked(useTaskListSelection).withImplementation(realSelection, async () => {
+      const task = makeTask('inbox-anchor', 'Hold this row', { status: 'inbox', projectId: undefined });
+      const listRef = React.createRef<any>();
+      let tree!: ReturnType<typeof create>;
+      await act(async () => {
+        tree = create(<TaskList statusFilter="inbox" title="Inbox" taskSource={[task]} listRef={listRef} enableBulkActions enableInboxBulkOrganize />);
+      });
+      const list = tree.root.findByType('FlatList' as never);
+      const row = tree.root.findByType('SwipeableTaskItem' as never);
+      const listProps = () => flatListPropsSpy.mock.calls.at(-1)?.[0];
+      const normalStyle = listProps().contentContainerStyle;
+      listRef.current.scrollToOffset({ offset: 320, animated: false });
+      flatListScrollToOffsetMock.mockClear();
+      act(() => row.props.actions.toggleSelect(task));
+      const dock = tree.root.findByType('TaskListBulkBar' as never);
+      expect(row.props.selectionMode).toBe(true);
+      expect(dock.props.selectedCount).toBe(1);
+      expect(dock.props.onOpenOrganize).toBeTypeOf('function');
+      expect(flatListPropsSpy.mock.calls.at(-1)?.[0].itemLayoutAnimation).toBeUndefined();
+      act(() => dock.props.onClearanceChange(188));
+      const selectedStyle = listProps().contentContainerStyle;
+      const scroll = (y: number) => listProps().onScroll({ nativeEvent: {
+        contentOffset: { y }, contentSize: { height: 1188 }, layoutMeasurement: { height: 400 },
+      } });
+      act(() => scroll(offset));
+      act(() => dock.props.onExitSelectionMode());
+      expect(tree.root.findAllByType('TaskListBulkBar' as never)).toHaveLength(0);
+      if (offset > 612) {
+        expect(listProps().contentContainerStyle).toBe(selectedStyle);
+        act(() => scroll(613));
+        expect(listProps().contentContainerStyle).toBe(selectedStyle);
+        act(() => scroll(612)); // 1188 - 400 - (188 - 12) is the unpadded range's end.
+      }
+      expect(listProps().contentContainerStyle).toBe(normalStyle);
+      expect(listProps().onScroll).toBeUndefined();
+      expect(tree.root.findByType('FlatList' as never)).toBe(list);
+      expect(flatListScrollToIndexMock).not.toHaveBeenCalled();
+      expect(flatListScrollToOffsetMock).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
   });
 
   it('shows a References pile below the project list, including tag-matched references (#1000)', async () => {

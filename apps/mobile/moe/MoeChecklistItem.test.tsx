@@ -33,6 +33,10 @@ describe('checklist item feedback', () => {
 
     const pressable = tree!.root.findByType('Pressable' as any);
     expect(pressable.findByType(Animated.Text as any).props.children).toBe('Upload');
+    const box = pressable.findAllByType(Animated.View).map(node => StyleSheet.flatten(node.props.style))
+      .find(style => style?.borderWidth === 1.65);
+    expect(box).toMatchObject({ width: 20, height: 20, borderRadius: 7 });
+    expect(pressable.findByProps({ strokeWidth: 2.8 }).props.size).toBe(13.5);
     act(() => pressable.props.onPress({ stopPropagation }));
     expect(stopPropagation).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledTimes(1);

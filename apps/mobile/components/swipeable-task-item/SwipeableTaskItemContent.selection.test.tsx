@@ -1,0 +1,81 @@
+import React from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { describe, expect, it, vi } from 'vitest';
+
+import { AppPressable } from '../app-pressable';
+import { MoeCheckButton, MoeSelectionIndicator } from '@/moe/MoeCheckButton';
+import { customTheme, mixColor } from '@/moe/themes';
+import { SwipeableTaskItemContent } from './SwipeableTaskItemContent';
+
+vi.mock('@/moe/preferences', () => ({ useMoePreferences: () => ({ motion: 'standard' }) }));
+vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => false }));
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
+vi.mock('@/contexts/theme-context', () => ({ ThemeContext: React.createContext(null) }));
+vi.mock('../markdown-text', () => ({ MarkdownInlineText: () => null }));
+vi.mock('@/moe/MoeCompletionRow', () => ({ MoeCompletionTitle: Text }));
+
+type Props = React.ComponentProps<typeof SwipeableTaskItemContent>;
+const tc = customTheme('#6750A4', true);
+const base: Props = {
+  accessibilityActions: [], accessibilityHint: '', accessibilityLabel: 'Task', areas: [], canShowFocusToggle: true,
+  checklistProgress: null, hideChecklistProgress: true, hideContexts: false, hideProjectMeta: true, hideStatusBadge: false,
+  hideDetails: true, statusBadgeAsIcon: true, isDark: true, isHighlighted: false, isMultiSelected: false, showFocusHighlight: true,
+  language: 'en', localChecklist: [], onAccessibilityAction: vi.fn(), onLongPress: vi.fn(), onOpenStatusMenu: vi.fn(),
+  onPress: vi.fn(), onComplete: vi.fn(), onEditChecklist: vi.fn(), onToggleChecklist: vi.fn(), onToggleChecklistItem: vi.fn(),
+  onToggleFocus: vi.fn(), projects: [], sectionById: new Map(), selectable: true, selectionMode: false, showChecklist: false,
+  showTaskAge: false, t: key => key,
+  task: { id: 'anchor', title: 'Long task title that wraps', status: 'inbox', tags: [], contexts: [], createdAt: '2026-01-01', updatedAt: '2026-01-01' }, tc,
+};
+
+describe('task row selection geometry', () => {
+  it('keeps identical card borders, check targets, title and trailing-button slots through every highlight state', () => {
+    let tree!: ReactTestRenderer;
+    act(() => { tree = create(<SwipeableTaskItemContent {...base} />); });
+    const card = () => tree.root.findByType(AppPressable);
+    const status = () => tree.root.findByProps({ accessibilityLabel: 'Change status. Current status: status.inbox' });
+    const focus = () => tree.root.findByProps({ accessibilityLabel: 'agenda.addToFocus' });
+    const checkTarget = tree.root.findByType(MoeCheckButton).findByType(Pressable).props.style;
+    expect(checkTarget).toMatchObject({ width: 48, minHeight: 48, marginLeft: -10, marginRight: 2 });
+    const statusSlot = StyleSheet.flatten(status().props.style);
+    const focusSlot = StyleSheet.flatten(focus().props.style);
+    const titleSlot = StyleSheet.flatten(tree.root.findByProps({ children: base.task.title }).props.style);
+    for (const mode of [
+      {}, { isHighlighted: true }, { task: { ...base.task, isFocusedToday: true } },
+      { selectionMode: true }, { selectionMode: true, isMultiSelected: true }, {},
+    ]) {
+      act(() => tree.update(<SwipeableTaskItemContent {...base} {...mode} />));
+      const style = StyleSheet.flatten(card().props.style);
+      expect(style.borderWidth).toBe(1);
+      expect(style.borderRadius).toBe(18);
+      expect(card().props.scaleOnPress).toBe(false);
+      expect(StyleSheet.flatten(tree.root.findByProps({ children: base.task.title }).props.style)).toEqual(titleSlot);
+      expect(StyleSheet.flatten(status().props.style)).toMatchObject(statusSlot);
+      if (mode.isHighlighted || mode.task?.isFocusedToday || mode.isMultiSelected) {
+        expect(style).toMatchObject({ borderColor: tc.tint, backgroundColor: mixColor(tc.taskItemBg, tc.tint, 0.14) });
+      }
+      if (mode.selectionMode) {
+        const indicator = tree.root.findByType(MoeSelectionIndicator);
+        expect(indicator.findAllByType(View)[0].props.style).toEqual(checkTarget);
+        expect(indicator.findAll(node => node.props.style?.width === 24 && node.props.style?.height === 24).length).toBeGreaterThan(0);
+        expect(indicator.findAll(node => StyleSheet.flatten(node.props.style)?.borderRadius === 9).length).toBeGreaterThan(0);
+        expect(status().props.pointerEvents).toBe('none');
+        expect(StyleSheet.flatten(focus().props.style)).toEqual({ ...focusSlot, opacity: 0 });
+      }
+    }
+    act(() => tree.unmount());
+  });
+
+  it('reserves the same leading slot on selectable reference rows before the indicator is shown', () => {
+    const props = { ...base, task: { ...base.task, status: 'reference' as const } };
+    let tree!: ReactTestRenderer;
+    act(() => { tree = create(<SwipeableTaskItemContent {...props} />); });
+    const indicator = () => tree.root.findByType(MoeSelectionIndicator);
+    expect(indicator().props.visible).toBe(false);
+    const target = indicator().findAllByType(View)[0].props.style;
+    act(() => tree.update(<SwipeableTaskItemContent {...props} selectionMode isMultiSelected />));
+    expect(indicator().props.visible).toBe(true);
+    expect(indicator().findAllByType(View)[0].props.style).toBe(target);
+    act(() => tree.unmount());
+  });
+});

@@ -151,6 +151,7 @@ vi.mock('lucide-react-native', () => ({
     CheckCircle2: () => null,
     ClipboardCheck: () => null,
     GripVertical: () => null,
+    Zap: () => null,
     X: () => null,
 }));
 
@@ -982,7 +983,7 @@ describe('ProjectDetailModal task sorting', () => {
         expect(taskListPropsSpy.mock.calls.at(-1)?.[0].project.includeDone).toBe(true);
     });
 
-    it('pins project bulk selection actions above the scrolling task list', () => {
+    it('floats project bulk selection actions over the scrolling task list', () => {
         const onOpenOrganize = vi.fn();
         let tree!: ReturnType<typeof create>;
 
@@ -1063,9 +1064,7 @@ describe('ProjectDetailModal project task scrolling', () => {
         });
 
         act(() => {
-            taskListPropsSpy.mock.calls.at(-1)?.[0].onListScroll({
-                nativeEvent: { contentOffset: { y: 720 } },
-            });
+            taskListPropsSpy.mock.calls.at(-1)?.[0].listRef.current.scrollToOffset({ offset: 720, animated: false });
         });
 
         taskListPropsSpy.mockClear();
@@ -1094,16 +1093,14 @@ describe('ProjectDetailModal project task scrolling', () => {
     // #784: exiting reorder mode must NOT restore the pre-reorder offset —
     // TaskList scrolls to the region the reorder view was showing instead, and
     // a restore here would yank the viewport away from the dropped task. The
-    // saved offset is reset so it cannot leak into a later bulk-bar restore.
+    // parent also leaves that position alone when its selection dock appears.
     it('drops the pre-reorder scroll offset when exiting reorder mode', () => {
         act(() => {
             create(<ProjectDetailModal {...createProjectDetailModalProps()} />);
         });
 
         act(() => {
-            taskListPropsSpy.mock.calls.at(-1)?.[0].onListScroll({
-                nativeEvent: { contentOffset: { y: 480 } },
-            });
+            taskListPropsSpy.mock.calls.at(-1)?.[0].listRef.current.scrollToOffset({ offset: 480, animated: false });
         });
 
         act(() => {
@@ -1140,15 +1137,13 @@ describe('ProjectDetailModal project task scrolling', () => {
         expect(mockScrollToOffset).not.toHaveBeenCalledWith({ offset: 480, animated: false });
     });
 
-    it('restores the project task scroll offset when the external bulk bar appears', () => {
+    it('keeps the current viewport when the external floating dock opens and closes', () => {
         act(() => {
             create(<ProjectDetailModal {...createProjectDetailModalProps()} />);
         });
 
         act(() => {
-            taskListPropsSpy.mock.calls.at(-1)?.[0].onListScroll({
-                nativeEvent: { contentOffset: { y: 480 } },
-            });
+            taskListPropsSpy.mock.calls.at(-1)?.[0].listRef.current.scrollToOffset({ offset: 480, animated: false });
         });
 
         const taskListProps = taskListPropsSpy.mock.calls.at(-1)?.[0];
@@ -1172,7 +1167,8 @@ describe('ProjectDetailModal project task scrolling', () => {
             });
         });
 
-        expect(mockScrollToOffset).toHaveBeenCalledWith({ offset: 480, animated: false });
+        act(() => taskListProps.onBulkBarPropsChange(null));
+        expect(mockScrollToOffset).not.toHaveBeenCalled();
     });
 });
 

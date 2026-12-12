@@ -124,7 +124,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
           <MoeCompletionParticles progress={burst} color={tc.success} secondaryColor={tc.tint} variant="checklist" durationMs={430} profile={particleProfile} />
         </View> : null}
         <Animated.View style={[
-          styles.circle,
+          styles.box,
           {
             backgroundColor: checked ? tc.success : 'transparent',
             borderColor: checked ? tc.success : tc.secondaryText,
@@ -132,7 +132,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
           },
         ]}>
           <Animated.View style={{ opacity: mark, transform: [{ scale: mark }] }}>
-            <Check size={15} color={tc.onTint} strokeWidth={3} />
+            <Check size={13.5} color={tc.onTint} strokeWidth={2.8} />
           </Animated.View>
         </Animated.View>
       </View>
@@ -160,7 +160,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc }: {
 const styles = StyleSheet.create({
   row: { minHeight: 42, flexDirection: 'row', alignItems: 'center', minWidth: 0 },
   target: { width: 42, minHeight: 42, alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
-  circle: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.7, alignItems: 'center', justifyContent: 'center' },
+  box: { width: 20, height: 20, borderRadius: 7, borderWidth: 1.65, alignItems: 'center', justifyContent: 'center' },
   particleOrigin: { position: 'absolute', left: 21, top: 21, overflow: 'visible' },
   labelWrap: { flex: 1, minWidth: 0, justifyContent: 'center', marginRight: 4 },
   label: { fontSize: 13, lineHeight: 18, fontWeight: '500' },

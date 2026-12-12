@@ -8,9 +8,12 @@ import Index from '../app/index';
 import { unstable_settings as drawerLayoutSettings } from '../app/(drawer)/_layout';
 import TabLayout from '../app/(drawer)/(tabs)/_layout';
 import { MoeTabBar } from '../moe/MoeTabBar';
+import { useRegisterSelectionDock } from '../moe/MoeSelectionChrome';
 
 const panCallbacks = vi.hoisted(() => ({ current: {} as Record<string, (...args: any[]) => void> }));
 const nativeBarMode = vi.hoisted(() => ({ enabled: false }));
+const dockRoute = vi.hoisted(() => ({ key: '' }));
+function DockProbe() { useRegisterSelectionDock(); return null; }
 vi.mock('../moe/glass/NativeLiquidTabBar', () => ({
   get NativeLiquidTabBar() { return nativeBarMode.enabled ? 'NativeLiquidTabBar' : null; },
 }));
@@ -153,6 +156,7 @@ vi.mock('expo-router', () => {
         dispatch: vi.fn(),
       },
     }),
+    dockRoute.key && props.screenLayout({ route: { key: dockRoute.key }, children: <DockProbe /> }),
     children,
   );
   Tabs.Screen = TabsScreenMock;
@@ -406,6 +410,7 @@ const getMoreSheetMenu = (tree: ReturnType<typeof create>) => {
 
 describe('mobile tab quick capture', () => {
   beforeEach(() => {
+    dockRoute.key = '';
     nativeBarMode.enabled = false;
     sharedRuntime.state.onUI = false;
     sharedRuntime.state.deferJSWrites = false;
@@ -655,6 +660,24 @@ describe('mobile tab quick capture', () => {
     expect(nativeBar().props.samplingEnabled).toBe(false);
     act(() => nativeBar().props.onSelect({ nativeEvent: { index: 1 } }));
     expect(dispatch).toHaveBeenCalledTimes(1);
+    act(() => tree.unmount());
+  });
+
+  it('hides the native tab capsule and capture controls only for the active selection route', () => {
+    nativeBarMode.enabled = true;
+    dockRoute.key = 'inbox-key';
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<TabLayout />); });
+    const nativeBar = () => tree.root.find(node => String(node.type) === 'NativeLiquidTabBar');
+    expect(nativeBar().props.samplingEnabled).toBe(true); // The mock navigator starts on Focus.
+    dockRoute.key = 'focus-key';
+    act(() => tree.update(<TabLayout />));
+    expect(nativeBar().props.samplingEnabled).toBe(false);
+    const shell = tree.root.findAll(node => node.props.accessibilityElementsHidden === true && node.props.pointerEvents === 'none')[0];
+    expect(shell.findByProps({ testID: 'moe-capture' })).toBeTruthy();
+    dockRoute.key = '';
+    act(() => tree.update(<TabLayout />));
+    expect(nativeBar().props.samplingEnabled).toBe(true);
     act(() => tree.unmount());
   });
 

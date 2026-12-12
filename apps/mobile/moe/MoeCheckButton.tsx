@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, AppState, Easing, Pressable, StyleSheet, View } from 'react-native';
+import { Check } from 'lucide-react-native';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import type { ThemeColors } from '../hooks/use-theme-colors';
 import { useMoePreferences } from './preferences';
@@ -93,4 +94,38 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
     </Pressable>
   );
 }
-const styles = StyleSheet.create({ target: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', marginLeft: -10, marginRight: 2, overflow: 'visible' }, particleOrigin: { zIndex: 1, position: 'absolute', left: '50%', top: '50%', overflow: 'visible' }, checkFrame: { width: 24, height: 24 }, outline: { ...StyleSheet.absoluteFillObject, borderRadius: 9, borderWidth: 1.8 } });
+
+export function MoeSelectionIndicator({ selected, visible, reduced, tc }: {
+  selected: boolean; visible: boolean; reduced: boolean; tc: ThemeColors;
+}) {
+  const mark = useRef(new Animated.Value(reduced ? Number(selected) : 0)).current;
+  useEffect(() => {
+    if (reduced || !visible) {
+      mark.setValue(Number(selected));
+      return;
+    }
+    const spring = Animated.spring(mark, { toValue: Number(selected), damping: 17, stiffness: 310, mass: 0.62, useNativeDriver: true });
+    spring.start();
+    return () => spring.stop();
+  }, [mark, reduced, selected, visible]);
+  return (
+    <View style={styles.target} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
+      {visible && (
+        <View style={styles.checkFrame}>
+          <View style={[styles.outline, { borderColor: selected ? tc.tint : tc.secondaryText, backgroundColor: selected ? tc.tint : 'transparent' }]} />
+          <Animated.View style={[styles.selectionMark, { opacity: mark, transform: [{ scale: mark }] }]}>
+            <Check size={16} strokeWidth={2.8} color={tc.onTint} />
+          </Animated.View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  target: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', marginLeft: -10, marginRight: 2, overflow: 'visible' },
+  particleOrigin: { zIndex: 1, position: 'absolute', left: '50%', top: '50%', overflow: 'visible' },
+  checkFrame: { width: 24, height: 24 },
+  outline: { ...StyleSheet.absoluteFillObject, borderRadius: 9, borderWidth: 1.8 },
+  selectionMark: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+});

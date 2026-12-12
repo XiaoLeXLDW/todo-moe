@@ -35,9 +35,9 @@ export interface ProjectTaskListProps {
     /** Details and notes, scrolling away with the rows inside the virtualized list. */
     listHeaderComponent: React.ReactElement | null;
     listRef: React.Ref<FlatList>;
-    onListScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+    onListScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
     contentPaddingBottom: number;
-    /** The workspace draws the bulk bar itself, pinned above its own toolbar. */
+    /** The workspace floats selection actions inside its safe area. */
     onBulkBarPropsChange: (props: TaskListBulkBarProps | null) => void;
     filterOpenSignal: number;
     onFilterStateChange: (state: { activeCount: number; hasActive: boolean }) => void;

@@ -43,6 +43,7 @@ import Animated from 'react-native-reanimated';
 import { useMoeCompletionListLayout } from '@/moe/MoeCompletionRow';
 import { useMoeCompletionFeedbackActive } from '@/moe/MoeCompletionFeedback';
 import { MoeGlassPanel } from '@/moe/glass/MoeGlassPanel';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
 import { useToast } from '@/contexts/toast-context';
 import { PullSyncIndicator } from '@/components/PullSyncIndicator';
@@ -98,6 +99,7 @@ import { resolveTaskListSortBy } from '@/lib/task-list-sort';
 import { DONE_LIST_GROUP_OPTIONS } from '@/lib/view-state/done-list-view-state';
 import { useCollapsedTaskGroups } from '@/lib/view-state/task-group-collapse-state';
 import { useMoeTabInset } from '@/moe/tab-insets';
+import { useSelectionDockPadding } from '@/moe/use-selection-dock-padding';
 import { moeHaptic } from '@/moe/haptics';
 
 const PROJECT_REORDER_ITEM_HEIGHT = 80;
@@ -221,7 +223,7 @@ interface TaskListCapabilityProps {
   defaultEditTab?: 'task' | 'view';
   enableBulkActions?: boolean;
   enableInboxBulkOrganize?: boolean;
-  bulkBarPlacement?: 'inline' | 'external';
+  bulkBarPlacement?: 'floating' | 'inline' | 'external';
   onBulkBarPropsChange?: (props: TaskListBulkBarProps | null) => void;
 }
 
@@ -241,7 +243,7 @@ function TaskListComponent({
   showTimeEstimateFilters: showTimeEstimateFiltersProp = true,
   enableBulkActions = true,
   enableInboxBulkOrganize = false,
-  bulkBarPlacement = 'inline',
+  bulkBarPlacement = 'floating',
   onBulkBarPropsChange,
   showSort = true,
   emptyText,
@@ -355,14 +357,6 @@ function TaskListComponent({
   // Dynamic colors based on theme
   const themeColors = useThemeColors();
   const moeTabInset = useMoeTabInset();
-
-  const listContentStyle = useMemo(() => {
-    const padding = contentPaddingBottom ?? moeTabInset;
-    if (padding <= 0) {
-      return styles.listContent;
-    }
-    return [styles.listContent, { paddingBottom: 12 + padding }];
-  }, [contentPaddingBottom, moeTabInset]);
   const emptyMessage = emptyText || t('list.noTasks');
 
   const tasksById = useMemo(() => {
@@ -422,6 +416,12 @@ function TaskListComponent({
   const canUseProjectReorder = Boolean(!projectReadOnly && enableProjectReorder && projectId && sortBy === 'default');
   const shouldGroupCompletedTasks = Boolean(groupCompletedTasksLast && projectId && statusFilter === 'all');
   const projectReorderMode = projectReorderModeProp ?? internalProjectReorderMode;
+  const { paddingBottom, setClearance, onScroll } = useSelectionDockPadding(
+    effectiveBulkActions && selectionMode && !projectReorderMode, 12 + Math.max(0, contentPaddingBottom ?? moeTabInset), onListScroll,
+  );
+  const listContentStyle = useMemo(() => paddingBottom > 12
+    ? [styles.listContent, { paddingBottom }]
+    : styles.listContent, [paddingBottom]);
   const focusTaskLimit = normalizeFocusTaskLimit(settings?.gtd?.focusTaskLimit);
   const focusedCount = getFocusedCount();
   const resolvedFeatureFlags = resolveFeatureFlags(settings);
@@ -1118,6 +1118,7 @@ function TaskListComponent({
       handleBatchMove,
       hasSelection,
       onExitSelectionMode: exitSelectionMode,
+      onClearanceChange: setClearance,
       onOpenOrganize: canBulkOrganizeSelection ? () => setBulkOrganizeVisible(true) : undefined,
       onOpenTagModal: () => setTagModalVisible(true),
       onOpenRemoveTagPicker: () => setRemoveTagPickerVisible(true),
@@ -1144,6 +1145,7 @@ function TaskListComponent({
     removableTagOptions.length,
     selectedIdsArray.length,
     selectionMode,
+    setClearance,
     setRemoveTagPickerVisible,
     setTagModalVisible,
     t,
@@ -1159,7 +1161,7 @@ function TaskListComponent({
     onBulkBarPropsChange?.(null);
   }, [onBulkBarPropsChange]);
 
-  const shouldRenderInlineBulkBar = Boolean(
+  const shouldRenderFloatingBulkBar = Boolean(
     bulkBarProps && (bulkBarPlacement !== 'external' || !onBulkBarPropsChange),
   );
 
@@ -1232,7 +1234,7 @@ function TaskListComponent({
       route: performanceRoute,
       listItemCount: listItemCountForDiagnostics,
     });
-    const result = updateTask(taskId, { status });
+    const result = updateTask(taskId, { status }, { captureUpdatedTask: true });
     void Promise.resolve(result).finally(() => {
       void finishMobilePerformanceDiagnostic(diagnostic, {
         visibleItemCount: listItemCountForDiagnostics,
@@ -1536,10 +1538,6 @@ function TaskListComponent({
         t={t}
       />
 
-      {shouldRenderInlineBulkBar && bulkBarProps ? (
-        <TaskListBulkBar {...bulkBarProps} />
-      ) : null}
-
       {canUseProjectReorder && hasProjectReorderItems && projectReorderMode && (
         <View style={[styles.projectReorderModeBar, { backgroundColor: themeColors.cardBg, borderBottomColor: themeColors.border }]}>
           <Text style={[styles.projectReorderTitle, { color: themeColors.text }]}>
@@ -1625,15 +1623,15 @@ function TaskListComponent({
         <Animated.FlatList
           ref={setListRef}
           data={listItems}
-          itemLayoutAnimation={completionListLayout}
+          itemLayoutAnimation={selectionMode ? undefined : completionListLayout}
           renderItem={renderListItem}
           keyExtractor={getListItemKey}
           ListHeaderComponent={listHeaderComponent ?? undefined}
           viewabilityConfig={listViewabilityConfig}
           onViewableItemsChanged={handleListViewableItemsChanged}
           onScrollToIndexFailed={handleListScrollToIndexFailed}
-          onScroll={onListScroll}
-          scrollEventThrottle={onListScroll ? 16 : undefined}
+          onScroll={onScroll}
+          scrollEventThrottle={onScroll ? 16 : undefined}
           style={styles.list}
           contentContainerStyle={listContentStyle}
           keyboardDismissMode="on-drag"
@@ -1672,6 +1670,8 @@ function TaskListComponent({
       )}
 
       <PullSyncIndicator state={pullSync.indicatorState} />
+
+      {shouldRenderFloatingBulkBar && bulkBarProps ? <TaskListBulkBar {...bulkBarProps} /> : null}
 
       <TaskListTagModal
         onChangeTag={setTagInput}
@@ -1739,7 +1739,7 @@ function TaskListComponent({
           onRequestClose={() => setReferenceGroupModalVisible(false)}
         >
           <Pressable style={styles.modalOverlay} onPress={() => setReferenceGroupModalVisible(false)}>
-            <MoeGlassPanel active={referenceGroupModalVisible} cornerRadius={12} style={styles.modalCard}>
+            <MoeGlassPanel active={referenceGroupModalVisible} cornerRadius={MOE_VISUAL.panelRadius} style={styles.modalCard}>
               <Text style={[styles.modalTitle, { color: themeColors.text }]}>{groupLabel}</Text>
               <View style={styles.sortList}>
                 {groupByOptions.map((option) => (

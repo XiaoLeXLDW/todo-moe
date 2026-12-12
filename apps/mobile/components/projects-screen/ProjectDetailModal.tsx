@@ -5,8 +5,6 @@ import {
     Keyboard,
     Modal,
     KeyboardAvoidingView,
-    type NativeScrollEvent,
-    type NativeSyntheticEvent,
     Platform,
     ScrollView,
     Text,
@@ -44,6 +42,7 @@ import { MoeCelebration } from '@/moe/MoeCelebration';
 import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 import { MoeFolderIcon } from '@/moe/MoeFolderIcon';
 import { MoeGlassPanel } from '@/moe/glass/MoeGlassPanel';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { useLanguage } from '../../contexts/language-context';
 import { KeyboardAccessoryHost } from '../../components/keyboard-accessory-host';
 import { ToastViewport } from '../../contexts/toast-context';
@@ -258,7 +257,7 @@ function ProjectSectionManagerModal({
             accessibilityViewIsModal
         >
             <View style={styles.overlay}>
-                <MoeGlassPanel active={visible} cornerRadius={12} style={[styles.sectionManagerCard, { borderColor: tc.border }]}>
+                <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.sectionManagerCard, { borderColor: tc.border }]}>
                     <View style={styles.sectionManagerHeader}>
                         <Text style={[styles.sectionManagerTitle, { color: tc.text }]} accessibilityRole="header">
                             {sectionTitle}
@@ -474,7 +473,7 @@ function ProjectOptionsModal({
             accessibilityViewIsModal
         >
             <View style={styles.overlay}>
-                <MoeGlassPanel active={visible} cornerRadius={14} style={[styles.projectOptionsCard, { borderColor: tc.border }]}>
+                <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.projectOptionsCard, { borderColor: tc.border }]}>
                     <View style={styles.projectOptionsHeader}>
                         <Text style={[styles.projectOptionsTitle, { color: tc.text }]} accessibilityRole="header">
                             {title}
@@ -763,9 +762,6 @@ export function ProjectDetailModal({
         && !projectSortModalVisible && !projectViewOptionsVisible && !projectActionsVisible
         && !sectionManagerVisible && !notesFullscreen && !attachments.linkModalVisible && !attachments.imagePreviewAttachment;
     const projectDetailListRef = React.useRef<FlatList | null>(null);
-    const projectDetailScrollOffsetRef = React.useRef(0);
-    const pendingProjectDetailScrollRestoreRef = React.useRef<number | null>(null);
-    const projectTaskBulkBarPropsRef = React.useRef<TaskListBulkBarProps | null>(null);
     const [projectDetailKeyboardBottomInset, setProjectDetailKeyboardBottomInset] = React.useState(0);
     const safeAreaEdges = getProjectDetailModalSafeAreaEdges(presentationStyle);
     const taskListProject = selectedProject && isArchivedProject && selectedProject.status !== 'archived'
@@ -773,9 +769,6 @@ export function ProjectDetailModal({
         : selectedProject;
     const taskListOptions = getProjectDetailTaskListOptions(taskListProject, showCompletedTasks);
     const canManageProjectSections = !isArchivedProject;
-    // Reorder mode always renders one self-scrolling DraggableFlatList (section
-    // headers are fixed rows inside it), so it owns the scroll for every project.
-    const projectReorderOwnsScroll = projectTaskReorderMode;
     const showCompletedLabel = showCompletedTasks
         ? tFallback(t, 'common.hideCompleted', 'Hide completed')
         : tFallback(t, 'common.showCompleted', 'Show completed');
@@ -843,21 +836,7 @@ export function ProjectDetailModal({
         []
     );
     const handleProjectBulkBarPropsChange = React.useCallback((props: TaskListBulkBarProps | null) => {
-        if (isArchivedProjectRef.current && props) {
-            projectTaskBulkBarPropsRef.current = null;
-            setProjectTaskBulkBarProps(null);
-            return;
-        }
-        const hadBulkBar = projectTaskBulkBarPropsRef.current !== null;
-        const hasBulkBar = props !== null;
-        if (hadBulkBar !== hasBulkBar && projectDetailScrollOffsetRef.current > 0) {
-            pendingProjectDetailScrollRestoreRef.current = projectDetailScrollOffsetRef.current;
-        }
-        projectTaskBulkBarPropsRef.current = props;
-        setProjectTaskBulkBarProps(props);
-    }, []);
-    const handleProjectListScroll = React.useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-        projectDetailScrollOffsetRef.current = event.nativeEvent.contentOffset.y;
+        setProjectTaskBulkBarProps(isArchivedProjectRef.current ? null : props);
     }, []);
     const openProjectTaskSort = React.useCallback(() => {
         if (!getMutableSelectedProject()) return;
@@ -982,9 +961,7 @@ export function ProjectDetailModal({
         </View>
     ) : null;
     const projectTaskSelectionBulkBar = !isArchivedProject && projectTaskBulkBarProps ? (
-        <View testID="project-task-selection-bulk-bar">
-            <TaskListBulkBar {...projectTaskBulkBarProps} />
-        </View>
+        <TaskListBulkBar {...projectTaskBulkBarProps} insideSafeArea testID="project-task-selection-bulk-bar" />
     ) : null;
     const setSelectedProjectSequentialScope = (sequentialScope: Project['sequentialScope']) => {
         void updateMutableSelectedProject({ sequentialScope });
@@ -1072,60 +1049,9 @@ export function ProjectDetailModal({
         onOpenTagPicker();
     };
 
-    const restoreProjectDetailScrollOffset = React.useCallback((offsetY: number) => {
-        if (!Number.isFinite(offsetY) || offsetY <= 0) return;
-        const scrollToOffset = () => {
-            projectDetailListRef.current?.scrollToOffset({ offset: offsetY, animated: false });
-        };
-        scrollToOffset();
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(scrollToOffset);
-        }
-        // A freshly mounted list clamps the jump until enough rows render, and
-        // each clamped jump renders more — keep retrying briefly, stopping as
-        // soon as the list reaches (or the user scrolls past) the target.
-        let attempts = 0;
-        const retry = () => {
-            if (projectDetailScrollOffsetRef.current >= offsetY - 1) return;
-            scrollToOffset();
-            attempts += 1;
-            if (attempts < 5) setTimeout(retry, 250);
-        };
-        setTimeout(retry, 250);
-    }, []);
-
-    // Exiting reorder mode is handled inside TaskList: it scrolls the
-    // remounted task FlatList to the region the reorder view was showing.
-    // Restoring the pre-reorder offset here instead yanked the viewport away
-    // from where the dragged task just landed (#784). Only the saved offset is
-    // reset — the list mounts at 0 and mounting fires no scroll event, so a
-    // stale value would leak into the next bulk-bar restore.
-    const prevProjectReorderOwnsScrollRef = React.useRef(projectReorderOwnsScroll);
-    React.useLayoutEffect(() => {
-        const wasReordering = prevProjectReorderOwnsScrollRef.current;
-        prevProjectReorderOwnsScrollRef.current = projectReorderOwnsScroll;
-        if (wasReordering && !projectReorderOwnsScroll) {
-            projectDetailScrollOffsetRef.current = 0;
-        }
-    }, [projectReorderOwnsScroll]);
-
-    React.useLayoutEffect(() => {
-        const offsetY = pendingProjectDetailScrollRestoreRef.current;
-        if (offsetY === null) return;
-        pendingProjectDetailScrollRestoreRef.current = null;
-        if (projectReorderOwnsScroll) return;
-        restoreProjectDetailScrollOffset(offsetY);
-    }, [projectReorderOwnsScroll, projectTaskBulkBarProps, restoreProjectDetailScrollOffset]);
-
-    const resetProjectDetailScroll = React.useCallback(() => {
-        projectDetailScrollOffsetRef.current = 0;
-        pendingProjectDetailScrollRestoreRef.current = null;
-        projectDetailListRef.current?.scrollToOffset({ offset: 0, animated: false });
-    }, []);
-
     React.useEffect(() => {
-        resetProjectDetailScroll();
-    }, [resetProjectDetailScroll, selectedProject?.id]);
+        projectDetailListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }, [selectedProject?.id]);
 
     // Opening the modal, closing it, or swapping the open project all start from
     // a collapsed details panel with every menu and picker shut.
@@ -1853,7 +1779,6 @@ export function ProjectDetailModal({
                                 </View>
                                 {projectTaskPinnedToolbar}
                                 </MoeGlassPanel>
-                                {projectTaskSelectionBulkBar}
                                 <ProjectDetailScrollFrame backgroundColor={tc.bg}>
                                 {projectTaskReorderMode ? projectDetailListHeader : null}
 
@@ -1869,13 +1794,13 @@ export function ProjectDetailModal({
                                         onReorderModeChange={handleProjectTaskReorderModeChange}
                                         listHeaderComponent={projectTaskReorderMode ? null : projectDetailListHeader}
                                         listRef={projectDetailListRef}
-                                        onListScroll={handleProjectListScroll}
                                         contentPaddingBottom={projectDetailKeyboardBottomInset > 0 ? projectDetailKeyboardBottomInset + 12 : 12}
                                         onBulkBarPropsChange={handleProjectBulkBarPropsChange}
                                         filterOpenSignal={projectTaskFilterOpenSignal}
                                         onFilterStateChange={handleProjectFilterStateChange}
                                     />
                                 </View>
+                                {projectTaskSelectionBulkBar}
                                 </ProjectDetailScrollFrame>
                                 <TaskListSortModal
                                     onClose={() => setProjectSortModalVisible(false)}

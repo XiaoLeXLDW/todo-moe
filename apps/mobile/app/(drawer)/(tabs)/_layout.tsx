@@ -28,6 +28,7 @@ import { GlassSurface } from '@/moe/glass/GlassSurface';
 import { useMoePreferences } from '@/moe/preferences';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { MoeTabBar } from '@/moe/MoeTabBar';
+import { MoeSelectionChromeProvider, MoeSelectionRouteContext } from '@/moe/MoeSelectionChrome';
 import { moeTabLabel } from '@/moe/navigation';
 import { MoeCelebration } from '@/moe/MoeCelebration';
 import { MOE_TAB_BOTTOM_PADDING, MoeTabInsetContext } from '@/moe/tab-insets';
@@ -474,9 +475,13 @@ export default function TabLayout() {
 
   return (
     <QuickCaptureProvider value={{ openQuickCapture }}>
+    <MoeSelectionChromeProvider>
     <MoeTabInsetContext.Provider value={MOE_TAB_BOTTOM_PADDING + Math.max(0, insets.bottom)}>
       <Tabs
         initialRouteName={MOBILE_HOME_TAB_ROUTE}
+        screenLayout={({ route, children }) => (
+          <MoeSelectionRouteContext.Provider value={route.key}>{children}</MoeSelectionRouteContext.Provider>
+        )}
         tabBar={(props) => (
           <MoeTabBar
             {...props}
@@ -657,6 +662,7 @@ export default function TabLayout() {
       quickAccessView={quickAccessView}
     />
     </MoeTabInsetContext.Provider>
+    </MoeSelectionChromeProvider>
     </QuickCaptureProvider>
   );
 }

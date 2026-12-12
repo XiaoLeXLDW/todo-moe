@@ -28,7 +28,8 @@ import { FocusStarIcon } from '../FocusStarIcon';
 import { MarkdownInlineText } from '../markdown-text';
 import { styles } from './swipeable-task-item.styles';
 import { CompactText } from '@/components/compact-text';
-import { MoeCheckButton } from '../../moe/MoeCheckButton';
+import { MoeCheckButton, MoeSelectionIndicator } from '../../moe/MoeCheckButton';
+import { mixColor } from '../../moe/themes';
 import { MoeCompletionTitle } from '../../moe/MoeCompletionRow';
 import { useReducedMotion } from '../../hooks/use-reduced-motion';
 import { cubicRelease } from '../../moe/completion-motion';
@@ -100,6 +101,7 @@ interface SwipeableTaskItemContentProps {
     recurrenceLabel?: string;
     sequenceCue?: ProjectSequenceTaskCue;
     areas: Area[];
+    selectable?: boolean;
     selectionMode: boolean;
     showChecklist: boolean;
     showTaskAge: boolean;
@@ -168,6 +170,7 @@ export function SwipeableTaskItemContent({
     footerContent,
     recurrenceLabel,
     sequenceCue,
+    selectable = false,
     selectionMode,
     showChecklist,
     showTaskAge,
@@ -273,8 +276,8 @@ export function SwipeableTaskItemContent({
     }) => {
         if (!onMetaPress) {
             return (
-                <View key={key} style={styles.inlineMetaItem}>
-                    {children}
+                <View key={key} style={styles.inlineMetaButton}>
+                    <View style={styles.inlineMetaItem}>{children}</View>
                 </View>
             );
         }
@@ -327,7 +330,7 @@ export function SwipeableTaskItemContent({
         addMetaPart(
             <CompactText
                 key="project-deadline"
-                style={[styles.metaText, styles.projectDeadlineText]}
+                style={[styles.metaText, styles.dueText, { color: tc.warning }]}
                 numberOfLines={2}
             >
                 {projectDeadlineLabel}
@@ -350,7 +353,7 @@ export function SwipeableTaskItemContent({
                 children: (
                     <>
                         <CompactText
-                            style={[styles.metaText, styles.contextText]}
+                            style={[styles.metaText, { color: tc.tint }]}
                             numberOfLines={2}
                         >
                             {context}
@@ -379,7 +382,7 @@ export function SwipeableTaskItemContent({
                 children: (
                     <>
                         <CompactText
-                            style={[styles.metaText, styles.tagText]}
+                            style={[styles.metaText, { color: tc.tint }]}
                             numberOfLines={2}
                         >
                             {tag}
@@ -442,7 +445,7 @@ export function SwipeableTaskItemContent({
         addMetaPart(
             <CompactText
                 key="date-issue"
-                style={[styles.metaText, styles.dateIssueText]}
+                style={[styles.metaText, styles.dueText, { color: tc.warning }]}
                 numberOfLines={1}
             >
                 {dateIssueLabel}
@@ -503,28 +506,26 @@ export function SwipeableTaskItemContent({
     }
 
     const reduced = useReducedMotion();
+    const highlighted = selectionMode ? isMultiSelected : isHighlighted || (showFocusHighlight && canShowFocusToggle && task.isFocusedToday);
+    const canComplete = Boolean(onComplete && task.status !== 'reference' && task.status !== 'archived' && !isTaskCancelled(task));
     const cardStyle = StyleSheet.flatten<ViewStyle>([
-                styles.taskItem,
-                { backgroundColor: tc.taskItemBg },
-                {
-                    borderWidth: StyleSheet.hairlineWidth,
-                    borderColor: isDark ? '#FFFFFF22' : tc.border,
-                    borderTopColor: isDark ? '#FFFFFF36' : '#FFFFFFB3',
-                },
-                isAvailableNextAction && !selectionMode && {
-                    backgroundColor: isDark ? 'rgba(59, 130, 246, 0.08)' : 'rgba(59, 130, 246, 0.05)',
-                    borderTopColor: undefined, borderColor: isDark ? 'rgba(59, 130, 246, 0.34)' : 'rgba(59, 130, 246, 0.24)',
-                },
-                showFocusHighlight && canShowFocusToggle && task.isFocusedToday && !selectionMode && { borderWidth: 2, borderTopColor: undefined, borderColor: tc.tint },
-                isHighlighted && !selectionMode && { borderWidth: 2, borderTopColor: undefined, borderColor: tc.tint },
-                selectionMode && { borderWidth: 2, borderTopColor: undefined, borderColor: isMultiSelected ? tc.tint : tc.border },
-            ]);
+        styles.taskItem,
+        { backgroundColor: tc.taskItemBg, borderColor: isDark ? '#FFFFFF22' : tc.border, borderTopColor: isDark ? '#FFFFFF36' : '#FFFFFFB3' },
+        isAvailableNextAction && !selectionMode && {
+            backgroundColor: mixColor(tc.taskItemBg, tc.tint, isDark ? 0.08 : 0.05),
+            borderColor: mixColor(tc.border, tc.tint, 0.34), borderTopColor: undefined,
+        },
+        highlighted && {
+            borderColor: tc.tint, borderTopColor: tc.tint, backgroundColor: mixColor(tc.taskItemBg, tc.tint, isDark ? 0.14 : 0.07),
+        },
+    ]);
     if (completionAppearanceRef) completionAppearanceRef.current = {
         tintColor: tc.tint, checkColor: tc.success, checkForeground: tc.onTint,
     };
     return (
         <AppPressable
             style={cardStyle}
+            scaleOnPress={!selectable && !selectionMode}
             onPress={onPress}
             onLongPress={onLongPress}
             delayLongPress={300}
@@ -545,31 +546,19 @@ export function SwipeableTaskItemContent({
                     pointerEvents="none"
                 />
             )}
-            {selectionMode && (
-                <View
-                    style={[
-                        styles.selectionIndicator,
-                        {
-                            borderColor: tc.tint,
-                            backgroundColor: isMultiSelected ? tc.tint : 'transparent',
-                        },
-                    ]}
-                    pointerEvents="none"
-                >
-                    {isMultiSelected && <Text style={styles.selectionIndicatorText}>✓</Text>}
-                </View>
-            )}
-            {!selectionMode && onComplete && task.status !== 'reference' && task.status !== 'archived' && !isTaskCancelled(task) ? (
+            {canComplete || selectable || selectionMode ? (
                 <View
                     testID={canInspectChecklist ? 'list-parent-completion-control' : undefined}
                     style={canInspectChecklist ? styles.listParentCompletionControl : undefined}
                 >
-                    <MoeCheckButton particleFeedback="host" checked={task.status === 'done' || completionPending} disabled={interactionDisabled || completionPending}
+                    {!selectionMode && canComplete && onComplete ? <MoeCheckButton particleFeedback="host" checked={task.status === 'done' || completionPending} disabled={interactionDisabled || completionPending}
                         label={task.status === 'done' ? tFallback(t, 'archived.restoreToInbox', 'Restore to Inbox') : tFallback(t, 'common.done', 'Done')}
-                        onPress={onComplete} tc={tc} measurementRef={completionMeasureRefs?.check} />
+                        onPress={onComplete} tc={tc} measurementRef={completionMeasureRefs?.check} /> :
+                        <MoeSelectionIndicator selected={isMultiSelected} visible={selectionMode} reduced={reduced} tc={tc} />}
                 </View>
             ) : null}
-            <View style={styles.taskContent}>
+            <View style={styles.taskContent} pointerEvents={selectionMode ? 'none' : 'auto'}
+                importantForAccessibility={selectionMode ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={selectionMode}>
                 <View style={styles.titleRow}>
                     <MoeCompletionTitle
                         completed={task.status === 'done' || completionPending}
@@ -582,15 +571,15 @@ export function SwipeableTaskItemContent({
                     >
                         {task.title}
                     </MoeCompletionTitle>
-                    {canShowFocusToggle && !selectionMode && (
+                    {canShowFocusToggle && (
                         <Pressable
                             onPress={(event) => {
                                 event.stopPropagation();
                                 onToggleFocus();
                             }}
-                            disabled={Boolean(focusToggleDisabledLabel)}
+                            disabled={selectionMode || Boolean(focusToggleDisabledLabel)}
                             hitSlop={8}
-                            style={[styles.focusButton, focusToggleDisabledLabel ? styles.focusButtonDisabled : null]}
+                            style={[styles.focusButton, focusToggleDisabledLabel ? styles.focusButtonDisabled : null, selectionMode && styles.hiddenControl]}
                             accessibilityRole="button"
                             accessibilityState={{ disabled: Boolean(focusToggleDisabledLabel) }}
                             accessibilityLabel={focusToggleDisabledLabel
@@ -641,7 +630,7 @@ export function SwipeableTaskItemContent({
                                 tc={tc}
                             />
                         ))}
-                        {!selectionMode && !interactionDisabled && canInspectChecklist ? (
+                        {!interactionDisabled && canInspectChecklist ? (
                             <Pressable
                                 accessibilityLabel={editChecklistLabel}
                                 accessibilityRole="button"
@@ -649,7 +638,8 @@ export function SwipeableTaskItemContent({
                                     event?.stopPropagation?.();
                                     onEditChecklist();
                                 }}
-                                style={styles.checklistEditButton}
+                                disabled={selectionMode}
+                                style={[styles.checklistEditButton, selectionMode && styles.hiddenControl]}
                             >
                                 <Pencil size={14} color={tc.tint} strokeWidth={2.2} />
                                 <Text style={[styles.checklistEditText, { color: tc.tint }]}>
@@ -668,20 +658,24 @@ export function SwipeableTaskItemContent({
             </View>
             {!hideStatusBadge && (
                 <Pressable
-                    disabled={interactionDisabled}
-                    onPress={interactionDisabled ? undefined : (event) => {
+                    disabled={interactionDisabled || selectionMode}
+                    pointerEvents={selectionMode ? 'none' : 'auto'}
+                    importantForAccessibility={selectionMode ? 'no-hide-descendants' : 'auto'}
+                    accessibilityElementsHidden={selectionMode}
+                    onPress={interactionDisabled || selectionMode ? undefined : (event) => {
                         event.stopPropagation();
                         onOpenStatusMenu();
                     }}
                     hitSlop={8}
-                    style={
+                    style={[
                         statusBadgeAsIcon
                             ? styles.statusIconButton
                             : [
                                 styles.statusBadge,
                                 { backgroundColor: statusColors.bg, borderColor: statusColors.border },
-                            ]
-                    }
+                            ],
+                        selectionMode && styles.hiddenControl,
+                    ]}
                     accessibilityLabel={formatI18nTemplate(
                         tFallback(t, 'task.aria.changeStatus', 'Change status. Current status: {status}'),
                         { status: t(`status.${task.status}`) },

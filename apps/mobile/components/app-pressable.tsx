@@ -6,6 +6,8 @@ import { resolveMoeMotion } from '../moe/preference-model';
 import { useMoePreferences } from '../moe/preferences';
 
 type AppPressableProps = PressableProps & {
+    /** Fixed-layout task rows keep their press overlay while the pointer starts a selection. */
+    scaleOnPress?: boolean;
     /** Overlay color while pressed; defaults to a theme-aware dim layer. Useful
      *  on saturated backgrounds (e.g. swipe action buttons) that need a fixed
      *  darkening regardless of theme. */
@@ -25,7 +27,7 @@ const AnimatedPressable = typeof Animated.createAnimatedComponent === 'function'
  * background swap so controls layered above other colors (task rows over
  * swipe actions) never flash what's underneath while pressed.
  */
-export function AppPressable({ style, children, pressedColor, onPressIn, onPressOut, ...rest }: AppPressableProps) {
+export function AppPressable({ style, children, pressedColor, scaleOnPress = true, onPressIn, onPressOut, ...rest }: AppPressableProps) {
     const { isMaterial, state, isDark } = useThemeTokens();
     const reducedMotion = useReducedMotion();
     const preferences = useMoePreferences();
@@ -51,23 +53,23 @@ export function AppPressable({ style, children, pressedColor, onPressIn, onPress
     const handlePressIn = useCallback((event: GestureResponderEvent) => {
         setPressed(true);
         pressScale.stopAnimation();
-        if (motion.reduced) pressScale.setValue(1);
+        if (motion.reduced || !scaleOnPress) pressScale.setValue(1);
         else Animated.timing(pressScale, { toValue: motion.pressScale, duration: 90, useNativeDriver: true }).start();
         onPressIn?.(event);
-    }, [motion.pressScale, motion.reduced, onPressIn, pressScale]);
+    }, [motion.pressScale, motion.reduced, onPressIn, pressScale, scaleOnPress]);
     const handlePressOut = useCallback((event: GestureResponderEvent) => {
         setPressed(false);
         pressScale.stopAnimation();
-        if (motion.reduced) pressScale.setValue(1);
+        if (motion.reduced || !scaleOnPress) pressScale.setValue(1);
         else Animated.spring(pressScale, { toValue: 1, damping: 14, stiffness: 280, mass: 0.7, useNativeDriver: true }).start();
         onPressOut?.(event);
-    }, [motion.reduced, onPressOut, pressScale]);
+    }, [motion.reduced, onPressOut, pressScale, scaleOnPress]);
 
     useEffect(() => {
-        if (!motion.reduced) return;
+        if (scaleOnPress && !motion.reduced) return;
         pressScale.stopAnimation();
         pressScale.setValue(1);
-    }, [motion.reduced, pressScale]);
+    }, [motion.reduced, pressScale, scaleOnPress]);
 
     return (
         <AnimatedPressable

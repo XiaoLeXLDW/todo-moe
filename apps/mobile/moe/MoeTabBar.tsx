@@ -19,6 +19,7 @@ import { useMoePreferences } from './preferences';
 import { moeHaptic } from './haptics';
 import { MOE_TABS, moeTabLabel } from './navigation';
 import { MOE_VISUAL } from './visual-system';
+import { useTabHasSelection } from './MoeSelectionChrome';
 import { clampLensCenter, lensSlotAt, lensSlotCenter } from './tab-lens';
 
 type Props = BottomTabBarProps & {
@@ -46,6 +47,8 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [measuredWidth, setMeasuredWidth] = useState(1);
   const [selectionRevision, setSelectionRevision] = useState(0);
+  const selectionVisible = useTabHasSelection(state.routes[state.index]?.key);
+  const unavailable = keyboardVisible || captureVisible || selectionVisible || !appActive;
   const selectedIndex = Math.max(0, MOE_TABS.findIndex((name) => name === state.routes[state.index]?.name));
   const width = useSharedValue(1);
   const center = useSharedValue(lensSlotCenter(selectedIndex, 1, TAB_COUNT, BAR.inset));
@@ -76,14 +79,13 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   }, [center, dragging, lensWidth, measuredWidth, reduced, selected, selectedIndex, velocity, width]);
 
   useEffect(() => {
-    const unavailable = keyboardVisible || captureVisible || !appActive;
     dragging.value = false;
     press.value = 0;
     velocity.value = 0;
     const destination = lensSlotCenter(selected.value, width.value, TAB_COUNT, BAR.inset);
     center.value = reduced || unavailable ? destination : withSpring(destination, SPRING);
     hidden.value = reduced ? Number(unavailable) : withTiming(Number(unavailable), { duration: MOE_VISUAL.motion.keyboardMs });
-  }, [appActive, captureVisible, center, dragging, hidden, keyboardVisible, press, reduced, selected, velocity, width]);
+  }, [center, dragging, hidden, press, reduced, selected, unavailable, velocity, width]);
 
   const selectTab = useCallback((index: number) => {
     const name = MOE_TABS[index];
@@ -102,7 +104,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   }, [center, closeMoreSheet, measuredWidth, navigation, reduced, selectedIndex, state]);
 
   const pan = useMemo(() => Gesture.Pan()
-    .enabled(appActive && !keyboardVisible && !captureVisible && measuredWidth > 1)
+    .enabled(!unavailable && measuredWidth > 1)
     .activeOffsetX([-8, 8])
     .failOffsetY([-16, 16])
     .onStart(() => {
@@ -130,7 +132,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
       dragging.value = false;
       press.value = reduced ? 0 : withTiming(0, { duration: MOE_VISUAL.motion.settleMs });
       velocity.value = reduced ? 0 : withSpring(0, SPRING);
-    }), [appActive, captureVisible, center, dragging, keyboardVisible, measuredWidth, press, reduced, selectTab, selected, suppressTap, velocity, width]);
+    }), [center, dragging, measuredWidth, press, reduced, selectTab, selected, suppressTap, unavailable, velocity, width]);
 
   const captureIconStyle = useAnimatedStyle(() => ({
     transform: [{ rotate: `${reduced ? 0 : -12 * capturePress.value}deg` },
@@ -149,7 +151,6 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
     ],
   }));
   const lens = useMemo(() => ({ center, width: lensWidth, press, velocity, height: (BAR.height - BAR.inset * 2) / BAR.height }), [center, lensWidth, press, velocity]);
-  const unavailable = keyboardVisible || captureVisible || !appActive;
   const capture = (audio: boolean) => { closeMoreSheet(); moeHaptic(); openQuickCapture({ autoRecord: audio }); };
 
   return (

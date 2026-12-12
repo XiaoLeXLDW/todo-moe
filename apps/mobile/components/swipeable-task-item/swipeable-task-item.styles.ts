@@ -1,4 +1,5 @@
 import { StyleSheet } from 'react-native';
+import { MOE_VISUAL } from '@/moe/visual-system';
 
 export const styles = StyleSheet.create({
     taskItem: {
@@ -6,7 +7,8 @@ export const styles = StyleSheet.create({
         alignItems: 'center',
         paddingVertical: 12,
         paddingHorizontal: 16,
-        borderRadius: 18,
+        borderRadius: MOE_VISUAL.cardRadius,
+        borderWidth: 1,
         marginBottom: 6,
         position: 'relative',
     },
@@ -31,20 +33,7 @@ export const styles = StyleSheet.create({
         width: 3,
         borderRadius: 2,
     },
-    selectionIndicator: {
-        width: 22,
-        height: 22,
-        borderRadius: 11,
-        borderWidth: 1.5,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    selectionIndicatorText: {
-        color: '#FFFFFF',
-        fontSize: 12,
-        fontWeight: '700',
-    },
+    hiddenControl: { opacity: 0 },
     titleRow: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -102,21 +91,7 @@ export const styles = StyleSheet.create({
         lineHeight: 16,
         minWidth: 0,
     },
-    contextText: {
-        color: '#3B82F6',
-    },
-    tagText: {
-        color: '#7C3AED',
-    },
     dueText: {
-        fontWeight: '600',
-    },
-    projectDeadlineText: {
-        color: '#F59E0B',
-        fontWeight: '600',
-    },
-    dateIssueText: {
-        color: '#F59E0B',
         fontWeight: '600',
     },
     projectDot: {
@@ -147,7 +122,7 @@ export const styles = StyleSheet.create({
         gap: 7,
         paddingHorizontal: 10,
         marginTop: 2,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.pillRadius,
     },
     checklistEditText: {
         fontSize: 12,
@@ -157,7 +132,7 @@ export const styles = StyleSheet.create({
         minHeight: 44,
         paddingHorizontal: 12,
         paddingVertical: 8,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.pillRadius,
         marginLeft: 12,
         alignItems: 'center',
         justifyContent: 'center',
@@ -181,17 +156,6 @@ export const styles = StyleSheet.create({
         alignItems: 'center',
         padding: 20,
     },
-    menuContainer: {
-        width: '100%',
-        maxWidth: 340,
-        borderRadius: 16,
-        padding: 20,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
-        shadowRadius: 3.84,
-        elevation: 5,
-    },
     menuTitle: {
         fontSize: 18,
         fontWeight: '600',
@@ -202,8 +166,8 @@ export const styles = StyleSheet.create({
         width: '100%',
         maxWidth: 360,
         maxHeight: '86%',
-        borderRadius: 16,
-        borderWidth: 1,
+        borderRadius: MOE_VISUAL.panelRadius,
+        borderWidth: StyleSheet.hairlineWidth,
         padding: 20,
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 2 },
@@ -231,7 +195,7 @@ export const styles = StyleSheet.create({
     },
     nextActionCandidate: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         marginBottom: 8,
@@ -249,7 +213,7 @@ export const styles = StyleSheet.create({
     nextActionInput: {
         minHeight: 44,
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         fontSize: 15,
@@ -266,7 +230,7 @@ export const styles = StyleSheet.create({
     nextActionSecondaryButton: {
         minHeight: 44,
         paddingHorizontal: 16,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -282,7 +246,7 @@ export const styles = StyleSheet.create({
     nextActionPrimaryButton: {
         minHeight: 44,
         paddingHorizontal: 16,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -293,31 +257,5 @@ export const styles = StyleSheet.create({
     nextActionPrimaryText: {
         fontSize: 14,
         fontWeight: '700',
-    },
-    menuGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: 12,
-        justifyContent: 'center',
-    },
-    menuItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: 8,
-        paddingHorizontal: 12,
-        borderRadius: 20,
-        borderWidth: 1,
-        minWidth: '40%',
-    },
-    menuDot: {
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        marginRight: 8,
-    },
-    menuText: {
-        fontSize: 14,
-        fontWeight: '500',
-        textTransform: 'capitalize',
     },
 });

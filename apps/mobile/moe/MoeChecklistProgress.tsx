@@ -109,7 +109,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
     paddingHorizontal: 5,
     marginLeft: -5,
-    borderRadius: 10,
+    borderRadius: 999,
   },
   pressed: { opacity: 0.72 },
   track: { width: 46, height: 4, borderRadius: 999, overflow: 'hidden' },

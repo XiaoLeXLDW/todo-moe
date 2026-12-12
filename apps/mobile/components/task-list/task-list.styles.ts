@@ -1,12 +1,12 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#fff',
   },
   header: {
-    paddingHorizontal: 16,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     paddingTop: 14,
     paddingBottom: 12,
     borderBottomWidth: 1,
@@ -39,7 +39,7 @@ export const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     paddingTop: 12,
     paddingBottom: 6,
     alignItems: 'center',
@@ -81,78 +81,11 @@ export const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
   },
-  bulkBar: {
-    borderBottomWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 8,
-  },
-  bulkCount: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  bulkStatusRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  bulkStatusActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  bulkExitButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  bulkLoadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  bulkLoadingText: {
-    fontSize: 11,
-    fontWeight: '500',
-  },
-  bulkMoveRow: {
-    gap: 6,
-    paddingVertical: 2,
-  },
-  bulkMoveButton: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  bulkMoveText: {
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  bulkActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  bulkActionButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-  },
-  bulkActionText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
   bulkOrganizeCard: {
     width: '100%',
     maxWidth: 440,
     maxHeight: '86%',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -232,7 +165,7 @@ export const styles = StyleSheet.create({
   bulkOrganizeInput: {
     minHeight: 42,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 14,
@@ -240,7 +173,7 @@ export const styles = StyleSheet.create({
   bulkOrganizePickerRow: {
     minHeight: 42,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 12,
     paddingVertical: 8,
     flexDirection: 'row',
@@ -276,7 +209,7 @@ export const styles = StyleSheet.create({
   },
   bulkOrganizeApplyButton: {
     minHeight: 40,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -297,14 +230,14 @@ export const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 360,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.panelRadius,
     padding: 16,
     gap: 12,
   },
   modalCardOuter: {
     width: '100%',
     maxWidth: 360,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.panelRadius,
   },
   modalTitle: {
     fontSize: 16,
@@ -313,7 +246,7 @@ export const styles = StyleSheet.create({
   },
   modalInput: {
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 14,
@@ -324,6 +257,9 @@ export const styles = StyleSheet.create({
     gap: 12,
   },
   modalButton: {
+    minHeight: 44,
+    justifyContent: 'center',
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
@@ -340,7 +276,7 @@ export const styles = StyleSheet.create({
   sortItem: {
     paddingVertical: 8,
     paddingHorizontal: 10,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
   },
   sortItemText: {
     fontSize: 14,
@@ -351,13 +287,11 @@ export const styles = StyleSheet.create({
     padding: 16,
     gap: 8,
     borderBottomWidth: 1,
-    borderBottomColor: '#e5e5e5',
   },
   input: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 16,
@@ -370,7 +304,7 @@ export const styles = StyleSheet.create({
     marginTop: 8,
     marginHorizontal: 16,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
@@ -403,15 +337,14 @@ export const styles = StyleSheet.create({
   addButton: {
     width: 44,
     height: 44,
-    backgroundColor: '#007AFF',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     justifyContent: 'center',
     alignItems: 'center',
   },
   addAndEditButton: {
     width: 44,
     height: 44,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     justifyContent: 'center',
     alignItems: 'center',
@@ -422,7 +355,7 @@ export const styles = StyleSheet.create({
   typeaheadContainer: {
     marginTop: 8,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     overflow: 'hidden',
   },
   typeaheadRow: {
@@ -493,7 +426,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -505,7 +438,7 @@ export const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -513,7 +446,7 @@ export const styles = StyleSheet.create({
     flex: 1,
   },
   projectDragSelfScrollContent: {
-    paddingHorizontal: 12,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     paddingBottom: 24,
   },
   projectDragTaskRow: {
@@ -530,7 +463,7 @@ export const styles = StyleSheet.create({
     minHeight: 72,
     marginBottom: 8,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.cardRadius,
     paddingHorizontal: 12,
     paddingVertical: 9,
     justifyContent: 'center',
@@ -551,12 +484,13 @@ export const styles = StyleSheet.create({
     marginBottom: 8,
     minHeight: 72,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
   listContent: {
-    padding: 12,
+    paddingVertical: 12,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
   },
   sectionHeader: {
     borderRadius: 16,
@@ -596,7 +530,7 @@ export const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -605,8 +539,7 @@ export const styles = StyleSheet.create({
   },
   taskItem: {
     flexDirection: 'row',
-    backgroundColor: '#f9f9f9',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 12,
     marginBottom: 8,
     alignItems: 'center',
@@ -621,12 +554,10 @@ export const styles = StyleSheet.create({
   },
   taskDescription: {
     fontSize: 14,
-    color: '#666',
     marginBottom: 4,
   },
   taskMeta: {
     fontSize: 12,
-    color: '#666',
   },
   deleteButton: {
     display: 'none',
@@ -660,9 +591,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
     borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     fontSize: 16,
-    backgroundColor: '#f9f9f9',
   },
 });
