@@ -3,6 +3,7 @@ import { AppState, View, Text, StyleSheet, Pressable, TextInput } from 'react-na
 import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture, Swipeable } from 'react-native-gesture-handler';
+import { closeOpenSwipe, useSwipeRow } from '@/moe/use-swipe-row';
 import { Clock3, Copy, Filter, Folder, Trash2, X } from 'lucide-react-native';
 import Animated, {
   measure, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useFrameCallback,
@@ -122,6 +123,7 @@ function DraggableTask({
   const zIndex = useSharedValue(1);
   const isDragging = useSharedValue(false);
   const swipeableRef = useRef<Swipeable>(null);
+  const swipe = useSwipeRow(swipeableRef);
   const actionPending = useRef(false);
 
   const pressAction = async (run: (task: Task) => Promise<void>) => {
@@ -215,10 +217,10 @@ function DraggableTask({
     >
       <Swipeable
         ref={swipeableRef}
+        {...swipe}
         friction={MOE_SWIPE_FRICTION}
         rightThreshold={MOE_SWIPE_OPEN_THRESHOLD}
         dragOffsetFromRightEdge={MOE_SWIPE_DRAG_OFFSET}
-        failOffsetY={[-24, 24]}
         overshootRight={false}
         renderRightActions={(progress, dragX) => (
           <MoeSwipeActionsTrack progress={progress} dragX={dragX}>
@@ -925,6 +927,7 @@ export function BoardView() {
       </View>
       <Animated.ScrollView
         ref={boardScrollRef}
+        onScrollBeginDrag={closeOpenSwipe}
         showsVerticalScrollIndicator={false}
         style={styles.boardScroll}
         contentContainerStyle={boardContentStyle}

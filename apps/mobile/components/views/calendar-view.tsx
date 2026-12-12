@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   type AccessibilityActionEvent,
   FlatList,
@@ -414,7 +414,7 @@ export function CalendarView() {
   const weekHorizontalScrollRef = useRef<any>(null);
   const scheduleScrollRef = useRef<any>(null);
   const lastWeekAutoScrollKeyRef = useRef<string | null>(null);
-  const [weekDensityTrackWidth, setWeekDensityTrackWidth] = useState(0);
+  const weekDensityTrack = useRef({ x: 0, width: 0 });
   const weekScrollX = useSharedValue(0);
   const weekHorizontalScrollHandler = useAnimatedScrollHandler((event) => {
     weekScrollX.value = event.contentOffset.x;
@@ -550,17 +550,19 @@ export function CalendarView() {
   }, [screenWidth, weekScrollX]);
 
   const updateWeekDensityFromTrack = useCallback((x: number) => {
-    if (weekDensityTrackWidth <= 0) return;
-    const ratio = Math.max(0, Math.min(1, x / weekDensityTrackWidth));
+    const { x: left, width } = weekDensityTrack.current;
+    if (width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (x - left) / width));
     const nextVisibleDays = Math.round(
       CALENDAR_WEEK_VISIBLE_DAYS_MIN
       + ratio * (CALENDAR_WEEK_VISIBLE_DAYS_MAX - CALENDAR_WEEK_VISIBLE_DAYS_MIN)
     );
     setCalendarWeekVisibleDays(nextVisibleDays);
-  }, [setCalendarWeekVisibleDays, weekDensityTrackWidth]);
+  }, [setCalendarWeekVisibleDays]);
 
   const handleWeekDensityTrackLayout = useCallback((event: LayoutChangeEvent) => {
-    setWeekDensityTrackWidth(event.nativeEvent.layout.width);
+    const { x, width } = event.nativeEvent.layout;
+    weekDensityTrack.current = { x, width };
   }, []);
 
   const weekDensityGesture = useMemo(() => (
@@ -1349,10 +1351,10 @@ export function CalendarView() {
           </View>
         </AnimatedWeekScrollView>
 
-        <View style={[styles.weekDensityBar, { backgroundColor: tc.cardBg, borderTopColor: tc.border, paddingBottom: Math.max(12, insets.bottom + 8) }]}>
+        <View style={[styles.weekDensityBar, { backgroundColor: tc.cardBg, borderTopColor: tc.border,
+          gap: 0, paddingTop: 0, paddingBottom: Math.max(12, insets.bottom + 8) }]}>
           <GestureDetector gesture={weekDensityGesture}>
             <View
-              onLayout={handleWeekDensityTrackLayout}
               accessible
               accessibilityRole="adjustable"
               accessibilityLabel={tr('calendar.mobile.visibleWeekDays')}
@@ -1370,19 +1372,21 @@ export function CalendarView() {
                 { name: 'decrement', label: tr('calendar.mobile.showFewerDays') },
               ]}
               onAccessibilityAction={handleWeekDensityAccessibilityAction}
-              style={[styles.weekDensityTrack, { backgroundColor: tc.border }]}
+              style={{ height: 48, justifyContent: 'center' }}
             >
-              <View style={[styles.weekDensityTrackFill, { width: `${weekDensityProgress * 100}%`, backgroundColor: tc.tint }]} />
+              {/* Keep both ends of the rail above the centers of the first and last buttons. */}
               <View
-                style={[
-                  styles.weekDensityThumb,
-                  {
-                    backgroundColor: tc.tint,
-                    borderColor: tc.cardBg,
-                    left: `${weekDensityProgress * 100}%`,
-                  },
-                ]}
-              />
+                pointerEvents="none"
+                onLayout={handleWeekDensityTrackLayout}
+                style={[styles.weekDensityTrack, { backgroundColor: tc.border, marginHorizontal: `${50 / WEEK_DENSITY_VALUES.length}%` }]}
+              >
+                <View style={[styles.weekDensityTrackFill, { width: `${weekDensityProgress * 100}%`, backgroundColor: tc.tint }]} />
+                <View style={[styles.weekDensityThumb, {
+                  backgroundColor: tc.tint,
+                  borderColor: tc.cardBg,
+                  left: `${weekDensityProgress * 100}%`,
+                }]} />
+              </View>
             </View>
           </GestureDetector>
           <View style={styles.weekDensityTicks}>
@@ -1397,8 +1401,7 @@ export function CalendarView() {
                     ? tr('calendar.mobile.show1VisibleDay')
                     : tr('calendar.mobile.showVisibleDayCount', { dayCount: value })}
                   accessibilityState={{ selected: active }}
-                  hitSlop={8}
-                  style={styles.weekDensityTick}
+                  style={[styles.weekDensityTick, { flex: 1, minHeight: 40 }]}
                 >
                   <Text style={[styles.weekDensityTickText, { color: active ? tc.tint : tc.secondaryText }]}>
                     {value}

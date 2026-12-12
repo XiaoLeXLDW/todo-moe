@@ -53,13 +53,6 @@ export const styles = StyleSheet.create({
     flexShrink: 1,
     overflow: 'hidden',
   },
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    padding: 24,
-  },
   fullScreenContainer: {
     flex: 1,
   },
@@ -82,12 +75,6 @@ export const styles = StyleSheet.create({
   },
   headerActionButtonRight: {
     alignItems: 'flex-end',
-  },
-  headerActionSpacer: {
-    minWidth: 72,
-  },
-  loadingText: {
-    fontSize: 14,
   },
   taskTitle: {
     fontSize: 22,

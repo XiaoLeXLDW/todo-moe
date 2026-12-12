@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, TouchableOpacity, View } from 'react-native';
-import { MoeModal, MoeModalPresence } from '@/moe/MoeModal';
+import { KeyboardAvoidingView, Platform, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalContent, MoeModalPresence } from '@/moe/MoeModal';
 import { LayoutList, X, Zap } from 'lucide-react-native';
 import { tFallback } from '@mindwtr/core';
 
@@ -41,6 +41,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
     totalCount,
   } = controller;
   const androidKeyboardInset = useAndroidKeyboardInset(visible);
+  const backAction = useRef<(() => void) | null>(null);
 
   // The controller's counts both shrink as items leave the Inbox, so the raw
   // pair reads "0/3" then "0/2". Latch the session's starting size and count up
@@ -90,7 +91,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
   return (
     <>
       <MoeModal
-        visible={visible}
+        visible={visible && remaining > 0}
         page
         presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined}
         // A transparent window with an opaque body avoids letterboxing when
@@ -99,18 +100,11 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
         statusBarTranslucent
         navigationBarTranslucent
         allowSwipeDismissal
-        onRequestClose={handleClose}
+        onRequestClose={() => (backAction.current ?? handleClose)()}
       >
         <View style={[styles.fullScreenContainer, { backgroundColor: tc.bg }]}>
-          {!currentTask ? <>
-            {progressHeader(<View style={styles.headerActionSpacer} />)}
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={tc.tint} />
-              <Text style={[styles.loadingText, { color: tc.secondaryText }]}>
-                {tFallback(t, 'common.loading', 'Loading next item...')}
-              </Text>
-            </View>
-          </> : <>
+          <MoeModalContent visible={Boolean(currentTask)}>
+          {currentTask && <>
           {progressHeader(
             <TouchableOpacity
               style={[styles.headerActionButton, styles.headerActionButtonRight]}
@@ -147,9 +141,10 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
             keyboardVerticalOffset={Platform.OS === 'ios' ? IOS_KEYBOARD_FOOTER_OFFSET : 0}
             style={[styles.keyboardAvoidingContainer, androidKeyboardLift]}
           >
-            <InboxStepFlow controller={controller} mode={processingMode} />
+            <InboxStepFlow controller={controller} mode={processingMode} backAction={backAction} keyboardInset={androidKeyboardInset} />
           </KeyboardAvoidingView>
           </>}
+          </MoeModalContent>
         </View>
         <ToastViewport />
         {/* The AI failure alert fires while this modal is up (#940). */}

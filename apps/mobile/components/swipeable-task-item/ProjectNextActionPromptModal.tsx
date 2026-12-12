@@ -57,15 +57,16 @@ export function ProjectNextActionPromptModal({
         <MoeModal
             visible={visible}
             transparent
-            onRequestClose={onCancel}
+            onRequestClose={submitting ? undefined : onCancel}
             accessibilityViewIsModal
         >
-            <Pressable style={styles.modalOverlay} onPress={onCancel}>
+            <Pressable style={styles.modalOverlay} disabled={submitting} onPress={onCancel}>
                 <MoeModalPanel pressable
                     style={[styles.nextActionContainer, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={() => {}}
                     accessibilityLabel={tFallback(t, 'projects.nextActionPromptTitle', "What's the next action?")}
                 >
+                    <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
                     <Text style={[styles.menuTitle, { color: tc.text }]} accessibilityRole="header">
                         {tFallback(t, 'projects.nextActionPromptTitle', "What's the next action?")}
                     </Text>
@@ -78,7 +79,7 @@ export function ProjectNextActionPromptModal({
                             <Text style={[styles.nextActionSectionLabel, { color: tc.secondaryText }]}>
                                 {tFallback(t, 'projects.nextActionPromptChooseExisting', 'Choose an existing task')}
                             </Text>
-                            <ScrollView style={styles.nextActionCandidateList} keyboardShouldPersistTaps="handled">
+                            <ScrollView style={styles.nextActionCandidateList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
                                 {candidates.map((candidate) => (
                                     <Pressable
                                         key={candidate.id}
@@ -150,6 +151,7 @@ export function ProjectNextActionPromptModal({
                         <Pressable
                             style={[styles.nextActionSecondaryButton, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                             onPress={onCancel}
+                            disabled={submitting}
                             accessibilityRole="button"
                             accessibilityLabel={tFallback(t, 'common.skip', 'Skip')}
                         >
@@ -177,6 +179,7 @@ export function ProjectNextActionPromptModal({
                             )}
                         </Pressable>
                     </View>
+                    </ScrollView>
                 </MoeModalPanel>
             </Pressable>
         </MoeModal>

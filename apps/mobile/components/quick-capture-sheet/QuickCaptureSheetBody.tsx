@@ -5,6 +5,8 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import { AtSign, CalendarDays, ChevronDown, ChevronUp, Clock, FileText, Flag, Folder, Layers, Mic, SlidersHorizontal, Square, X } from 'lucide-react-native';
 import { formatQuickAddHelp, tFallback, TASK_PRIORITY_COLORS, type TaskPriority } from '@mindwtr/core';
 import { ToastViewport } from '@/contexts/toast-context';
+import { ToastDockProvider } from '@/moe/ToastDock';
+import { MoeToastFooter } from '@/moe/MoeToastFooter';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { CompactText } from '@/components/compact-text';
 import { ThemedAlertHost } from '@/components/themed-alert';
@@ -279,8 +281,9 @@ export function QuickCaptureSheetBody({
       navigationBarTranslucent={false}
       statusBarTranslucent={false}
       accessibilityViewIsModal
-      onRequestClose={saving ? () => undefined : (handleRequestClose ?? handleClose)}
+      onRequestClose={saving || !visible ? () => undefined : (handleRequestClose ?? handleClose)}
     >
+      <ToastDockProvider>
       <View style={styles.modalRoot} accessibilityViewIsModal pointerEvents={visible ? 'auto' : 'none'}>
         {Platform.OS === 'android' && hasNativeKeyboardInsets ? (
           <DialogKeyboardInsetsProbe
@@ -612,7 +615,8 @@ export function QuickCaptureSheetBody({
             </QuickCaptureMore>
             </SheetScrollArea>
 
-            <View style={[styles.footerRow, !optionsExpanded && styles.footerRowCompact]}>
+            <MoeToastFooter active={visible && !scrollWholeForm} offset={bottomPadding}
+              style={[styles.footerRow, !optionsExpanded && styles.footerRowCompact]}>
               <View style={styles.toggleRow}>
                 <Switch
                   value={addAnother}
@@ -671,7 +675,7 @@ export function QuickCaptureSheetBody({
                   </CompactText>
                 </TouchableOpacity>
               </View>
-            </View>
+            </MoeToastFooter>
             </AndroidFormScroll>
           </GlassSurface>
           </Animated.View>
@@ -688,6 +692,7 @@ export function QuickCaptureSheetBody({
         <ThemedAlertHost />
         </View>
       </View>
+      </ToastDockProvider>
     </Modal>
   );
 }

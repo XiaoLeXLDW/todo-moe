@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
-import { Alert } from 'react-native';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { Alert, BackHandler } from 'react-native';
+import { NavigationContext } from '@react-navigation/core';
 import {
   buildBulkOrganizeTaskUpdates,
   buildBulkTaskTokenUpdates,
@@ -26,6 +27,22 @@ type UseTaskListSelectionParams = {
 type ToggleMultiSelectOptions = {
   visibleTaskIds?: readonly string[];
 };
+
+// Check focus when Back is pressed. Frozen tabs can retain their subscriptions
+// while a different screen is already interactive. Native dialogs get their
+// own onRequestClose before the Activity can dispatch hardwareBackPress.
+export function useSelectionBackHandler(selecting: boolean, exit: () => void) {
+  const navigation = useContext(NavigationContext);
+  useEffect(() => {
+    if (!selecting || !navigation) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!navigation.isFocused()) return false;
+      exit();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [exit, navigation, selecting]);
+}
 
 // Core batch actions (batchDeleteTasks/batchUpdateTasks/…) are all-or-nothing:
 // on a bad input (e.g. an id removed by a sync merge between opening the confirm
@@ -86,6 +103,8 @@ export function useTaskListSelection({
     setRangeSelectMode(false);
     rangeSelectionAnchorIdRef.current = null;
   }, []);
+
+  useSelectionBackHandler(selectionMode, exitSelectionMode);
 
   const runBulkAction = useCallback(async (label: string, action: () => Promise<void>) => {
     if (bulkActionLoading) return;

@@ -1186,7 +1186,8 @@ export function QuickCaptureSheet({
         dueDate={dueDate}
         dueLabel={dueLabel}
         dueTimeLabel={dueTimeLabel}
-        contentAccessibilityHidden={Boolean(pendingBulkLines) || discardDraftOpen}
+        contentAccessibilityHidden={Boolean(pendingBulkLines) || discardDraftOpen
+          || showProjectPicker || showAreaPicker || showContextPicker || showPriorityPicker}
         onDidHide={() => { resetState(); onDidHide?.(); }}
         dark={tokens.isDark}
         handleClose={handleClose}

@@ -1,3 +1,4 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import React, { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { View, FlatList, Text, RefreshControl, Pressable, TouchableOpacity, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
@@ -1610,6 +1611,7 @@ function TaskListComponent({
         />
       ) : (
         <Animated.FlatList
+          onScrollBeginDrag={closeOpenSwipe}
           ref={setListRef}
           data={listItems}
           itemLayoutAnimation={selectionMode ? undefined : completionListLayout}

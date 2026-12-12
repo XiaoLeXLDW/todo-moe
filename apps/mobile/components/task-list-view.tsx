@@ -1,3 +1,4 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import React, { useCallback, useMemo, useRef } from 'react';
 import { FlatList, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { Task, TaskStatus, ViewSectionTaskGroup } from '@mindwtr/core';
@@ -189,6 +190,7 @@ export function TaskListView({
   return (
     <View style={styles.list}>
       <Animated.FlatList
+        onScrollBeginDrag={closeOpenSwipe}
         itemLayoutAnimation={selectionMode ? undefined : completionListLayout}
         data={rows}
         renderItem={renderTask}

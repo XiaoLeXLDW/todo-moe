@@ -1,3 +1,4 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import {
@@ -542,6 +543,7 @@ export function ContextsView() {
           ) : null}
 
           <FlatList
+            onScrollBeginDrag={closeOpenSwipe}
             data={sortedTasks}
             renderItem={({ item: task }) => (
               <SwipeableTaskItem

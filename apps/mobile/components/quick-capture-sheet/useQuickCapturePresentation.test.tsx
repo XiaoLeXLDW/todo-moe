@@ -45,6 +45,24 @@ it('a stopped old exit cannot hide or clear a rapidly reopened draft', () => {
   expect(oldExit.stop).toHaveBeenCalled(); expect(current.presented).toBe(true); expect(hidden).not.toHaveBeenCalled();
 });
 
+it('releases the native capture window once if a closing animation is interrupted', () => {
+  vi.useFakeTimers();
+  try {
+    const hidden = vi.fn();
+    act(() => { tree = create(<Harness visible hidden={hidden} />); });
+    act(() => tree.update(<Harness visible={false} hidden={hidden} />));
+    const interrupted = runs.at(-1)!;
+    act(() => interrupted.finish?.({ finished: false }));
+    expect(current.presented).toBe(true);
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(current.presented).toBe(false);
+    act(() => interrupted.finish?.({ finished: true }));
+    expect(hidden).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('reduced motion and background settle presentation without pending cleanup callbacks', () => {
   const hidden = vi.fn();
   act(() => { tree = create(<Harness visible reduced hidden={hidden} />); });

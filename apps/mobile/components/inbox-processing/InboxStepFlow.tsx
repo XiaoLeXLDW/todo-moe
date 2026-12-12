@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { requestMotionFrames } from '@/moe/frame-rate';
+import { MoeToastFooter } from '@/moe/MoeToastFooter';
+import { useToastDock } from '@/moe/ToastDock';
 import { cubicRelease } from '@/moe/completion-motion';
 import { markTaskEntry } from '@/moe/motion';
 import * as Haptics from '@/moe/haptics';
@@ -53,6 +55,30 @@ type Step = 'actionable' | 'decisions' | 'someday' | 'later' | 'incubate' | 'two
 const STEP_TRANSITION_MS = 178;
 const STEP_TRANSITION_OFFSET = 20;
 const DATED_QUICK_DATE_PRESETS = QUICK_DATE_PRESETS.filter((preset) => preset !== 'no_date');
+
+// The entering view is keyed to the new question or capture. Its first native
+// commit already has the starting pose, even when JS misses a display frame.
+function StepEntry({ children, direction, reduced, card = false, fade = false }: React.PropsWithChildren<{
+  direction: number; reduced: boolean; card?: boolean; fade?: boolean;
+}>) {
+  const initial = useRef({ offset: reduced ? 0 : direction, fade }).current;
+  const progress = useSharedValue(initial.offset);
+  const motion = useAnimatedStyle(() => ({
+    opacity: 1 - 0.45 * Math.abs(progress.value),
+    transform: initial.fade ? [] : [{ translateX: (card ? 30 : STEP_TRANSITION_OFFSET) * progress.value }],
+  }));
+  useLayoutEffect(() => {
+    if (reduced || !initial.offset) {
+      progress.value = 0;
+      return;
+    }
+    requestMotionFrames(card ? 350 : STEP_TRANSITION_MS);
+    progress.value = card
+      ? withSpring(0, { damping: 20, stiffness: 320, mass: 0.65 })
+      : withTiming(0, { duration: STEP_TRANSITION_MS, easing: cubicRelease });
+  }, [card, initial, progress, reduced]);
+  return <Animated.View style={[!card && styles.stepBody, !reduced && motion]}>{children}</Animated.View>;
+}
 
 function PrimaryButton({
   label,
@@ -106,7 +132,11 @@ function SecondaryButton({
  * steps instead of a form that expands downward. Owns no write paths — every
  * mutation is a controller handler, the same ones this flow has always used.
  */
-export function InboxStepFlow({ controller, mode }: { controller: Controller; mode: InboxProcessingMode }) {
+export function InboxStepFlow({ controller, mode, backAction, keyboardInset }: {
+  controller: Controller; mode: InboxProcessingMode; backAction: React.RefObject<(() => void) | null>;
+  keyboardInset: number;
+}) {
+  useToastDock(keyboardInset);
   const {
     actionabilityChoice,
     clearDecision,
@@ -146,8 +176,6 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
   const [oneActionAnswered, setOneActionAnswered] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const submittingRef = useRef(false);
-  const slide = useSharedValue(0);
-  const card = useSharedValue(0);
   const back = useRef(false);
   const taskId = currentTask?.id;
 
@@ -182,39 +210,20 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
   })();
   const isTerminal = step === 'someday' || step === 'later' || step === 'incubate' || step === 'waiting' || step === 'file';
 
-  useEffect(() => {
-    setOneActionAnswered(false);
-    setNotesOpen(false);
-  }, [taskId]);
-
-  const previous = useRef({ taskId, step });
+  const previous = useRef({ taskId, step, mode });
+  const nextCard = previous.current.taskId !== taskId;
+  const modeChange = previous.current.mode !== mode;
+  const direction = nextCard || previous.current.step !== step
+    ? (back.current && !nextCard ? -1 : 1)
+    : 0;
   useLayoutEffect(() => {
-    const nextCard = previous.current.taskId !== taskId;
-    const changed = nextCard || previous.current.step !== step;
-    previous.current = { taskId, step };
-    const direction = back.current && !nextCard ? -1 : 1;
+    if (previous.current.taskId !== taskId) {
+      setOneActionAnswered(false);
+      setNotesOpen(false);
+    }
+    previous.current = { taskId, step, mode };
     back.current = false;
-    if (reducedMotion || !changed) {
-      slide.value = 0;
-      card.value = 0;
-      return;
-    }
-    requestMotionFrames(nextCard ? 350 : STEP_TRANSITION_MS);
-    slide.value = direction * STEP_TRANSITION_OFFSET;
-    slide.value = withTiming(0, { duration: STEP_TRANSITION_MS, easing: cubicRelease });
-    if (nextCard) {
-      card.value = 1;
-      card.value = withSpring(0, { damping: 20, stiffness: 320, mass: 0.65 });
-    }
-  }, [card, reducedMotion, slide, step, taskId]);
-  const stepStyle = useAnimatedStyle(() => ({
-    opacity: 1 - 0.45 * Math.abs(slide.value) / STEP_TRANSITION_OFFSET,
-    transform: [{ translateX: slide.value }],
-  }));
-  const cardStyle = useAnimatedStyle(() => ({
-    opacity: 1 - 0.45 * Math.abs(card.value),
-    transform: [{ translateX: 30 * card.value }, { scale: 1 - 0.035 * card.value }],
-  }));
+  }, [mode, step, taskId]);
 
   const commit = useCallback(async (committed: Committed, run: () => Promise<InboxDecisionResult>) => {
     if (submittingRef.current) return;
@@ -282,6 +291,11 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     }
     clearDecision('actionability');
   }, [clearDecision, handleProjectConversionCancel, oneActionAnswered, quick, step, twoMinuteEnabled, twoMinuteFirst]);
+
+  useLayoutEffect(() => {
+    backAction.current = step === entryStep ? null : goBack;
+    return () => { backAction.current = null; };
+  }, [backAction, entryStep, goBack, step]);
 
   /** Quick mode: answer the whole tree at once and land on the follow-up (if any). */
   const chooseQuick = useCallback((destination: 'next' | 'project' | 'later' | 'delegate') => {
@@ -776,7 +790,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
         nestedScrollEnabled
         showsVerticalScrollIndicator={false}
       >
-        <Animated.View style={reducedMotion ? undefined : cardStyle}>
+        <StepEntry key={taskId} card direction={Number(nextCard)} reduced={reducedMotion}>
           <InboxCaptureCard
             t={t}
             tc={tc}
@@ -797,11 +811,11 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
             notesOpen={notesOpen}
             setNotesOpen={setNotesOpen}
           />
-        </Animated.View>
+        </StepEntry>
 
-        <Animated.View style={[styles.stepBody, !reducedMotion && stepStyle]}>
+        <StepEntry key={`${taskId}:${step}`} direction={direction} reduced={reducedMotion} fade={modeChange}>
           {renderStep()}
-        </Animated.View>
+        </StepEntry>
 
         {step !== entryStep && (
           <TouchableOpacity accessibilityRole="button" style={styles.stepBackButton} onPress={goBack}>
@@ -848,7 +862,8 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
       </ScrollView>
 
       {showFileItButton && (
-        <View
+        <MoeToastFooter
+          offset={keyboardInset}
           style={[
             styles.bottomActionBar,
             { borderTopColor: tc.border, paddingBottom: Math.max(controller.insets.bottom, 10) },
@@ -863,7 +878,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
               {tFallback(t, 'inbox.fileIt', 'File it')}
             </Text>
           </TouchableOpacity>
-        </View>
+        </MoeToastFooter>
       )}
     </View>
   );

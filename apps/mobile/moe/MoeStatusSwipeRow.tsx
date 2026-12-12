@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { RotateCcw, Trash2, type LucideIcon } from 'lucide-react-native';
 import { Swipeable } from 'react-native-gesture-handler';
+import { useSwipeRow } from './use-swipe-row';
 
 import { AppPressable } from '@/components/app-pressable';
 import { CompactText } from '@/components/compact-text';
@@ -22,6 +23,7 @@ export function MoeStatusSwipeRow({ children, tc, restore, remove, disabled, row
   rowMarginBottom?: number;
 }) {
   const swipeable = useRef<Swipeable>(null);
+  const swipe = useSwipeRow(swipeable, disabled);
   if (disabled) return <>{children}</>;
 
   function button(action: Action, Icon: LucideIcon, destructive: boolean) {
@@ -46,6 +48,7 @@ export function MoeStatusSwipeRow({ children, tc, restore, remove, disabled, row
   return (
     <Swipeable
       ref={swipeable}
+      {...swipe}
       friction={MOE_SWIPE_FRICTION}
       rightThreshold={MOE_SWIPE_OPEN_THRESHOLD}
       dragOffsetFromRightEdge={MOE_SWIPE_DRAG_OFFSET}

@@ -1,4 +1,5 @@
 import { Swipeable } from 'react-native-gesture-handler';
+import { useSwipeRow } from '@/moe/use-swipe-row';
 import {
     formatTaskMarkedDoneMessage,
     formatTaskMovedMessage,
@@ -293,6 +294,7 @@ function SwipeableTaskItemInner({
     rowContext,
 }: SwipeableTaskItemInnerProps) {
     const swipeableRef = useRef<Swipeable>(null);
+    const swipe = useSwipeRow(swipeableRef, interactionDisabled || selectionMode || disableSwipe);
     const ignorePressUntil = useRef<number>(0);
     const deletePendingRef = useRef(false);
     const quickEditPendingRef = useRef(false);
@@ -461,7 +463,7 @@ function SwipeableTaskItemInner({
             occurredAt: operation.occurredAt,
             ownerActive: navigation?.isFocused() !== false,
         });
-        if (celebration) publishListCompleted(celebration);
+        if (celebration && navigation?.isFocused() !== false) publishListCompleted(celebration);
         showToast({
             message: formatTaskMarkedDoneMessage(t, latest.title),
             tone: 'info',
@@ -481,7 +483,7 @@ function SwipeableTaskItemInner({
                     return;
                 }
                 const undoOccurredAt = Date.now();
-                cancelMoeCompletion(mutation.taskId);
+                cancelMoeCompletion(mutation.taskId, operation.id);
                 cancelRowExit(operation.id, true);
                 if (wasFocusedToday) beginRowUndo(operation.id);
                 try {
@@ -592,7 +594,7 @@ function SwipeableTaskItemInner({
                         occurredAt: operation.occurredAt,
                         ownerActive: navigation?.isFocused() !== false,
                     });
-                    if (celebration) publishListCompleted(celebration);
+                    if (celebration && navigation?.isFocused() !== false) publishListCompleted(celebration);
                     // Completing mirrors deleting: immediate, with an undo toast
                     // instead of a confirmation (matches the desktop undo).
                     // No title: the one-line message plus Undo is the whole point,
@@ -603,7 +605,7 @@ function SwipeableTaskItemInner({
                         actionLabel: tFallback(t, 'common.undo', 'Undo'),
                         onAction: async () => {
                             const undoOccurredAt = Date.now();
-                            cancelMoeCompletion(task.id);
+                            cancelMoeCompletion(task.id, operation.id);
                             cancelRowExit(operation.id, true);
                             if (wasFocusedToday) beginRowUndo(operation.id);
                             try {
@@ -1115,14 +1117,12 @@ function SwipeableTaskItemInner({
             ) : (
                 <Swipeable
                     ref={swipeableRef}
+                    {...swipe}
                     renderRightActions={renderRightActions}
                     friction={MOE_SWIPE_FRICTION}
                     rightThreshold={MOE_SWIPE_OPEN_THRESHOLD}
                     dragOffsetFromRightEdge={MOE_SWIPE_DRAG_OFFSET}
                     overshootRight={false}
-                    onSwipeableWillOpen={() => {
-                        if (!mutationBlockedRef.current) moeHaptic('selectionTick');
-                    }}
                     enabled={!selectionMode && !disableSwipe}
                 >
                     {content}

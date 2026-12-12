@@ -469,7 +469,7 @@ describe('Quick capture modal composition', () => {
           contextInputRef={{ current: null }}
           contextOptionsLoading={false}
           contextQuery=""
-          contextTags={[]}
+          contextTags={Array.from({ length: 20 }, (_, index) => `@tag-${index}`)}
           dueDate={null}
           filteredContexts={['@home']}
           filteredProjects={[]}
@@ -516,6 +516,10 @@ describe('Quick capture modal composition', () => {
 
     const overlay = tree.root.find((node) => node.props.accessibilityViewIsModal === true);
     expect(flattenStyle(overlay.props.style).paddingBottom).toBe(280);
+    const selected = overlay.findByType(ScrollView);
+    expect(selected.props.keyboardShouldPersistTaps).toBe('handled');
+    expect(flattenStyle(selected.props.style).maxHeight).toBe(84);
+    expect(selected.findAllByType(Pressable)).toHaveLength(20);
   });
 
   it('creates an area from the quick capture area picker query', () => {

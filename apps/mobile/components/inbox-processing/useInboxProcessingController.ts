@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Dimensions,
@@ -138,6 +138,7 @@ export function useInboxProcessingController({
   const [processingSession, setProcessingSession] = useState<ProcessInboxSession>(
     () => createProcessInboxSession(),
   );
+  const activeSession = useRef(processingSession);
   const [actionabilityChoice, setActionabilityChoice] = useState<ActionabilityChoice>(null);
   const [twoMinuteChoice, setTwoMinuteChoice] = useState<TwoMinuteChoice>(null);
   const [executionChoice, setExecutionChoice] = useState<ExecutionChoice>(null);
@@ -179,7 +180,7 @@ export function useInboxProcessingController({
 
   const titleInputRef = useRef<any>(null);
   const processingScrollRef = useRef<any>(null);
-  const hasInitialized = useRef(false);
+  const sessionState = useRef<'idle' | 'open' | 'closing'>('idle');
   const processInboxPlan = useMemo(() => resolveProcessInboxPlan(settings), [settings]);
   const {
     twoMinuteEnabled,
@@ -514,6 +515,7 @@ export function useInboxProcessingController({
   ) => {
     const nextTask = getProcessInboxCurrentCandidate(nextSession, inboxTasks);
     if (!nextTask) return false;
+    activeSession.current = nextSession;
     setProcessingSession(nextSession);
     if (scrollToTop) scrollProcessingToTop(false);
     primeTaskState(nextTask);
@@ -521,44 +523,36 @@ export function useInboxProcessingController({
   }, [inboxTasks, primeTaskState, scrollProcessingToTop]);
 
   const resetProcessingState = useCallback(() => {
-    setProcessingSession(createProcessInboxSession());
+    activeSession.current = createProcessInboxSession();
+    setProcessingSession(activeSession.current);
     setAiModal(null);
     primeTaskState(null);
   }, [primeTaskState]);
 
   const handleClose = useCallback(() => {
-    resetProcessingState();
+    // The store can remove the last candidate before the pending write resolves.
+    // Only one of those paths may dismiss this session. Keep its last frame.
+    if (sessionState.current !== 'open') return;
+    sessionState.current = 'closing';
     onClose();
-  }, [onClose, resetProcessingState]);
+  }, [onClose]);
 
   const closeAIModal = useCallback(() => setAiModal(null), []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!visible) {
-      hasInitialized.current = false;
+      if (sessionState.current !== 'idle') resetProcessingState();
+      sessionState.current = 'idle';
       return;
     }
-    if (inboxTasks.length > 0) {
+    if (sessionState.current === 'closing') return;
+    if (sessionState.current === 'idle') {
+      sessionState.current = 'open';
+      if (!inboxTasks.length) return handleClose();
       addBreadcrumb('inbox:start');
-    }
-    if (hasInitialized.current) return;
-    hasInitialized.current = true;
-    if (inboxTasks.length === 0) {
-      handleClose();
+      activateProcessingSession(startProcessInboxSession(inboxTasks), false);
       return;
     }
-    activateProcessingSession(startProcessInboxSession(inboxTasks), false);
-  }, [activateProcessingSession, handleClose, inboxTasks, visible]);
-
-  useEffect(() => {
-    if (!visible) return;
-    if (!currentTask && inboxTasks.length === 0) {
-      handleClose();
-    }
-  }, [currentTask, handleClose, inboxTasks.length, visible]);
-
-  useEffect(() => {
-    if (!visible) return;
     if (processingQueue.length === 0) {
       addBreadcrumb('inbox:done');
       handleClose();
@@ -568,7 +562,7 @@ export function useInboxProcessingController({
       const nextSession = advanceProcessInboxSession(processingSession, inboxTasks);
       if (!activateProcessingSession(nextSession)) handleClose();
     }
-  }, [activateProcessingSession, currentTask, handleClose, inboxTasks, processingQueue.length, processingSession, visible]);
+  }, [activateProcessingSession, currentTask, handleClose, inboxTasks, processingQueue.length, processingSession, resetProcessingState, visible]);
 
   useEffect(() => {
     if (!visible || !currentTask) return;
@@ -751,7 +745,10 @@ export function useInboxProcessingController({
         showProcessingError(getActionFailureMessage(outcome.writeResult));
         return false;
       }
-      if (options.advance !== false && !activateProcessingSession(outcome.session)) {
+      // A store notification may already have advanced the question, or the
+      // user may have reopened processing while this write was pending.
+      if (options.advance !== false && activeSession.current === processingSession &&
+          sessionState.current === 'open' && !activateProcessingSession(outcome.session)) {
         handleClose();
       }
       return outcome.writeResult;

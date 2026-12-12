@@ -1,3 +1,4 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check } from 'lucide-react-native';
 import { MOE_VISUAL } from '@/moe/visual-system';
@@ -5,7 +6,7 @@ import { View, Text, FlatList, Pressable, StyleSheet, Alert } from 'react-native
 import { buildTrashTimeline, getInlineMarkdownPreview, projectMatchesAreaFilterSelection, shallow, taskMatchesAreaFilterSelection, tFallback, useTaskStore } from '@mindwtr/core';
 import type { Project, StoreActionResult, Task } from '@mindwtr/core';
 import { MarkdownInlineText } from '@/components/markdown-text';
-import { assertBulkActionSucceeded } from '@/components/use-task-list-selection';
+import { assertBulkActionSucceeded, useSelectionBackHandler } from '@/components/use-task-list-selection';
 import { getBulkActionFailureMessage } from '@/components/task-list-utils';
 import { useToast } from '@/contexts/toast-context';
 import { logError } from '@/lib/app-log';
@@ -247,6 +248,8 @@ export default function TrashScreen() {
     setSelectedProjectIds(new Set());
   }, []);
 
+  useSelectionBackHandler(selectionMode, exitSelectionMode);
+
   const runTrashBulkAction = useCallback(async (
     label: string,
     action: () => Promise<(void | StoreActionResult)[]>,
@@ -471,6 +474,7 @@ export default function TrashScreen() {
           </View>
         )}
         <FlatList
+          onScrollBeginDrag={closeOpenSwipe}
           data={trashItems}
           renderItem={({ item }) => (
             item.type === 'project'

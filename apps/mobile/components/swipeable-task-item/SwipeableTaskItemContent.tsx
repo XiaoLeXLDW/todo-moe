@@ -191,7 +191,8 @@ export function SwipeableTaskItemContent({
     }, [areas, projects, sectionById, task.projectId, task.sectionId]);
 
     const resolvedDirection = resolveTaskTextDirection(task);
-    const editChecklistLabel = `${tFallback(t, 'common.edit', 'Edit')}: ${tFallback(t, 'taskEdit.checklist', 'Checklist')}`;
+    const editChecklistLabel = language.startsWith('zh') ? (language === 'zh-Hant' ? '編輯檢查項' : '编辑检查项')
+        : `${tFallback(t, 'common.edit', 'Edit')}: ${tFallback(t, 'taskEdit.checklist', 'Checklist')}`;
     const canInspectChecklist = hasInspectableTaskChecklist(task, checklistProgress);
     const textDirection = resolvedDirection === 'rtl' ? 'rtl' : 'ltr';
     const textAlign = resolvedDirection === 'rtl' ? 'right' : 'left';
@@ -624,6 +625,7 @@ export function SwipeableTaskItemContent({
                             <MoeChecklistItem
                                 key={item.id || index}
                                 checked={item.isCompleted === true}
+                                finalStep={!!checklistProgress && checklistProgress.completed + Number(!item.isCompleted) === checklistProgress.total}
                                 disabled={checklistWriteDisabled}
                                 label={item.title}
                                 onPress={() => onToggleChecklistItem(item.id)}

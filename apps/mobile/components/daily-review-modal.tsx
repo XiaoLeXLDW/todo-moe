@@ -1,7 +1,11 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, Platform } from 'react-native';
-import { MoeModal } from '@/moe/MoeModal';
+import { MoeModal, MoeModalContent } from '@/moe/MoeModal';
+import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
+import { MoeCelebration } from '@/moe/MoeCelebration';
+import { MoeToastFooter } from '@/moe/MoeToastFooter';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
 import { router } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -339,6 +343,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
 
     const renderTaskList = (list: Task[], options?: RenderTaskListOptions) => (
         <FlatList
+            onScrollBeginDrag={closeOpenSwipe}
             testID={options?.testID}
             data={list}
             renderItem={({ item: task }) => (
@@ -592,7 +597,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                 <View style={styles.content}>{renderStep()}</View>
 
                 {displayedStep !== 'completed' && (
-                    <View
+                    <MoeToastFooter
                         testID="daily-review-footer"
                         style={[
                             styles.footer,
@@ -614,7 +619,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                         <TouchableOpacity onPress={next} style={[styles.footerButton, { backgroundColor: filledButton.backgroundColor }]}>
                             <Text style={[styles.footerPrimaryText, { color: filledButton.textColor ?? tc.onTint }]}>{t('review.nextStepBtn')}</Text>
                         </TouchableOpacity>
-                    </View>
+                    </MoeToastFooter>
                 )}
                 <ErrorBoundary>
                     <InboxProcessingModal
@@ -652,12 +657,18 @@ export function DailyReviewModal({ visible, onClose }: DailyReviewModalProps) {
     return (
         <MoeModal
             visible={visible}
+            live
             page
             presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
             allowSwipeDismissal
             onRequestClose={onClose}
         >
-            {visible ? <DailyReviewFlow onClose={onClose} /> : null}
+            <MoeCompletionFeedbackHost active={visible}>
+                <MoeModalContent visible={visible}>
+                    {visible ? <DailyReviewFlow onClose={onClose} /> : null}
+                </MoeModalContent>
+                <MoeCelebration active={visible} />
+            </MoeCompletionFeedbackHost>
             <ToastViewport />
         </MoeModal>
     );

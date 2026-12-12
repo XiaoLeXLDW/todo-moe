@@ -1,6 +1,6 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import type { Area, Project, TaskPriority } from '@mindwtr/core';
 import { Check, Plus } from 'lucide-react-native';
@@ -195,7 +195,8 @@ export function QuickCaptureSheetPickers({
               </Pressable>
             )}
             {contextTags.length > 0 && (
-              <View style={styles.selectedContextWrap}>
+              <ScrollView style={styles.selectedContextScroll} contentContainerStyle={styles.selectedContextWrap}
+                keyboardShouldPersistTaps="handled">
                 {contextTags.map((token) => (
                   <Pressable
                     key={token}
@@ -207,7 +208,7 @@ export function QuickCaptureSheetPickers({
                     <Text style={[styles.selectedContextChipText, { color: tc.text }]}>{token}</Text>
                   </Pressable>
                 ))}
-              </View>
+              </ScrollView>
             )}
             <FlatList
               style={[styles.pickerList, { borderColor: tc.border }]}

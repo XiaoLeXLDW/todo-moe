@@ -54,7 +54,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live }: {
   const opacity = useSharedValue(reduced ? 1 : 0);
   const layerStyle = useAnimatedStyle(() => ({
     opacity: opacity.value,
-    transform: [{ translateY: page ? Math.max(0, 1 - progress.value) * 24 : 0 }],
+    transform: [{ translateY: page && !reduced ? Math.max(0, 1 - progress.value) * 24 : 0 }],
   }));
 
   useLayoutEffect(() => () => retainOwner?.(false), [retainOwner]);
@@ -113,7 +113,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live }: {
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
       <Presence.Provider value={null}>
-        <Progress.Provider value={progress}>
+        <Progress.Provider value={page || reduced ? null : progress}>
           <WindowActive.Provider value={visible}>
             <ToastDockProvider>
               <MoeModalContent visible={live || visible}>{children}</MoeModalContent>

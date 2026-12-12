@@ -759,10 +759,7 @@ export function ProjectDetailModal({
     const [projectActionsVisible, setProjectActionsVisible] = React.useState(false);
     const [projectTaskBulkBarProps, setProjectTaskBulkBarProps] = React.useState<TaskListBulkBarProps | null>(null);
     const [sectionManagerVisible, setSectionManagerVisible] = React.useState(false);
-    const celebrationActive = overlayVisible && nativeModalShown
-        && !showStatusMenu && !showStartDatePicker && !showDueDatePicker && !showReviewPicker
-        && !projectSortModalVisible && !projectViewOptionsVisible && !projectActionsVisible
-        && !sectionManagerVisible && !notesFullscreen && !attachments.linkModalVisible && !attachments.imagePreviewAttachment;
+    const celebrationActive = overlayVisible && nativeModalShown;
     const projectDetailListRef = React.useRef<FlatList | null>(null);
     const [projectDetailKeyboardBottomInset, setProjectDetailKeyboardBottomInset] = React.useState(0);
     const safeAreaEdges = getProjectDetailModalSafeAreaEdges(presentationStyle);
@@ -965,6 +962,10 @@ export function ProjectDetailModal({
     const projectTaskSelectionBulkBar = !isArchivedProject && projectTaskBulkBarProps ? (
         <TaskListBulkBar {...projectTaskBulkBarProps} insideSafeArea testID="project-task-selection-bulk-bar" />
     ) : null;
+    // Android dispatches Back directly to a Modal, bypassing BackHandler.
+    const handleProjectBack = !isArchivedProject && projectTaskBulkBarProps
+        ? projectTaskBulkBarProps.onExitSelectionMode
+        : onClose;
     const setSelectedProjectSequentialScope = (sequentialScope: Project['sequentialScope']) => {
         void updateMutableSelectedProject({ sequentialScope });
     };
@@ -1706,7 +1707,7 @@ export function ProjectDetailModal({
             presentationStyle={presentationStyle}
             transparent={false}
             allowSwipeDismissal
-            onRequestClose={onClose}
+            onRequestClose={handleProjectBack}
             onDismiss={onDismiss}
         >
             {/* Android Modal content needs its own gesture root; the screen root does not cover Modal.
@@ -1722,7 +1723,7 @@ export function ProjectDetailModal({
                                 <MoeGlassPanel active={overlayVisible} cornerRadius={0} style={styles.projectOperationLayer}>
                                 <View style={modalHeaderStyle}>
                                     <TouchableOpacity
-                                        onPress={onClose}
+                                        onPress={handleProjectBack}
                                         style={styles.backButton}
                                         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                                         accessibilityRole="button"

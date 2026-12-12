@@ -251,6 +251,7 @@ export function TaskFilterSheet({
           <ScrollView
             style={styles.sheetScroll}
             contentContainerStyle={styles.sheetContent}
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
             {selections.view === 'list' ? (

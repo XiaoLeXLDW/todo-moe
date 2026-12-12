@@ -341,6 +341,7 @@ export const styles = StyleSheet.create({
   },
   pickerCard: {
     width: '100%',
+    maxHeight: '100%',
     borderRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     padding: 16,
@@ -358,6 +359,7 @@ export const styles = StyleSheet.create({
     fontSize: 14,
   },
   pickerList: {
+    flexShrink: 1,
     marginTop: 10,
     borderWidth: 1,
     borderRadius: MOE_VISUAL.controlRadius,
@@ -393,8 +395,12 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  selectedContextWrap: {
+  selectedContextScroll: {
     marginTop: 8,
+    flexGrow: 0,
+    maxHeight: 84,
+  },
+  selectedContextWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,

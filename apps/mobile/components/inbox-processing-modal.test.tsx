@@ -489,6 +489,54 @@ describe('InboxProcessingModal', () => {
     expandMoreOptions(root);
   };
 
+  it('starts each question at the correct pose and routes hardware Back through the steps before closing', () => {
+    const onClose = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<InboxProcessingModal visible onClose={onClose} />); });
+    const initial = vi.spyOn(Reanimated, 'useSharedValue');
+    try {
+      pressStep(tree.root, 'inbox.yes');
+      expect(initial).toHaveBeenCalledWith(1);
+      initial.mockClear();
+      act(() => tree.root.findByType(Modal).props.onRequestClose());
+      expect(initial).toHaveBeenCalledWith(-1);
+      expect(findNodesWithText(tree.root, 'inbox.isActionable')).not.toHaveLength(0);
+      expect(onClose).not.toHaveBeenCalled();
+      act(() => tree.root.findByType(Modal).props.onRequestClose());
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(updateTask).not.toHaveBeenCalled();
+    } finally {
+      initial.mockRestore();
+      act(() => tree.unmount());
+    }
+  });
+
+  it('closes once when the last task disappears before its write resolves, without a loading flash', async () => {
+    const onClose = vi.fn();
+    let finish!: () => void;
+    updateTask.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ success: true });
+    }));
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<InboxProcessingModal visible onClose={onClose} />); });
+    pressStep(tree.root, 'inbox.someday');
+    pressStep(tree.root, 'File it');
+    await flushAsyncActions();
+    expect(updateTask).toHaveBeenCalledOnce();
+    storeState.tasks = [];
+    act(() => tree.update(<InboxProcessingModal visible onClose={onClose} />));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(findNodesWithText(tree.root, 'Loading next item...')).toHaveLength(0);
+    act(() => tree.update(<InboxProcessingModal visible={false} onClose={onClose} />));
+    storeState.tasks = [{ ...baseInboxTask, id: 'new-capture' }];
+    act(() => tree.update(<InboxProcessingModal visible onClose={onClose} />));
+    pressStep(tree.root, 'inbox.yes');
+    await act(async () => finish());
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(findNodesWithText(tree.root, 'inbox.twoMinRule')).not.toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
   it('asks one question per screen and only commits at the terminal step', () => {
     storeState.tasks = [{ ...baseInboxTask, contexts: [], tags: [] }];
     const onClose = vi.fn();

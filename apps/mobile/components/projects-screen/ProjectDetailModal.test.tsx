@@ -985,10 +985,12 @@ describe('ProjectDetailModal task sorting', () => {
 
     it('floats project bulk selection actions over the scrolling task list', () => {
         const onOpenOrganize = vi.fn();
+        const onExitSelectionMode = vi.fn();
+        const onClose = vi.fn();
         let tree!: ReturnType<typeof create>;
 
         act(() => {
-            tree = create(<ProjectDetailModal {...createProjectDetailModalProps()} />);
+            tree = create(<ProjectDetailModal {...createProjectDetailModalProps({ onClose })} />);
         });
 
         const taskListProps = taskListPropsSpy.mock.calls.at(-1)?.[0];
@@ -1003,7 +1005,7 @@ describe('ProjectDetailModal task sorting', () => {
                 handleBatchDelete: vi.fn(),
                 handleBatchMove: vi.fn(),
                 hasSelection: true,
-                onExitSelectionMode: vi.fn(),
+                onExitSelectionMode,
                 onOpenOrganize,
                 onOpenTagModal: vi.fn(),
                 onToggleRangeSelectMode: vi.fn(),
@@ -1022,6 +1024,13 @@ describe('ProjectDetailModal task sorting', () => {
         });
 
         expect(onOpenOrganize).toHaveBeenCalledTimes(1);
+        const projectWindow = () => tree.root.findAllByType(Modal).find(item => item.props.onShow)!;
+        act(() => projectWindow().props.onRequestClose());
+        expect(onExitSelectionMode).toHaveBeenCalledOnce();
+        expect(onClose).not.toHaveBeenCalled();
+        act(() => taskListProps.onBulkBarPropsChange(null));
+        act(() => projectWindow().props.onRequestClose());
+        expect(onClose).toHaveBeenCalledOnce();
     });
 
     it('reflects the active in-sheet filter count on the pinned filter button badge', () => {
@@ -1614,13 +1623,13 @@ describe('project reward native-window placement', () => {
         act(() => modal().props.onShow()); expect(reward().props.active).toBe(true);
         act(() => tree.unmount());
     });
-    it('pauses the reward while the existing full-screen notes modal covers the project', () => {
+    it('retains the project reward across temporary child windows', () => {
         const props = createProjectDetailModalProps(); let tree!: ReturnType<typeof create>;
         act(() => { tree = create(<ProjectDetailModal {...props} />); });
         const modal = tree.root.findAllByType(Modal).find(item => item.props.presentationStyle === 'fullScreen' || item.props.presentationStyle === 'pageSheet')!;
         act(() => modal.props.onShow());
         act(() => tree.update(<ProjectDetailModal {...props} notes={{ ...props.notes, notesFullscreen: true }} />));
-        expect(tree.root.findByType(MoeCelebration).props.active).toBe(false);
+        expect(tree.root.findByType(MoeCelebration).props).toMatchObject({ active: true, projectId: 'project-1' });
         act(() => tree.update(<ProjectDetailModal {...props} />));
         expect(tree.root.findByType(MoeCelebration).props.active).toBe(true);
         act(() => tree.unmount());

@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
     AccessibilityInfo,
     AppState,
@@ -128,7 +128,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const announcedActions = useRef(new WeakSet<ToastState>());
     const toast = queue[0] ?? null;
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         queueRef.current = queue;
         activeToastRef.current = toast;
     }, [queue, toast]);
@@ -274,7 +274,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         }
     }, [dismissToast, showToast, t]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         if (!toast) return undefined;
         isDismissingRef.current = false;
         setInteractionBlocked(false);
@@ -283,8 +283,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         translateX.value = 0;
         if (!quiet.current && AppState.currentState === 'active') {
             requestMotionFrames(320);
-            opacity.value = 0;
-            translateY.value = 18;
+            // Keep a replacement Undo at the visible toast's current position.
+            // Fresh toasts already start hidden, either at mount or after exit.
             opacity.value = withTiming(1, { duration: 160, easing: cubicRelease });
             translateY.value = withSpring(0, MOE_VISUAL.motion.sheetSpring);
         } else {

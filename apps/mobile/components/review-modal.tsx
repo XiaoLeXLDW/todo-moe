@@ -1,8 +1,12 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { MoeModal, MoeModalContent, MoeModalPanel } from '@/moe/MoeModal';
+import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
+import { MoeCelebration } from '@/moe/MoeCelebration';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MoeToastFooter } from '@/moe/MoeToastFooter';
 import { formatI18nTemplate, safeFormatDate, safeParseDate, type Task } from '@mindwtr/core';
 import {
     Check,
@@ -51,6 +55,7 @@ interface ReviewModalProps {
 export const checkReviewTime = () => true;
 
 export function ReviewModal({ visible, onClose }: ReviewModalProps) {
+    const insets = useSafeAreaInsets();
     const { t } = useLanguage();
     const filledButton = useFilledButtonColors();
     const [showInboxProcessing, setShowInboxProcessing] = useState(false);
@@ -251,6 +256,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
         testID?: string,
     ) => (
         <FlatList
+            onScrollBeginDrag={closeOpenSwipe}
             testID={testID}
             data={taskList}
             renderItem={({ item: task }) => (
@@ -395,6 +401,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
         }
         return (
             <FlatList
+                onScrollBeginDrag={closeOpenSwipe}
                 data={groups}
                 renderItem={({ item: group }) => {
                     const contextKey = group.context;
@@ -497,7 +504,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                         <Text style={[styles.hint, { color: tc.secondaryText }]}>
                             {labels.staleDesc}
                         </Text>
-                        <ScrollView style={styles.taskList}>
+                        <ScrollView onScrollBeginDrag={closeOpenSwipe} style={styles.taskList}>
                             {staleTasks.map((task) => (
                                 <SwipeableTaskItem
                                     key={task.id}
@@ -702,6 +709,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                             </View>
                         ) : (
                             <FlatList
+                                onScrollBeginDrag={closeOpenSwipe}
                                 data={projectReviewEntries}
                                 renderItem={({ item: entry }) => {
                                     const isExpanded = expandedProject === entry.project.id;
@@ -886,8 +894,10 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
     };
 
     return (
-        <MoeModal visible={visible} page presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={handleClose}>
+        <MoeModal visible={visible} live page presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={handleClose}>
             <GestureHandlerRootView style={{ flex: 1 }}>
+                <MoeCompletionFeedbackHost active={visible} scopeKey={currentStep}>
+                <MoeModalContent visible={visible}>
                 <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top', 'bottom']}>
                     <SandboxWorkspaceCue />
                     <View style={[styles.header, { borderBottomColor: tc.border }]}>
@@ -924,7 +934,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                     </View>
 
                     {currentStep !== 'completed' && (
-                        <View style={[styles.footer, { borderTopColor: tc.border }]}>
+                        <MoeToastFooter offset={insets.bottom} style={[styles.footer, { borderTopColor: tc.border }]}>
                             <TouchableOpacity
                                 style={[styles.backButton, { opacity: canGoBack ? 1 : 0.5 }]}
                                 onPress={prevStep}
@@ -936,7 +946,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                             <TouchableOpacity style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor }]} onPress={nextStep}>
                                 <Text style={[styles.primaryButtonText, { color: onFilled }]}>{labels.next} →</Text>
                             </TouchableOpacity>
-                        </View>
+                        </MoeToastFooter>
                     )}
                 </SafeAreaView>
 
@@ -1031,6 +1041,9 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                         </MoeModalPanel>
                     </View>
                 </MoeModal>
+                </MoeModalContent>
+                <MoeCelebration active={visible} />
+                </MoeCompletionFeedbackHost>
                 <ToastViewport />
             </GestureHandlerRootView>
         </MoeModal>

@@ -1,4 +1,5 @@
 import React from 'react';
+import { NavigationContext } from '@react-navigation/core';
 import renderer from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreActionResult, Task } from '@mindwtr/core';
@@ -6,6 +7,7 @@ import type { StoreActionResult, Task } from '@mindwtr/core';
 const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   alert: vi.fn(),
+  subscribeBack: vi.fn(),
 }));
 
 vi.mock('react-native', async () => {
@@ -13,6 +15,7 @@ vi.mock('react-native', async () => {
   return {
     ...actual,
     Alert: { ...actual.Alert, alert: mocks.alert },
+    BackHandler: { addEventListener: mocks.subscribeBack },
   };
 });
 
@@ -66,6 +69,32 @@ const confirmDelete = async () => {
     await confirm?.onPress?.();
   });
 };
+
+it('lets only the focused selection consume Back, clearing the range anchor and releasing the listener', () => {
+  const navigation = { isFocused: vi.fn(() => false) };
+  const remove = vi.fn();
+  mocks.subscribeBack.mockReturnValue({ remove });
+  let tree!: renderer.ReactTestRenderer;
+  renderer.act(() => {
+    tree = renderer.create(<NavigationContext.Provider value={navigation as never}>
+      <Harness {...baseParams()} />
+    </NavigationContext.Provider>);
+  });
+  expect(mocks.subscribeBack).not.toHaveBeenCalled();
+  renderer.act(() => hookRef.toggleMultiSelect('a'));
+  renderer.act(() => hookRef.toggleRangeSelectMode());
+  expect(mocks.subscribeBack).toHaveBeenCalledWith('hardwareBackPress', expect.any(Function));
+  const pressBack = mocks.subscribeBack.mock.calls[0][1];
+  expect(pressBack()).toBe(false);
+  expect(hookRef.hasSelection).toBe(true);
+  navigation.isFocused.mockReturnValue(true);
+  renderer.act(() => { expect(pressBack()).toBe(true); });
+  expect(hookRef.selectionMode).toBe(false);
+  expect(hookRef.hasSelection).toBe(false);
+  expect(hookRef.rangeSelectMode).toBe(false);
+  expect(remove).toHaveBeenCalledOnce();
+  renderer.act(() => tree.unmount());
+});
 
 describe('useTaskListSelection handleBatchDelete', () => {
   beforeEach(() => {

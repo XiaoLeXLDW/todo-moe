@@ -1,4 +1,5 @@
 import React from 'react';
+import { NavigationContext } from '@react-navigation/core';
 import { Alert } from 'react-native';
 import renderer from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,6 +16,7 @@ import { expectSwipeButtonContrast } from './swipe-button-contrast';
 
 const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
+  subscribeBack: vi.fn(),
   areaFilter: {
     areaById: new Map<string, any>(),
     resolvedAreaFilter: { included: [] as string[], excluded: [] as string[] },
@@ -40,6 +42,7 @@ vi.mock('react-native', async () => {
   const actual = await vi.importActual<any>('react-native');
   return {
     ...actual,
+    BackHandler: { addEventListener: mocks.subscribeBack },
     FlatList: ({ data = [], renderItem, keyExtractor, ListEmptyComponent, ...props }: any) => {
       const children = data.length > 0
         ? data.map((item: any, index: number) => (
@@ -229,6 +232,25 @@ describe('TrashScreen', () => {
   const findPressableByLabel = (tree: renderer.ReactTestRenderer, label: string) => tree.root.findAll((node) => (
     node.props?.accessibilityLabel === label && typeof node.props?.onPress === 'function'
   ))[0];
+
+  it('backs out of mixed project and task selection without restoring or purging', () => {
+    const remove = vi.fn();
+    mocks.subscribeBack.mockReturnValue({ remove });
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => {
+      tree = renderer.create(<NavigationContext.Provider value={{ isFocused: () => true } as never}>
+        <TrashScreen />
+      </NavigationContext.Provider>);
+    });
+    renderer.act(() => { findPressableByLabel(tree, 'Select').props.onPress(); });
+    renderer.act(() => { findPressableByLabel(tree, 'Select all').props.onPress(); });
+    renderer.act(() => { expect(mocks.subscribeBack.mock.calls[0][1]()).toBe(true); });
+    expect(findPressableByLabel(tree, 'Select')).toBeTruthy();
+    expect(mocks.storeState.restoreTasks).not.toHaveBeenCalled();
+    expect(mocks.storeState.purgeTasks).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledOnce();
+    renderer.act(() => tree.unmount());
+  });
 
   it('bulk restores all selected tasks and projects', async () => {
     let tree!: renderer.ReactTestRenderer;
