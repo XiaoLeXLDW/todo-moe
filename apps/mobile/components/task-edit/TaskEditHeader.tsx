@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, Modal, Pressable, StyleSheet } from 'react-native';
 import { MoreHorizontal, X } from 'lucide-react-native';
@@ -253,7 +254,7 @@ const styles = StyleSheet.create({
   },
   menuCard: {
     width: 220,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     borderWidth: 1,
     paddingVertical: 8,
     overflow: 'hidden',

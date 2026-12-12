@@ -308,7 +308,7 @@ export const TaskEditImagePreviewModal = ({
                 style={[styles.previewCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                 onPress={(event) => event.stopPropagation()}
             >
-                <View style={styles.previewHeader}>
+                <View style={[styles.previewHeader, { borderBottomColor: tc.border }]}>
                     <Text
                         numberOfLines={1}
                         style={[styles.previewTitle, { color: tc.text }]}

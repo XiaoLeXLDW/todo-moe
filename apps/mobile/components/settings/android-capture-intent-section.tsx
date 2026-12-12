@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
@@ -156,7 +157,7 @@ const localStyles = StyleSheet.create({
     copyButton: {
         alignSelf: 'flex-start',
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 12,
         paddingVertical: 8,
     },

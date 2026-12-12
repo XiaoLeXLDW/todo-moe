@@ -60,7 +60,7 @@ export function SyncLastStatusCard({
   timestampAdjustments,
 }: SyncLastStatusCardProps) {
   return (
-    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
       <View style={styles.settingRow}>
         <View style={styles.settingInfo}>
           <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.lastSync')}</Text>
@@ -127,7 +127,7 @@ export function BackgroundSyncInfoCard({
   tc,
 }: BackgroundSyncInfoCardProps) {
   return (
-    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
+    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
       <View style={styles.settingRowColumn}>
         <View>
           <Text style={[styles.settingLabel, { color: tc.text }]}>
@@ -232,7 +232,7 @@ export function SyncBackupSection({
 
   return (
     <>
-      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 24 }]}>
+      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 24 }]}>
         <TouchableOpacity
           style={[styles.gtdNavigationRow, { borderTopWidth: 0 }]}
           onPress={() => setBackupOpen((prev) => !prev)}
@@ -365,7 +365,7 @@ export function SyncBackupSection({
         )}
       </View>
 
-      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
+      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
         <TouchableOpacity
           style={[styles.gtdNavigationRow, { borderTopWidth: 0 }]}
           onPress={() => setImportOpen((prev) => !prev)}
@@ -523,7 +523,7 @@ export function RecoverySnapshotsCard({
   tc,
 }: RecoverySnapshotsCardProps) {
   return (
-    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
+    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
       <TouchableOpacity
         style={styles.settingRow}
         onPress={() => setRecoverySnapshotsOpen(!recoverySnapshotsOpen)}
@@ -636,7 +636,7 @@ export function SyncPreferencesCard({
   updateSyncPreferences,
 }: SyncPreferencesCardProps) {
   return (
-    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
+    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
       <TouchableOpacity
         style={styles.settingRow}
         onPress={toggleSyncOptionsOpen}
@@ -824,7 +824,7 @@ export function SyncDiagnosticsCard({
   return (
     <>
       <Text style={[styles.sectionTitle, { color: tc.text, marginTop: 24 }]}>{t('settings.diagnostics')}</Text>
-      <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
         {analyticsHeartbeatAvailable && (
           <View style={styles.settingRow}>
             <View style={styles.settingInfo}>

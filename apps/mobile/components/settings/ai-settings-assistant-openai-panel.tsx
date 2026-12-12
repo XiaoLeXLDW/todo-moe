@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
 import { Platform, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
@@ -138,7 +139,9 @@ export function AiSettingsAssistantOpenAiPanel({
                         style={{
                             alignItems: 'center',
                             borderColor: tc.border,
-                            borderRadius: 10,
+                            minHeight: 44,
+                            justifyContent: 'center',
+                            borderRadius: MOE_VISUAL.controlRadius,
                             borderWidth: 1,
                             marginTop: 10,
                             paddingHorizontal: 12,

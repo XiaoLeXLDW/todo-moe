@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useState } from 'react';
 import { FlatList, Image, Linking, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import Constants from 'expo-constants';
@@ -86,7 +87,7 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
                     </TouchableOpacity>
                     {document ? <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}><Text selectable style={{ color: tc.text, fontSize: 15, lineHeight: 24 }}>{document.text}</Text></ScrollView> : <>
                         <Text style={{ color: tc.secondaryText, paddingHorizontal: 20, lineHeight: 22 }}>{label('完整许可随应用提供，无需联网。依赖清单来自已安装的移动端运行依赖声明，不等同于完整 APK 二进制审计。', 'Full license texts are bundled for offline reading. The dependency list comes from declared mobile runtime dependencies and is not a complete APK binary audit.')}</Text>
-                        <TextInput accessibilityLabel={label('搜索开源组件', 'Search open-source components')} placeholder={label('搜索组件或许可证', 'Search components or licenses')} placeholderTextColor={tc.secondaryText} value={query} onChangeText={setQuery} style={{ color: tc.text, padding: 16, margin: 16, borderWidth: 1, borderColor: tc.border, borderRadius: 12 }} />
+                        <TextInput accessibilityLabel={label('搜索开源组件', 'Search open-source components')} placeholder={label('搜索组件或许可证', 'Search components or licenses')} placeholderTextColor={tc.secondaryText} value={query} onChangeText={setQuery} style={{ color: tc.text, padding: 16, margin: 16, borderWidth: 1, borderColor: tc.border, backgroundColor: tc.inputBg, borderRadius: MOE_VISUAL.fieldRadius }} />
                         <FlatList keyboardShouldPersistTaps="handled" data={bundledNotices.filter(item => item.title.toLowerCase().includes(query.toLowerCase()))} keyExtractor={item => item.source} renderItem={({ item }) => row(item.title, label('查看完整文本', 'View full text'), () => setDocument(item))} ListFooterComponent={row(label('清单覆盖范围', 'Notice coverage'), label('部分组件未附独立根目录许可文件', 'Some components do not include a separate root license file'), () => setDocument({ title: label('清单覆盖范围', 'Notice coverage'), text: `${noticeCoverage.scope}\n\n${noticeCoverage.missing.join('\n')}` }))} />
                     </>}
                 </SafeAreaView>

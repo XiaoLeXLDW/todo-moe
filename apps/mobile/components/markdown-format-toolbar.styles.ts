@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { StyleSheet } from 'react-native';
 
 export const markdownFormatToolbarStyles = StyleSheet.create({
@@ -16,7 +17,7 @@ export const markdownFormatToolbarStyles = StyleSheet.create({
     },
     inlineBar: {
         borderWidth: StyleSheet.hairlineWidth,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         marginTop: 8,
         paddingHorizontal: 6,
         paddingVertical: 4,
@@ -49,7 +50,7 @@ export const markdownFormatToolbarStyles = StyleSheet.create({
         minWidth: 28,
         minHeight: 30,
         paddingHorizontal: 5,
-        borderRadius: 7,
+        borderRadius: MOE_VISUAL.controlRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },

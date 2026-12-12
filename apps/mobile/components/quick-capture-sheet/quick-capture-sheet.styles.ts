@@ -47,7 +47,7 @@ export const styles = StyleSheet.create({
   input: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
@@ -82,9 +82,9 @@ export const styles = StyleSheet.create({
     flexShrink: 0,
   },
   recordButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -182,11 +182,11 @@ export const styles = StyleSheet.create({
   noteInput: {
     marginTop: 6,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    minHeight: 64,
+    minHeight: 44,
     // A long note scrolls inside the input instead of pushing the pickers
     // below it out of the scroll area's reachable height.
     maxHeight: 120,
@@ -324,7 +324,6 @@ export const styles = StyleSheet.create({
     fontSize: 13,
   },
   saveText: {
-    color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 13,
   },
@@ -342,7 +341,7 @@ export const styles = StyleSheet.create({
   },
   pickerCard: {
     width: '100%',
-    borderRadius: 16,
+    borderRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     padding: 16,
   },
@@ -353,7 +352,7 @@ export const styles = StyleSheet.create({
   },
   pickerInput: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontSize: 14,
@@ -361,7 +360,7 @@ export const styles = StyleSheet.create({
   pickerList: {
     marginTop: 10,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     maxHeight: 220,
   },
   pickerListContent: {

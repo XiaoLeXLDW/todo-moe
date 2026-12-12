@@ -181,6 +181,7 @@ vi.mock('react-native-gesture-handler', async () => ({
 
 vi.mock('lucide-react-native', () => ({
   Archive: (props: any) => React.createElement('Archive', props),
+  Check: (props: any) => React.createElement('Check', props),
   ChevronDown: (props: any) => React.createElement('ChevronDown', props),
   ChevronRight: (props: any) => React.createElement('ChevronRight', props),
   SlidersHorizontal: (props: any) => React.createElement('SlidersHorizontal', props),

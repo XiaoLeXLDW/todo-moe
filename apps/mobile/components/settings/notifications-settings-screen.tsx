@@ -230,7 +230,7 @@ export function NotificationsSettingsScreen() {
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar title={t('settings.notifications')} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     {showSystemPermissions && permission && (
                         <SettingRow
                             label={t('settings.systemNotificationPermission')}
@@ -238,12 +238,12 @@ export function NotificationsSettingsScreen() {
                         >
                             {!permission.granted && (
                                 <TouchableOpacity
-                                    style={[styles.manageEditorButton, styles.manageEditorButtonPrimary]}
+                                    style={[styles.manageEditorButton, { backgroundColor: tc.tint, borderColor: tc.tint }]}
                                     onPress={() => openSystemNotificationSettings().catch(console.error)}
                                     accessibilityRole="button"
                                     accessibilityLabel={t('settings.openSystemNotificationSettings')}
                                 >
-                                    <Text style={[styles.manageEditorButtonText, styles.manageEditorButtonPrimaryText]}>{t('settings.openSystemNotificationSettings')}</Text>
+                                    <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>{t('settings.openSystemNotificationSettings')}</Text>
                                 </TouchableOpacity>
                             )}
                         </SettingRow>
@@ -339,7 +339,7 @@ export function NotificationsSettingsScreen() {
                     )}
                 </View>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingToggleRow
                         label={t('settings.weeklyReview')}
                         description={t('settings.weeklyReviewDesc')}
@@ -417,7 +417,7 @@ export function NotificationsSettingsScreen() {
                     </Pressable>
                 </Modal>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
                         label={t('settings.dailyDigest')}
                         description={t('settings.dailyDigestDesc')}

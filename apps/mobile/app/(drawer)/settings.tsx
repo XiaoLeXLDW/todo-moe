@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -103,7 +104,7 @@ function PersonalSettingsPage() {
 
     if (currentScreen === 'appearance') return <MoeAppearanceSettings />;
     if (currentScreen === 'motion') return <MoeMotionSettings />;
-    if (currentScreen === 'tasks') return <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}><SettingsTopBar title={label('任务与提醒', 'Tasks & reminders')} /><ScrollView contentContainerStyle={scrollContentStyle}><View style={[styles.menuCard, { backgroundColor: tc.cardBg }]}><MenuItem title={label('任务行为', 'Task behavior')} description={menuDescriptions.gtd} icon={ListChecks} onPress={() => pushSettingsScreen('gtd')} /><MenuItem title={label('文件夹、标签与情境', 'Folders, tags & contexts')} icon={Layers} onPress={() => pushSettingsScreen('manage')} /><MenuItem title={label('提醒与通知', 'Reminders & notifications')} icon={Bell} onPress={() => pushSettingsScreen('notifications')} isLast /></View></ScrollView></SafeAreaView>;
+    if (currentScreen === 'tasks') return <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}><SettingsTopBar title={label('任务与提醒', 'Tasks & reminders')} /><ScrollView contentContainerStyle={scrollContentStyle}><View style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}><MenuItem title={label('任务行为', 'Task behavior')} description={menuDescriptions.gtd} icon={ListChecks} onPress={() => pushSettingsScreen('gtd')} /><MenuItem title={label('文件夹、标签与情境', 'Folders, tags & contexts')} icon={Layers} onPress={() => pushSettingsScreen('manage')} /><MenuItem title={label('提醒与通知', 'Reminders & notifications')} icon={Bell} onPress={() => pushSettingsScreen('notifications')} isLast /></View></ScrollView></SafeAreaView>;
 
     if (currentScreen === 'notifications') {
         return <NotificationsSettingsScreen />;
@@ -155,7 +156,7 @@ function PersonalSettingsPage() {
             <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
                 <SettingsTopBar title={t('settings.advanced')} />
                 <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
-                    <View style={[styles.menuCard, { backgroundColor: tc.cardBg }]}>
+                    <View style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         <MenuItem
                             title={t('settings.ai')}
                             description={menuDescriptions.ai}
@@ -251,7 +252,7 @@ function PersonalSettingsPage() {
                 </View>
                 <View style={styles.menuGroupStack}>
                     {filteredGroups.map((group) => (
-                        <View key={group[0].id} style={[styles.menuCard, { backgroundColor: tc.cardBg }]}>
+                        <View key={group[0].id} style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                             {group.map((row, rowIndex) => (
                                 <MenuItem
                                     key={row.id}
@@ -287,7 +288,7 @@ const searchStyles = StyleSheet.create({
         paddingHorizontal: 12,
         height: 44,
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.fieldRadius,
     },
     searchInput: {
         flex: 1,

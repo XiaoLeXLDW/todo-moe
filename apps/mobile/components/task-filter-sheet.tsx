@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import {
@@ -416,8 +417,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: MOE_VISUAL.panelRadius,
+    borderTopRightRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     borderBottomWidth: 0,
     paddingHorizontal: 16,
@@ -479,7 +480,7 @@ const styles = StyleSheet.create({
   sheetInput: {
     minHeight: 44,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     fontSize: 15,
   },

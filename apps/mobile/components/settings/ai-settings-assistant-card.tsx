@@ -93,7 +93,7 @@ export function AiSettingsAssistantCard({
     const [timeoutPickerOpen, setTimeoutPickerOpen] = useState(false);
 
     return (
-        <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
             <TouchableOpacity style={styles.settingRow} onPress={onToggleOpen}>
                 <View style={styles.settingInfo}>
                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.ai')}</Text>

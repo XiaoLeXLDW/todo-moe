@@ -222,7 +222,7 @@ export function AppleRemindersImportSection({
       <Text style={[styles.sectionTitle, { color: tc.text, marginTop: 24 }]}>
         {tr('settings.appleRemindersImport.appleReminders')}
       </Text>
-      <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
         <TouchableOpacity
           accessibilityRole="button"
           disabled={busy}

@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
@@ -79,7 +80,7 @@ const styles = StyleSheet.create({
   },
   banner: {
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     borderWidth: 1,
     elevation: 8,
     flexDirection: 'row',
@@ -100,7 +101,7 @@ const styles = StyleSheet.create({
   },
   retryButton: {
     alignItems: 'center',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     flexDirection: 'row',
     gap: 6,
     minHeight: 40,

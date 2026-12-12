@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { ActivityIndicator, FlatList, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
@@ -240,7 +241,7 @@ export function QuickCaptureSheetPickers({
                   style={[
                     styles.pickerRow,
                     contextTags.some((item) => item.toLowerCase() === token.toLowerCase())
-                      ? { backgroundColor: tc.filterBg, borderRadius: 8 }
+                      ? { backgroundColor: tc.filterBg, borderRadius: MOE_VISUAL.controlRadius }
                       : null,
                   ]}
                   accessibilityRole="button"
@@ -318,7 +319,7 @@ export function QuickCaptureSheetPickers({
                   onPress={() => onSelectArea(area.id)}
                   style={[
                     styles.pickerRow,
-                    selectedAreaId === area.id ? { backgroundColor: tc.filterBg, borderRadius: 8 } : null,
+                    selectedAreaId === area.id ? { backgroundColor: tc.filterBg, borderRadius: MOE_VISUAL.controlRadius } : null,
                   ]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: selectedAreaId === area.id }}
@@ -429,7 +430,7 @@ export function QuickCaptureSheetPickers({
                 onPress={() => onSelectPriority(option)}
                 style={[
                   styles.pickerRow,
-                  selectedPriority === option ? { backgroundColor: tc.filterBg, borderRadius: 8 } : null,
+                  selectedPriority === option ? { backgroundColor: tc.filterBg, borderRadius: MOE_VISUAL.controlRadius } : null,
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: selectedPriority === option }}

@@ -251,13 +251,13 @@ function ScheduledTaskBlock({
   const blockContent = (
     <>
       <Text
-        style={[styles.taskBlockTitle, compact && styles.taskBlockTitleCompact, projected && { color: tc.tint }]}
+        style={[styles.taskBlockTitle, compact && styles.taskBlockTitleCompact, { color: projected ? tc.tint : tc.onTint }]}
         numberOfLines={compact ? 1 : 2}
       >
         {task.title}
       </Text>
       {showTime && (
-        <Text style={[styles.taskBlockTime, projected && { color: tc.secondaryText }]} numberOfLines={1}>
+        <Text style={[styles.taskBlockTime, { color: projected ? tc.secondaryText : tc.onTint }]} numberOfLines={1}>
           {projected ? `${label} · ${projectedDisplayLabel}` : label}
         </Text>
       )}
@@ -903,8 +903,8 @@ export function CalendarView() {
 
                 {selectedDayNowTop != null && (
                   <View pointerEvents="none" style={[styles.nowLine, { top: selectedDayNowTop }]}>
-                    <View style={styles.nowDot} />
-                    <View style={styles.nowRule} />
+                    <View style={[styles.nowDot, { backgroundColor: tc.danger }]} />
+                    <View style={[styles.nowRule, { backgroundColor: tc.danger }]} />
                   </View>
                 )}
 
@@ -1238,8 +1238,8 @@ export function CalendarView() {
                       ))}
                       {showNow && (
                         <View style={[styles.weekNowLine, { top: nowMinutes * PIXELS_PER_MINUTE }]}>
-                          <View style={styles.nowDot} />
-                          <View style={styles.nowRule} />
+                          <View style={[styles.nowDot, { backgroundColor: tc.danger }]} />
+                          <View style={[styles.nowRule, { backgroundColor: tc.danger }]} />
                         </View>
                       )}
                       <View
@@ -1331,9 +1331,9 @@ export function CalendarView() {
                                 getTimedBlockInsetStyle(timedLayouts.get(`task:${item.task.id}`)),
                               ]}
                             >
-                              <Text style={[styles.weekTaskBlockTitle, compactWeekColumns && styles.weekTaskBlockTitleCompact, projected && { color: tc.tint }]} numberOfLines={compactWeekColumns ? 2 : 1}>{item.title}</Text>
+                              <Text style={[styles.weekTaskBlockTitle, compactWeekColumns && styles.weekTaskBlockTitleCompact, { color: projected ? tc.tint : tc.onTint }]} numberOfLines={compactWeekColumns ? 2 : 1}>{item.title}</Text>
                               {!compactWeekColumns && (
-                                <Text style={[styles.weekTaskBlockTime, projected && { color: tc.secondaryText }]} numberOfLines={1}>
+                                <Text style={[styles.weekTaskBlockTime, { color: projected ? tc.secondaryText : tc.onTint }]} numberOfLines={1}>
                                   {projected ? `${formatTimeRange(start, durationMinutes)} · ${projectedDisplayLabel}` : formatTimeRange(start, durationMinutes)}
                                 </Text>
                               )}
@@ -1484,7 +1484,6 @@ export function CalendarView() {
                     const sourceName = calendarNameById.get(item.event.sourceId);
                     const eventStyle = [
                       styles.scheduleItem,
-                      styles.eventItem,
                       {
                         backgroundColor: tc.inputBg,
                         borderLeftColor: sourceColorForId(item.event.sourceId),
@@ -1668,7 +1667,6 @@ export function CalendarView() {
                         styles.dayText,
                         selectedDate && styles.dayTextCompact,
                         { color: tc.text },
-                        isToday(date) && styles.todayText,
                         isToday(date) && { color: tc.onTint },
                       ]}
                     >
@@ -1822,7 +1820,7 @@ export function CalendarView() {
                     </Text>
                   )}
                   {selectedDateExternalEvents.map((event) => {
-                    const eventStyle = [styles.taskItem, styles.eventItem, { backgroundColor: tc.inputBg, borderLeftColor: sourceColorForId(event.sourceId) }];
+                    const eventStyle = [styles.taskItem,  { backgroundColor: tc.inputBg, borderLeftColor: sourceColorForId(event.sourceId) }];
                     const eventContent = (
                       <>
                         <View style={styles.taskItemMain}>

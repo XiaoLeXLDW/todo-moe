@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -126,6 +127,6 @@ export function MoeMotionSettings() {
 const styles = StyleSheet.create({
   section: { marginBottom: 16 }, action: { minHeight: 44 },
   custom: { padding: 16, gap: 16 }, swatch: { width: 44, height: 44, borderRadius: 22, borderWidth: 3 },
-  hue: { height: 48, borderRadius: 16, overflow: 'hidden' }, hueStrip: { flex: 1, flexDirection: 'row' }, hexInput: { minHeight: 48, borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, fontSize: 17 },
+  hue: { height: 48, borderRadius: 16, overflow: 'hidden' }, hueStrip: { flex: 1, flexDirection: 'row' }, hexInput: { minHeight: 48, borderWidth: 1, borderRadius: MOE_VISUAL.fieldRadius, paddingHorizontal: 14, fontSize: 17 },
   preview: { padding: 20, borderRadius: 20, gap: 14 }, previewButton: { minHeight: 44, paddingHorizontal: 20, borderRadius: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
 });

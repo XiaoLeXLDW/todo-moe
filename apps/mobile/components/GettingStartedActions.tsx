@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Inbox, Plus, Star } from 'lucide-react-native';
@@ -31,6 +32,6 @@ const styles = StyleSheet.create({
     root: { padding: 12, gap: 8 },
     copy: { fontSize: 14, lineHeight: 21 },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    action: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderRadius: 8, maxWidth: '100%' },
+    action: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderWidth: 1, borderRadius: MOE_VISUAL.controlRadius, maxWidth: '100%' },
     label: { fontSize: 14, fontWeight: '500', flexShrink: 1 },
 });

@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useRef, useMemo, useCallback, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert, TextInput } from 'react-native';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
@@ -48,7 +49,7 @@ import { assertBulkActionSucceeded, usePruneSelectionToVisible, useTaskListSelec
 import { TASK_LIST_WINDOWING_PROPS } from '@/components/task-list-windowing';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { MoeStatusSwipeRow } from '@/moe/MoeStatusSwipeRow';
-import { Archive, ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
+import { Archive, Check, ChevronDown, ChevronRight, SlidersHorizontal } from 'lucide-react-native';
 
 function ArchivedTaskItem({
     task,
@@ -121,7 +122,7 @@ function ArchivedTaskItem({
                             { borderColor: tc.tint, backgroundColor: isSelected ? tc.tint : 'transparent' },
                         ]}
                     >
-                        {isSelected && <Text style={[styles.selectionMark, { color: tc.onTint }]}>✓</Text>}
+                        {isSelected && <Check size={16} strokeWidth={2.8} color={tc.onTint} />}
                     </View>
                 )}
                 <View style={styles.taskContent}>
@@ -906,7 +907,7 @@ const styles = StyleSheet.create({
     searchInput: {
         flex: 1,
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         paddingVertical: 8,
         fontSize: 15,
@@ -916,7 +917,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 6,
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 12,
         paddingVertical: 9,
     },
@@ -963,7 +964,7 @@ const styles = StyleSheet.create({
     },
     segmentChip: {
         borderWidth: 1,
-        borderRadius: 16,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 12,
         paddingVertical: 6,
     },
@@ -986,7 +987,7 @@ const styles = StyleSheet.create({
     },
     selectButton: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 12,
         paddingVertical: 6,
     },
@@ -998,7 +999,7 @@ const styles = StyleSheet.create({
         marginHorizontal: 16,
         marginTop: 10,
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.cardRadius,
         padding: 10,
         gap: 8,
     },
@@ -1012,7 +1013,7 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     bulkButton: {
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 10,
         paddingVertical: 7,
     },
@@ -1031,7 +1032,7 @@ const styles = StyleSheet.create({
     },
     taskItem: {
         flexDirection: 'row',
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.cardRadius,
         padding: 16,
         marginBottom: 12,
         borderWidth: 1,
@@ -1040,18 +1041,13 @@ const styles = StyleSheet.create({
         opacity: 0.85,
     },
     selectionIndicator: {
-        width: 22,
-        height: 22,
-        borderWidth: 2,
-        borderRadius: 11,
+        width: 24,
+        height: 24,
+        borderWidth: 1.8,
+        borderRadius: 9,
         alignItems: 'center',
         justifyContent: 'center',
         marginRight: 12,
-    },
-    selectionMark: {
-        fontSize: 14,
-        fontWeight: '700',
-        lineHeight: 16,
     },
     taskContent: {
         flex: 1,

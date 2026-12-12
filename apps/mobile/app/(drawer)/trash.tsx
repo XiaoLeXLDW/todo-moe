@@ -1,3 +1,5 @@
+import { Check } from 'lucide-react-native';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert } from 'react-native';
 import { buildTrashTimeline, getInlineMarkdownPreview, projectMatchesAreaFilterSelection, shallow, taskMatchesAreaFilterSelection, tFallback, useTaskStore } from '@mindwtr/core';
 import type { Project, StoreActionResult, Task } from '@mindwtr/core';
@@ -23,7 +25,7 @@ function TrashSelectionIndicator({ isSelected, tc }: { isSelected: boolean; tc: 
         { borderColor: tc.tint, backgroundColor: isSelected ? tc.tint : 'transparent' },
       ]}
     >
-      {isSelected && <Text style={[styles.selectionMark, { color: tc.onTint }]}>✓</Text>}
+      {isSelected && <Check size={16} strokeWidth={2.8} color={tc.onTint} />}
     </View>
   );
 }
@@ -556,7 +558,7 @@ const styles = StyleSheet.create({
   clearButton: {
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     borderWidth: 1,
   },
   clearButtonText: {
@@ -567,7 +569,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 10,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 10,
     gap: 8,
   },
@@ -581,7 +583,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   bulkButton: {
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 10,
     paddingVertical: 7,
   },
@@ -590,18 +592,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   selectionIndicator: {
-    width: 22,
-    height: 22,
-    borderWidth: 2,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderWidth: 1.8,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
-  },
-  selectionMark: {
-    fontSize: 14,
-    fontWeight: '700',
-    lineHeight: 16,
   },
   taskList: {
     flex: 1,
@@ -615,7 +612,7 @@ const styles = StyleSheet.create({
   },
   taskItem: {
     flexDirection: 'row',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 16,
     marginBottom: 12,
     borderWidth: 1,

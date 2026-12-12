@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
     View,
@@ -867,7 +868,7 @@ const styles = StyleSheet.create({
     },
     filterButton: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         padding: 6,
         marginLeft: 2,
     },
@@ -888,7 +889,9 @@ const styles = StyleSheet.create({
         marginTop: 8,
         paddingVertical: 8,
         paddingHorizontal: 12,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
+        minHeight: 44,
+        justifyContent: 'center',
         borderWidth: 1,
     },
     hiddenMatchesHintText: {
@@ -926,7 +929,7 @@ const styles = StyleSheet.create({
         marginHorizontal: 12,
         marginBottom: 12,
         padding: 12,
-        borderRadius: 16,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         gap: 12,
     },
@@ -979,7 +982,7 @@ const styles = StyleSheet.create({
     },
     chip: {
         borderWidth: 1,
-        borderRadius: 16,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 10,
         paddingVertical: 6,
     },
@@ -989,7 +992,7 @@ const styles = StyleSheet.create({
     },
     filterInput: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 10,
         paddingVertical: 8,
         fontSize: 13,
@@ -1002,7 +1005,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         padding: 12,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.cardRadius,
         borderWidth: 1,
         gap: 12,
     },
@@ -1037,7 +1040,7 @@ const styles = StyleSheet.create({
     },
     saveModal: {
         width: '100%',
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.panelRadius,
         padding: 16,
         borderWidth: 1,
         gap: 12,
@@ -1048,7 +1051,7 @@ const styles = StyleSheet.create({
     },
     modalInput: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         paddingVertical: 8,
         fontSize: 16,

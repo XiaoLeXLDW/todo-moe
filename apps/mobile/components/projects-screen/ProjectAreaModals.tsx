@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { Modal, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ban } from 'lucide-react-native';
@@ -198,7 +199,7 @@ export function ProjectAreaModals({
                         style={styles.pickerFrame}
                         onPress={(event) => event.stopPropagation()}
                     >
-                        <MoeGlassPanel active={showAreaPicker} cornerRadius={14}
+                        <MoeGlassPanel active={showAreaPicker} cornerRadius={MOE_VISUAL.panelRadius}
                             style={[styles.pickerCard, { borderColor: tc.border, maxHeight: pickerCardMaxHeight }]}>
                         <Text style={[styles.linkModalTitle, { color: tc.text }]}>{t('projects.areaLabel')}</Text>
                         <TouchableOpacity
@@ -258,7 +259,7 @@ export function ProjectAreaModals({
                         style={[styles.pickerFrame, styles.areaManagerFrame]}
                         onPress={(event) => event.stopPropagation()}
                     >
-                        <MoeGlassPanel active={showAreaManager} cornerRadius={14}
+                        <MoeGlassPanel active={showAreaManager} cornerRadius={MOE_VISUAL.panelRadius}
                             style={[styles.pickerCard, styles.areaManagerCard, { borderColor: tc.border, maxHeight: pickerCardMaxHeight }]}>
                         <ScrollView
                             ref={managerScrollRef}
@@ -343,10 +344,6 @@ export function ProjectAreaModals({
                                                             styles.colorOption,
                                                             styles.colorOptionNone,
                                                             { borderColor: tc.border },
-                                                            // Not styles.colorOptionSelected (#000 border) — invisible
-                                                            // against this button's transparent fill in dark theme.
-                                                            // The color swatches below stay visible on #000 because
-                                                            // they have a solid fill; this one needs a theme token.
                                                             !area.color && { borderColor: tc.tint },
                                                         ]}
                                                         onPress={() => {
@@ -362,7 +359,7 @@ export function ProjectAreaModals({
                                                             style={[
                                                                 styles.colorOption,
                                                                 { backgroundColor: color },
-                                                                (area.color || tc.tint) === color && styles.colorOptionSelected,
+                                                                (area.color || tc.tint) === color && { borderColor: tc.text },
                                                             ]}
                                                             onPress={() => {
                                                                 void updateArea(area.id, { color });
@@ -413,7 +410,7 @@ export function ProjectAreaModals({
                                         style={[
                                             styles.colorOption,
                                             { backgroundColor: color },
-                                            newAreaColor === color && styles.colorOptionSelected,
+                                            newAreaColor === color && { borderColor: tc.text },
                                         ]}
                                         onPress={() => onSetNewAreaColor(color)}
                                     />

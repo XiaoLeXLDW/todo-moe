@@ -97,7 +97,7 @@ function CollapsibleSection({
                 <Text style={[styles.settingLabel, { color: tc.text, flex: 1, marginLeft: 8 }]}>{title}</Text>
                 <Text style={{ fontSize: 13, color: tc.secondaryText }}>{count}</Text>
             </TouchableOpacity>
-            {open && <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 1 }]}>{children}</View>}
+            {open && <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 1 }]}>{children}</View>}
         </View>
     );
 }
@@ -504,13 +504,13 @@ export function ManageSettingsScreen() {
                 onPress={openNewAreaEditor}
                 style={[
                     styles.manageEditorButton,
-                    styles.manageEditorButtonPrimary,
+                    { backgroundColor: tc.tint, borderColor: tc.tint },
                     { minWidth: 86, flexDirection: 'row', gap: 6 },
                 ]}
                 testID="manage-area-add"
             >
                 <Ionicons name="add" size={17} color="#FFFFFF" />
-                <Text style={[styles.manageEditorButtonText, styles.manageEditorButtonPrimaryText]}>
+                <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>
                     {resolveText('common.add', 'Add')}
                 </Text>
             </Pressable>
@@ -620,13 +620,13 @@ export function ManageSettingsScreen() {
                             onPress={openNewPersonEditor}
                             style={[
                                 styles.manageEditorButton,
-                                styles.manageEditorButtonPrimary,
+                                { backgroundColor: tc.tint, borderColor: tc.tint },
                                 { minWidth: 86, flexDirection: 'row', gap: 6 },
                             ]}
                             testID="manage-person-add"
                         >
                             <Ionicons name="add" size={17} color="#FFFFFF" />
-                            <Text style={[styles.manageEditorButtonText, styles.manageEditorButtonPrimaryText]}>
+                            <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>
                                 {resolveText('common.add', 'Add')}
                             </Text>
                         </Pressable>
@@ -780,8 +780,9 @@ export function ManageSettingsScreen() {
                                         onPress={() => setEditorColor(color)}
                                         style={[
                                             styles.manageColorOption,
+                                            { borderColor: tc.border },
                                             { backgroundColor: color },
-                                            editorColor === color && styles.manageColorOptionSelected,
+                                            editorColor === color && { borderColor: tc.text, borderWidth: 2 },
                                         ]}
                                         accessibilityRole="button"
                                         accessibilityLabel={`${t('projects.changeColor')}: ${color}`}
@@ -810,11 +811,11 @@ export function ManageSettingsScreen() {
                                 }}
                                 style={[
                                     styles.manageEditorButton,
-                                    styles.manageEditorButtonPrimary,
+                                    { backgroundColor: tc.tint, borderColor: tc.tint },
                                     editorTarget?.type !== 'unassignedArea' && !editorName.trim() && styles.manageEditorButtonDisabled,
                                 ]}
                             >
-                                <Text style={[styles.manageEditorButtonText, styles.manageEditorButtonPrimaryText]}>
+                                <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>
                                     {t('common.save')}
                                 </Text>
                             </TouchableOpacity>

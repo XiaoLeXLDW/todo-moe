@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import {
   View,
   Text,
@@ -627,7 +628,7 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     height: 40,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     fontSize: 16,
   },
@@ -674,7 +675,7 @@ const styles = StyleSheet.create({
   contextBadge: {
     paddingHorizontal: 5,
     paddingVertical: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     minWidth: 18,
     alignItems: 'center',
   },

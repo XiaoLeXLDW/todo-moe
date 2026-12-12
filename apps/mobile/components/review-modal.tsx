@@ -1,8 +1,10 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatI18nTemplate, safeFormatDate, safeParseDate, type Task } from '@mindwtr/core';
 import {
+    Check,
     Brain,
     Calendar as CalendarIcon,
     CheckCircle2,
@@ -569,7 +571,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                                     },
                                                 ]}
                                             >
-                                                {aiSelectedIds.has(suggestion.id) && <Text style={[styles.aiCheckboxText, { color: tc.onTint }]}>✓</Text>}
+                                                {aiSelectedIds.has(suggestion.id) && <Check size={13.5} strokeWidth={2.8} color={tc.onTint} />}
                                             </View>
                                             <View style={{ flex: 1 }}>
                                                 <Text style={[styles.aiItemTitle, { color: tc.text }]}>
@@ -822,7 +824,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                         <Text style={[styles.description, { color: tc.secondaryText }]}>
                             {labels.completeDesc}
                         </Text>
-                        <View style={{ alignSelf: 'stretch', borderWidth: 1, borderColor: tc.border, borderRadius: 10, padding: 14, gap: 10, marginBottom: 16 }}>
+                        <View style={{ alignSelf: 'stretch', borderWidth: 1, borderColor: tc.border, borderRadius: MOE_VISUAL.cardRadius, padding: 14, gap: 10, marginBottom: 16 }}>
                             {reviewLookBack.completedCount > 0 && (
                                 <View style={{ gap: 10, borderBottomWidth: 1, borderBottomColor: tc.border, paddingBottom: 10 }}>
                                     <Text style={{ color: tc.secondaryText, fontSize: 14, fontWeight: '600' }}>

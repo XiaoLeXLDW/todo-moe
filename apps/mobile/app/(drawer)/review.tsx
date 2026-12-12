@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, View, Text, FlatList, Pressable, StyleSheet, TouchableOpacity, Modal, TextInput, Share } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -749,7 +750,7 @@ const styles = StyleSheet.create({
   },
   reviewExpansionButton: {
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     borderWidth: 1,
     height: 42,
     justifyContent: 'center',
@@ -757,7 +758,7 @@ const styles = StyleSheet.create({
   },
   startReviewButton: {
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     justifyContent: 'center',
     minWidth: 152,
     minHeight: 42,
@@ -899,7 +900,7 @@ const styles = StyleSheet.create({
   bulkMoveButton: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 6,
+    borderRadius: MOE_VISUAL.pillRadius,
   },
   bulkMoveText: {
     fontSize: 12,
@@ -913,7 +914,7 @@ const styles = StyleSheet.create({
   bulkActionButton: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 6,
+    borderRadius: MOE_VISUAL.pillRadius,
   },
   bulkActionText: {
     fontSize: 12,
@@ -927,7 +928,7 @@ const styles = StyleSheet.create({
   moveOptionButton: {
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
   },
   moveOptionText: {
@@ -944,7 +945,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 360,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.panelRadius,
     padding: 16,
     gap: 12,
   },
@@ -955,7 +956,7 @@ const styles = StyleSheet.create({
   },
   reviewPickerOption: {
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -970,7 +971,7 @@ const styles = StyleSheet.create({
   },
   modalInput: {
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 14,

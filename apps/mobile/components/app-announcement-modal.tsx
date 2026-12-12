@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import {
   Modal,
@@ -133,7 +134,7 @@ const styles = StyleSheet.create({
   },
   card: {
     alignSelf: 'center',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     maxHeight: '82%',
     maxWidth: 460,
@@ -191,7 +192,7 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     flexDirection: 'row',
     gap: 7,
     justifyContent: 'center',
@@ -206,7 +207,7 @@ const styles = StyleSheet.create({
   },
   secondaryButton: {
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     justifyContent: 'center',
     minHeight: 44,

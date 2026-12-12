@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { View, Text, ScrollView, StyleSheet, Platform, Pressable, TextInput } from 'react-native';
 import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -1064,7 +1065,7 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     borderWidth: 1,
     fontSize: 14,
   },
@@ -1129,7 +1130,7 @@ const styles = StyleSheet.create({
   },
   column: {
     width: '100%',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     borderTopWidth: 4,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
@@ -1157,7 +1158,7 @@ const styles = StyleSheet.create({
   badge: {
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     borderWidth: 1,
   },
   badgeText: {
@@ -1177,7 +1178,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   taskCard: {
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 12,
     marginBottom: moeSwipeActionStyles.track.marginBottom,
     shadowColor: '#000',
@@ -1190,7 +1191,7 @@ const styles = StyleSheet.create({
   taskCardContainer: {
     // Keep the board's eight-point gap including the inset shared with the action rail.
     marginBottom: 8 - moeSwipeActionStyles.track.marginBottom,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.cardRadius,
     overflow: 'visible',
   },
   taskTitle: {
@@ -1208,7 +1209,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 4,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 8,
     paddingVertical: 1,
     alignSelf: 'flex-start',
@@ -1222,7 +1223,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    borderRadius: 4,
+    borderRadius: MOE_VISUAL.pillRadius,
     lineHeight: 14,
     borderWidth: 1,
   },
@@ -1230,7 +1231,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     paddingHorizontal: 6,
     paddingVertical: 1,
-    borderRadius: 4,
+    borderRadius: MOE_VISUAL.pillRadius,
     lineHeight: 14,
     borderWidth: 1,
   },
@@ -1240,7 +1241,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 4,
+    borderRadius: MOE_VISUAL.pillRadius,
     borderWidth: 1,
   },
   timeEstimateText: {

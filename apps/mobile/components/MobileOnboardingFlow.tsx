@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import { Database, Download, RefreshCw, X } from 'lucide-react-native';
@@ -188,7 +189,7 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxHeight: '92%',
-    borderRadius: 16,
+    borderRadius: MOE_VISUAL.cardRadius,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -226,7 +227,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   option: {
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     flexDirection: 'row',
     gap: 14,
@@ -272,7 +273,7 @@ const styles = StyleSheet.create({
     opacity: 0.84,
   },
   errorBox: {
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.cardRadius,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,

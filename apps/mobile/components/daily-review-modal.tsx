@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, FlatList, Modal, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
@@ -726,7 +727,7 @@ const styles = StyleSheet.create({
     primaryButton: {
         paddingHorizontal: 18,
         paddingVertical: 12,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         marginTop: 8,
     },
     primaryButtonText: {
@@ -739,7 +740,7 @@ const styles = StyleSheet.create({
     },
     infoBox: {
         borderWidth: 1,
-        borderRadius: 14,
+        borderRadius: MOE_VISUAL.cardRadius,
         padding: 14,
         gap: 8,
     },
@@ -760,7 +761,7 @@ const styles = StyleSheet.create({
     calendarToggleButton: {
         minHeight: 44,
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         flexDirection: 'row',
@@ -794,7 +795,7 @@ const styles = StyleSheet.create({
     },
     calendarCard: {
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.cardRadius,
         padding: 12,
         gap: 8,
     },
@@ -858,7 +859,7 @@ const styles = StyleSheet.create({
     followUpButton: {
         alignSelf: 'flex-start',
         minHeight: 32,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 9,
         paddingVertical: 6,
         flexDirection: 'row',
@@ -893,7 +894,7 @@ const styles = StyleSheet.create({
     footerButton: {
         flex: 1,
         paddingVertical: 12,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         alignItems: 'center',
     },
     footerButtonText: {

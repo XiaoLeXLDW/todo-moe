@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
 import {
   Modal,
@@ -156,10 +157,10 @@ export function SomedaySectionPicker({
 
 const pickerStyles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 10, justifyContent: 'flex-end' },
-  button: { alignItems: 'center', borderRadius: 8, borderWidth: 1, justifyContent: 'center', minHeight: 44, minWidth: 88, paddingHorizontal: 14 },
-  card: { borderRadius: 14, borderWidth: 1, gap: 14, padding: 16, width: '88%' },
+  button: { alignItems: 'center', borderRadius: MOE_VISUAL.pillRadius, borderWidth: 1, justifyContent: 'center', minHeight: 44, minWidth: 88, paddingHorizontal: 14 },
+  card: { borderRadius: MOE_VISUAL.panelRadius, borderWidth: 1, gap: 14, padding: 16, width: '88%' },
   disabledButton: { opacity: 0.5 },
-  input: { borderRadius: 8, borderWidth: 1, fontSize: 16, minHeight: 44, paddingHorizontal: 12 },
+  input: { borderRadius: MOE_VISUAL.fieldRadius, borderWidth: 1, fontSize: 16, minHeight: 44, paddingHorizontal: 12 },
   overlay: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.45)', flex: 1, justifyContent: 'center' },
   primaryButton: { backgroundColor: '#3B82F6', borderColor: '#3B82F6' },
   primaryButtonText: { color: '#FFFFFF', fontWeight: '600' },

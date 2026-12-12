@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -105,7 +106,7 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
 const styles = StyleSheet.create({
   disabled: { opacity: 0.35 },
   iconButton: { alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 36 },
-  input: { borderRadius: 8, borderWidth: 1, flex: 1, fontSize: 14, paddingHorizontal: 10, paddingVertical: 7 },
+  input: { borderRadius: MOE_VISUAL.fieldRadius, borderWidth: 1, flex: 1, fontSize: 14, paddingHorizontal: 10, paddingVertical: 7 },
   row: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', gap: 4, minHeight: 52, paddingHorizontal: 12 },
   sectionTitle: { flex: 1, fontSize: 14, fontWeight: '500' },
 });

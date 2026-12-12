@@ -4,13 +4,11 @@ import { MOE_VISUAL } from '@/moe/visual-system';
 export const projectsScreenStyles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: '#fff',
     },
     inputContainer: {
         padding: MOE_VISUAL.pageGutter,
         gap: 12,
         borderBottomWidth: 1,
-        borderBottomColor: '#e5e5e5',
     },
     addProjectRow: {
         flexDirection: 'row',
@@ -19,7 +17,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     organizationHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
     organizationTitle: { flex: 1, fontSize: 22, fontWeight: '700', minWidth: 0 },
-    folderManagerButton: { minHeight: 44, borderWidth: 1, borderRadius: MOE_VISUAL.cardRadius, paddingHorizontal: 14, justifyContent: 'center' },
+    folderManagerButton: { minHeight: 44, borderWidth: 1, borderRadius: MOE_VISUAL.pillRadius, paddingHorizontal: 14, justifyContent: 'center' },
     folderHeader: { flexDirection: 'row', alignItems: 'center', borderRadius: MOE_VISUAL.cardRadius, paddingHorizontal: 12, marginBottom: 8 },
     folderAddButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
     emptyFolderCard: { borderWidth: 1, borderStyle: 'dashed', borderRadius: MOE_VISUAL.cardRadius, padding: 16, marginBottom: 12, alignItems: 'flex-start' },
@@ -63,8 +61,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     input: {
         borderWidth: 1,
-        borderColor: '#ddd',
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         paddingVertical: 8,
         fontSize: 16,
@@ -72,6 +69,7 @@ export const projectsScreenStyles = StyleSheet.create({
     addProjectInput: {
         flex: 1,
         minWidth: 0,
+        minHeight: 46,
     },
     colorPicker: {
         flexDirection: 'row',
@@ -85,9 +83,6 @@ export const projectsScreenStyles = StyleSheet.create({
         borderWidth: 2,
         borderColor: 'transparent',
     },
-    colorOptionSelected: {
-        borderColor: '#000',
-    },
     colorOptionNone: {
         alignItems: 'center',
         justifyContent: 'center',
@@ -95,7 +90,7 @@ export const projectsScreenStyles = StyleSheet.create({
     addIconButton: {
         width: 46,
         height: 46,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -104,7 +99,6 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     projectItem: {
         flexDirection: 'row',
-        backgroundColor: '#f9f9f9',
         borderRadius: MOE_VISUAL.cardRadius,
         padding: 16,
         marginBottom: 6,
@@ -141,7 +135,7 @@ export const projectsScreenStyles = StyleSheet.create({
     projectTaskPinnedControl: {
         width: 44,
         height: 44,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.fieldRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -157,7 +151,7 @@ export const projectsScreenStyles = StyleSheet.create({
     projectTaskPinnedAddButton: {
         width: 56,
         height: 44,
-        borderRadius: 14,
+        borderRadius: MOE_VISUAL.fieldRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -296,14 +290,12 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     projectMeta: {
         fontSize: 12,
-        color: '#666',
     },
     emptyContainer: {
         padding: 48,
         alignItems: 'center',
     },
     emptyText: {
-        color: '#999',
         fontSize: 16,
     },
     modalHeader: {
@@ -312,7 +304,6 @@ export const projectsScreenStyles = StyleSheet.create({
         justifyContent: 'space-between',
         padding: 16,
         borderBottomWidth: 1,
-        borderBottomColor: '#e5e5e5',
     },
     backButton: {
         padding: 8,
@@ -324,30 +315,27 @@ export const projectsScreenStyles = StyleSheet.create({
     projectHeaderActionButton: {
         width: 38,
         height: 38,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
         marginLeft: 8,
     },
     sequentialBadge: {
-        backgroundColor: '#DBEAFE',
         paddingHorizontal: 6,
         paddingVertical: 2,
-        borderRadius: 4,
+        borderRadius: MOE_VISUAL.pillRadius,
     },
     sequentialBadgeText: {
         fontSize: 10,
-        color: '#1D4ED8',
         fontWeight: '500',
     },
     sequentialToggle: {
         minHeight: 30,
         paddingHorizontal: 10,
         paddingVertical: 4,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.pillRadius,
         borderWidth: 1,
-        backgroundColor: '#F3F4F6',
     },
     projectTypeControls: {
         flexDirection: 'row',
@@ -357,7 +345,7 @@ export const projectsScreenStyles = StyleSheet.create({
     projectTypeHelpButton: {
         width: 30,
         height: 30,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -365,7 +353,6 @@ export const projectsScreenStyles = StyleSheet.create({
     sequentialToggleText: {
         fontSize: 12,
         fontWeight: '600',
-        color: '#6B7280',
     },
     sequentialScopeOptions: {
         flexDirection: 'row',
@@ -377,7 +364,7 @@ export const projectsScreenStyles = StyleSheet.create({
         minHeight: 36,
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         paddingHorizontal: 8,
         paddingVertical: 8,
@@ -393,7 +380,7 @@ export const projectsScreenStyles = StyleSheet.create({
         gap: 6,
         paddingHorizontal: 10,
         paddingVertical: 6,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     statusPickerText: {
@@ -404,7 +391,7 @@ export const projectsScreenStyles = StyleSheet.create({
         marginHorizontal: 16,
         marginBottom: 10,
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.panelRadius,
         overflow: 'hidden',
     },
     statusMenuItem: {
@@ -427,21 +414,6 @@ export const projectsScreenStyles = StyleSheet.create({
         fontSize: 12,
         fontWeight: '600',
     },
-    completeButton: {
-        backgroundColor: '#10B98120',
-    },
-    archiveButton: {
-        backgroundColor: '#6B728020',
-    },
-    reactivateButton: {
-        backgroundColor: '#3B82F620',
-    },
-    completeText: {
-        color: '#10B981',
-    },
-    reactivateText: {
-        color: '#3B82F6',
-    },
     notesContainer: {
         borderBottomWidth: 1,
         paddingHorizontal: 16,
@@ -454,7 +426,7 @@ export const projectsScreenStyles = StyleSheet.create({
         gap: 12,
     },
     detailsToggle: {
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         paddingHorizontal: 12,
         paddingVertical: 10,
@@ -491,7 +463,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     notesInput: {
         marginTop: 8,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         padding: 10,
         minHeight: 100,
         textAlignVertical: 'top',
@@ -501,7 +473,7 @@ export const projectsScreenStyles = StyleSheet.create({
     smallButton: {
         paddingHorizontal: 10,
         paddingVertical: 6,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     smallButtonText: {
@@ -511,7 +483,7 @@ export const projectsScreenStyles = StyleSheet.create({
     markdownPreview: {
         marginTop: 8,
         padding: 12,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     attachmentsContainer: {
@@ -558,7 +530,7 @@ export const projectsScreenStyles = StyleSheet.create({
     attachmentsList: {
         marginTop: 10,
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.cardRadius,
         overflow: 'hidden',
     },
     attachmentRow: {
@@ -600,7 +572,7 @@ export const projectsScreenStyles = StyleSheet.create({
     linkModalCard: {
         width: '100%',
         maxWidth: 420,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.panelRadius,
         padding: 16,
         borderWidth: 1,
     },
@@ -611,7 +583,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     linkModalInput: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         fontSize: 16,
@@ -632,7 +604,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     previewCard: {
         width: '100%',
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         overflow: 'hidden',
     },
@@ -659,7 +631,7 @@ export const projectsScreenStyles = StyleSheet.create({
         width: '100%',
         maxWidth: 420,
         maxHeight: '82%',
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         padding: 16,
         gap: 12,
@@ -679,13 +651,13 @@ export const projectsScreenStyles = StyleSheet.create({
     sectionManagerCloseButton: {
         width: 34,
         height: 34,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },
     sectionManagerAddButton: {
         minHeight: 42,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         flexDirection: 'row',
         alignItems: 'center',
@@ -700,7 +672,7 @@ export const projectsScreenStyles = StyleSheet.create({
         fontWeight: '800',
     },
     sectionEditor: {
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         gap: 8,
         padding: 10,
@@ -712,7 +684,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     sectionEditorInput: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         fontSize: 16,
         paddingHorizontal: 10,
         paddingVertical: 8,
@@ -723,14 +695,14 @@ export const projectsScreenStyles = StyleSheet.create({
         gap: 8,
     },
     sectionManagerEmpty: {
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         paddingHorizontal: 12,
         paddingVertical: 10,
     },
     sectionManagerList: {
         maxHeight: 280,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     sectionManagerListContent: {
@@ -756,7 +728,7 @@ export const projectsScreenStyles = StyleSheet.create({
     projectOptionsCard: {
         width: '100%',
         maxWidth: 420,
-        borderRadius: 14,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         padding: 14,
         gap: 12,
@@ -775,7 +747,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     projectOptionsList: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         overflow: 'hidden',
     },
     projectOptionsRow: {
@@ -793,7 +765,7 @@ export const projectsScreenStyles = StyleSheet.create({
     projectOptionsIcon: {
         width: 32,
         height: 32,
-        borderRadius: 9,
+        borderRadius: MOE_VISUAL.controlRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -829,7 +801,7 @@ export const projectsScreenStyles = StyleSheet.create({
     sectionManagerIconButton: {
         width: 30,
         height: 30,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -868,7 +840,7 @@ export const projectsScreenStyles = StyleSheet.create({
     areaSortButton: {
         paddingHorizontal: 8,
         paddingVertical: 4,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     areaSortText: {
@@ -918,13 +890,13 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     colorToggleButton: {
         padding: 6,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     areaOrderButton: {
         paddingHorizontal: 6,
         paddingVertical: 2,
-        borderRadius: 6,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         borderColor: 'transparent',
     },
@@ -953,7 +925,7 @@ export const projectsScreenStyles = StyleSheet.create({
     pickerCard: {
         width: '100%',
         padding: MOE_VISUAL.pageGutter,
-        borderRadius: MOE_VISUAL.cardRadius,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         minWidth: 280,
         maxWidth: 420,
@@ -978,7 +950,7 @@ export const projectsScreenStyles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 8,
         marginTop: 10,
     },
@@ -1015,7 +987,7 @@ export const projectsScreenStyles = StyleSheet.create({
     linkModalButton: {
         paddingHorizontal: 10,
         paddingVertical: 8,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
     },
     linkModalButtonText: {
         fontSize: 14,
@@ -1052,7 +1024,7 @@ export const projectsScreenStyles = StyleSheet.create({
     projectMetadataValueButton: {
         minHeight: 34,
         maxWidth: '68%',
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         justifyContent: 'center',
         paddingHorizontal: 10,
@@ -1084,7 +1056,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     reviewButton: {
         padding: 10,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     focusButton: {

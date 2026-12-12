@@ -9,6 +9,8 @@ export const Swipeable = React.forwardRef(function SwipeableHost(
   const [isOpen, setOpen] = React.useState(false);
   React.useImperativeHandle(ref, () => ({ close: () => setOpen(false) }));
   const opened = { interpolate: ({ outputRange }: { outputRange: number[] }) => outputRange.at(-1) };
+  // This host renders the settled rail. No drag updates follow its release.
+  const dragX = { ...opened, addListener: () => 'settled', removeListener: () => {} };
   const releaseLeftSwipe = () => {
     if (!props.renderRightActions) return;
     setOpen(true);
@@ -16,7 +18,7 @@ export const Swipeable = React.forwardRef(function SwipeableHost(
     props.onSwipeableOpen?.('right');
   };
   return React.createElement('Swipeable', { ...props, releaseLeftSwipe },
-    children, isOpen && props.renderRightActions?.(opened, opened));
+    children, isOpen && props.renderRightActions?.(opened, dragX));
 });
 
 export function swipeButton(row: ReactTestInstance, label: string) {

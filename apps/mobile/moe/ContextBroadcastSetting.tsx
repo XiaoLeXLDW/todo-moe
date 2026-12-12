@@ -44,7 +44,7 @@ export function ContextBroadcastSetting() {
     }
   };
 
-  return <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+  return <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
     {typeof enabled === 'boolean' ? <SettingToggleRow
       label={label}
       description={isChineseLanguage

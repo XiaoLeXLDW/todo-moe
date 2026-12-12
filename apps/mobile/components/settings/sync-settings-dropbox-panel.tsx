@@ -44,7 +44,7 @@ export function SyncDropboxBackendPanel({
 }: SyncDropboxBackendPanelProps) {
     return (
         <>
-            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                 <View style={styles.settingRowColumn}>
                     <Text style={[styles.settingLabel, { color: tc.text }]}>{tr('settings.dropboxAppKey')}</Text>
                     <Text style={[styles.settingDescription, { color: tc.secondaryText, marginTop: 6 }]}>

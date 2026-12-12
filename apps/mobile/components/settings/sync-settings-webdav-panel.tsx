@@ -73,7 +73,7 @@ export function SyncWebDavBackendPanel({
     return (
         <>
             <Text style={[styles.sectionTitle, { color: tc.text, marginTop: 16 }]}>{t('settings.syncBackendWebdav')}</Text>
-            <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                 <View style={styles.inputGroup}>
                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.webdavUrl')}</Text>
                     <TextInput

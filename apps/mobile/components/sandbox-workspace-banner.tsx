@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { RotateCcw } from 'lucide-react-native';
@@ -112,7 +113,7 @@ const styles = StyleSheet.create({
         minWidth: 210,
         paddingHorizontal: 20,
         paddingVertical: 18,
-        borderRadius: 14,
+        borderRadius: MOE_VISUAL.panelRadius,
         alignItems: 'center',
         gap: 8,
         backgroundColor: '#FEF3C7',
@@ -161,7 +162,7 @@ const styles = StyleSheet.create({
         minWidth: 44,
         minHeight: 44,
         paddingHorizontal: 8,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         flexDirection: 'row',
         flexShrink: 1,
         alignItems: 'center',

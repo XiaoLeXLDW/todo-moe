@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useThemeColors } from '@/hooks/use-theme-colors';
@@ -75,7 +76,7 @@ const styles = StyleSheet.create({
         padding: 24,
     },
     card: {
-        borderRadius: 16,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         padding: 20,
         gap: 12,
@@ -98,7 +99,7 @@ const styles = StyleSheet.create({
     actionButton: {
         paddingVertical: 10,
         paddingHorizontal: 12,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     actionText: {

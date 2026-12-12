@@ -576,7 +576,7 @@ function SyncSettingsView({
         addGettingStartedContent(options);
     }, [addGettingStartedContent]);
     const onboardingHandoffCard = onboardingHandoff ? (
-        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginBottom: 12 }]}>
+        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginBottom: 12 }]}>
             <View style={styles.settingRowColumn}>
                 <Text style={[styles.settingLabel, { color: tc.text }]}>
                     {t('settings.gettingStartedContentContinueTitle')}
@@ -709,7 +709,7 @@ function SyncSettingsView({
                 {onboardingHandoffCard}
                 {mode === 'sync' ? (
                     <>
-                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginBottom: 12 }]}>
+                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginBottom: 12 }]}>
                             <View style={styles.settingRowColumn}>
                                 <View style={styles.settingInfo}>
                                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.syncBackend')}</Text>
@@ -949,7 +949,7 @@ function SyncSettingsView({
                             tc={tc}
                         />
 
-                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
+                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
                             <SettingRow
                                 label={tr('settings.syncMobile.pendingRemoteDeletes')}
                                 description={String(pendingRemoteDeleteCount)}
@@ -969,7 +969,7 @@ function SyncSettingsView({
                             </SettingRow>
                         </View>
 
-                        <View style={[styles.menuCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
+                        <View style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
                             <MenuItem
                                 title={sandboxBusy ? t('sandbox.switching') : t('sandbox.open')}
                                 description={sandboxFailed ? t('sandbox.switchFailed') : t('sandbox.description')}

@@ -451,7 +451,7 @@ export function GtdSettingsScreen({
                 <SettingsTopBar title={t('settings.gtd')} />
                 <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.gtdDesc')}</Text>
-                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginBottom: 12 }]}>
+                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginBottom: 12 }]}>
                         <SettingRow
                             label={t('settings.features')}
                             description={t('settings.featuresDesc')}
@@ -471,7 +471,7 @@ export function GtdSettingsScreen({
                         )}
                     </View>
 
-                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                         <SettingRow
                             label={defaultScheduleTimeLabel}
                             description={defaultScheduleTimeDesc}
@@ -527,7 +527,7 @@ export function GtdSettingsScreen({
                         )}
                     </View>
 
-                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                         {renderGtdNavigationRow(
                             t('settings.taskEditorLayout'),
                             t('settings.taskEditorLayoutDesc'),
@@ -542,7 +542,7 @@ export function GtdSettingsScreen({
                         )}
                     </View>
 
-                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                         {renderGtdNavigationRow(
                             reviewSettingsTitle,
                             tr('settings.gtdMobile.chooseWhichOptionalStepsAppearInDailyAndWeeklyReview'),
@@ -562,7 +562,7 @@ export function GtdSettingsScreen({
                             accessibilityRole="button"
                             activeOpacity={0.75}
                             onPress={dispatchMobileOnboardingEvent}
-                            style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}
+                            style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}
                             testID="mobile-onboarding-test-trigger"
                         >
                             <View style={styles.settingRow}>
@@ -589,7 +589,7 @@ export function GtdSettingsScreen({
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{featurePomodoroDesc}</Text>
                     {!pomodoroEnabled ? (
                         <TouchableOpacity
-                            style={[styles.settingCard, { backgroundColor: tc.cardBg }]}
+                            style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             accessibilityRole="button"
                             onPress={() => updateFeatureFlags({ pomodoro: true })}
                             activeOpacity={0.75}
@@ -599,7 +599,7 @@ export function GtdSettingsScreen({
                             </View>
                         </TouchableOpacity>
                     ) : (
-                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                             <View style={[styles.settingRowColumn, { gap: 12 }]}>
                                 <View style={styles.settingInfo}>
                                     <Text style={[styles.settingLabel, { color: tc.text }]}>{pomodoroCustomPresetLabel}</Text>
@@ -686,7 +686,7 @@ export function GtdSettingsScreen({
                 <SettingsTopBar title={captureSettingsTitle} />
                 <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.captureDefaultDesc')}</Text>
-                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         <SettingRow
                             label={t('settings.captureDefault')}
                             description={t('settings.captureDefaultDesc')}
@@ -831,7 +831,7 @@ export function GtdSettingsScreen({
                     <Text style={[styles.description, { color: tc.secondaryText }]}>
                         {tr('settings.gtdMobile.chooseWhichOptionalStepsAppearInDailyAndWeeklyReview')}
                     </Text>
-                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         <SettingRow
                             label={t('settings.dailyReviewConfig')}
                             description={t('settings.dailyReviewConfigDesc')}
@@ -867,7 +867,7 @@ export function GtdSettingsScreen({
                 <SettingsTopBar title={inboxSettingsTitle} />
                 <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.inboxProcessingDesc')}</Text>
-                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         <SettingToggleRow
                             label={t('settings.inboxTwoMinuteEnabled')}
                             value={inboxTwoMinuteEnabled}
@@ -909,7 +909,7 @@ export function GtdSettingsScreen({
                 <SettingsTopBar title={t('settings.autoArchive')} />
                 <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.autoArchiveDesc')}</Text>
-                    <View style={[styles.settingCard, styles.settingRowColumn, { backgroundColor: tc.cardBg }]}>
+                    <View style={[styles.settingCard, styles.settingRowColumn, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         <MoeChoices
                             title={t('settings.autoArchive')} selected={autoArchiveDays}
                             choices={autoArchiveOptions.map((days) => [days, formatAutoArchiveLabel(days)])}
@@ -929,7 +929,7 @@ export function GtdSettingsScreen({
                     <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                         <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.timeEstimatePresetsDisabled')}</Text>
                         <TouchableOpacity
-                            style={[styles.settingCard, { backgroundColor: tc.cardBg }]}
+                            style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onPress={() => updateFeatureFlags({ timeEstimates: true })}
                         >
                             <View style={styles.settingRow}>
@@ -969,7 +969,7 @@ export function GtdSettingsScreen({
                 <SettingsTopBar title={t('settings.timeEstimatePresets')} />
                 <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.timeEstimatePresetsDesc')}</Text>
-                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         {timeEstimateOptions.map((value, idx) => {
                             const selected = timeEstimatePresets.includes(value);
                             return (
@@ -990,7 +990,7 @@ export function GtdSettingsScreen({
                         })}
                     </View>
                     <TouchableOpacity
-                        style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}
+                        style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}
                         onPress={resetToDefault}
                     >
                         <View style={styles.settingRow}>
@@ -1269,7 +1269,7 @@ export function GtdSettingsScreen({
                 <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.taskEditorLayoutDesc')}</Text>
                 <Text style={[styles.description, { color: tc.secondaryText, marginTop: -6 }]}>{taskEditorHelperText}</Text>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, overflow: 'visible' }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, overflow: 'visible' }]}>
                     <Text style={[styles.sectionHeaderText, { color: tc.secondaryText }]}>{taskEditorPresetLabel}</Text>
                     <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
                         <MoeChoices
@@ -1291,7 +1291,7 @@ export function GtdSettingsScreen({
                     if (groupOrder.length === 0) return null;
                     const expanded = taskEditorExpandedSections[group.id];
                     return (
-                        <View key={group.id} style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                        <View key={group.id} style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                             <TouchableOpacity
                                 style={styles.taskEditorSectionHeaderRow}
                                 onPress={() => setTaskEditorExpandedSections((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
@@ -1336,7 +1336,7 @@ export function GtdSettingsScreen({
                 })}
 
                 <TouchableOpacity
-                    style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}
+                    style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}
                     onPress={() => {
                         const nextFeatures = { ...(settings.features ?? {}) };
                         nextFeatures.priorities = !defaultTaskEditorHidden.includes('priority');

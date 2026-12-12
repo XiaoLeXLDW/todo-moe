@@ -10,6 +10,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import {
     AlignLeft,
+    Check,
     Eye,
     ListChecks,
     Paperclip,
@@ -727,7 +728,7 @@ export function TaskEditContentField({
                                                     { borderColor: tc.tint },
                                                     item.isCompleted && { backgroundColor: tc.tint },
                                                 ]}>
-                                                    {item.isCompleted && <Text style={[styles.checkmark, { color: tc.onTint }]}>✓</Text>}
+                                                    {item.isCompleted && <Check size={13.5} strokeWidth={2.8} color={tc.onTint} />}
                                                 </View>
                                             </TouchableOpacity>
                                             <TextInput

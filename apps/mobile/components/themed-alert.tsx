@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
@@ -306,7 +307,7 @@ const styles = StyleSheet.create({
     elevation: 1000,
   },
   card: {
-    borderRadius: 18,
+    borderRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     padding: 20,
     gap: 14,
@@ -343,7 +344,7 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     minHeight: 44,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     paddingHorizontal: 16,
     alignItems: 'center',

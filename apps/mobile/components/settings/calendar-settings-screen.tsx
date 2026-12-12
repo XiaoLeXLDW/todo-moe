@@ -584,7 +584,7 @@ export function CalendarSettingsScreen() {
             <SettingsTopBar title={t('settings.calendar')} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                 {/* Push tasks to calendar */}
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginBottom: 16 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginBottom: 16 }]}>
                     <CollapsibleSettingHeader
                         title={tr('settings.calendarMobile.pushTasksToCalendar')}
                         description={tr('settings.calendarMobile.scheduledTasksAndTasksWithDueDatesAreAddedTo')}
@@ -757,7 +757,7 @@ export function CalendarSettingsScreen() {
                     )}
                 </View>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <CollapsibleSettingHeader
                         title={t('settings.deviceCalendars')}
                         description={t('settings.deviceCalendarsDesc')}
@@ -847,7 +847,7 @@ export function CalendarSettingsScreen() {
                     testID="calendar-guide-link"
                 />
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <View style={styles.inputGroup}>
                         <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.externalCalendarName')}</Text>
                         <TextInput
@@ -919,7 +919,7 @@ export function CalendarSettingsScreen() {
                 {externalCalendars.length > 0 && (
                     <View style={{ marginTop: 16 }}>
                         <Text style={[styles.sectionTitle, { color: tc.secondaryText }]}>{t('settings.externalCalendars')}</Text>
-                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                             {externalCalendars.map((calendar, idx) => (
                                 <View
                                     key={calendar.id}

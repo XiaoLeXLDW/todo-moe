@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { RotateCcw, X } from 'lucide-react-native';
@@ -68,15 +69,15 @@ export function SandboxSettingsScreen() {
 
 const localStyles = StyleSheet.create({
     content: { padding: 16 },
-    card: { borderWidth: 1, borderRadius: 14, padding: 16, gap: 10 },
+    card: { borderWidth: 1, borderRadius: MOE_VISUAL.cardRadius, padding: 16, gap: 10 },
     title: { fontSize: 18, fontWeight: '700' },
     description: { fontSize: 14, lineHeight: 20 },
     notice: { fontSize: 13, lineHeight: 18, borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10 },
     failure: { fontSize: 13, lineHeight: 18 },
     actions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, marginTop: 4 },
     busy: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-    secondaryButton: { minHeight: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 7 },
+    secondaryButton: { minHeight: 44, borderWidth: 1, borderRadius: MOE_VISUAL.controlRadius, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 7 },
     secondaryButtonText: { fontSize: 14, fontWeight: '700' },
-    primaryButton: { minHeight: 44, borderRadius: 10, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7 },
+    primaryButton: { minHeight: 44, borderRadius: MOE_VISUAL.controlRadius, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 7 },
     primaryButtonText: { fontSize: 14, fontWeight: '700' },
 });

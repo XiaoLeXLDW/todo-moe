@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Modal,
@@ -179,7 +180,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   card: {
-    borderRadius: 18,
+    borderRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     padding: 18,
     gap: 12,
@@ -194,7 +195,7 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 14,
     paddingVertical: 10,
     fontSize: 15,
@@ -234,7 +235,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   actionButton: {
-    paddingHorizontal: 4,
+    minHeight: 44,
+    justifyContent: 'center',
+    borderRadius: MOE_VISUAL.controlRadius,
+    paddingHorizontal: 12,
     paddingVertical: 6,
   },
   actionButtonDisabled: {

@@ -2,12 +2,12 @@ import { StyleSheet } from 'react-native';
 import { MOE_VISUAL } from '../../moe/visual-system';
 
 export const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#f2f2f7' },
+    container: { flex: 1, },
     saveBtn: { fontWeight: '600' },
     content: { padding: MOE_VISUAL.pageGutter, flex: 1, width: '100%', maxWidth: MOE_VISUAL.contentMaxWidth, alignSelf: 'center' },
     contentContainer: { paddingBottom: 32, flexGrow: 1 },
     formGroup: { marginBottom: 16 },
-    label: { fontSize: 14, color: '#666', marginBottom: 8, textTransform: 'uppercase' },
+    label: { fontSize: 14, marginBottom: 8, textTransform: 'uppercase' },
     labelRow: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -18,7 +18,7 @@ export const styles = StyleSheet.create({
     fieldHelpButton: {
         width: 28,
         height: 28,
-        borderRadius: 7,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -39,21 +39,17 @@ export const styles = StyleSheet.create({
     flex1: { flex: 1 },
     dateRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
     dateBtn: {
-        backgroundColor: '#fff',
         padding: 12,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: '#e5e5e5',
     },
     clearDateBtn: {
         paddingHorizontal: 10,
         paddingVertical: 8,
-        borderRadius: 8,
-        backgroundColor: '#e5e5e5',
+        borderRadius: MOE_VISUAL.controlRadius,
     },
     clearDateText: {
         fontSize: 12,
-        color: '#333',
         fontWeight: '600',
     },
     dateIssueText: {
@@ -109,7 +105,7 @@ export const styles = StyleSheet.create({
     monthDayCell: { width: '14.28%', padding: 2 },
     monthDayButton: {
         height: 40,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -147,31 +143,27 @@ export const styles = StyleSheet.create({
         minHeight: 44,
         justifyContent: 'center',
     },
-    statusChipActive: { backgroundColor: '#007AFF' },
-    statusText: { fontSize: 14, color: '#333' },
+    statusText: { fontSize: 14, },
     statusTextCompact: { fontSize: 13, fontWeight: '600', textAlign: 'center', width: '100%' },
-    statusTextActive: { color: '#fff' },
     startBtn: {
-        backgroundColor: '#34C759',
         paddingHorizontal: 12,
         paddingVertical: 10,
         borderRadius: 16,
         minHeight: 44,
         justifyContent: 'center',
     },
-    startBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+    startBtnText: { fontSize: 14, fontWeight: '600' },
     doneBtn: {
-        backgroundColor: '#007AFF',
         paddingHorizontal: 12,
         paddingVertical: 10,
         borderRadius: 16,
         minHeight: 44,
         justifyContent: 'center',
     },
-    doneBtnText: { color: '#fff', fontSize: 14, fontWeight: '600' },
+    doneBtnText: { fontSize: 14, fontWeight: '600' },
     tokenSuggestionsMenu: {
         marginTop: 8,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         overflow: 'hidden',
     },
@@ -207,11 +199,9 @@ export const styles = StyleSheet.create({
         fontWeight: '500',
     },
     checklistContainer: {
-        backgroundColor: '#fff',
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         padding: 8,
         borderWidth: 1,
-        borderColor: '#e5e5e5',
         overflow: 'visible',
     },
     checklistHeader: {
@@ -228,7 +218,7 @@ export const styles = StyleSheet.create({
     checklistHeaderButton: {
         minHeight: 36,
         paddingHorizontal: 12,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         justifyContent: 'center',
     },
@@ -241,7 +231,6 @@ export const styles = StyleSheet.create({
         alignItems: 'center',
         paddingVertical: 8,
         borderBottomWidth: 1,
-        borderBottomColor: '#f0f0f0',
     },
     checklistOrderPanel: {},
     checklistOrderItem: {
@@ -267,7 +256,7 @@ export const styles = StyleSheet.create({
     checklistOrderButton: {
         width: 36,
         height: 36,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -283,10 +272,10 @@ export const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     checkbox: {
-        width: 28,
-        height: 28,
-        borderRadius: 6,
-        borderWidth: 2,
+        width: 20,
+        height: 20,
+        borderRadius: 7,
+        borderWidth: 1.65,
         alignItems: 'center',
         justifyContent: 'center',
         marginRight: 10,
@@ -303,7 +292,6 @@ export const styles = StyleSheet.create({
     },
     completedText: {
         textDecorationLine: 'line-through',
-        color: '#999',
     },
     deleteBtn: {
         padding: 8,
@@ -314,13 +302,12 @@ export const styles = StyleSheet.create({
     },
     deleteBtnText: {
         fontSize: 20,
-        color: '#999',
         fontWeight: '300',
     },
     addChecklistBtn: {
         marginTop: 6,
         paddingVertical: 9,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         flexDirection: 'row',
         alignItems: 'center',
@@ -358,7 +345,7 @@ export const styles = StyleSheet.create({
     },
     emptySectionHint: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
     },
@@ -368,7 +355,7 @@ export const styles = StyleSheet.create({
     },
     copilotPill: {
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 12,
         paddingVertical: 8,
         marginBottom: 12,
@@ -382,7 +369,7 @@ export const styles = StyleSheet.create({
     },
     copilotChip: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 8,
         paddingVertical: 4,
     },
@@ -410,7 +397,7 @@ export const styles = StyleSheet.create({
     pickerDone: {
         paddingHorizontal: 12,
         paddingVertical: 6,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
     },
     pickerDoneText: {
         fontSize: 13,
@@ -424,7 +411,7 @@ export const styles = StyleSheet.create({
         paddingTop: 6,
     },
     checklistActionButton: {
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         paddingHorizontal: 12,
         paddingVertical: 10,
@@ -453,10 +440,8 @@ export const styles = StyleSheet.create({
     smallButton: {
         paddingHorizontal: 10,
         paddingVertical: 10,
-        borderRadius: 8,
-        backgroundColor: '#fff',
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
-        borderColor: '#e5e5e5',
         minHeight: 44,
         justifyContent: 'center',
     },
@@ -478,7 +463,7 @@ export const styles = StyleSheet.create({
         minHeight: 44,
         paddingHorizontal: 8,
         paddingVertical: 9,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         flexDirection: 'row',
         alignItems: 'center',
@@ -493,7 +478,7 @@ export const styles = StyleSheet.create({
     markdownPreview: {
         marginTop: 8,
         padding: 12,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     viewRow: {
@@ -502,7 +487,7 @@ export const styles = StyleSheet.create({
         paddingHorizontal: 12,
         paddingVertical: 10,
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         marginBottom: 12,
     },
     viewLabel: {
@@ -546,7 +531,7 @@ export const styles = StyleSheet.create({
     },
     viewPill: {
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 10,
         paddingVertical: 6,
     },
@@ -557,7 +542,7 @@ export const styles = StyleSheet.create({
     viewCard: {
         marginTop: 8,
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         padding: 12,
     },
     viewChecklist: {
@@ -589,7 +574,7 @@ export const styles = StyleSheet.create({
     viewAttachmentCard: {
         width: '48%',
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.fieldRadius,
         padding: 10,
         alignItems: 'center',
         justifyContent: 'center',
@@ -598,7 +583,7 @@ export const styles = StyleSheet.create({
     viewAttachmentImage: {
         width: '100%',
         height: 90,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         resizeMode: 'cover',
     },
     viewAttachmentText: {
@@ -613,7 +598,7 @@ export const styles = StyleSheet.create({
     },
     moreOptionsButton: {
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingVertical: 12,
         alignItems: 'center',
         marginTop: 4,
@@ -629,10 +614,8 @@ export const styles = StyleSheet.create({
     attachmentsList: {
         marginTop: 8,
         borderWidth: 1,
-        borderColor: '#e5e5e5',
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         overflow: 'hidden',
-        backgroundColor: '#fff',
     },
     attachmentRow: {
         flexDirection: 'row',
@@ -680,7 +663,7 @@ export const styles = StyleSheet.create({
     previewCard: {
         width: '100%',
         maxWidth: 520,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         overflow: 'hidden',
     },
@@ -691,7 +674,6 @@ export const styles = StyleSheet.create({
         paddingHorizontal: 12,
         paddingVertical: 8,
         borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: '#334155',
     },
     previewTitle: {
         flex: 1,
@@ -707,7 +689,7 @@ export const styles = StyleSheet.create({
     modalCard: {
         width: '100%',
         maxWidth: 420,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.panelRadius,
         padding: 16,
         borderWidth: 1,
     },
@@ -727,7 +709,7 @@ export const styles = StyleSheet.create({
     },
     modalInput: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         fontSize: 16,
@@ -740,7 +722,7 @@ export const styles = StyleSheet.create({
     },
     customInput: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 10,
         paddingVertical: 6,
         fontSize: 14,
@@ -756,7 +738,7 @@ export const styles = StyleSheet.create({
     modalButton: {
         paddingHorizontal: 10,
         paddingVertical: 10,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         minHeight: 44,
         justifyContent: 'center',
     },
@@ -769,7 +751,7 @@ export const styles = StyleSheet.create({
     },
     pickerList: {
         marginTop: 12,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.fieldRadius,
         borderWidth: 1,
         maxHeight: 260,
     },

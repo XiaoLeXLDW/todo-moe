@@ -159,9 +159,9 @@ export function GeneralSettingsScreen() {
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar title={language.startsWith('zh') ? '通用与隐私' : 'General & privacy'} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}><SettingRow label={language.startsWith('zh') ? '工具与集成' : 'Tools & integrations'} description={language.startsWith('zh') ? '可选 AI 与日历功能' : 'Optional AI and calendar features'} onPress={() => router.push({ pathname: '/settings', params: { settingsScreen: 'advanced' } })} /></View>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}><SettingRow label={language.startsWith('zh') ? '工具与集成' : 'Tools & integrations'} description={language.startsWith('zh') ? '可选 AI 与日历功能' : 'Optional AI and calendar features'} onPress={() => router.push({ pathname: '/settings', params: { settingsScreen: 'advanced' } })} /></View>
                 <Text style={[styles.sectionTitle, { color: tc.secondaryText }]}>{t('settings.appearance')}</Text>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <SettingRow
                         onPress={() => router.push({ pathname: '/settings', params: { settingsScreen: 'appearance' } })}
                         label={t('settings.theme')}
@@ -187,7 +187,7 @@ export function GeneralSettingsScreen() {
                 </View>
 
                 <Text style={[styles.sectionTitle, { color: tc.secondaryText, marginTop: 16 }]}>{tr('settings.privacy')}</Text>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <View style={styles.settingRow}>
                         <View style={styles.settingInfo}>
                             <Text style={[styles.settingLabel, { color: tc.text }]}>{tr('settings.mobile.appLock')}</Text>
@@ -223,7 +223,7 @@ export function GeneralSettingsScreen() {
 
                 <Text style={[styles.sectionTitle, { color: tc.secondaryText, marginTop: 16 }]}>{t('settings.language')}</Text>
                 <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.selectLang')}</Text>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <SettingRow
                         onPress={() => setLanguagePickerOpen(true)}
                         label={t('settings.language')}
@@ -272,7 +272,7 @@ export function GeneralSettingsScreen() {
                     </Pressable>
                 </Modal>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
                         onPress={() => setWeekStartPickerOpen(true)}
                         label={t('settings.weekStart')}
@@ -320,7 +320,7 @@ export function GeneralSettingsScreen() {
                     </Pressable>
                 </Modal>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
                         onPress={() => setDateFormatPickerOpen(true)}
                         label={t('settings.dateFormat')}
@@ -370,7 +370,7 @@ export function GeneralSettingsScreen() {
 
                 {showCalendarSystem && (
                     <>
-                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                             <SettingRow
                                 onPress={() => setCalendarSystemPickerOpen(true)}
                                 label={t('settings.calendarSystem')}
@@ -420,7 +420,7 @@ export function GeneralSettingsScreen() {
                     </>
                 )}
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
                         onPress={() => setTimeFormatPickerOpen(true)}
                         label={t('settings.timeFormat')}

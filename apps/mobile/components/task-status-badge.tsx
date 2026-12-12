@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useContext, useState } from 'react';
 import {
     TouchableOpacity,
@@ -91,7 +92,7 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                     onPress={() => setModalVisible(false)}
                 >
                     <Pressable
-                        style={[styles.modalContent, { backgroundColor: tc.cardBg }]}
+                        style={[styles.modalContent, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                         onPress={(e) => e.stopPropagation()}
                     >
                         <Text style={[styles.modalTitle, { color: tc.text }]}>{t('taskStatus.changeStatus')}</Text>
@@ -137,7 +138,7 @@ const styles = StyleSheet.create({
     badge: {
         paddingHorizontal: 8,
         paddingVertical: 4,
-        borderRadius: 6,
+        borderRadius: MOE_VISUAL.pillRadius,
         alignSelf: 'flex-start',
     },
     text: {
@@ -152,7 +153,8 @@ const styles = StyleSheet.create({
         padding: 20,
     },
     modalContent: {
-        borderRadius: 12,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderRadius: MOE_VISUAL.panelRadius,
         width: '100%',
         maxWidth: 320,
         maxHeight: '80%',
@@ -175,7 +177,7 @@ const styles = StyleSheet.create({
         borderLeftWidth: 4,
         borderLeftColor: 'transparent',
         marginBottom: 4,
-        borderRadius: 4,
+        borderRadius: MOE_VISUAL.controlRadius,
     },
     optionText: {
         fontSize: 16,
@@ -187,7 +189,7 @@ const styles = StyleSheet.create({
         marginTop: 8,
         paddingVertical: 12,
         alignItems: 'center',
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
     },
     cancelButtonText: {
         fontSize: 16,

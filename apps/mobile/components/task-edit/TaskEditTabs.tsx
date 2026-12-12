@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { View, Text, TouchableOpacity, Animated, StyleSheet } from 'react-native';
 import { Eye, Pencil } from 'lucide-react-native';
@@ -89,7 +90,7 @@ const styles = StyleSheet.create({
   modeTabsTrack: {
     flex: 1,
     flexDirection: 'row',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.pillRadius,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -108,7 +109,7 @@ const styles = StyleSheet.create({
     left: 0,
     top: 0,
     bottom: 0,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.pillRadius,
   },
   modeTabText: {
     fontSize: 14,

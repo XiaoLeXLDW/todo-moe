@@ -90,7 +90,7 @@ export function MenuItem({
                     <View
                         accessibilityLabel={indicatorAccessibilityLabel}
                         accessibilityRole="text"
-                        style={[styles.updateDot, indicatorColor ? { backgroundColor: indicatorColor } : null]}
+                        style={[styles.updateDot, { backgroundColor: indicatorColor ?? tc.danger }]}
                     />
                 )}
                 <ChevronRight color={tc.secondaryText} size={20} strokeWidth={2.2} />

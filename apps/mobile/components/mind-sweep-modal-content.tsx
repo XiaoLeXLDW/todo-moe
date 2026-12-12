@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -251,13 +252,13 @@ const styles = StyleSheet.create({
   primaryButton: {
     marginTop: 16,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
   },
   primaryButtonInline: {
     paddingVertical: 10,
     paddingHorizontal: 24,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
   },
   primaryButtonText: { fontSize: 15, fontWeight: '700' },
@@ -273,14 +274,14 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
   },
   addButton: {
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -295,7 +296,7 @@ const styles = StyleSheet.create({
   secondaryButton: {
     paddingVertical: 10,
     paddingHorizontal: 24,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     alignItems: 'center',
   },

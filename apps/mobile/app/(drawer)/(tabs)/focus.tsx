@@ -2094,7 +2094,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MOE_VISUAL.contentMaxWidth,
     alignSelf: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     paddingBottom: 110,
   },
   header: {
@@ -2229,7 +2229,7 @@ const styles = StyleSheet.create({
   },
   focusReorderToggle: {
     minHeight: 36,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2248,7 +2248,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    paddingHorizontal: 12,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     paddingVertical: 12,
     borderBottomWidth: 1,
   },
@@ -2275,7 +2275,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   reorderListContent: {
-    paddingHorizontal: 12,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     paddingTop: 8,
   },
   reorderRow: {
@@ -2288,7 +2288,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     paddingLeft: 14,
     overflow: 'hidden',
     minHeight: 68,
@@ -2400,7 +2400,7 @@ const styles = StyleSheet.create({
   projectReviewCard: {
     minHeight: 72,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.cardRadius,
     paddingHorizontal: 14,
     paddingVertical: 12,
     marginBottom: 8,
@@ -2464,8 +2464,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: MOE_VISUAL.panelRadius,
+    borderTopRightRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     borderBottomWidth: 0,
     paddingHorizontal: 16,
@@ -2535,7 +2535,7 @@ const styles = StyleSheet.create({
   dialog: {
     width: '100%',
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.panelRadius,
     padding: 16,
   },
   dialogTitle: {
@@ -2546,7 +2546,7 @@ const styles = StyleSheet.create({
   dialogInput: {
     minHeight: 44,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     fontSize: 15,
   },
@@ -2561,7 +2561,7 @@ const styles = StyleSheet.create({
     minWidth: 72,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 12,
   },
   dialogPrimaryButton: {

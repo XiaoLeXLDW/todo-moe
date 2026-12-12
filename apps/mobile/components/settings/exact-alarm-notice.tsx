@@ -89,13 +89,13 @@ export function ExactAlarmNoticeRow({ label, description, actionLabel, divider, 
             testID="exact-alarm-notice"
         >
             <TouchableOpacity
-                style={[styles.manageEditorButton, styles.manageEditorButtonPrimary]}
+                style={[styles.manageEditorButton, { backgroundColor: tc.tint, borderColor: tc.tint }]}
                 onPress={onPress}
                 accessibilityRole="button"
                 accessibilityLabel={actionLabel}
                 testID="exact-alarm-allow"
             >
-                <Text style={[styles.manageEditorButtonText, styles.manageEditorButtonPrimaryText]}>
+                <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>
                     {actionLabel}
                 </Text>
             </TouchableOpacity>

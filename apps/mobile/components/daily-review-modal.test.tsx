@@ -393,7 +393,7 @@ describe('DailyReviewScreen', () => {
         const style = flattenStyle(followUp.props.style);
 
         expect(style.minHeight).toBe(32);
-        expect(style.borderRadius).toBe(8);
+        expect(style.borderRadius).toBe(14);
         expect(style.borderWidth).toBeUndefined();
     });
 

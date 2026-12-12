@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { Image, Modal, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { type Attachment } from '@mindwtr/core';
@@ -54,7 +55,7 @@ export function ProjectLinkModal({
             onRequestClose={onClose}
         >
             <View style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}>
-                <MoeGlassPanel active={visible} cornerRadius={12} style={[styles.linkModalCard, { borderColor: tc.border }]}>
+                <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.linkModalCard, { borderColor: tc.border }]}>
                     <Text style={[styles.linkModalTitle, { color: tc.text }]}>{t('attachments.addLink')}</Text>
                     <TextInput
                         value={linkInput}
@@ -118,7 +119,7 @@ export function ProjectImagePreviewModal({
                     style={styles.previewCardFrame}
                     onPress={(event) => event.stopPropagation()}
                 >
-                    <MoeGlassPanel active={visible} cornerRadius={12} style={[styles.previewCard, { borderColor: tc.border }]}>
+                    <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.previewCard, { borderColor: tc.border }]}>
                     <View style={styles.previewHeader}>
                         <Text style={[styles.previewTitle, { color: tc.text }]} numberOfLines={1}>
                             {attachment?.title || t('attachments.title')}
@@ -197,7 +198,7 @@ export function ProjectTagPickerModal({
                 <Pressable
                     onPress={(event) => event.stopPropagation()}
                 >
-                    <MoeGlassPanel active={visible} cornerRadius={14} style={[styles.pickerCard, { borderColor: tc.border }]}>
+                    <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.pickerCard, { borderColor: tc.border }]}>
                     <Text style={[styles.linkModalTitle, { color: tc.text }]}>{t('taskEdit.tagsLabel')}</Text>
                     <View style={[styles.tagInputRow, { borderColor: tc.border, backgroundColor: tc.inputBg }]}>
                         <TextInput

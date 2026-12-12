@@ -47,6 +47,7 @@ import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
 import { useQuickCapture } from '../../contexts/quick-capture-context';
 import { useLanguage } from '../../contexts/language-context';
 import { useToast } from '../../contexts/toast-context';
+import { AppPressable } from '@/components/app-pressable';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { ListSectionHeader, defaultListContentStyle } from '@/components/list-layout';
@@ -968,7 +969,7 @@ export default function ProjectsScreen() {
             returnKeyType="done"
             accessibilityLabel={t('projects.addPlaceholder')}
           />
-          <TouchableOpacity
+          <AppPressable
             accessibilityRole="button"
             accessibilityLabel={t('projects.add')}
             accessibilityState={{ busy: creatingProject, disabled: creatingProject || !newProjectTitle.trim() }}
@@ -981,7 +982,7 @@ export default function ProjectsScreen() {
             disabled={creatingProject || !newProjectTitle.trim()}
           >
             <Plus size={22} color={filledButton.textColor ?? tc.onTint} strokeWidth={2.4} />
-          </TouchableOpacity>
+          </AppPressable>
         </View>
         {newProjectTitle.trim().length > 0 && sortedAreas.length > 0 && (
           <View style={styles.tagFilterChips}>

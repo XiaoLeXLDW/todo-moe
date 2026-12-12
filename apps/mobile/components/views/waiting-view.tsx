@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Platform } from 'react-native';
 import { getWaitingPerson, shallow, tFallback, useTaskStore,
     baseTextCollator,
@@ -284,7 +285,7 @@ const styles = StyleSheet.create({
   clearFilterButton: {
     alignSelf: 'flex-start',
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },

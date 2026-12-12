@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
@@ -397,7 +398,7 @@ export function PomodoroPanel({
 const styles = StyleSheet.create({
   card: {
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 10,
     gap: 8,
     marginBottom: 12,
@@ -496,7 +497,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
     flexDirection: 'row',
@@ -528,7 +529,7 @@ const styles = StyleSheet.create({
   },
   actionPrimary: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 14,
     paddingVertical: 9,
   },
@@ -538,7 +539,7 @@ const styles = StyleSheet.create({
   },
   actionSecondary: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 12,
     paddingVertical: 9,
   },
@@ -548,7 +549,7 @@ const styles = StyleSheet.create({
   },
   actionDone: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     justifyContent: 'center',
     alignItems: 'center',
     paddingHorizontal: 10,
@@ -573,7 +574,7 @@ const styles = StyleSheet.create({
   },
   taskPickerSheet: {
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.panelRadius,
     padding: 12,
     gap: 10,
     maxHeight: '72%',
@@ -590,7 +591,7 @@ const styles = StyleSheet.create({
   },
   taskPickerOption: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 10,
     paddingVertical: 10,
   },

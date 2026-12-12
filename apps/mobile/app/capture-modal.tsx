@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -970,7 +971,7 @@ const styles = StyleSheet.create({
   },
   card: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.panelRadius,
     padding: 16,
     gap: 12,
   },
@@ -1008,7 +1009,7 @@ const styles = StyleSheet.create({
   },
   input: {
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
@@ -1026,7 +1027,7 @@ const styles = StyleSheet.create({
   },
   descriptionInput: {
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
@@ -1058,7 +1059,7 @@ const styles = StyleSheet.create({
   },
   copilotChip: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
@@ -1081,7 +1082,7 @@ const styles = StyleSheet.create({
   button: {
     paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
   },
   cancel: {},
   save: {

@@ -1,9 +1,12 @@
 /** Small shared vocabulary for the content surfaces and floating controls. */
 export const MOE_VISUAL = {
-    pageGutter: 20,
+    pageGutter: 16,
     contentMaxWidth: 760,
     panelRadius: 28,
-    cardRadius: 20,
+    cardRadius: 18,
+    fieldRadius: 16,
+    controlRadius: 14,
+    pillRadius: 999,
     bar: { height: 64, inset: 4, gap: 12, maxWidth: 520, captureSize: 60 },
     motion: {
         pressMs: 110,

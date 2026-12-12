@@ -662,7 +662,7 @@ export function QuickCaptureSheetBody({
                   accessibilityState={{ busy: saving, disabled: saving || !value.trim() }}
                 >
                   <CompactText
-                    style={[styles.saveText, saveButtonTextColor ? { color: saveButtonTextColor } : null]}
+                    style={[styles.saveText, { color: saveButtonTextColor ?? tc.onTint }]}
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.8}

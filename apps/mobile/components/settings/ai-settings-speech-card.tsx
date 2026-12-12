@@ -77,7 +77,7 @@ export function AiSettingsSpeechCard({
     whisperSizeLabel,
 }: AiSettingsSpeechCardProps) {
     return (
-        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
             <TouchableOpacity style={styles.settingRow} onPress={onToggleOpen}>
                 <View style={styles.settingInfo}>
                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.speechTitle')}</Text>

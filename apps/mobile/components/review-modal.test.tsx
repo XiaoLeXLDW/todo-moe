@@ -240,6 +240,7 @@ vi.mock('lucide-react-native', () => {
     };
     return {
         Brain: icon('Brain'),
+        Check: icon('Check'),
         X: icon('X'),
         History: icon('History'),
         Inbox: icon('Inbox'),

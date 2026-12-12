@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { Folder } from 'lucide-react-native';
@@ -94,7 +95,7 @@ export function DeferredProjectsSection({
 const styles = StyleSheet.create({
   projectSection: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 12,
     marginBottom: 12,
     gap: 8,
@@ -107,7 +108,7 @@ const styles = StyleSheet.create({
   },
   projectRow: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingVertical: 10,
     paddingHorizontal: 12,
     flexDirection: 'row',

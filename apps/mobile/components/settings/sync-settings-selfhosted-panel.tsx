@@ -69,7 +69,7 @@ export function SyncSelfHostedBackendPanel({
 
     return (
         <>
-            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                 <View style={styles.inputGroup}>
                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.cloudUrl')}</Text>
                     <TextInput

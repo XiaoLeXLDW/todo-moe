@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
@@ -160,7 +161,7 @@ const styles = StyleSheet.create({
     card: {
         width: '100%',
         maxWidth: 360,
-        borderRadius: 16,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         padding: 16,
     },
@@ -182,7 +183,7 @@ const styles = StyleSheet.create({
     },
     input: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         fontSize: 16,
@@ -194,6 +195,9 @@ const styles = StyleSheet.create({
         marginTop: 8,
     },
     actionButton: {
+        minHeight: 44,
+        justifyContent: 'center',
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingVertical: 8,
         paddingHorizontal: 12,
     },

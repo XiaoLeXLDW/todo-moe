@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { HelpCircle, ExternalLink, X } from 'lucide-react-native';
@@ -72,7 +73,7 @@ const styles = StyleSheet.create({
     root: { paddingVertical: 4 },
     row: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
     heading: { flex: 1, justifyContent: 'flex-start' },
-    control: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 8 },
+    control: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: MOE_VISUAL.controlRadius },
     label: { fontSize: 14, flexShrink: 1 },
     copy: { fontSize: 14, lineHeight: 21 },
     body: { paddingHorizontal: 8, paddingBottom: 4 },

@@ -311,7 +311,7 @@ export function SyncEncryptionCard({ appData, t, tc, transportBusy = false }: Sy
                 <Text style={[styles.sectionTitle, { color: tc.text, marginTop: 16 }]}>
                     {t('settings.syncEncryption')}
                 </Text>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <View style={styles.settingRowColumn}>
                         <Text accessibilityRole="alert" style={[styles.settingDescription, { color: tc.danger }]}>
                             {t('settings.syncEncryptionStateUnavailable')}
@@ -441,7 +441,7 @@ export function SyncEncryptionCard({ appData, t, tc, transportBusy = false }: Sy
                 url={SYNC_ENCRYPTION_GUIDE_URL}
                 testID="sync-encryption-guide-link"
             />
-            <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                 {state === 'off' && (
                     <>
                         <View style={styles.settingRowColumn}>
