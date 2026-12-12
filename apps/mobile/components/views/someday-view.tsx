@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, Platform } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { groupTasksByViewSection, shallow, sortViewSectionDefinitions, tFallback, useTaskStore } from '@mindwtr/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Task, TaskStatus } from '@mindwtr/core';
@@ -44,7 +44,7 @@ export function SomedayView() {
   const tc = useThemeColors();
   const insets = useSafeAreaInsets();
   const { areaById, resolvedAreaFilter, visibleTasks } = useVisibleTaskContext();
-  const navBarInset = Platform.OS === 'android' && insets.bottom >= 24 ? insets.bottom : 0;
+  const navBarInset = Math.max(0, insets.bottom);
   const tasksById = useMemo(() => {
     return tasks.reduce((acc, task) => {
       acc[task.id] = task;

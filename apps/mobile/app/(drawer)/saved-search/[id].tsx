@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useRef, useState, useCallback } from 'react';
 import { View, Text, FlatList, StyleSheet, RefreshControl, TouchableOpacity, Alert } from 'react-native';
@@ -39,6 +40,7 @@ export default function SavedSearchScreen() {
   const { t } = useLanguage();
   const { isDark } = useTheme();
   const tc = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
 
   const goBackOrInbox = useCallback(() => {
@@ -152,7 +154,7 @@ export default function SavedSearchScreen() {
         data={filteredTasks}
         renderItem={renderTask}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: 16 + insets.bottom }]}
         {...TASK_LIST_WINDOWING_PROPS}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />

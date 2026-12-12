@@ -878,7 +878,7 @@ export function CalendarView() {
             <ScrollView
               ref={timelineScrollRef}
               style={styles.dayScroll}
-              contentContainerStyle={styles.dayScrollContent}
+              contentContainerStyle={[styles.dayScrollContent, { paddingBottom: styles.dayScrollContent.paddingBottom + insets.bottom }]}
               onScroll={handleTimelineScroll}
               scrollEventThrottle={16}
             >
@@ -1450,7 +1450,7 @@ export function CalendarView() {
           ref={scheduleScrollRef}
           data={scheduleSections}
           style={styles.scheduleScroll}
-          contentContainerStyle={styles.scheduleContent}
+          contentContainerStyle={[styles.scheduleContent, { paddingBottom: styles.scheduleContent.paddingBottom + insets.bottom }]}
           keyExtractor={(section) => section.id}
           ListHeaderComponent={selectedDate && planningTasks.length > 0 ? (
             <PlanningTaskList
@@ -1753,7 +1753,7 @@ export function CalendarView() {
               <View style={[styles.sheetHandle, { backgroundColor: tc.border }]} />
             </View>
           </GestureDetector>
-          <ScrollView contentContainerStyle={styles.monthDetailsContent} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={[styles.monthDetailsContent, { paddingBottom: styles.monthDetailsContent.paddingBottom + insets.bottom }]} keyboardShouldPersistTaps="handled">
             <View style={styles.monthDetailsHeader}>
               <Text style={[styles.selectedDateTitle, { color: tc.text }]}>
                 {selectedDateLongLabel}

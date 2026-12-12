@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -509,7 +510,7 @@ export function ManageSettingsScreen() {
                 ]}
                 testID="manage-area-add"
             >
-                <Ionicons name="add" size={17} color="#FFFFFF" />
+                <Ionicons name="add" size={17} color={tc.onTint} />
                 <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>
                     {resolveText('common.add', 'Add')}
                 </Text>
@@ -625,7 +626,7 @@ export function ManageSettingsScreen() {
                             ]}
                             testID="manage-person-add"
                         >
-                            <Ionicons name="add" size={17} color="#FFFFFF" />
+                            <Ionicons name="add" size={17} color={tc.onTint} />
                             <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>
                                 {resolveText('common.add', 'Add')}
                             </Text>
@@ -681,14 +682,13 @@ export function ManageSettingsScreen() {
                     ))}
                 </CollapsibleSection>
             </ScrollView>
-            <Modal
+            <MoeModal
                 visible={Boolean(editorTarget)}
                 transparent
-                animationType="fade"
                 onRequestClose={closeEditor}
             >
                 <Pressable style={styles.pickerOverlay} onPress={closeEditor}>
-                    <Pressable
+                    <MoeModalPanel pressable
                         style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                         onPress={(event) => event.stopPropagation()}
                     >
@@ -820,9 +820,9 @@ export function ManageSettingsScreen() {
                                 </Text>
                             </TouchableOpacity>
                         </View>
-                    </Pressable>
+                    </MoeModalPanel>
                 </Pressable>
-            </Modal>
+            </MoeModal>
         </SafeAreaView>
     );
 }

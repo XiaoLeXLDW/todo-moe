@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check } from 'lucide-react-native';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert } from 'react-native';
@@ -197,6 +198,7 @@ export default function TrashScreen() {
   const { showToast } = useToast();
   useTheme();
   const tc = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 
@@ -511,6 +513,7 @@ export default function TrashScreen() {
           style={styles.taskList}
           contentContainerStyle={[
             styles.taskListContent,
+            { paddingBottom: 16 + insets.bottom },
             trashItems.length === 0 && styles.emptyContent,
           ]}
           initialNumToRender={12}

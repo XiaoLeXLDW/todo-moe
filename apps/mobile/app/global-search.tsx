@@ -7,13 +7,13 @@ import {
     FlatList,
     TouchableOpacity,
     StyleSheet,
-    Modal,
     ActivityIndicator,
     ScrollView,
     KeyboardAvoidingView,
     Platform,
     Pressable,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { useTaskStore,
     generateUUID,
     SavedSearch,
@@ -512,7 +512,7 @@ export default function SearchScreen() {
       : searchPlaceholderRaw;
 
     return (
-        <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top']}>
+        <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top', 'left', 'right', 'bottom']}>
             <View style={[styles.header, { borderBottomColor: tc.border }]}>
                 <Search size={20} color={tc.secondaryText} style={styles.searchIcon} />
                 <TextInput
@@ -564,8 +564,7 @@ export default function SearchScreen() {
                     {activeChips.map((chip) => renderChip(chip.label, true, chip.onPress))}
                 </ScrollView>
             )}
-            <Modal
-                animationType="fade"
+            <MoeModal
                 accessibilityViewIsModal
                 onRequestClose={() => setFiltersOpen(false)}
                 transparent
@@ -581,7 +580,7 @@ export default function SearchScreen() {
                         onPress={() => setFiltersOpen(false)}
                         style={styles.filtersSheetBackdrop}
                     />
-                    <View style={[styles.filtersSheet, { borderColor: tc.border, backgroundColor: tc.cardBg }]}>
+                    <MoeModalPanel sheet style={[styles.filtersSheet, { borderColor: tc.border, backgroundColor: tc.cardBg }]}>
                         <View style={styles.filtersHeader}>
                             <Text style={[styles.filtersTitle, { color: tc.text }]}>{t('filters.label')}</Text>
                             <View style={styles.filtersHeaderActions}>
@@ -703,9 +702,9 @@ export default function SearchScreen() {
                                 )}
                             </View>
                         </ScrollView>
-                    </View>
+                    </MoeModalPanel>
                 </KeyboardAvoidingView>
-            </Modal>
+            </MoeModal>
             {hasActiveSearch && isTruncated && (
                 <Text style={[styles.helpText, { color: tc.secondaryText }]}>
                     {t('search.showingFirst')
@@ -792,14 +791,13 @@ export default function SearchScreen() {
               removeClippedSubviews={false}
             />
 
-            <Modal
+            <MoeModal
                 visible={showSaveModal}
                 transparent
-                animationType="fade"
                 onRequestClose={() => setShowSaveModal(false)}
             >
                 <View style={styles.modalOverlay}>
-                    <View style={[styles.saveModal, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+                    <MoeModalPanel style={[styles.saveModal, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         <Text style={[styles.modalTitle, { color: tc.text }]}>{t('search.saveSearch')}</Text>
                         <TextInput
                             style={[styles.modalInput, { color: tc.text, borderColor: tc.border }]}
@@ -817,9 +815,9 @@ export default function SearchScreen() {
                                 <Text style={[styles.modalButtonText, { color: tc.text }]}>{t('common.save')}</Text>
                             </TouchableOpacity>
                         </View>
-                    </View>
+                    </MoeModalPanel>
                 </View>
-            </Modal>
+            </MoeModal>
             <TaskEditModal
                 visible={Boolean(editingTask)}
                 task={editingTask}

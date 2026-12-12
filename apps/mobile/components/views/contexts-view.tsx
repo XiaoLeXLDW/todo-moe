@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import {
   View,
@@ -80,6 +81,7 @@ export function ContextsView() {
   const [bulkTokenPicker, setBulkTokenPicker] = useState<BulkTokenPickerState>(null);
 
   const tc = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const { visibleTasks } = useVisibleTaskContext();
   const requestedTokens = useMemo(() => {
@@ -556,7 +558,7 @@ export function ContextsView() {
             )}
             keyExtractor={(task) => task.id}
             style={[styles.taskList, { backgroundColor: tc.bg }]}
-            contentContainerStyle={styles.taskListContent}
+            contentContainerStyle={[styles.taskListContent, { paddingBottom: 16 + insets.bottom }]}
             {...TASK_LIST_WINDOWING_PROPS}
             showsVerticalScrollIndicator={false}
             ListEmptyComponent={(

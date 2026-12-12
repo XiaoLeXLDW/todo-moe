@@ -3,6 +3,10 @@ import { swipeButton } from './status-swipe-host';
 import renderer from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 22 }),
+}));
+
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import ArchivedScreen from '../app/(drawer)/archived';

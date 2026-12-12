@@ -1,5 +1,5 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Platform } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 import { getWaitingPerson, shallow, tFallback, useTaskStore,
     baseTextCollator,
 } from '@mindwtr/core';
@@ -44,7 +44,7 @@ export function WaitingView() {
 
   const tc = useThemeColors();
   const insets = useSafeAreaInsets();
-  const navBarInset = Platform.OS === 'android' && insets.bottom >= 24 ? insets.bottom : 0;
+  const navBarInset = Math.max(0, insets.bottom);
   const { areaById, resolvedAreaFilter, visibleTasks } = useVisibleTaskContext();
   const tasksById = useMemo(() => {
     return tasks.reduce((acc, task) => {

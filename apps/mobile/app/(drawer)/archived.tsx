@@ -1,3 +1,4 @@
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useRef, useMemo, useCallback, useState } from 'react';
 import { View, Text, FlatList, Pressable, StyleSheet, Alert, TextInput } from 'react-native';
@@ -45,6 +46,7 @@ import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { TaskEditModal } from '@/components/task-edit-modal';
 import { CompletedAtPicker } from '@/components/completed-at-picker';
+import { MoeModalPresence } from '@/moe/MoeModal';
 import { assertBulkActionSucceeded, usePruneSelectionToVisible, useTaskListSelection } from '@/components/use-task-list-selection';
 import { TASK_LIST_WINDOWING_PROPS } from '@/components/task-list-windowing';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -272,6 +274,7 @@ export default function ArchivedScreen() {
     const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
     const tc = useThemeColors();
+    const insets = useSafeAreaInsets();
     const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
     const projectById = useMemo(
         () => new Map(projects.map((project) => [project.id, project])),
@@ -766,6 +769,7 @@ export default function ArchivedScreen() {
                         style={styles.taskList}
                         contentContainerStyle={[
                             styles.taskListContent,
+                            { paddingBottom: 16 + insets.bottom },
                             archivedProjects.length === 0 && styles.emptyContent,
                         ]}
                         {...TASK_LIST_WINDOWING_PROPS}
@@ -791,6 +795,7 @@ export default function ArchivedScreen() {
                     style={styles.taskList}
                     contentContainerStyle={[
                         styles.taskListContent,
+                        { paddingBottom: 16 + insets.bottom },
                         archivedTasks.length === 0 && styles.emptyContent,
                     ]}
                     {...TASK_LIST_WINDOWING_PROPS}
@@ -879,6 +884,7 @@ export default function ArchivedScreen() {
                     onContextNavigate={openContextsScreen}
                     onTagNavigate={openContextsScreen}
                 />
+                <MoeModalPresence>
                 {completedAtTask ? (
                     <CompletedAtPicker
                         initialValue={completedAtTask.completedAt || completedAtTask.updatedAt}
@@ -888,6 +894,7 @@ export default function ArchivedScreen() {
                         tc={tc}
                     />
                 ) : null}
+                </MoeModalPresence>
             </View>
         </GestureHandlerRootView>
     );

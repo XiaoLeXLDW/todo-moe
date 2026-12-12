@@ -1,6 +1,10 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 22 }),
+}));
 import type { Task } from '@mindwtr/core';
 
 const now = '2026-06-11T00:00:00.000Z';
