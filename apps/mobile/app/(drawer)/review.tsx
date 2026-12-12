@@ -1,6 +1,7 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, View, Text, FlatList, Pressable, StyleSheet, TouchableOpacity, TextInput, Share } from 'react-native';
+import { View, Text, FlatList, Pressable, StyleSheet, TouchableOpacity, TextInput, Share } from 'react-native';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
@@ -111,38 +112,6 @@ export default function ReviewScreen() {
       return undefined;
     }, []),
   );
-
-  useEffect(() => {
-    const handleBackPress = () => {
-      if (
-        isModalVisible
-        || tagModalVisible
-        || removeTagPickerVisible
-        || moveModalVisible
-        || bulkOrganizeVisible
-        || showReviewModal
-        || reviewPickerVisible
-      ) {
-        return false;
-      }
-      if (!selectionMode) return false;
-      exitSelectionMode();
-      return true;
-    };
-
-    const subscription = BackHandler.addEventListener('hardwareBackPress', handleBackPress);
-    return () => subscription.remove();
-  }, [
-    selectionMode,
-    exitSelectionMode,
-    isModalVisible,
-    tagModalVisible,
-    removeTagPickerVisible,
-    moveModalVisible,
-    bulkOrganizeVisible,
-    showReviewModal,
-    reviewPickerVisible,
-  ]);
 
   const handleBatchShare = useCallback(async () => {
     if (!hasSelection) return;
@@ -413,6 +382,7 @@ export default function ReviewScreen() {
       )}
 
       <FlatList
+        onScrollBeginDrag={closeOpenSwipe}
         data={reviewTaskGroups}
         renderItem={({ item: areaGroup }) => {
           const areaExpanded = expandedAreaIds.has(areaGroup.id);

@@ -1,3 +1,4 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useRef, useMemo, useCallback, useState } from 'react';
@@ -763,6 +764,7 @@ export default function ArchivedScreen() {
                 )}
                 {segment === 'projects' ? (
                     <FlatList
+                        onScrollBeginDrag={closeOpenSwipe}
                         data={archivedProjects}
                         renderItem={renderArchivedProject}
                         keyExtractor={(item) => item.id}
@@ -788,6 +790,7 @@ export default function ArchivedScreen() {
                     />
                 ) : (
                 <FlatList
+                    onScrollBeginDrag={closeOpenSwipe}
                     data={listItems}
                     renderItem={renderGroupedItem}
                     keyExtractor={groupedKeyExtractor}

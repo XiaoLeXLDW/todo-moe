@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { CommonActions } from '@react-navigation/native';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { CalendarDays, Folder, Inbox, Mic, Plus } from 'lucide-react-native';
@@ -48,6 +48,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible?.() ?? false);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [measuredWidth, setMeasuredWidth] = useState(1);
+  const previousWidth = useRef(1);
   const [selectionRevision, setSelectionRevision] = useState(0);
   const selectionVisible = useTabHasSelection(state.routes[state.index]?.key);
   const unavailable = keyboardVisible || captureVisible || selectionVisible || !appActive;
@@ -79,14 +80,16 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
     return () => { show.remove(); hide.remove(); app.remove(); };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const resized = previousWidth.current !== measuredWidth;
+    previousWidth.current = measuredWidth;
     width.value = measuredWidth;
     lensWidth.value = Math.max(1, (measuredWidth - 2 * BAR.inset) / TAB_COUNT) / Math.max(1, measuredWidth);
     selected.value = selectedIndex;
     dragging.value = false;
     velocity.value = 0;
     const destination = lensSlotCenter(selectedIndex, measuredWidth, TAB_COUNT, BAR.inset);
-    center.value = reduced ? destination : withSpring(destination, SPRING);
+    center.value = reduced || resized ? destination : withSpring(destination, SPRING);
   }, [center, dragging, lensWidth, measuredWidth, reduced, selected, selectedIndex, velocity, width]);
 
   useEffect(() => {

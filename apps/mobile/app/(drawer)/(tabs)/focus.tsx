@@ -1,3 +1,4 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useStartupScreenReady } from '@/hooks/use-startup-screen-ready';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
@@ -1610,6 +1611,7 @@ export default function FocusScreen() {
         </Animated.View>
       ) : (
       <SectionList
+        onScrollBeginDrag={closeOpenSwipe}
         CellRendererComponent={MoeCompletionCell}
         sections={hasTasks ? sections : []}
         extraData={focusListVersion}

@@ -2,7 +2,7 @@ import React from 'react';
 import renderer from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
-import { MenuItem, SettingsGuideLink } from './settings.shell';
+import { MenuItem, SettingsGuideLink, SettingsTopBar, useSettingsNavigation } from './settings.shell';
 
 const openURL = vi.hoisted(() => vi.fn(async () => true));
 
@@ -26,11 +26,14 @@ vi.mock('lucide-react-native', async () => {
     };
 });
 
+const router = vi.hoisted(() => ({ back: vi.fn(), canGoBack: vi.fn(() => true), push: vi.fn() }));
+const focus = vi.hoisted(() => ({ active: true }));
 vi.mock('expo-router', () => ({
-    useRouter: () => ({
-        back: vi.fn(),
-        canGoBack: () => false,
-    }),
+    useRouter: () => router,
+    useFocusEffect: (effect: React.EffectCallback) => {
+        const active = focus.active;
+        React.useEffect(() => active ? effect() : undefined, [active, effect]);
+    },
 }));
 
 vi.mock('@/hooks/use-theme-colors', () => ({
@@ -102,5 +105,48 @@ describe('MenuItem', () => {
         expect(button.props.style).toEqual(expect.arrayContaining([
             expect.objectContaining({ opacity: 0.5 }),
         ]));
+    });
+});
+
+describe('native settings history', () => {
+    it('pushes one new child, ignores a duplicate tap and accepts another selection after returning', () => {
+        let open!: ReturnType<typeof useSettingsNavigation>['open'];
+        function Menu() {
+            open = useSettingsNavigation('main').open;
+            return null;
+        }
+        let tree!: renderer.ReactTestRenderer;
+        renderer.act(() => { tree = renderer.create(<Menu />); });
+        renderer.act(() => { open('main'); open('appearance'); open('appearance'); });
+        expect(router.push.mock.calls).toEqual([[{ pathname: '/settings', params: { settingsScreen: 'appearance' } }]]);
+        focus.active = false;
+        renderer.act(() => tree.update(<Menu />));
+        renderer.act(() => open('tasks'));
+        expect(router.push).toHaveBeenCalledTimes(1);
+        focus.active = true;
+        renderer.act(() => tree.update(<Menu />));
+        renderer.act(() => open('motion'));
+        expect(router.push).toHaveBeenLastCalledWith({ pathname: '/settings', params: { settingsScreen: 'motion' } });
+        renderer.act(() => tree.unmount());
+    });
+
+    it('pops instead of adding a main route, including from the header of a deeply linked subpage', () => {
+        router.push.mockClear();
+        router.back.mockClear();
+        let open!: ReturnType<typeof useSettingsNavigation>['open'];
+        function Child() {
+            open = useSettingsNavigation('gtd').open;
+            return null;
+        }
+        let tree!: renderer.ReactTestRenderer;
+        renderer.act(() => { tree = renderer.create(<Child />); });
+        renderer.act(() => { open('gtd'); open('main'); open('main'); });
+        expect(router.back).toHaveBeenCalledTimes(1);
+        renderer.act(() => tree.update(<SettingsTopBar title="Motion" />));
+        const back = tree.root.findByProps({ accessibilityLabel: 'common.back' }).props.onPress;
+        renderer.act(() => { back(); back(); });
+        expect(router.back).toHaveBeenCalledTimes(2);
+        expect(router.push).not.toHaveBeenCalled();
+        renderer.act(() => tree.unmount());
     });
 });

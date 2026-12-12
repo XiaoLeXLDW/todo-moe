@@ -1,3 +1,4 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useRef, useState, useCallback } from 'react';
@@ -151,6 +152,7 @@ export default function SavedSearchScreen() {
       </View>
 
       <FlatList
+        onScrollBeginDrag={closeOpenSwipe}
         data={filteredTasks}
         renderItem={renderTask}
         keyExtractor={(item) => item.id}

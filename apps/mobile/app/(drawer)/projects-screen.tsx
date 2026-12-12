@@ -1,3 +1,4 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useStartupScreenReady } from '@/hooks/use-startup-screen-ready';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
@@ -1137,6 +1138,7 @@ export default function ProjectsScreen() {
       </View>
 
       <Animated.FlatList
+        onScrollBeginDrag={closeOpenSwipe}
         itemLayoutAnimation={listLayout}
         ref={projectListRef}
         onScroll={event => { projectListOffsetRef.current = Math.max(0, event.nativeEvent.contentOffset.y); }}

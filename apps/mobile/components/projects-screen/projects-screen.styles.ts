@@ -107,8 +107,8 @@ export const projectsScreenStyles = StyleSheet.create({
     projectTouchArea: {
         flex: 1,
         minWidth: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
+        minHeight: 48,
+        justifyContent: 'center',
     },
     projectDetailScroll: {
         flexGrow: 1,
@@ -171,9 +171,6 @@ export const projectsScreenStyles = StyleSheet.create({
         fontSize: 10,
         fontWeight: '800',
     },
-    projectContent: {
-        flex: 1,
-    },
     sectionBlock: {
         marginBottom: 12,
     },
@@ -228,16 +225,8 @@ export const projectsScreenStyles = StyleSheet.create({
     projectTitleRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 8,
-        marginBottom: 4,
-    },
-    projectTitleContent: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
         gap: 6,
+        marginBottom: 4,
     },
     projectContainerPath: {
         flexDirection: 'row',
@@ -258,10 +247,6 @@ export const projectsScreenStyles = StyleSheet.create({
         paddingTop: 14,
         gap: 12,
     },
-    projectTagDots: {
-        flexDirection: 'row',
-        gap: 4,
-    },
     projectTagDot: {
         width: 6,
         height: 6,
@@ -274,6 +259,7 @@ export const projectsScreenStyles = StyleSheet.create({
         fontWeight: '500',
     },
     projectTaskCountBadge: {
+        marginStart: 'auto',
         flexShrink: 0,
         minWidth: 22,
         minHeight: 20,

@@ -7,9 +7,6 @@ import { GtdSettingsScreen } from './gtd-settings-screen';
 import { useSyncSettingsStoreSlice } from './use-sync-settings-store-slice';
 
 const updateSettings = vi.hoisted(() => vi.fn(async () => undefined));
-// General settings imports the shared presentation panel, whose navigation
-// buttons are outside this store-subscription test's scope.
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 const storeHarness = vi.hoisted(() => ({
     listeners: new Set<() => void>(),
     state: {} as Record<string, unknown>,
@@ -167,7 +164,7 @@ describe('settings store subscriptions', () => {
     });
 
     it.each([
-        ['General', () => <GeneralSettingsScreen />],
+        ['General', () => <GeneralSettingsScreen onNavigate={vi.fn()} />],
         ['GTD', () => <GtdSettingsScreen onNavigate={vi.fn()} screen="gtd" />],
     ])('does not rerender the %s settings screen for an unrelated task mutation', (_name, makeScreen) => {
         const rendered = renderAndCountCommits(makeScreen());

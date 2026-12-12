@@ -1,6 +1,6 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useState } from 'react';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import {
     Bell,
     CalendarDays,
@@ -34,7 +34,7 @@ import { NotificationsSettingsScreen } from '@/components/settings/notifications
 import { useSystemNotificationPermission } from '@/components/settings/use-system-notification-permission';
 import { isExactAlarmPermissionRelevant } from '@/lib/exact-alarm-permission';
 import { isPersistentCaptureSupported } from '@/lib/persistent-capture-notification';
-import { MenuItem, SettingsTopBar } from '@/components/settings/settings.shell';
+import { MenuItem, SettingsTopBar, useSettingsNavigation } from '@/components/settings/settings.shell';
 import { styles } from '@/components/settings/settings.styles';
 import {
     buildSettingsMenuSearchText,
@@ -53,7 +53,6 @@ export default function SettingsPage() {
 }
 
 function PersonalSettingsPage() {
-    const router = useRouter();
     const tc = useThemeColors();
     const { t, language } = useSettingsLocalization();
     const zh = language.startsWith('zh');
@@ -71,7 +70,7 @@ function PersonalSettingsPage() {
     const currentScreen = useMemo<SettingsScreen>(() => {
         const rawScreen = Array.isArray(settingsScreen) ? settingsScreen[0] : settingsScreen;
         if (!rawScreen) return 'main';
-        return SETTINGS_SCREEN_SET[rawScreen as SettingsScreen] ? (rawScreen as SettingsScreen) : 'main';
+        return SETTINGS_SCREEN_SET[rawScreen as SettingsScreen] === true ? (rawScreen as SettingsScreen) : 'main';
     }, [settingsScreen]);
     const { permission } = useSystemNotificationPermission(currentScreen === 'main' && Boolean(search.trim()) && Platform.OS === 'android');
     const showOnboardingHandoff = useMemo(() => {
@@ -94,13 +93,7 @@ function PersonalSettingsPage() {
         [t],
     );
 
-    const pushSettingsScreen = (nextScreen: SettingsScreen) => {
-        if (nextScreen === 'main') {
-            router.push('/settings');
-            return;
-        }
-        router.push({ pathname: '/settings', params: { settingsScreen: nextScreen } });
-    };
+    const { open: pushSettingsScreen } = useSettingsNavigation(currentScreen);
 
     if (currentScreen === 'appearance') return <MoeAppearanceSettings />;
     if (currentScreen === 'motion') return <MoeMotionSettings />;
@@ -111,7 +104,7 @@ function PersonalSettingsPage() {
     }
 
     if (currentScreen === 'general') {
-        return <GeneralSettingsScreen />;
+        return <GeneralSettingsScreen onNavigate={pushSettingsScreen} />;
     }
 
     if (currentScreen === 'ai') {

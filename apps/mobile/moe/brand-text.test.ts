@@ -19,6 +19,9 @@ describe('mobile application name boundary', () => {
   it.each(['Todo Moe', 'Todo Moe Dev'])('names the installed %s in real recovery and permission messages', (name) => {
     for (const catalog of [zhHans, en]) {
       for (const key of ['share.readFailed', 'settings.notificationsDisabledMessage', 'settings.automationCaptureDesc',
+        'settings.pomodoroAlertPermissionDesc', 'settings.webdavHint', 'settings.cloudBaseUrlHint',
+        'settings.aiMobile.aiAssistantPrivacyPromptForProvider', 'settings.aiMobile.toUseAiAssistantYourTaskTextAndOptionalNotes',
+        'settings.syncMobile.onlyClearTheseIfYouNoLongerWantMindwtrTo',
         'settings.syncServerUnreachable', 'settings.calendarMobile.localIcsFilesAreReadOnly', 'settings.exactAlarmsDesc'] as const) {
         expect(brandMobileText(key, catalog[key], name), key).toContain(name);
         expect(brandMobileText(key, catalog[key], name), key).not.toContain('Mindwtr');
@@ -40,6 +43,7 @@ describe('mobile application name boundary', () => {
     const pairs = [
       ['onboarding.importDescMobile', 'Import a Mindwtr backup.'],
       ['settings.syncBackendGroupAdvancedDesc', 'Use your own Mindwtr Cloud endpoint.'],
+      ['settings.calendarMobile.mindwtrCalendar', 'Mindwtr 日历'],
       ['settings.officialWebsite', 'Mindwtr'],
       ['about.source', 'https://github.com/dongdongbh/Mindwtr'],
       ['task.title', 'Review Mindwtr source code'],

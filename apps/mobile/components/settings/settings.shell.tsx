@@ -2,13 +2,14 @@ import React from 'react';
 import { Linking, Pressable, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ChevronRight, ExternalLink as ExternalLinkIcon, type LucideIcon } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useLanguage } from '@/contexts/language-context';
 
 import { styles } from './settings.styles';
+import type { SettingsScreen } from './settings.constants';
 
 type MenuItemIcon = LucideIcon;
 
@@ -135,12 +136,34 @@ export function SettingsGuideLink({
     );
 }
 
-export function SettingsTopBar({ title }: { title?: string } = {}) {
+// Expo queues navigation actions. A second press before blur must not push
+// another copy of a subpage or pop straight through its parent.
+export function useSettingsNavigation(current?: SettingsScreen) {
     const router = useRouter();
+    const leaving = React.useRef(false);
+    useFocusEffect(React.useCallback(() => {
+        leaving.current = false;
+        return () => { leaving.current = true; };
+    }, []));
+    const back = () => {
+        if (leaving.current || !router.canGoBack()) return;
+        leaving.current = true;
+        router.back();
+    };
+    const open = (next: SettingsScreen) => {
+        if (leaving.current || next === current) return;
+        if (next === 'main') return back();
+        leaving.current = true;
+        router.push({ pathname: '/settings', params: { settingsScreen: next } });
+    };
+    return { open, back, canGoBack: router.canGoBack() };
+}
+
+export function SettingsTopBar({ title }: { title?: string } = {}) {
+    const { back, canGoBack } = useSettingsNavigation();
     const { t } = useLanguage();
     const tc = useThemeColors();
     const insets = useSafeAreaInsets();
-    const canGoBack = router.canGoBack();
     const backText = t('common.back');
 
     return (
@@ -152,6 +175,7 @@ export function SettingsTopBar({ title }: { title?: string } = {}) {
                     borderBottomColor: tc.border,
                     minHeight: 52 + insets.top,
                     paddingTop: insets.top,
+                    paddingHorizontal: 8 + Math.max(insets.left, insets.right),
                 },
             ]}
         >
@@ -160,9 +184,7 @@ export function SettingsTopBar({ title }: { title?: string } = {}) {
                 accessibilityLabel={backText}
                 disabled={!canGoBack}
                 hitSlop={8}
-                onPress={() => {
-                    if (canGoBack) router.back();
-                }}
+                onPress={back}
                 style={[styles.topBarBackButton, !canGoBack && styles.topBarBackButtonHidden]}
             >
                 <Ionicons color={tc.text} name="chevron-back" size={24} />

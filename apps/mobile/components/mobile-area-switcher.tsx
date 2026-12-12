@@ -26,7 +26,7 @@ import {
   tFallback,
 } from '@mindwtr/core';
 
-export function MobileAreaSwitcher() {
+export function MobileAreaSwitcher({ maxWidth = 160 }: { maxWidth?: number } = {}) {
   const { t } = useLanguage();
   const { showToast } = useToast();
   const tc = useThemeColors();
@@ -50,7 +50,7 @@ export function MobileAreaSwitcher() {
     id === AREA_FILTER_NONE ? t('projects.noArea') : areaById.get(id)?.name ?? t('projects.noArea')
   ), [areaById, t]);
 
-  // The same composition desktop's sidebar filter uses. Too long for a 160pt
+  // The same composition desktop's sidebar filter uses. Too long for a compact
   // trigger, so it goes to the screen reader and the sheet header instead —
   // those are the two places with room to say which areas are in and which are out.
   const summaryLabel = useMemo(() => {
@@ -109,14 +109,17 @@ export function MobileAreaSwitcher() {
       <Pressable
         accessibilityLabel={`${t('projects.areaFilter')}: ${summaryLabel}`}
         accessibilityRole="button"
+        accessibilityState={{ expanded: visible }}
         onPress={() => setVisible(true)}
         style={({ pressed }) => [
           styles.trigger,
+          { maxWidth },
           pressed ? styles.triggerPressed : null,
         ]}
       >
         <CompactText
           numberOfLines={1}
+          ellipsizeMode="tail"
           style={[
             styles.triggerText,
             { color: isDefaultScope ? tc.secondaryText : tc.tint },
@@ -235,7 +238,8 @@ export function MobileAreaSwitcher() {
 
 const styles = StyleSheet.create({
   trigger: {
-    maxWidth: 160,
+    flexShrink: 1,
+    minWidth: 48,
     minHeight: 48,
     paddingHorizontal: 6,
     paddingVertical: 8,

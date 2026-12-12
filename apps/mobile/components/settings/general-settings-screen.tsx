@@ -17,20 +17,18 @@ import {
     useTaskStore,
 } from '@mindwtr/core';
 
-import { useRouter } from 'expo-router';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { isAppSearchSupported, readAppSearchIndexingEnabled, writeAppSearchIndexingEnabled } from '@/lib/app-search-preference';
 import { enableAppSearchIndexing, wipeAppSearchIndex } from '@/lib/app-search-service';
 import { authenticateWithDeviceLock, getMobileAppLockErrorKey } from '@/lib/mobile-app-lock';
 
 import { SettingRow, SettingToggleRow } from './setting-row';
-import { LANGUAGES } from './settings.constants';
+import { LANGUAGES, type SettingsScreen } from './settings.constants';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
 
-export function GeneralSettingsScreen() {
-    const router = useRouter();
+export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: SettingsScreen) => void }) {
     const { language, tr, setLanguage, t } = useSettingsLocalization();
     const { settings, updateSettings } = useTaskStore((state) => ({
         settings: state.settings,
@@ -160,15 +158,15 @@ export function GeneralSettingsScreen() {
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar title={language.startsWith('zh') ? '通用与隐私' : 'General & privacy'} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}><SettingRow label={language.startsWith('zh') ? '工具与集成' : 'Tools & integrations'} description={language.startsWith('zh') ? '可选 AI 与日历功能' : 'Optional AI and calendar features'} onPress={() => router.push({ pathname: '/settings', params: { settingsScreen: 'advanced' } })} /></View>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}><SettingRow label={language.startsWith('zh') ? '工具与集成' : 'Tools & integrations'} description={language.startsWith('zh') ? '可选 AI 与日历功能' : 'Optional AI and calendar features'} onPress={() => onNavigate('advanced')} /></View>
                 <Text style={[styles.sectionTitle, { color: tc.secondaryText }]}>{t('settings.appearance')}</Text>
                 <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <SettingRow
-                        onPress={() => router.push({ pathname: '/settings', params: { settingsScreen: 'appearance' } })}
+                        onPress={() => onNavigate('appearance')}
                         label={t('settings.theme')}
                         description={language.startsWith('zh') ? '明暗、配色与玻璃' : 'Mode, colors and glass'}
                     >
-                        <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
+                        <Ionicons color={tc.secondaryText} name="chevron-forward" size={18} />
                     </SettingRow>
                     <SettingToggleRow
                         divider
@@ -250,6 +248,8 @@ export function GeneralSettingsScreen() {
                                     return (
                                         <TouchableOpacity
                                             key={lang.id}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ checked: selected }}
                                             style={[
                                                 styles.pickerOption,
                                                 { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },
@@ -298,6 +298,8 @@ export function GeneralSettingsScreen() {
                                     return (
                                         <TouchableOpacity
                                             key={option.value}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ checked: selected }}
                                             style={[
                                                 styles.pickerOption,
                                                 { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },
@@ -345,6 +347,8 @@ export function GeneralSettingsScreen() {
                                     return (
                                         <TouchableOpacity
                                             key={option.value}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ checked: selected }}
                                             style={[
                                                 styles.pickerOption,
                                                 { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },
@@ -394,6 +398,8 @@ export function GeneralSettingsScreen() {
                                             return (
                                                 <TouchableOpacity
                                                     key={option.value}
+                                                    accessibilityRole="radio"
+                                                    accessibilityState={{ checked: selected }}
                                                     style={[
                                                         styles.pickerOption,
                                                         { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },
@@ -443,6 +449,8 @@ export function GeneralSettingsScreen() {
                                     return (
                                         <TouchableOpacity
                                             key={option.value}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ checked: selected }}
                                             style={[
                                                 styles.pickerOption,
                                                 { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },

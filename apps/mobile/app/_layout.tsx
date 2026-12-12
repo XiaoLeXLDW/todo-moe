@@ -1,4 +1,6 @@
 import { getAppIdentity, TODO_MOE_RELEASES_API, TODO_MOE_RELEASES_URL } from '@/lib/app-identity';
+import { getMobileAppName } from '@/moe/brand-text';
+import { getMobileRecoveryText } from '@/moe/recovery-text';
 import '../polyfills';
 import { StartupReadinessContext } from '../hooks/use-startup-screen-ready';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -12,7 +14,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { enableFreeze } from 'react-native-screens';
-import { AppState, BackHandler, Platform, SafeAreaView, StatusBar, Text, TextInput, View } from 'react-native';
+import { AppState, BackHandler, Platform, SafeAreaView, StatusBar, Text, TextInput } from 'react-native';
 import { ShareIntentProvider, useShareIntentContext } from 'expo-share-intent';
 import { QuickCaptureProvider, type QuickCaptureOptions } from '../contexts/quick-capture-context';
 import { ToastProvider, useToast } from '../contexts/toast-context';
@@ -54,6 +56,7 @@ import { markStartupPhase } from '../lib/startup-profiler';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { logError, logInfo, logWarn, setupGlobalErrorLogging } from '../lib/app-log';
 import { useThemeColors } from '../hooks/use-theme-colors';
+import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { useRootLayoutContextAutomation } from '@/hooks/root-layout/use-root-layout-context-automation';
 import { useRootLayoutExternalCapture } from '@/hooks/root-layout/use-root-layout-external-capture';
 import { useRootLayoutPendingCaptures } from '@/hooks/root-layout/use-root-layout-pending-captures';
@@ -213,7 +216,7 @@ const fetchMobileUpdateReminderInfo = async (currentVersion: string): Promise<Mo
   const response = await fetch(UPDATE_REMINDER_RELEASES_API, {
     headers: {
       Accept: 'application/vnd.github.v3+json',
-      'User-Agent': 'Mindwtr-App',
+      'User-Agent': getMobileAppName().replaceAll(' ', '-'),
     },
   });
   if (!response.ok) {
@@ -236,7 +239,7 @@ const fetchMobileUpdateReminderInfo = async (currentVersion: string): Promise<Mo
 const buildUpdateReminderAnnouncement = (info: MobileUpdateReminderInfo): AppAnnouncement => ({
   id: `update-reminder-${info.latestVersion}`,
   title: 'Update available',
-  body: `Mindwtr ${info.latestVersion} is available. You are using ${info.currentVersion}. Update when you have a minute to keep fixes and improvements current.`,
+  body: `${getMobileAppName()} ${info.latestVersion} is available. You are using ${info.currentVersion}.`,
   action: {
     type: 'url',
     label: info.actionLabel ?? VIEW_RELEASE_ACTION_LABEL,
@@ -334,12 +337,12 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 markStartupPhase('js.root_layout.module_loaded');
 
 function RecoveryRetry({ onPress }: { onPress: () => void }) {
-  const { t } = useLanguage();
+  const { language } = useLanguage();
   const tc = useThemeColors();
   return (
     <Text accessibilityRole="button" accessibilityLiveRegion="polite" onPress={onPress}
-      style={{ color: tc.text, padding: 12, minHeight: 44 }}>
-      {t('storage.recoveryBanner')}
+      style={{ color: tc.text, padding: 12, minHeight: 48 }}>
+      {getMobileRecoveryText(language).banner}
     </Text>
   );
 }
@@ -402,7 +405,7 @@ function RootLayoutContent() {
         <SafeAreaView style={{ flex: 1, backgroundColor: tc.bg }}>
           {startup.loadFailed && (
             <Text accessibilityRole="button" onPress={() => setVerifyRecoveryView(true)}
-              style={{ color: tc.tint, padding: 12, minHeight: 44 }}>{t('storage.viewRecovery')}</Text>
+              style={{ color: tc.tint, padding: 12, minHeight: 48 }}>{getMobileRecoveryText(language).viewRecovery}</Text>
           )}
           <TextInput accessibilityLabel={t('quickAdd.placeholder')} placeholder={t('quickAdd.placeholder')}
             placeholderTextColor={tc.secondaryText} style={{ color: tc.text, padding: 16 }}
@@ -443,6 +446,11 @@ function RootLayoutContentInner({ startup, takeDraft }: {
   const { url: incomingUrl, key: incomingUrlKey } = useIncomingUrl();
   const { isDark, isReady: themeReady } = useTheme();
   const tc = useThemeColors();
+  const reducedMotion = useReducedMotion();
+  const navigationTheme = useMemo(() => {
+    const base = isDark ? DarkTheme : DefaultTheme;
+    return { ...base, colors: { ...base.colors, background: tc.bg, card: tc.cardBg } };
+  }, [isDark, tc.bg, tc.cardBg]);
   const { language, setLanguage, isReady: languageReady, t } = useLanguage();
   const { showToast } = useToast();
   const { hasShareIntent, shareIntent, resetShareIntent, error: shareIntentError } = useShareIntentContext();
@@ -1170,12 +1178,15 @@ function RootLayoutContentInner({ startup, takeDraft }: {
         },
       }}
     >
-      <NavigationThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
+      <NavigationThemeProvider value={navigationTheme}>
           <StartupReadinessContext.Provider value={startupReadiness}>
             <PersistenceFailureBanner />
           <SandboxWorkspaceBanner />
           <MobileWorkspaceSwitchOverlay />
-          <Stack>
+          <Stack screenOptions={{
+            contentStyle: { backgroundColor: tc.bg },
+            animation: reducedMotion ? 'none' : 'slide_from_right',
+          }}>
             <Stack.Screen name="index" options={{ headerShown: false, animation: 'none' }} />
             <Stack.Screen name="(drawer)" options={{ headerShown: false, animation: 'none' }} />
             <Stack.Screen
@@ -1188,6 +1199,10 @@ function RootLayoutContentInner({ startup, takeDraft }: {
               name="weekly-review"
               options={{
                 headerShown: false,
+                // ReviewModal owns the native dialog and its only entrance.
+                presentation: 'transparentModal',
+                contentStyle: { backgroundColor: 'transparent' },
+                animation: 'none',
               }}
             />
             <Stack.Screen
@@ -1195,7 +1210,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
               options={{
                 headerShown: false,
                 presentation: 'modal',
-                animation: 'slide_from_bottom'
+                animation: reducedMotion ? 'none' : 'slide_from_bottom',
               }}
             />
             <Stack.Screen
@@ -1203,7 +1218,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
               options={{
                 headerShown: false,
                 presentation: 'modal',
-                animation: 'slide_from_bottom'
+                animation: reducedMotion ? 'none' : 'slide_from_bottom',
               }}
             />
             <Stack.Screen
@@ -1211,7 +1226,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
               options={{
                 headerShown: false,
                 presentation: 'modal',
-                animation: 'slide_from_bottom'
+                animation: reducedMotion ? 'none' : 'slide_from_bottom',
               }}
             />
             <Stack.Screen

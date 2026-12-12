@@ -4,6 +4,7 @@ import { tFallback, type Project } from '@mindwtr/core';
 import * as Haptics from '@/moe/haptics';
 import { Copy, Trash2, AlertTriangle } from 'lucide-react-native';
 import { Swipeable } from 'react-native-gesture-handler';
+import { useSwipeRow } from '@/moe/use-swipe-row';
 
 import { AppPressable } from '@/components/app-pressable';
 import { CompactText } from '@/components/compact-text';
@@ -68,6 +69,7 @@ export function ProjectRow({
     const taskCountLabel = `${taskCount} ${t('common.tasks')}`;
     const showFocusedWarning = project.isFocused && !nextAction && taskCount > 0;
     const swipeableRef = useRef<Swipeable>(null);
+    const swipe = useSwipeRow(swipeableRef);
 
     const handleDuplicate = () => {
         swipeableRef.current?.close();
@@ -146,7 +148,7 @@ export function ProjectRow({
                 style={styles.focusButton}
                 disabled={!project.isFocused && focusedCount >= 5}
                 accessibilityRole="button"
-                accessibilityLabel={project.isFocused ? 'Unfocus project' : 'Focus project'}
+                accessibilityLabel={project.isFocused ? t('projects.removeFromFocus') : t('projects.addToFocus')}
                 accessibilityState={{ selected: project.isFocused, disabled: !project.isFocused && focusedCount >= 5 }}
                 hitSlop={ROW_ACTION_HIT_SLOP}
             >
@@ -162,59 +164,48 @@ export function ProjectRow({
                 accessibilityRole="button"
                 accessibilityLabel={`${project.title}, ${taskCountLabel}`}
             >
-                <View style={styles.projectContent}>
-                    <View style={styles.projectTitleRow}>
-                        <View style={styles.projectTitleContent}>
-                            <Text style={[styles.projectTitle, { color: tc.text }]} numberOfLines={2}>
-                                {project.title}
-                            </Text>
-                            {project.tagIds?.length ? (
-                                <View style={styles.projectTagDots}>
-                                    {project.tagIds.slice(0, 4).map((tag) => (
-                                        <View
-                                            key={tag}
-                                            style={[styles.projectTagDot, { backgroundColor: tc.secondaryText }]}
-                                        />
-                                    ))}
-                                </View>
-                            ) : null}
-                        </View>
-                        <View
-                            accessible
-                            accessibilityLabel={taskCountLabel}
-                            style={[
-                                styles.projectTaskCountBadge,
-                                {
-                                    backgroundColor: `${tc.secondaryText}20`,
-                                    borderColor: `${tc.secondaryText}40`,
-                                },
-                            ]}
-                        >
-                            <Text style={[styles.projectTaskCountText, { color: tc.secondaryText }]}>
-                                {taskCount}
-                            </Text>
-                        </View>
+                <View style={styles.projectTitleRow}>
+                    <Text style={[styles.projectTitle, { color: tc.text }]} numberOfLines={2}>
+                        {project.title}
+                    </Text>
+                    {project.tagIds?.slice(0, 4).map(tag => (
+                        <View key={tag} style={[styles.projectTagDot, { backgroundColor: tc.secondaryText }]} />
+                    ))}
+                    <View
+                        accessible
+                        accessibilityLabel={taskCountLabel}
+                        style={[
+                            styles.projectTaskCountBadge,
+                            {
+                                backgroundColor: `${tc.secondaryText}20`,
+                                borderColor: `${tc.secondaryText}40`,
+                            },
+                        ]}
+                    >
+                        <Text style={[styles.projectTaskCountText, { color: tc.secondaryText }]}>
+                            {taskCount}
+                        </Text>
                     </View>
-                    {nextAction ? (
-                        <Text style={[styles.projectMeta, { color: tc.secondaryText }]} numberOfLines={1}>
-                            ↳ {nextAction.title}
-                        </Text>
-                    ) : showFocusedWarning ? (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <AlertTriangle size={12} color="#F59E0B" strokeWidth={2.5} />
-                            <Text style={[styles.projectMeta, { color: '#F59E0B' }]}>{t('projects.noNextAction')}</Text>
-                        </View>
-                    ) : (
-                        <Text
-                            style={[
-                                styles.projectMeta,
-                                { color: statusPalette[project.status]?.text ?? tc.secondaryText },
-                            ]}
-                        >
-                            {getStatusLabel(project, t)}
-                        </Text>
-                    )}
                 </View>
+                {nextAction ? (
+                    <Text style={[styles.projectMeta, { color: tc.secondaryText }]} numberOfLines={1}>
+                        ↳ {nextAction.title}
+                    </Text>
+                ) : showFocusedWarning ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <AlertTriangle size={12} color="#F59E0B" strokeWidth={2.5} />
+                        <Text style={[styles.projectMeta, { color: '#F59E0B' }]}>{t('projects.noNextAction')}</Text>
+                    </View>
+                ) : (
+                    <Text
+                        style={[
+                            styles.projectMeta,
+                            { color: statusPalette[project.status]?.text ?? tc.secondaryText },
+                        ]}
+                    >
+                        {getStatusLabel(project, t)}
+                    </Text>
+                )}
             </TouchableOpacity>
         </View>
     );
@@ -222,6 +213,7 @@ export function ProjectRow({
     return (
         <Swipeable
             ref={swipeableRef}
+            {...swipe}
             renderRightActions={renderRightActions}
             friction={MOE_SWIPE_FRICTION}
             rightThreshold={MOE_SWIPE_OPEN_THRESHOLD}

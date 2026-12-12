@@ -13,6 +13,9 @@ describe('local recovery messages', () => {
     }
     expect(getMobileRecoveryText('zh-Hant').retry).toBe('重試');
     expect(getMobileRecoveryText('zh-Hans').retry).toBe('重试');
+    expect(getMobileRecoveryText('zh-Hans').banner).toContain('点此重试');
+    expect(getMobileRecoveryText('zh-Hant').viewRecovery).toContain('驗證身分');
+    expect(getMobileRecoveryText('en').viewRecovery).toContain('Verify your identity');
     expect(resolveMobileRecoveryMessage('user-entered task', 'zh-Hant')).toBeUndefined();
   });
 });

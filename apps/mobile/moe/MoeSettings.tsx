@@ -30,7 +30,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   const tc = useThemeColors();
   return <View style={styles.section}>
     <Text accessibilityRole="header" style={[settingsStyles.sectionTitle, { color: tc.secondaryText }]}>{title}</Text>
-    <View style={[settingsStyles.settingCard, { backgroundColor: tc.cardBg }]}>{children}</View>
+    <View style={[settingsStyles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>{children}</View>
   </View>;
 }
 function Choices({ title, selected, choices, onSelect, description }: { title: string; selected: string; choices: [string, string][]; onSelect: (value: string) => void; description?: string }) {
@@ -67,7 +67,8 @@ export function MoeAppearanceSettings() {
   useEffect(() => { const seed = preferences.customColor ?? '#6750A4'; setInput(seed); setHue(seedHue(seed)); }, [preferences.customColor]);
   const valid = /^#[a-f0-9]{6}$/i.test(input);
   const preview = customTheme(valid ? input : preferences.customColor ?? '#6750A4', isDark);
-  const commit = (seed: string) => { setInput(seed); setHue(seedHue(seed)); save({ colorSource: 'custom', customColor: seed }); };
+  const previewSeed = (seed: string) => { setInput(seed); setHue(seedHue(seed)); };
+  const commit = (seed: string) => { previewSeed(seed); save({ colorSource: 'custom', customColor: seed }); };
   const chooseHue = (next: number) => { setHue(next); setInput(hueColor(next)); };
   return <Page title={label('外观', 'Appearance')} error={error}>
     <Choices title={label('明暗模式', 'Appearance mode')} selected={preferences.appearance ?? 'system'} choices={[
@@ -78,13 +79,24 @@ export function MoeAppearanceSettings() {
     ]} onSelect={(value) => save({ colorSource: value as MoePreferences['colorSource'] })}
       description={preferences.colorSource === 'custom' ? label('点选色相或输入 HEX，预览后应用。', 'Choose a hue or enter HEX, then preview and apply.') : system.supported ? label('使用 Android 系统调色板，无需读取壁纸。页面和玻璃底栏使用同一配色。', 'Uses the Android palette without reading your wallpaper. Pages and the glass bar share these colors.') : label('此设备或运行环境未提供系统动态色，当前使用默认配色；也可自选颜色。', 'System colors are unavailable in this environment. A default palette is used, or choose a custom color.')} />
     {preferences.colorSource === 'custom' ? <Section title={label('选择主色', 'Choose an accent')}><View style={styles.custom}>
-      <View style={moeChoiceStyles.group}>{PRESETS.map((color) => <Pressable key={color} hitSlop={2} accessibilityRole="button" accessibilityLabel={`${label('主色', 'Accent')} ${color}`} onPress={() => commit(color)} style={[styles.swatch, { backgroundColor: color, borderColor: input === color ? tc.text : 'transparent' }]} />)}</View>
+      <View style={moeChoiceStyles.group}>{PRESETS.map((color) => {
+        const selected = input.toUpperCase() === color;
+        return <Pressable key={color} hitSlop={2} accessibilityRole="button" accessibilityState={{ selected }}
+          accessibilityLabel={`${label('主色', 'Accent')} ${color}`} onPress={() => previewSeed(color)}
+          style={[styles.swatch, { backgroundColor: color, borderColor: selected ? tc.text : 'transparent' }]} />;
+      })}</View>
       <Pressable accessibilityRole="adjustable" accessibilityLabel={label('色相', 'Hue')} accessibilityValue={{ min: 0, max: 359, now: hue }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={(event) => chooseHue((hue + (event.nativeEvent.actionName === 'increment' ? 15 : 345)) % 360)}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)} onPress={(event) => chooseHue(Math.min(359, Math.max(0, Math.round(event.nativeEvent.locationX / width * 359))))} style={styles.hue}>
         <View pointerEvents="none" style={styles.hueStrip}>{Array.from({ length: 24 }, (_, i) => <View key={i} style={{ flex: 1, backgroundColor: hueColor(i * 15) }} />)}</View>
       </Pressable>
-      <View style={moeChoiceStyles.group}>{[-.35, -.15, 0, .25, .5].map((amount) => { const color = mixColor(hueColor(hue), amount < 0 ? '#000000' : '#FFFFFF', Math.abs(amount)); return <Pressable key={amount} hitSlop={2} accessibilityRole="button" accessibilityLabel={`${label('色阶', 'Tone')} ${color}`} onPress={() => setInput(color)} style={[styles.swatch, { backgroundColor: color, borderColor: 'transparent' }]} />; })}</View>
+      <View style={moeChoiceStyles.group}>{[-.35, -.15, 0, .25, .5].map((amount) => {
+        const color = mixColor(hueColor(hue), amount < 0 ? '#000000' : '#FFFFFF', Math.abs(amount));
+        const selected = input.toUpperCase() === color;
+        return <Pressable key={amount} hitSlop={2} accessibilityRole="button" accessibilityState={{ selected }}
+          accessibilityLabel={`${label('色阶', 'Tone')} ${color}`} onPress={() => setInput(color)}
+          style={[styles.swatch, { backgroundColor: color, borderColor: selected ? tc.text : 'transparent' }]} />;
+      })}</View>
       <TextInput accessibilityLabel={label('主色 HEX', 'Accent HEX')} value={input} onChangeText={setInput} autoCapitalize="characters" autoCorrect={false} maxLength={7} placeholder="#6750A4" placeholderTextColor={tc.secondaryText} style={[styles.hexInput, { backgroundColor: tc.inputBg, color: tc.text, borderColor: valid ? tc.border : tc.danger }]} onSubmitEditing={() => { if (valid) commit(input.toUpperCase()); }} />
       {!valid ? <Text style={{ color: tc.danger }}>{label('请输入 #RRGGBB 格式的颜色。', 'Enter a color in #RRGGBB format.')}</Text> : null}
       <View pointerEvents="none" style={[styles.preview, { backgroundColor: preview.bg }]}><Text style={{ color: preview.text, fontWeight: '700' }}>{label('配色预览', 'Color preview')}</Text><Text style={{ color: preview.secondaryText }}>{label('清晰的内容，轻盈的色彩。', 'Clear content, a touch of color.')}</Text><View style={[styles.previewButton, { backgroundColor: preview.tint }]}><Text style={{ color: preview.onTint }}>{label('完成', 'Done')}</Text></View></View>
@@ -127,6 +139,6 @@ export function MoeMotionSettings() {
 const styles = StyleSheet.create({
   section: { marginBottom: 16 }, action: { minHeight: 44 },
   custom: { padding: 16, gap: 16 }, swatch: { width: 44, height: 44, borderRadius: 22, borderWidth: 3 },
-  hue: { height: 48, borderRadius: 16, overflow: 'hidden' }, hueStrip: { flex: 1, flexDirection: 'row' }, hexInput: { minHeight: 48, borderWidth: 1, borderRadius: MOE_VISUAL.fieldRadius, paddingHorizontal: 14, fontSize: 17 },
-  preview: { padding: 20, borderRadius: 20, gap: 14 }, previewButton: { minHeight: 44, paddingHorizontal: 20, borderRadius: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
+  hue: { height: 48, borderRadius: MOE_VISUAL.fieldRadius, overflow: 'hidden' }, hueStrip: { flex: 1, flexDirection: 'row' }, hexInput: { minHeight: 48, borderWidth: 1, borderRadius: MOE_VISUAL.fieldRadius, paddingHorizontal: 14, fontSize: 17 },
+  preview: { padding: 20, borderRadius: MOE_VISUAL.cardRadius, gap: 14 }, previewButton: { minHeight: 44, paddingHorizontal: 20, borderRadius: MOE_VISUAL.controlRadius, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
 });

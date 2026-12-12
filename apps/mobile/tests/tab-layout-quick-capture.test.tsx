@@ -1,5 +1,5 @@
 import React from 'react';
-import { TouchableOpacity } from 'react-native';
+import { Animated, TouchableOpacity } from 'react-native';
 import { Plus } from 'lucide-react-native';
 import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,7 +18,7 @@ vi.mock('../moe/glass/NativeLiquidTabBar', () => ({
   get NativeLiquidTabBar() { return nativeBarMode.enabled ? 'NativeLiquidTabBar' : null; },
 }));
 const sharedRuntime = vi.hoisted(() => {
-  const state = { onUI: false, deferJSWrites: false, pending: [] as Array<() => void> };
+  const state = { onUI: false, deferJSWrites: false, pending: [] as (() => void)[] };
   const onUI = <T,>(callback: () => T): T => {
     const previous = state.onUI;
     state.onUI = true;
@@ -78,6 +78,9 @@ vi.mock('react-native-gesture-handler', () => ({
 }));
 
 const mockRouterPush = vi.hoisted(() => vi.fn());
+const mockRouterNavigate = vi.hoisted(() => vi.fn());
+const motion = vi.hoisted(() => ({ reduced: false }));
+vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => motion.reduced }));
 const backHandlers = vi.hoisted(() => new Set<() => boolean>());
 vi.mock('@/lib/hardware-back', () => ({
   addHardwareBackPressListener: (handler: () => boolean) => {
@@ -165,7 +168,7 @@ vi.mock('expo-router', () => {
     Redirect: RedirectMock,
     Tabs,
     useFocusEffect: (effect: React.EffectCallback) => React.useEffect(effect, [effect]),
-    useRouter: () => ({ push: mockRouterPush }),
+    useRouter: () => ({ push: mockRouterPush, navigate: mockRouterNavigate }),
   };
 });
 
@@ -200,7 +203,7 @@ vi.mock('@/components/ui/icon-symbol', () => ({
 }));
 
 vi.mock('@/components/mobile-area-switcher', () => ({
-  MobileAreaSwitcher: () => React.createElement('MobileAreaSwitcher'),
+  MobileAreaSwitcher: (props: { maxWidth?: number }) => React.createElement('MobileAreaSwitcher', props),
 }));
 
 vi.mock('@/components/quick-capture-sheet', () => ({
@@ -361,19 +364,19 @@ const getMoreSheetButtonIconName = (tree: ReturnType<typeof create>, label: stri
 };
 
 const moreDestinationLabels = [
-  'Trash',
-  'Archived',
-  'Done',
-  'Reference',
-  'Settings',
   'Waiting For',
   'Board View',
-  'Review',
+  'Projects',
   'Someday',
   'Contexts',
   'Calendar',
+  'Done',
+  'Reference',
+  'Review',
+  'Archived',
+  'Trash',
+  'Settings',
 ];
-const moreSheetDestinationLabels = [...moreDestinationLabels, 'Review'];
 
 const hasHiddenAccessibilityAncestor = (node: any) => {
   let parent = node.parent;
@@ -395,7 +398,7 @@ const getVisibleMoreDestinationLabels = (tree: ReturnType<typeof create>) => (
       String(node.type) === 'Pressable'
       && node.props.accessibilityRole === 'button'
       && typeof node.props.onPress === 'function'
-      && moreSheetDestinationLabels.includes(node.props.accessibilityLabel)
+      && moreDestinationLabels.includes(node.props.accessibilityLabel)
       && !hasHiddenAccessibilityAncestor(node)
     ))
     .map((node) => node.props.accessibilityLabel)
@@ -418,6 +421,8 @@ describe('mobile tab quick capture', () => {
     sharedRuntime.state.deferJSWrites = false;
     sharedRuntime.state.pending.length = 0;
     mockRouterPush.mockClear();
+    mockRouterNavigate.mockClear();
+    motion.reduced = false;
     backHandlers.clear();
     mockRouteQuickCapture.mockClear();
     tabProviderValue.current = null;
@@ -560,6 +565,10 @@ describe('mobile tab quick capture', () => {
     });
 
     const tabs = tree.root.find((node) => String(node.type) === 'Tabs');
+    expect(tabs.props.screenOptions.animation).toBe('none');
+    expect(tabs.props.screenOptions.sceneStyle.backgroundColor).toBe('#0f172a');
+    expect(tabs.props.screenOptions.headerTitleContainerStyle.width).toBe(80);
+    expect(tree.root.find(node => String(node.type) === 'MobileAreaSwitcher').props.maxWidth).toBeLessThan(100);
     expect(tabs.props.initialRouteName).toBe('focus');
     expect(getBottomTabLabels(tree)).toEqual(['Today', 'Lists', 'Inbox']);
     expect(getBottomTabTextLabels(tree)).toEqual(['Today', 'Lists', 'Inbox']);
@@ -800,7 +809,7 @@ describe('mobile tab quick capture', () => {
     expect(headerRight.props.children).toHaveLength(2);
     const settings = tree.root.findAllByType(TouchableOpacity).find((node) => node.props.accessibilityLabel === 'Settings')!;
     act(() => { settings.props.onPress(); });
-    expect(mockRouterPush).toHaveBeenCalledWith('/settings');
+    expect(mockRouterNavigate).toHaveBeenCalledWith('/settings');
     expect(tree.root.findAll((node) => String(node.type) === 'MoeSettings')).toHaveLength(0);
   });
 
@@ -826,7 +835,7 @@ describe('mobile tab quick capture', () => {
     expect(trashLabel.props.maxFontSizeMultiplier).toBe(1);
     expect(flattenStyle(getMoreSheetButtons(tree, 'Trash')[0]?.props.style)).toEqual(expect.objectContaining({
       flex: 1,
-      minWidth: 0,
+      minWidth: 48,
     }));
     expect(flattenStyle(getMoreSheetButtons(tree, 'Trash')[0]?.props.style)).not.toHaveProperty('flexBasis');
 
@@ -841,7 +850,7 @@ describe('mobile tab quick capture', () => {
     expect(getMoreSheetButtons(tree, 'Calendar')).toHaveLength(0);
   });
 
-  it('keeps Review in advanced views while Lists stays in the three primary tabs', () => {
+  it('keeps Review reachable below the six primary destinations', () => {
     mockTaskSettings.appearance = { mobileQuickAccessView: 'projects' };
     let tree!: ReturnType<typeof create>;
 
@@ -855,33 +864,59 @@ describe('mobile tab quick capture', () => {
       getMenuButton(tree).props.onPress();
     });
 
-    expect(getVisibleMoreDestinationLabels(tree)).toEqual([
-      'Trash',
-      'Archived',
-      'Done',
-      'Reference',
-      'Settings',
-      'Waiting For',
-      'Board View',
-      'Review',
-      'Someday',
-      'Contexts',
-      'Calendar',
-    ]);
-    expect(getMoreSheetButtons(tree, 'Projects')).toHaveLength(0);
+    expect(getVisibleMoreDestinationLabels(tree)).toEqual(moreDestinationLabels);
+    expect(getMoreSheetButtons(tree, 'Projects')).toHaveLength(1);
 
     const reviewButtons = getMoreSheetButtons(tree, 'Review');
     expect(reviewButtons.length).toBeGreaterThan(0);
-    expect(getMoreSheetButtonLabelStyle(tree, 'Review')).toEqual(expect.objectContaining({
+    expect(getMoreSheetButtonLabelStyle(tree, 'Projects')).toEqual(expect.objectContaining({
       includeFontPadding: false,
     }));
-    expect(getMoreSheetButtonLabelStyle(tree, 'Review')).not.toHaveProperty('minHeight');
+    expect(getMoreSheetButtonLabelStyle(tree, 'Projects')).not.toHaveProperty('minHeight');
 
     act(() => {
       reviewButtons[0]?.props.onPress();
     });
 
     expect(mockRouterPush).toHaveBeenCalledWith('/review');
+  });
+
+  it('navigates to the mounted Lists tab without pushing a duplicate page or translating a reduced sheet', () => {
+    motion.reduced = true;
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<TabLayout />); });
+    act(() => getMenuButton(tree).props.onPress());
+    expect(flattenStyle(getMoreSheetMenu(tree).props.style).transform).toEqual([]);
+    act(() => getMoreSheetButtons(tree, 'Projects')[0].props.onPress());
+    expect(mockRouterNavigate).toHaveBeenCalledWith('/(drawer)/(tabs)/projects');
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it.each(['finish', 'back', 'unmount'])('waits for exit, ignores repeated taps and handles %s before navigation', (outcome) => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<TabLayout />); });
+    act(() => getMenuButton(tree).props.onPress());
+    let finish!: () => void;
+    const timing = vi.spyOn(Animated, 'timing').mockImplementationOnce(() => ({
+      start(callback?: (result: { finished: boolean }) => void) { finish = () => callback?.({ finished: true }); },
+      stop: vi.fn(), reset: vi.fn(),
+    }));
+    try {
+      act(() => {
+        getMoreSheetButtons(tree, 'Calendar')[0].props.onPress();
+        getMoreSheetButtons(tree, 'Trash')[0].props.onPress();
+      });
+      expect(mockRouterPush).not.toHaveBeenCalled();
+      expect(getMoreSheetButtons(tree, 'Calendar')).toHaveLength(1);
+      if (outcome === 'back') act(() => { Array.from(backHandlers).at(-1)?.(); });
+      if (outcome === 'unmount') act(() => tree.unmount());
+      act(() => finish());
+      expect(mockRouterPush.mock.calls).toEqual(outcome === 'finish' ? [['/calendar']] : []);
+      if (outcome !== 'unmount') act(() => tree.unmount());
+    } finally {
+      timing.mockRestore();
+    }
   });
 
   it('closes the More sheet from the menu tab toggle and ignores a short downward drag', () => {

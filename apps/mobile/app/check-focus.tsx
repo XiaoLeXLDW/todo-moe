@@ -4,13 +4,16 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { generateUUID, getPendingInitialStoreLoad, tFallback, useTaskStore } from '@mindwtr/core';
 import type { Task } from '@mindwtr/core';
-import { Check, Trash2, Plus } from 'lucide-react-native';
+import { Trash2, Plus } from 'lucide-react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useLanguage } from '../contexts/language-context';
 import { useToast } from '../contexts/toast-context';
 import { settleStoreAction } from '../components/store-action-result';
 import { useThemeColors } from '../hooks/use-theme-colors';
 import { resolveMobileRecoveryMessage } from '../moe/recovery-text';
+import { MoeCheckButton } from '../moe/MoeCheckButton';
+import { MoeCompletionFeedbackHost } from '../moe/MoeCompletionFeedback';
+import { moeHaptic } from '../moe/haptics';
 
 type Checklist = NonNullable<Task['checklist']>;
 
@@ -91,6 +94,7 @@ export default function FocusChecklistPage() {
         commitChecklist(checklist.map((item, itemIndex) => (
             itemIndex === index ? { ...item, isCompleted: !item.isCompleted } : item
         )));
+        moeHaptic(checklist[index].isCompleted ? 'checklistStepReopened' : 'checklistStepConfirmed');
     };
 
     const handleAddItem = () => {
@@ -107,33 +111,12 @@ export default function FocusChecklistPage() {
         commitChecklist(checklist.filter((_, i) => i !== index));
     };
 
-    if (!task) return (
-        <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]}>
-            <Text style={[styles.missingText, { color: tc.text }]}>
-                {tFallback(t, 'list.noTasks', 'No tasks found')}
-            </Text>
-        </SafeAreaView>
-    );
-
-    return (
-        <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]}>
-            <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                <TouchableOpacity
-                    onPress={() => router.back()}
-                    style={styles.backBtn}
-                    accessibilityRole="button"
-                    accessibilityLabel={tFallback(t, 'common.back', 'Back')}
-                    hitSlop={10}
-                >
-                    <Ionicons name="chevron-back" color={tc.text} size={24} />
-                </TouchableOpacity>
-            </View>
-
-            <View style={styles.titleContainer}>
-                <Text style={[styles.taskTitle, { color: tc.text }]}>{task.title}</Text>
-            </View>
-
-            <ScrollView style={styles.content}>
+    const content = task ? (
+        <MoeCompletionFeedbackHost scopeKey={task.id}>
+            <ScrollView style={styles.content} keyboardShouldPersistTaps="handled">
+                <View style={styles.titleContainer}>
+                    <Text style={[styles.taskTitle, { color: tc.text }]}>{task.title}</Text>
+                </View>
                 <View style={styles.checklistContainer}>
                     {checklist.length === 0 && (
                         <Text style={[styles.emptyText, { color: tc.secondaryText }]}>
@@ -143,21 +126,13 @@ export default function FocusChecklistPage() {
 
                     {checklist.map((item, index) => (
                         <View key={item.id || index} style={[styles.itemRow, { borderBottomColor: tc.border }]}>
-                            <TouchableOpacity
+                            <MoeCheckButton
                                 onPress={() => handleToggle(index)}
-                                style={[
-                                    styles.checkbox,
-                                    { borderColor: tc.tint },
-                                    item.isCompleted && { backgroundColor: tc.tint },
-                                ]}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                                activeOpacity={0.6}
-                                accessibilityRole="checkbox"
-                                accessibilityState={{ checked: item.isCompleted }}
-                                accessibilityLabel={item.title.trim() || itemNameLabel}
-                            >
-                                {item.isCompleted && <Check color={tc.onTint} size={18} />}
-                            </TouchableOpacity>
+                                checked={item.isCompleted}
+                                disabled={false}
+                                label={item.title.trim() || itemNameLabel}
+                                tc={tc}
+                            />
 
                             <TextInput
                                 style={[
@@ -194,10 +169,28 @@ export default function FocusChecklistPage() {
                         <Text style={[styles.addBtnText, { color: tc.tint }]}>{addItemLabel}</Text>
                     </TouchableOpacity>
                 </View>
-
-                {/* Bottom spacer */}
-                <View style={{ height: 100 }} />
             </ScrollView>
+        </MoeCompletionFeedbackHost>
+    ) : (
+        <Text style={[styles.missingText, { color: tc.text }]}>
+            {tFallback(t, 'list.noTasks', 'No tasks found')}
+        </Text>
+    );
+
+    return (
+        <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]}>
+            <View style={[styles.header, { borderBottomColor: tc.border }]}>
+                <TouchableOpacity
+                    onPress={() => router.canGoBack() ? router.back() : router.replace('/focus')}
+                    style={styles.backBtn}
+                    accessibilityRole="button"
+                    accessibilityLabel={tFallback(t, 'common.back', 'Back')}
+                    hitSlop={10}
+                >
+                    <Ionicons name="chevron-back" color={tc.text} size={24} />
+                </TouchableOpacity>
+            </View>
+            {content}
         </SafeAreaView>
     );
 }
@@ -216,12 +209,13 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
     },
     backBtn: {
+        alignSelf: 'flex-start',
         flexDirection: 'row',
         alignItems: 'center',
         gap: 8,
     },
     titleContainer: {
-        padding: 20,
+        paddingTop: 20,
         paddingBottom: 10,
     },
     taskTitle: {
@@ -242,17 +236,8 @@ const styles = StyleSheet.create({
     itemRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        paddingVertical: 12,
+        paddingVertical: 6,
         borderBottomWidth: 1,
-    },
-    checkbox: {
-        width: 24,
-        height: 24,
-        borderRadius: 9,
-        borderWidth: 1.8,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
     },
     input: {
         flex: 1,

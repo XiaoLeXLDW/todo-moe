@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { Check } from 'lucide-react-native';
 import { AppPressable } from '@/components/app-pressable';
 import { styles as settingsStyles } from '@/components/settings/settings.styles';
 import { useThemeColors } from '@/hooks/use-theme-colors';
@@ -26,8 +27,11 @@ export function MoeChoices<Value extends string | number>({ title, selected, cho
               backgroundColor: checked ? tc.inputBg : tc.cardBg, borderColor: checked ? tc.tint : tc.border,
             }]}
           >
-            {renderIcon?.(value, color)}
+            {renderIcon ? renderIcon(value, color) : <View style={moeChoiceStyles.mark} />}
             <Text style={[settingsStyles.pickerOptionText, moeChoiceStyles.text, { color }]}>{name}</Text>
+            <View style={moeChoiceStyles.mark} pointerEvents="none" accessible={false}>
+              {checked && <Check size={16} strokeWidth={2.8} color={color} />}
+            </View>
           </AppPressable>
         );
       })}
@@ -39,4 +43,5 @@ export const moeChoiceStyles = StyleSheet.create({
   group: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   choice: { minHeight: 44, flexBasis: '40%', flexGrow: 1, flexShrink: 1 },
   text: { textAlign: 'center' },
+  mark: { width: 16, alignItems: 'center' },
 });

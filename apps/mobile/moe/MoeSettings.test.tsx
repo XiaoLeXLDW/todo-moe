@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Check } from 'lucide-react-native';
 import { MoeAppearanceSettings, MoeMotionSettings } from './MoeSettings';
 import { findSettingsMenuMatch } from '../components/settings/settings.constants';
 import { getMoePreferences, setMoePreferences } from './preferences';
@@ -46,6 +47,24 @@ describe('single appearance and motion pages', () => {
     await act(async () => { buttons().find((node) => textOf(node) === '应用颜色')!.props.onPress(); });
     expect(getMoePreferences()).toMatchObject({ appearance: 'dark', customColor: '#FFCC00', colorSource: 'custom' });
   });
+  it('previews preset and tone changes until apply and counts the bottom inset once', async () => {
+    await act(async () => { tree = create(<MoeAppearanceSettings />); });
+    await act(async () => { buttons().find(node => textOf(node) === '自定义颜色')!.props.onPress(); });
+    const swatch = () => buttons().find(node => node.props.accessibilityLabel === '主色 #365DB5')!;
+    act(() => swatch().props.onPress());
+    expect(swatch().props.accessibilityState.selected).toBe(true);
+    const tone = () => buttons().find(node => node.props.accessibilityLabel?.startsWith('色阶 '))!;
+    act(() => tone().props.onPress());
+    expect(tone().props.accessibilityState.selected).toBe(true);
+    expect(swatch().props.accessibilityState.selected).toBe(false);
+    expect(getMoePreferences().customColor).toBe('#6750A4');
+    act(() => swatch().props.onPress());
+    await act(async () => { buttons().find(node => textOf(node) === '应用颜色')!.props.onPress(); });
+    expect(getMoePreferences().customColor).toBe('#365DB5');
+    expect(tree.root.find(node => String(node.type) === 'SafeAreaView').props.edges).toContain('bottom');
+    const scroll = tree.root.find(node => String(node.type) === 'ScrollView');
+    expect(scroll.props.contentContainerStyle.at(-1).paddingBottom).toBe(16);
+  });
   it('rolls back a failed write and exposes an actionable error', async () => {
     await act(async () => { tree = create(<MoeAppearanceSettings />); });
     mocks.setItem.mockRejectedValueOnce(new Error('disk full'));
@@ -66,6 +85,9 @@ describe('single appearance and motion pages', () => {
     await act(async () => { buttons().find((node) => textOf(node) === '清脆·强')!.props.onPress(); });
     const selected = buttons().filter((node) => node.props.accessibilityRole === 'radio' && node.props.accessibilityState.checked).map(textOf);
     expect(selected).toEqual(['夸张', '清脆·强']);
+    for (const radio of buttons().filter(node => node.props.accessibilityRole === 'radio')) {
+      expect(radio.findAllByType(Check)).toHaveLength(radio.props.accessibilityState.checked ? 1 : 0);
+    }
     expect(getMoePreferences()).toMatchObject({ motion: 'maximal', haptics: 'strong' });
     act(() => { buttons().find((node) => textOf(node) === 'B · 紧双击')!.props.onPress(); });
     expect(mocks.haptic).toHaveBeenLastCalledWith('auditionDouble');
