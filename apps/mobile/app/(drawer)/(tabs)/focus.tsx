@@ -1264,7 +1264,7 @@ export default function FocusScreen() {
   // set of arrows and re-render the whole visible list (#766).
   const rowActions = useMemo<TaskRowActions>(() => ({
     edit: onEdit,
-    changeStatus: (task, status) => updateTask(task.id, { status }),
+    changeStatus: (task, status) => updateTask(task.id, { status }, { captureUpdatedTask: true }),
     remove: (task) => deleteTask(task.id),
   }), [deleteTask, onEdit, updateTask]);
 

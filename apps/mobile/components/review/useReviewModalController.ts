@@ -186,7 +186,7 @@ export function useReviewModalController({
     }, []);
 
     const handleStatusChange = useCallback((taskId: string, status: string) => {
-        return updateTask(taskId, { status: status as TaskStatus });
+        return updateTask(taskId, { status: status as TaskStatus }, { captureUpdatedTask: true });
     }, [updateTask]);
 
     const handleDelete = useCallback((taskId: string) => {

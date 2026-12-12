@@ -279,7 +279,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
     // not hand each row a fresh set of arrows (#766).
     const rowActions = useMemo<TaskRowActions>(() => ({
         edit: openTask,
-        changeStatus: (task, status) => updateTask(task.id, { status: status as TaskStatus }),
+        changeStatus: (task, status) => updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
         remove: (task) => deleteTask(task.id),
     }), [deleteTask, openTask, updateTask]);
 

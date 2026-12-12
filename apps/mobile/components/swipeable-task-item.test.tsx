@@ -1,8 +1,8 @@
 import React from 'react';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import renderer from 'react-test-renderer';
 import { AccessibilityInfo, Alert, Platform } from 'react-native';
-import type { AppData, Task } from '@mindwtr/core';
+import type { AppData, Project, Task, TaskStatus } from '@mindwtr/core';
 
 import { SwipeableTaskItem, readTaskRowRenderCount, type TaskRowActions } from './swipeable-task-item';
 import { MoeSwipeActionsTrack } from '@/moe/MoeSwipeActionsTrack';
@@ -11,6 +11,8 @@ import { expectSwipeButtonContrast } from '@/tests/swipe-button-contrast';
 import { MoeCheckButton } from '../moe/MoeCheckButton';
 import { subscribeListCompleted } from '../moe/completion';
 import { ToastProvider } from '../contexts/toast-context';
+import { AppPressable } from './app-pressable';
+import { SwipeableTaskItemStatusMenu } from './swipeable-task-item/SwipeableTaskItemStatusMenu';
 
 const promptPreference = vi.hoisted(() => ({ enabled: false }));
 const toastMode = vi.hoisted(() => ({ realProvider: false, readStore: undefined as (() => unknown) | undefined }));
@@ -249,6 +251,13 @@ vi.mock('../hooks/use-theme-tokens', () => ({
 }));
 
 vi.mock('lucide-react-native', () => ({
+  ArrowLeft: (props: any) => React.createElement('ArrowLeft', props),
+  BookOpen: (props: any) => React.createElement('BookOpen', props),
+  CalendarDays: (props: any) => React.createElement('CalendarDays', props),
+  Folder: (props: any) => React.createElement('Folder', props),
+  Inbox: (props: any) => React.createElement('Inbox', props),
+  X: (props: any) => React.createElement('X', props),
+  Zap: (props: any) => React.createElement('Zap', props),
   ArrowRight: (props: any) => React.createElement('ArrowRight', props),
   Check: (props: any) => React.createElement('Check', props),
   ChevronDown: (props: any) => React.createElement('ChevronDown', props),
@@ -918,6 +927,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     });
 
     expect(onToggleSelect).toHaveBeenCalledTimes(1);
+    expect(hapticsMocks.impactAsync).toHaveBeenCalledTimes(1);
   });
 
   it('shows a date-coherence indicator when a task starts after its due date', () => {
@@ -1668,10 +1678,10 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       tree.root.find((node) => node.props.accessibilityLabel === 'More' && typeof node.props.onPress === 'function').props.onPress();
     });
     const doneAction = tree.root.find((node) => node.props.accessibilityLabel === 'Done' && typeof node.props.onLongPress === 'function');
+    expect(doneAction.props.accessibilityHint).toBe('Long-press to complete with a different time');
     renderer.act(() => { doneAction.props.onLongPress(); });
 
     expect(hapticsMocks.selectionAsync).toHaveBeenCalledTimes(1);
-    expect(doneAction.props.accessibilityHint).toBe('Long-press to complete with a different time');
 
     const picker = tree.root.findByType('CompletedAtPicker' as any);
     expect(picker.props.showTimeSpent).toBe(true);
@@ -1685,7 +1695,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       status: 'done',
       completedAt,
       timeSpentMinutes: 45,
-    });
+    }, { captureUpdatedTask: true });
     expect(onStatusChange).not.toHaveBeenCalled();
   });
 
@@ -1737,6 +1747,176 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     });
 
     expect(onStatusChange).toHaveBeenCalledWith('reference');
+  });
+
+  describe('quick task transitions against the upstream store', () => {
+    const sample: Task = {
+      id: 'quick-task', title: 'Book the studio', status: 'inbox', tags: ['music'], contexts: ['@phone'],
+      createdAt: '2026-06-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z',
+    };
+    const list: Project = {
+      id: 'studio', title: 'Studio', status: 'active', color: '#6750a4', order: 1, tagIds: [],
+      createdAt: sample.createdAt, updatedAt: sample.updatedAt,
+    };
+    let core: typeof import('@mindwtr/core');
+    let original: ReturnType<typeof core.useTaskStore.getState>;
+    let tree: renderer.ReactTestRenderer;
+
+    beforeEach(async () => {
+      core = await vi.importActual<typeof core>('@mindwtr/core');
+      original = core.useTaskStore.getState();
+      core.setStorageAdapter({
+        getData: async () => ({ tasks: [], projects: [], areas: [], sections: [], settings: {} }),
+        saveData: async () => {},
+      });
+      toastMode.readStore = core.useTaskStore.getState;
+      undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+    });
+    afterEach(async () => {
+      renderer.act(() => tree?.unmount());
+      toastMode.readStore = undefined;
+      await core.flushPendingSave();
+      core.resetForTests();
+      core.useTaskStore.setState(original);
+    });
+
+    function mount(task: Task, otherTasks: Task[] = [], projects: Project[] = [], interactionDisabled = false) {
+      core.useTaskStore.setState({
+        _allTasks: [task, ...otherTasks], _allProjects: projects,
+        settings: { deviceId: 'test', gtd: { focusTaskLimit: 3 } },
+      });
+      renderer.act(() => {
+        tree = renderer.create(<SwipeableTaskItem task={task} isDark={false} tc={customTheme('#6750a4', false)}
+          onStatusChange={status => core.useTaskStore.getState().updateTask(task.id, { status }, { captureUpdatedTask: true })}
+          interactionDisabled={interactionDisabled} />);
+      });
+    }
+    const latest = () => core.useTaskStore.getState()._tasksById.get(sample.id)!;
+    const more = () => {
+      renderer.act(() => tree.root.findByProps({ accessibilityLabel: 'More' }).props.onPress());
+      return tree.root.findByType(SwipeableTaskItemStatusMenu);
+    };
+    const press = (node: renderer.ReactTestInstance) => renderer.act(async () => { await node.props.onPress(); });
+    const undo = async () => {
+      const receipt = showToast.mock.calls.findLast(([toast]) => toast.actionLabel === 'Undo')?.[0];
+      expect(receipt).toBeDefined();
+      await renderer.act(async () => { await receipt.onAction(); });
+    };
+
+    it.each(['inbox', 'waiting', 'someday'] as const)('moves %s from the first compact swipe button and undoes after the row unmounts', async status => {
+      mount({ ...sample, status, boardOrder: 4 });
+      const rail = tree.root.findByType(MoeSwipeActionsTrack);
+      const actions = rail.findAllByType(AppPressable);
+      expect(actions.map(node => node.props.accessibilityLabel)).toEqual(['Move to Next', 'More', 'Delete task']);
+      expect(actions.map(node => flattenStyle(node.props.style).width)).toEqual([68, 68, 68]);
+      await press(actions[0]);
+      expect(latest()).toMatchObject({ status: 'next', tags: ['music'] });
+      expect(latest().boardOrder).toBeUndefined();
+      expect(hapticsMocks.impactAsync).toHaveBeenCalledTimes(1);
+      renderer.act(() => tree.unmount());
+      await undo();
+      expect(latest()).toMatchObject({ status, boardOrder: 4 });
+    });
+
+    it('moves straight to Next from the sheet and protects a subsequent edit on undo', async () => {
+      mount(sample);
+      const sheet = more();
+      expect(hasText(tree, sample.title)).toBe(true);
+      await press(sheet.findByProps({ accessibilityLabel: 'Move to Next' }));
+      expect(latest().status).toBe('next');
+      await core.useTaskStore.getState().updateTask(sample.id, { title: 'Edited elsewhere' });
+      await undo();
+      expect(latest()).toMatchObject({ title: 'Edited elsewhere', status: 'next' });
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'error' }));
+    });
+
+    it.each([false, true])('toggles the Focus star through the store and restores its previous order (already focused: %s)', async starred => {
+      const before = starred ? { ...sample, status: 'next' as const, isFocusedToday: true, focusOrder: 5 } : sample;
+      mount(before);
+      await press(more().findByProps({ accessibilityLabel: starred ? 'Remove from focus' : 'Add to focus' }));
+      expect(latest()).toMatchObject({ status: 'next', isFocusedToday: !starred });
+      await undo();
+      expect(latest().status).toBe(before.status);
+      expect(Boolean(latest().isFocusedToday)).toBe(starred);
+      expect(latest().focusOrder).toBe(before.focusOrder);
+    });
+
+    it('honors the Focus cap without promoting the inbox task or offering misleading undo', async () => {
+      const focused = [1, 2, 3].map(index => ({ ...sample, id: String(index), status: 'next' as const, isFocusedToday: true }));
+      mount(sample, focused);
+      await press(more().findByProps({ accessibilityLabel: 'Add to focus' }));
+      expect(latest().status).toBe('inbox');
+      expect(latest().isFocusedToday).toBeFalsy();
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'warning' }));
+      expect(showToast.mock.calls.some(([toast]) => toast.onAction)).toBe(false);
+    });
+
+    it('files into an active list, appends at its end, promotes the inbox and undoes the full move', async () => {
+      const previous = { ...list, id: 'previous', title: 'Previous' };
+      const archived = { ...list, id: 'archive', title: 'Archive', status: 'archived' as const };
+      const waiting = { ...list, id: 'waiting', title: 'Paused', status: 'waiting' as const };
+      mount({ ...sample, projectId: previous.id, order: 2, orderNum: 2 },
+        [{ ...sample, id: 'existing', projectId: list.id, order: 7 }], [previous, list, archived, waiting]);
+      const sheet = more();
+      await press(sheet.findByProps({ accessibilityLabel: 'File in a list…' }));
+      expect(sheet.findAllByProps({ accessibilityLabel: archived.title })).toHaveLength(0);
+      expect(sheet.findAllByProps({ accessibilityLabel: waiting.title })).toHaveLength(0);
+      await press(sheet.findByProps({ accessibilityLabel: list.title }));
+      expect(latest()).toMatchObject({ projectId: list.id, status: 'next', order: 8, orderNum: 8 });
+      await undo();
+      expect(latest()).toMatchObject({ projectId: previous.id, status: 'inbox', order: 2, orderNum: 2 });
+    });
+
+    it.each(['inbox', 'next', 'waiting', 'someday', 'done', 'reference'] as const)('commits the %s status tile and restores the source task', async target => {
+      const source: TaskStatus = target === 'inbox' ? 'next' : 'inbox';
+      mount({ ...sample, status: source, priority: 'high', dueDate: '2027-01-10', boardOrder: 2 });
+      const sheet = more();
+      const tiles = sheet.findAllByType(AppPressable).filter(node => node.props.accessibilityState?.selected !== undefined);
+      expect(tiles).toHaveLength(6);
+      expect(tiles.find(node => node.props.accessibilityState?.selected)?.props.accessibilityLabel).toBe(translate('status.' + source));
+      const button = tiles.find(node => node.props.accessibilityLabel === translate('status.' + target))!;
+      expect(button.props.accessibilityRole).toBe('button');
+      await press(button);
+      expect(latest().status).toBe(target);
+      if (target === 'reference') expect(latest().dueDate).toBeUndefined();
+      await undo();
+      expect(latest()).toMatchObject({ status: source, priority: 'high', dueDate: '2027-01-10', tags: ['music'] });
+      if (target !== 'done') expect(latest().boardOrder).toBe(2);
+    });
+
+    it('keeps a read-only row free of mutable swipe and menu controls', () => {
+      mount(sample, [], [], true);
+      expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(0);
+      expect(tree.root.findAllByType(SwipeableTaskItemStatusMenu)).toHaveLength(0);
+    });
+
+    it.each(['existing', 'edited', 'absent'] as const)('undoes reopening a completed recurring task while leaving its %s successor alone', async successorState => {
+      const completedAt = '2026-06-02T14:00:00Z';
+      const before: Task = { ...sample, status: 'done', recurrence: 'daily', dueDate: '2026-06-02', completedAt };
+      const successor: Task = { ...sample, id: 'next-occurrence', status: 'next', dueDate: '2026-06-03',
+        recurrence: { rule: 'daily', seriesId: before.id } };
+      mount(before, successorState === 'absent' ? [] : [successor]);
+      await press(more().findByProps({ accessibilityLabel: 'Next' }));
+      expect(latest().status).toBe('next');
+      if (successorState === 'edited') {
+        await core.useTaskStore.getState().updateTask(successor.id, { title: 'Rebooked for Friday', dueDate: '2026-06-05' });
+      }
+      const others = () => core.useTaskStore.getState()._allTasks.filter(task => task.id !== sample.id);
+      const expected = structuredClone(others());
+      await undo();
+      expect(latest()).toMatchObject({ status: 'done', completedAt, recurrence: before.recurrence, dueDate: before.dueDate });
+      expect(others()).toEqual(expected);
+    });
+
+    it('refuses the reopen undo after an intervening edit to the recurring parent', async () => {
+      mount({ ...sample, status: 'done', recurrence: 'daily', completedAt: '2026-06-02T14:00:00Z' });
+      await press(more().findByProps({ accessibilityLabel: 'Next' }));
+      await core.useTaskStore.getState().updateTask(sample.id, { title: 'Edited after reopening' });
+      await undo();
+      expect(latest()).toMatchObject({ title: 'Edited after reopening', status: 'next' });
+      expect(core.useTaskStore.getState()._allTasks).toHaveLength(1);
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'error' }));
+    });
   });
 
   it('renders the status control as an icon button on single-status lists and still opens the menu', () => {

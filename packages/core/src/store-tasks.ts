@@ -63,6 +63,9 @@ const SLOW_TASK_UPDATE_LOG_THRESHOLD_MS = 500;
 // its JS object even when only an attachment's independent revision changed.
 type CompletionEntry = Pick<Task, 'rev' | 'revBy'> & { receipt: TaskCompletionReceipt };
 const completions = new WeakMap<StorageAdapter, Map<string, CompletionEntry>>();
+// Only a real reopen can authorize restoring completed history without creating
+// a new occurrence. Dropping the caller's write result also drops both snapshots.
+const reopenedCompletions = new WeakMap<StoreActionResult, { storage: StorageAdapter; before: Task; after: Task }>();
 export function hasRecordedTaskCompletion(taskId: string, storage: StorageAdapter): boolean {
     return completions.get(storage)?.has(taskId) ?? false;
 }
@@ -697,6 +700,12 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
         const now = new Date().toISOString();
         const currentState = get();
         const existingTask = currentState._tasksById.get(id);
+        const reopenResult = options?.restoreReopenedCompletion;
+        const reopen = reopenResult && reopenedCompletions.get(reopenResult);
+        if (reopenResult && (!reopen || reopen.storage !== getStorage() || reopen.before.id !== id
+            || options.expectedTask !== reopen.after || Object.keys(updates).length !== 0)) {
+            return actionFail(TASK_UNDO_EXPIRED);
+        }
         if (!existingTask) {
             if (options?.expectedTask) return actionFail(TASK_UNDO_EXPIRED);
             const message = 'Task not found';
@@ -789,11 +798,9 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                     revBy: deviceState.deviceId,
                 };
 
-                const { updatedTask, nextRecurringTask } = applyTaskUpdates(
-                    oldTask,
-                    { ...preparedUpdates.updates, ...revisionPatch },
-                    now
-                );
+                const { updatedTask, nextRecurringTask } = reopen
+                    ? { updatedTask: { ...reopen.before, ...revisionPatch, updatedAt: now }, nextRecurringTask: null }
+                    : applyTaskUpdates(oldTask, { ...preparedUpdates.updates, ...revisionPatch }, now);
                 const stampedNextRecurringTask = stampNewRecurringFollowUp(
                     nextRecurringTask,
                     deviceState.deviceId,
@@ -806,7 +813,9 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                 const recurringFollowUpTask = findExistingRecurringFollowUp(state._allTasks, stampedNextRecurringTask, oldTask.id)
                     ? null
                     : stampedNextRecurringTask;
-                incrementalPersistence.completion = recordCompletion(getStorage(), oldTask, updatedTask, recurringFollowUpTask, preparedUpdates.updates);
+                if (!reopen) {
+                    incrementalPersistence.completion = recordCompletion(getStorage(), oldTask, updatedTask, recurringFollowUpTask, preparedUpdates.updates);
+                }
                 incrementalPersistence.task = updatedTask;
                 incrementalPersistence.hasRecurringFollowUp = recurringFollowUpTask !== null;
                 incrementalPersistence.mintedDeviceId = deviceState.updated;
@@ -924,7 +933,15 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
         }
         const { completion } = incrementalPersistence;
         const result = actionOk(completion ? { completion, ...(existingTask.recurrence ? { recurringCompletion: completion } : {}) } : undefined);
-        if (options?.captureUpdatedTask) result.updatedTask = incrementalPersistence.task;
+        if (reopenResult) reopenedCompletions.delete(reopenResult);
+        if (options?.captureUpdatedTask) {
+            result.updatedTask = incrementalPersistence.task;
+            if (result.updatedTask && existingTask.status === 'done' && !existingTask.deletedAt
+                && !isTaskFinished(result.updatedTask) && Object.keys(updates).length === 1 && updates.status
+                && !incrementalPersistence.reactivatedProjectIds.length) {
+                reopenedCompletions.set(result, { storage, before: existingTask, after: result.updatedTask });
+            }
+        }
         return result;
     },
 

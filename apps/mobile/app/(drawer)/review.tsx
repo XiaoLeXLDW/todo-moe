@@ -278,7 +278,7 @@ export default function ReviewScreen() {
   }, []);
   const rowActions = useMemo<TaskRowActions>(() => ({
     edit: openTaskEditor,
-    changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }),
+    changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
     remove: (task) => rowSourcesRef.current.deleteTask(task.id),
     toggleSelect: (task) => rowSourcesRef.current.toggleMultiSelect(task.id),
   }), [openTaskEditor]);

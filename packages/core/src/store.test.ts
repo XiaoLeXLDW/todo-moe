@@ -4705,6 +4705,45 @@ describe('TaskStore', () => {
         }
     );
 
+    it('restores only the completed history authorized by a status-only reopen result', async () => {
+        const before = createStoreTask('repeat', {
+            status: 'done', completedAt: '2026-05-02T10:00:00.000Z',
+            recurrence: 'daily', dueDate: '2026-05-02', boardOrder: 3,
+        });
+        useTaskStore.setState({ _allTasks: [before] });
+        const { updateTask } = useTaskStore.getState();
+        const write = await updateTask(before.id, { status: 'reference' }, { captureUpdatedTask: true });
+        expect(write.success).toBe(true);
+        expect(write.updatedTask?.recurrence).toBeUndefined();
+        const guard = { expectedTask: write.updatedTask, restoreReopenedCompletion: write };
+        const unchanged = useTaskStore.getState()._allTasks;
+        for (const rejected of [
+            await updateTask(before.id, {}, { ...guard, restoreReopenedCompletion: { ...write } }),
+            await updateTask(before.id, {}, { restoreReopenedCompletion: write }),
+            await updateTask('another-task', {}, guard),
+            await updateTask(before.id, { title: 'Unrelated edit' }, guard),
+        ]) expect(rejected.success).toBe(false);
+        expect(useTaskStore.getState()._allTasks).toBe(unchanged);
+
+        // A reload can replace a row with identical content while Undo is visible.
+        useTaskStore.setState({ _allTasks: structuredClone(unchanged) });
+        const notified: Task[][] = [];
+        const unsubscribe = useTaskStore.subscribe(state => notified.push(state._allTasks));
+        try {
+            const restored = await updateTask(before.id, {}, guard);
+            expect(restored).toEqual({ success: true });
+            expect(notified).toHaveLength(1);
+            expect(notified[0]).toHaveLength(1);
+            expect(notified[0][0]).toMatchObject({
+                status: 'done', completedAt: before.completedAt, recurrence: before.recurrence,
+                dueDate: before.dueDate, boardOrder: before.boardOrder, rev: (write.updatedTask!.rev ?? 0) + 1,
+            });
+            expect((await updateTask(before.id, {}, guard)).success).toBe(false);
+        } finally {
+            unsubscribe();
+        }
+    });
+
     it('refuses an older completion receipt after the same task was reopened and completed again', async () => {
         const parent = createStoreTask('repeat', { status: 'next', recurrence: 'daily' });
         useTaskStore.setState({ _allTasks: [parent] });

@@ -90,7 +90,7 @@ export function SomedayView() {
   const bulkMoveStatusOptions = useMemo(() => getBulkMoveStatusOptions('someday'), []);
 
   const handleStatusChange = (task: Task, status: TaskStatus) => {
-    return updateTask(task.id, { status });
+    return updateTask(task.id, { status }, { captureUpdatedTask: true });
   };
   const handleActivateProject = (projectId: string) => {
     updateProject(projectId, { status: 'active' });

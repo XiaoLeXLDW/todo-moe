@@ -30,9 +30,8 @@ export function MoeSwipeActionsTrack({ progress, dragX, rowMarginBottom, childre
     return (
         <NativeAnimated.View style={[moeSwipeActionStyles.track,
             rowMarginBottom !== undefined && { marginBottom: rowMarginBottom }]}>
-            {React.Children.map(children, (child, index) => {
-                if (!child) return null;
-                const onset = index === 0 ? 0 : 0.14;
+            {React.Children.map(React.Children.toArray(children), (child, index) => {
+                const onset = Math.min(index * 0.14, 0.4);
                 const curve = (outputRange: number[]) => progress.interpolate({
                     inputRange: [onset, 0.58, 0.84, 1], outputRange, extrapolate: 'clamp',
                 });
@@ -77,6 +76,7 @@ export const moeSwipeActionStyles = StyleSheet.create({
         borderColor: '#FFFFFF38',
         gap: 4,
     },
+    compact: { width: 68 },
     label: {
         color: '#FFFFFF',
         fontWeight: '600',

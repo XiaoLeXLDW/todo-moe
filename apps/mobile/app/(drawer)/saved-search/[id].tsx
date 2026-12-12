@@ -106,7 +106,7 @@ export default function SavedSearchScreen() {
       setEditingTask(task);
       setIsModalVisible(true);
     },
-    changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }),
+    changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
     remove: (task) => rowSourcesRef.current.deleteTask(task.id),
   }), []);
 

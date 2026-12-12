@@ -177,7 +177,7 @@ export function ContextsView() {
   );
 
   const handleStatusChange = (taskId: string, newStatus: TaskStatus) => {
-    return updateTask(taskId, { status: newStatus });
+    return updateTask(taskId, { status: newStatus }, { captureUpdatedTask: true });
   };
 
   const handleDelete = (taskId: string) => {

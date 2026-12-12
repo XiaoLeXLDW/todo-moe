@@ -108,7 +108,7 @@ export function WaitingView() {
   const bulkMoveStatusOptions = useMemo(() => getBulkMoveStatusOptions('waiting'), []);
 
   const handleStatusChange = (task: Task, status: TaskStatus) => {
-    return updateTask(task.id, { status });
+    return updateTask(task.id, { status }, { captureUpdatedTask: true });
   };
   const handleActivateProject = (projectId: string) => {
     updateProject(projectId, { status: 'active' });

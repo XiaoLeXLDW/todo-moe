@@ -405,7 +405,7 @@ describe('FocusScreen', () => {
       tree.update(<FocusScreen />);
     });
 
-    expect(storeState.updateTask).toHaveBeenCalledWith('stale-next', { status: 'done' });
+    expect(storeState.updateTask).toHaveBeenCalledWith('stale-next', { status: 'done' }, { captureUpdatedTask: true });
     expect(tree.root.findByType(SectionList).props.extraData).not.toEqual(initialListVersion);
     expect(
       tree.root.findAllByType(SwipeableTaskItem).map((node) => node.props.task.id),
@@ -1248,7 +1248,7 @@ describe('FocusScreen', () => {
       initialOffsets.map((offset, index) => index > copies[0] ? offset + 206 : offset),
     );
     await act(async () => { await remounted[1].props.actions.changeStatus(remounted[1].props.task, 'done'); });
-    expect(storeState.updateTask).toHaveBeenCalledWith('checklist-0', { status: 'done' });
+    expect(storeState.updateTask).toHaveBeenCalledWith('checklist-0', { status: 'done' }, { captureUpdatedTask: true });
     const allTasks = storeState.tasks;
     storeState.tasks = allTasks.filter((task) => task.id !== 'checklist-0');
     act(() => tree.update(<FocusScreen />));

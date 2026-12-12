@@ -112,6 +112,9 @@ export interface TaskStore {
     updateTask: (id: string, updates: Partial<Task>, options?: Pick<Task, 'checklist'> & {
         captureUpdatedTask?: boolean;
         expectedTask?: Task;
+        /** Undo the status-only reopen identified by this exact local write result.
+         * Requires its captured updatedTask as expectedTask and an empty patch. */
+        restoreReopenedCompletion?: StoreActionResult;
     }) => Promise<StoreActionResult>;
     /** Archive a task as cancelled without completing it */
     cancelTask: (id: string) => Promise<StoreActionResult>;
