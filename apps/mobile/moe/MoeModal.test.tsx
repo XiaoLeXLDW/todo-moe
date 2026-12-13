@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MoeModal, MoeModalContent, MoeModalPanel, MoeModalPresence } from './MoeModal';
 
 const mock = vi.hoisted(() => ({
+  enters: [] as ((finished: boolean) => void)[],
+  springs: [] as ((finished: boolean) => void)[],
   exits: [] as ((finished: boolean) => void)[],
   listeners: new Set<(state: string) => void>(),
   frames: vi.fn(),
@@ -15,7 +17,11 @@ vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => mock.redu
 vi.mock('react-native-reanimated', async (original) => ({
   ...await original() as object,
   withTiming: (value: number, _: unknown, finish?: (finished: boolean) => void) => {
-    if (finish) mock.exits.push(finish);
+    if (finish) (value ? mock.enters : mock.exits).push(finish);
+    return value;
+  },
+  withSpring: (value: number, _: unknown, finish?: (finished: boolean) => void) => {
+    if (finish) mock.springs.push(finish);
     return value;
   },
 }));
@@ -34,6 +40,8 @@ vi.mock('react-native', async (original) => ({
 describe('MoeModal window ownership', () => {
   let tree: ReactTestRenderer;
   beforeEach(() => {
+    mock.enters.length = 0;
+    mock.springs.length = 0;
     mock.exits.length = 0;
     mock.frames.mockClear();
     mock.reduced = false;
@@ -54,7 +62,7 @@ describe('MoeModal window ownership', () => {
     const layer = tree.root.findByProps({ importantForAccessibility: 'auto' });
     act(() => { vi.advanceTimersByTime(180); });
     expect(mock.frames).not.toHaveBeenCalled();
-    expect(layer.props.style.at(-1)).toMatchObject({ opacity: 0, transform: [{ translateY: 68 }, { scale: 0.975 }] });
+    expect(layer.props.style.at(-1)).toEqual({ opacity: 0, transform: [{ translateY: 52 }] });
     act(() => tree.root.findByType(Modal).props.onShow());
     expect(onShow).toHaveBeenCalledOnce();
     expect(mock.frames).not.toHaveBeenCalled();
@@ -81,8 +89,61 @@ describe('MoeModal window ownership', () => {
   });
 
   it('starts immediately when the renderer has no native window', () => {
-    act(() => { tree = create(<MoeModal page />); });
+    const entered = vi.fn();
+    act(() => { tree = create(<MoeModal page onDidEnter={entered} />); });
     expect(mock.frames).toHaveBeenCalledOnce();
+    expect(entered).toHaveBeenCalledOnce();
+  });
+
+  it('holds both textures until the panel and backdrop finish and restores them only on exit', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const onDidEnter = vi.fn();
+    const render = (visible = true) => (
+      <MoeModal transparent visible={visible} onDidEnter={onDidEnter}>
+        <MoeModalPanel sheet testID="panel" />
+      </MoeModal>
+    );
+    const textures = (expected: boolean) => {
+      const layers = tree.root.findAllByType(View).filter(node => node.props.renderToHardwareTextureAndroid != null);
+      expect(layers).toHaveLength(2);
+      for (const layer of layers) {
+        expect(layer.props.renderToHardwareTextureAndroid).toBe(expected);
+        expect(layer.props.needsOffscreenAlphaCompositing).toBe(expected);
+      }
+    };
+    act(() => { tree = create(render()); });
+    act(() => tree.root.findByType(Modal).props.onShow());
+    act(() => { vi.advanceTimersByTime(20); });
+    act(() => mock.enters[0](true));
+    expect(onDidEnter).not.toHaveBeenCalled();
+    textures(true);
+    act(() => mock.springs[0](true));
+    expect(onDidEnter).toHaveBeenCalledOnce();
+    textures(false);
+    act(() => tree.update(render(false)));
+    textures(true);
+    act(() => mock.exits[0](true));
+    expect(tree.root.findByType(Modal).props.visible).toBe(false);
+  });
+
+  it('drops cancelled and superseded entrances and calls the latest listener only once', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const old = vi.fn();
+    const latest = vi.fn();
+    act(() => { tree = create(<MoeModal page onDidEnter={old} />); });
+    act(() => tree.root.findByType(Modal).props.onShow());
+    act(() => { vi.advanceTimersByTime(20); });
+    act(() => tree.update(<MoeModal page visible={false} />));
+    act(() => tree.update(<MoeModal page onDidEnter={old} />));
+    act(() => tree.update(<MoeModal page onDidEnter={latest} />));
+    act(() => { mock.enters[0](true); mock.exits[0](true); });
+    expect(old).not.toHaveBeenCalled();
+    expect(latest).not.toHaveBeenCalled();
+    expect(mock.enters).toHaveLength(2);
+    act(() => mock.enters[1](true));
+    act(() => mock.listeners.forEach(listener => listener('background')));
+    expect(latest).toHaveBeenCalledOnce();
+    expect(tree.root.findByType(Modal).props.visible).toBe(true);
   });
 
   it('retains only the outgoing card and ignores a queued completion after reopening', () => {
@@ -144,7 +205,10 @@ describe('MoeModal window ownership', () => {
 
   it('never retains or requests refresh for reduced motion', () => {
     mock.reduced = true;
-    act(() => { tree = create(<MoeModal visible><MoeModalPanel sheet /></MoeModal>); });
+    const entered = vi.fn();
+    act(() => { tree = create(<MoeModal visible onDidEnter={entered}><MoeModalPanel sheet /></MoeModal>); });
+    expect(entered).toHaveBeenCalledOnce();
+    expect(tree.root.findByProps({ importantForAccessibility: 'auto' }).props.renderToHardwareTextureAndroid).toBe(false);
     act(() => tree.update(<MoeModal visible={false} />));
     expect(tree.root.findByType(Modal).props.visible).toBe(false);
     expect(mock.frames).not.toHaveBeenCalled();

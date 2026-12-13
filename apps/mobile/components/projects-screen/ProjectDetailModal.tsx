@@ -714,7 +714,7 @@ export function ProjectDetailModal({
         setLinkModalVisible,
     } = attachments;
     const overlayVisible = selectedProject !== null;
-    const [nativeModalShown, setNativeModalShown] = React.useState(false);
+    const [modalEntered, setModalEntered] = React.useState(false);
     const presentationStyle: ProjectDetailPresentationStyle = Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen';
     const statusPalette = buildProjectStatusPalette(tc);
     const modalHeaderStyle = [styles.modalHeader, {
@@ -759,7 +759,7 @@ export function ProjectDetailModal({
     const [projectActionsVisible, setProjectActionsVisible] = React.useState(false);
     const [projectTaskBulkBarProps, setProjectTaskBulkBarProps] = React.useState<TaskListBulkBarProps | null>(null);
     const [sectionManagerVisible, setSectionManagerVisible] = React.useState(false);
-    const celebrationActive = overlayVisible && nativeModalShown;
+    const celebrationActive = overlayVisible && modalEntered;
     const projectDetailListRef = React.useRef<FlatList | null>(null);
     const [projectDetailKeyboardBottomInset, setProjectDetailKeyboardBottomInset] = React.useState(0);
     const safeAreaEdges = getProjectDetailModalSafeAreaEdges(presentationStyle);
@@ -1059,7 +1059,7 @@ export function ProjectDetailModal({
     // Opening the modal, closing it, or swapping the open project all start from
     // a collapsed details panel with every menu and picker shut.
     React.useEffect(() => {
-        if (!overlayVisible) setNativeModalShown(false);
+        if (!overlayVisible) setModalEntered(false);
         setProjectTaskReorderMode(false);
         setSectionManagerVisible(false);
         setProjectViewOptionsVisible(false);
@@ -1700,8 +1700,8 @@ export function ProjectDetailModal({
         <MoeModal
             visible={overlayVisible}
             live
-            onShow={() => {
-                if (selectedProject && selectedProjectRef.current?.id === selectedProject.id) setNativeModalShown(true);
+            onDidEnter={() => {
+                if (selectedProject && selectedProjectRef.current?.id === selectedProject.id) setModalEntered(true);
             }}
             page
             presentationStyle={presentationStyle}

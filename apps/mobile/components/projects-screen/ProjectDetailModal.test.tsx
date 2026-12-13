@@ -1604,14 +1604,24 @@ describe('ProjectDetailModal reorder option under a custom sort', () => {
 
 
 describe('project reward native-window placement', () => {
-    it('activates only on native onShow, scopes by project, and leaves Toast/alerts above the reward', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.useRealTimers();
+    });
+    it('waits past native onShow for entry, scopes by project, and leaves Toast/alerts above the reward', () => {
+        setPlatform('android');
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.useFakeTimers();
         const props = createProjectDetailModalProps(); let tree!: ReturnType<typeof create>;
         act(() => { tree = create(<ProjectDetailModal {...props} />); });
         const reward = () => tree.root.findByType(MoeCelebration);
-        const modal = () => tree.root.findAllByType(Modal).find(item => item.props.presentationStyle === 'fullScreen' || item.props.presentationStyle === 'pageSheet')!;
+        const modal = () => tree.root.findAllByType(Modal)[0];
         expect(reward().props).toMatchObject({ active: false, projectId: 'project-1' });
         const originalShow = modal().props.onShow;
-        act(() => originalShow()); expect(reward().props.active).toBe(true);
+        act(() => originalShow());
+        expect(reward().props.active).toBe(false);
+        act(() => { vi.advanceTimersByTime(20); });
+        expect(reward().props.active).toBe(true);
         const children = React.Children.toArray(tree.root.findByType(GestureHandlerRootView).props.children) as React.ReactElement[];
         expect(children.findIndex(child => child.type === MoeCelebration)).toBeLessThan(children.findIndex(child => child.type === ToastViewport));
         expect(children.findIndex(child => child.type === ToastViewport)).toBeLessThan(children.findIndex(child => child.type === ThemedAlertHost));
@@ -1621,7 +1631,10 @@ describe('project reward native-window placement', () => {
         expect(tree.root.findAllByType(MoeCelebration)).toHaveLength(0);
         act(() => tree.update(<ProjectDetailModal {...props} project={{ ...props.project!, id: 'project-2' }} />));
         expect(reward().props).toMatchObject({ active: false, projectId: 'project-2' });
-        act(() => modal().props.onShow()); expect(reward().props.active).toBe(true);
+        act(() => modal().props.onShow());
+        expect(reward().props.active).toBe(false);
+        act(() => { vi.advanceTimersByTime(20); });
+        expect(reward().props.active).toBe(true);
         act(() => tree.unmount());
     });
     it('retains the project reward across temporary child windows', () => {
