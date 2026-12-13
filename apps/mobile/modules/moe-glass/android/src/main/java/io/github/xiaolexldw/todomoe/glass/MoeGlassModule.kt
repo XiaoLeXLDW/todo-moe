@@ -70,6 +70,7 @@ class MoeGlassModule : Module() {
       Prop("lensState") { view: MoeGlassView, values: List<Double> -> view.setLensState(values) }
       Prop("cornerRadius") { view: MoeGlassView, radius: Double -> view.setCornerRadius(radius) }
       Prop("samplingEnabled") { view: MoeGlassView, enabled: Boolean -> view.setSamplingEnabled(enabled) }
+      Prop("retainBackdrop") { view: MoeGlassView, retain: Boolean -> view.setRetainBackdrop(retain) }
       Prop("surfaceTint") { view: MoeGlassView, value: String -> view.setSurfaceTint(value) }
       Prop("fallbackSurface") { view: MoeGlassView, value: String -> view.setFallbackSurface(value) }
       Prop("borderColor") { view: MoeGlassView, value: String -> view.setBorderColor(value) }

@@ -12,6 +12,8 @@ import com.facebook.react.uimanager.BackgroundStyleApplicator
 import com.facebook.react.views.view.ReactViewGroup
 import java.util.IdentityHashMap
 
+private typealias Plan = BackdropPlan<View>
+
 /** One hardware display-list source per native window. Its explicit leases are
  * released with the glass views; the pool never retains an abandoned Window.
  * No real View properties, drawing order, alpha or hierarchy are changed. */
@@ -42,9 +44,12 @@ internal class HardwareBackdropScene private constructor(private val root: View)
 
   companion object {
     private val pool = IdentityHashMap<View, HardwareBackdropScene>()
-    private val exclusionHistory = GlassAncestorHistory<View>()
+    private val planner = BackdropPlanner<View>(
+      parentOf = { it.parent as? View },
+      nativeId = { it.getTag(com.facebook.react.R.id.view_tag_native_id) },
+    )
     fun markGlassAncestors(glass: View) {
-      exclusionHistory.markAncestors(glass) { it.parent as? View }
+      planner.markGlassAncestors(glass)
     }
     fun acquire(root: View, changed: () -> Unit): Lease {
       val scene = pool[root] ?: HardwareBackdropScene(root).also { pool[root] = it }
@@ -57,8 +62,6 @@ internal class HardwareBackdropScene private constructor(private val root: View)
   }
 
   internal data class Frame(val node: RenderNode, val version: Long)
-  private data class Plan(val view: View, val children: List<Plan>, val hasGlass: Boolean,
-    val signature: Long, val dirty: Boolean, val drawable: Boolean = true)
   private data class Cached(val signature: Long, val node: RenderNode)
   private var references = 0
   private var activeReferences = 0
@@ -98,7 +101,7 @@ internal class HardwareBackdropScene private constructor(private val root: View)
     check(!failed) { "Hardware backdrop source unavailable" }
     // An owner listener may precede our scene listener. A newly attached/moved
     // glass must invalidate old whole-subtree plans before this frame is read.
-    if (frame == null || recordedExclusionRevision != exclusionHistory.revision) refresh()
+    if (frame == null || recordedExclusionRevision != planner.revision) refresh()
     return frame
   }
 
@@ -111,37 +114,32 @@ internal class HardwareBackdropScene private constructor(private val root: View)
 
   private fun refresh() {
     seen.clear()
-    val plan = inspect(root) ?: return
+    val plan = inspect(root)
     if (!plan.drawable) return
     val node = record(plan)
     cache.keys.removeAll { !seen.contains(it) }
     if (frame?.node !== node) frame = Frame(node, ++version)
-    recordedExclusionRevision = exclusionHistory.revision
+    recordedExclusionRevision = planner.revision
   }
 
   fun owns(view: View) = root === view
 
-  private fun inspect(view: View): Plan? {
-    // Stop before examining or retaining any glass foreground descendants.
-    if (view is GlassSourceExcluded) {
-      markGlassAncestors(view)
-      return Plan(view, emptyList(), true, 0L, false, false)
-    }
-    val children = if (view is ViewGroup) {
-      (0 until view.childCount).map { view.getChildAt(view.getChildDrawingOrder(it)) }
-        .sortedBy { it.z }.mapNotNull { inspect(it) }
-    } else emptyList()
-    // Android/RNScreens retain removed children in private transition lists.
-    // Losing the last PUBLIC glass child does not make ViewGroup.draw safe.
-    val hasGlass = exclusionHistory.requiresPartition(view, children.any { it.hasGlass })
-    if (hasGlass) markGlassAncestors(view)
-    // Inspect hidden containers too: a cached framework subtree must never be
-    // classified as glass-free merely because its glass is temporarily hidden.
-    if (view.visibility != View.VISIBLE || view.alpha <= 0f || view.width <= 0 || view.height <= 0) {
-      return Plan(view, emptyList(), hasGlass, 0L, false, false)
-    }
+  private fun inspect(view: View): Plan = planner.inspect(view,
+    childrenOf = {
+      if (view is ViewGroup) {
+        (0 until view.childCount).map { view.getChildAt(view.getChildDrawingOrder(it)) }
+          .sortedBy { it.z }.map { inspect(it) }
+      } else emptyList()
+    },
+    visible = { view.visibility == View.VISIBLE && view.alpha > 0f && view.width > 0 && view.height > 0 },
+    // Never use isLayoutRequested: Yoga children can retain FORCE_LAYOUT
+    // after their pixels settle. The signature tracks actual geometry.
+    dirty = { view.isDirty },
+    signature = { sources, partition -> signature(view, sources, partition) },
+  )
+
+  private fun signature(view: View, sources: List<Plan>, partition: Boolean): Long {
     seen.add(view)
-    val sources = children.filter { it.drawable }
     var signature = 17L
     fun include(value: Int) { signature = signature * 31L + value }
     include(System.identityHashCode(view))
@@ -159,15 +157,9 @@ internal class HardwareBackdropScene private constructor(private val root: View)
       include(view.paddingLeft); include(view.paddingTop); include(view.paddingRight); include(view.paddingBottom)
     }
     if (view is ReactViewGroup) include(view.overflow?.hashCode() ?: 0)
-    include(if (hasGlass) 1 else 0)
+    include(if (partition) 1 else 0)
     sources.forEach { signature = signature * 31L + it.signature }
-    // Glass invalidations propagate to its ancestors. Counting those as source
-    // dirt would make our own invalidate -> preDraw -> invalidate loop forever.
-    // Yoga-managed children can keep a pending FORCE_LAYOUT after their pixels
-    // settle. Committed geometry/hierarchy above tracks actual layout changes;
-    // never treat that pending flag alone as new source pixels or clear it.
-    val dirty = sources.any { it.dirty } || (!hasGlass && view.isDirty)
-    return Plan(view, sources, hasGlass, signature, dirty)
+    return signature
   }
 
   private fun record(plan: Plan): RenderNode {
@@ -187,20 +179,19 @@ internal class HardwareBackdropScene private constructor(private val root: View)
     }
     val target = node.beginRecording(view.width, view.height)
     try {
-      if (!plan.hasGlass) {
+      plan.draw(whole = { source ->
         // View.draw records commands into a hardware canvas. Its own child
         // display lists remain hardware accelerated; no pixels cross to CPU.
         // Match View.updateDisplayListIfDirty's local scroll origin.
-        target.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
-        view.draw(target)
-      } else {
+        target.translate(-source.scrollX.toFloat(), -source.scrollY.toFloat())
+        source.draw(target)
+      }, parts = { group, children ->
         // Never call draw on an ancestor that contains OR HAS CONTAINED glass:
         // private disappearing children are absent from the public tree.
-        // Its cached native
-        // child display lists could otherwise form root -> glass -> root cycles.
-        view.background?.draw(target)
-        drawChildren(target, view as ViewGroup, plan.children)
-      }
+        // Cached native display lists could form root -> glass -> root cycles.
+        group.background?.draw(target)
+        drawChildren(target, group as ViewGroup, children)
+      })
     } finally { node.endRecording() }
     cache[view] = Cached(plan.signature, node)
     return node

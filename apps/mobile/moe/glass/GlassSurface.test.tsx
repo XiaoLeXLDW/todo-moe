@@ -31,6 +31,10 @@ describe('native glass foreground ownership', () => {
         expect(native.props.refractionDp).toBe(30);
         expect(native.props.chromaticEdge).toBeGreaterThan(0);
         expect(native.findByType(Navigation)).toBeDefined();
+        await act(async () => {
+            renderer!.update(<GlassSurface mode="liquid" samplingEnabled={false} retainBackdrop><Navigation /></GlassSurface>);
+        });
+        expect(native.props).toMatchObject({ samplingEnabled: false, retainBackdrop: true });
         await act(async () => { renderer!.update(<GlassSurface mode="off" dark><Navigation /></GlassSurface>); });
         expect(renderer!.root.findByType('MoeGlassNative' as any).props.mode).toBe('off');
         expect(mounted).toHaveBeenCalledTimes(1);

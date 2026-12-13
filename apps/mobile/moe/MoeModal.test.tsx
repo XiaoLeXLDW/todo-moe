@@ -3,7 +3,7 @@ import { Modal, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MoeModal, MoeModalContent, MoeModalPanel, MoeModalPresence } from './MoeModal';
-import { MoePageSheetHost } from './MoePageSheetHost';
+import { MoePageSheetHost, useHasOpenPageSheet } from './MoePageSheetHost';
 
 const mock = vi.hoisted(() => ({
   enters: [] as ((finished: boolean) => void)[],
@@ -82,13 +82,16 @@ describe('MoeModal window ownership', () => {
       const scrim = tree.root.findByProps({ testID: 'moe-page-scrim' });
       expect(React.Children.count(scrim.props.children)).toBe(0);
       expect(scrim.props.style.at(-1)).toEqual({ opacity: fraction });
-      expect(surface.props.style.at(-1)).toMatchObject({
-        opacity: 1, transform: [{ translateY: (1 - fraction) * 844 }],
-        borderTopLeftRadius: 24, borderTopRightRadius: 24,
+      expect(surface.props.style[0]).toMatchObject({
+        backgroundColor: '#191919', borderTopLeftRadius: 24, borderTopRightRadius: 24,
       });
+      expect(surface.props.style.at(-1)).toEqual({ transform: [{ translateY: (1 - fraction) * 844 }] });
     };
     mock.sample = 0.5;
     act(() => { tree = create(render(true)); });
+    expect(mock.timings).toHaveLength(0);
+    sample(0);
+    act(() => { vi.advanceTimersByTime(20); });
     act(() => tree.update(render(true)));
     sample(0.5);
     const enter = mock.timings[0];
@@ -106,7 +109,52 @@ describe('MoeModal window ownership', () => {
     expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).toHaveLength(0);
   });
 
-  it('starts immediately inside the app, stacks pages in opening order and blocks Back during exit', () => {
+  it('switches the top corners only when the page settles and when it starts leaving', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const render = (visible: boolean) => <MoePageSheetHost><MoeModal page visible={visible} /></MoePageSheetHost>;
+    const corners = (radius: number) => {
+      const style = tree.root.findByProps({ testID: 'moe-page-surface' }).props.style;
+      expect(style[0]).toMatchObject({ borderTopLeftRadius: radius, borderTopRightRadius: radius });
+      expect(Object.keys(style.at(-1))).toEqual(['transform']);
+    };
+    mock.sample = 0.99;
+    act(() => { tree = create(render(true)); });
+    act(() => { vi.advanceTimersByTime(20); });
+    act(() => tree.update(render(true)));
+    corners(24);
+    act(() => mock.enters[0](true));
+    corners(0);
+    act(() => tree.update(render(false)));
+    corners(24);
+    act(() => tree.update(render(true)));
+    expect(mock.enters).toHaveLength(2);
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(mock.enters).toHaveLength(2);
+  });
+
+  it('cancels a closed page before its first frame and starts once if that frame stalls', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const render = (visible: boolean) => <MoePageSheetHost><MoeModal page visible={visible} /></MoePageSheetHost>;
+    act(() => { tree = create(render(true)); });
+    act(() => tree.update(render(false)));
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(mock.timings).toHaveLength(0);
+    const stalled = vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(0);
+    try {
+      act(() => tree.update(render(true)));
+      act(() => { vi.advanceTimersByTime(359); });
+      expect(mock.enters).toHaveLength(0);
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(mock.enters).toHaveLength(1);
+      // A late frame already dequeued by the scheduler must not restart it.
+      act(() => stalled.mock.calls[0][0](400));
+      expect(mock.enters).toHaveLength(1);
+    } finally {
+      stalled.mockRestore();
+    }
+  });
+
+  it('warms each new page for one frame, stacks in opening order and blocks Back during exit', () => {
     vi.stubEnv('NODE_ENV', 'production');
     const close = vi.fn();
     const nested = vi.fn();
@@ -127,12 +175,16 @@ describe('MoeModal window ownership', () => {
       expect([...mock.backs][0]()).toBe(true);
     };
     act(() => { tree = create(render()); });
+    expect(mock.enters).toHaveLength(0);
+    act(() => { vi.advanceTimersByTime(20); });
     expect(mock.enters).toHaveLength(1);
     expect(tree.root.findAllByType(Modal)).toHaveLength(0);
     act(() => tree.update(render(true)));
+    expect(mock.enters).toHaveLength(1);
+    act(() => { vi.advanceTimersByTime(20); });
     expect(mock.enters).toHaveLength(2);
     expect(tree.root.findAllByProps({ testID: 'moe-page-surface' }).every(node =>
-      node.props.style.at(-1).opacity === 1)).toBe(true);
+      node.props.style.at(-1).opacity === undefined)).toBe(true);
     act(() => tree.update(render(true, true)));
     act(() => tree.root.findByType(Modal).props.onRequestClose());
     expect(picker).toHaveBeenCalledOnce();
@@ -150,15 +202,22 @@ describe('MoeModal window ownership', () => {
   });
 
   it('keeps pages opened from native containers above their own window and delegates Back there first', () => {
+    function Visibility({ id }: { id: string }) {
+      return <Text testID={id}>{String(useHasOpenPageSheet())}</Text>;
+    }
     const dialog = vi.fn();
     const page = vi.fn();
     act(() => {
       tree = create(<MoePageSheetHost>
+        <Visibility id="activity" />
         <MoeModal transparent onRequestClose={dialog}>
+          <Visibility id="dialog" />
           <MoeModal page onRequestClose={page}><Text>Details</Text></MoeModal>
         </MoeModal>
       </MoePageSheetHost>);
     });
+    expect(tree.root.findByProps({ testID: 'activity' }).props.children).toBe('false');
+    expect(tree.root.findByProps({ testID: 'dialog' }).props.children).toBe('true');
     expect(mock.backs.size).toBe(0);
     act(() => tree.root.findByType(Modal).props.onRequestClose());
     expect(page).toHaveBeenCalledOnce();
@@ -172,7 +231,7 @@ describe('MoeModal window ownership', () => {
     const layer = tree.root.findByProps({ testID: 'moe-page-surface' });
     act(() => { vi.advanceTimersByTime(180); });
     expect(mock.frames).not.toHaveBeenCalled();
-    expect(layer.props.style.at(-1)).toMatchObject({ opacity: 1, transform: [{ translateY: 844 }] });
+    expect(layer.props.style.at(-1)).toEqual({ transform: [{ translateY: 844 }] });
     expect(tree.root.findByProps({ testID: 'moe-page-scrim' }).props.style.at(-1)).toEqual({ opacity: 0 });
     act(() => tree.root.findByType(Modal).props.onShow());
     expect(onShow).toHaveBeenCalledOnce();

@@ -60,7 +60,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('slides a real host session in the same commit cycle without rendering the background again', async () => {
+it('mounts a real host session offscreen, then slides it without rendering the background again', async () => {
   const editorRef = React.createRef<OpenTaskEditor>();
   const background = vi.fn(() => null);
   const Background = background;
@@ -76,8 +76,10 @@ it('slides a real host session in the same commit cycle without rendering the ba
   });
   background.mockClear();
   act(() => editorRef.current!(task, undefined, 'view'));
+  expect(animation.finish).toBeUndefined();
+  expect(tree.root.findByProps({ testID: 'moe-page-surface' }).props.style.at(-1)).toEqual({ transform: [{ translateY: 844 }] });
+  act(() => { vi.advanceTimersByTime(20); });
   expect(animation.finish).toBeTypeOf('function');
-  expect(tree.root.findByProps({ testID: 'moe-page-surface' }).props.style.at(-1).opacity).toBe(1);
   expect(tree.root.findAllByType(Modal).filter(node => node.props.visible)).toHaveLength(0);
   expect(tree.root.findAll(node => typeof node.props.renderField === 'function')).toHaveLength(0);
   act(() => animation.finish!(true));

@@ -21,6 +21,7 @@ import { MOE_TABS, moeTabLabel } from './navigation';
 import { MOE_VISUAL } from './visual-system';
 import { cubicRelease } from './completion-motion';
 import { requestMotionFrames } from './frame-rate';
+import { useHasOpenPageSheet } from './MoePageSheetHost';
 import { useTabHasSelection } from './MoeSelectionChrome';
 import { clampLensCenter, lensSlotAt, lensSlotCenter } from './tab-lens';
 
@@ -52,6 +53,8 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
   const [selectionRevision, setSelectionRevision] = useState(0);
   const selectionVisible = useTabHasSelection(state.routes[state.index]?.key);
   const unavailable = keyboardVisible || captureVisible || selectionVisible || !appActive;
+  const pageSheetOpen = useHasOpenPageSheet();
+  const samplingEnabled = !unavailable && !pageSheetOpen;
   const selectedIndex = Math.max(0, MOE_TABS.findIndex((name) => name === state.routes[state.index]?.name));
   const width = useSharedValue(1);
   const center = useSharedValue(lensSlotCenter(selectedIndex, 1, TAB_COUNT, BAR.inset));
@@ -182,7 +185,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
           <NativeLiquidTabBar labels={MOE_TABS.map(name => moeTabLabel(name, chinese))}
             selectedIndex={selectedIndex} selectionRevision={selectionRevision} dark={isDark} accentColor={tc.tint}
             surfaceColor={tc.cardBg} contentColor={tc.text}
-            mode={preferences.glass} reducedMotion={reduced} samplingEnabled={!unavailable}
+            mode={preferences.glass} reducedMotion={reduced} samplingEnabled={samplingEnabled} retainBackdrop={pageSheetOpen}
             style={styles.barFrame}
             onSelect={({ nativeEvent }) => {
               if (!unavailable && Number.isInteger(nativeEvent.index)
@@ -193,7 +196,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
             }} />
         ) : <GestureDetector gesture={pan}>
           <View testID="moe-tab-gesture-surface" style={styles.barFrame} onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)} collapsable={false}>
-            <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={!unavailable}
+            <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={samplingEnabled} retainBackdrop={pageSheetOpen}
               cornerRadius={BAR.height / 2} lens={lens} style={styles.glass}>
               <Animated.View pointerEvents="none" style={[styles.lens, lensStyle, {
                 backgroundColor: materialLens ? 'transparent' : (isDark ? '#FFFFFF18' : '#515CC714'),
@@ -243,7 +246,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
           onPressOut={() => { capturePress.value = reduced ? 0 : withSpring(0, MOE_VISUAL.motion.controlSpring); }}
           onPress={() => { if (!longPress.current) capture(defaultAutoRecord); }}
           onLongPress={() => { longPress.current = true; capture(!defaultAutoRecord); }}>
-          <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={!unavailable}
+          <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={samplingEnabled} retainBackdrop={pageSheetOpen}
             accent lens={captureLens} cornerRadius={BAR.captureSize / 2} style={styles.captureGlass}>
             <View pointerEvents="none" style={styles.captureRim} />
             <Animated.View pointerEvents="none" style={captureIconStyle}>{defaultAutoRecord

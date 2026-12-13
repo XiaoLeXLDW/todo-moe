@@ -1,22 +1,52 @@
-import React, { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import React, { createContext, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Platform, StyleSheet, View, type ModalProps } from 'react-native';
 import { NavigationContext } from '@react-navigation/core';
 import { addHardwareBackPressListener } from '@/lib/hardware-back';
 
 type Sheet = { id: string; node: ReactNode; close?: () => void; focused: boolean };
-const Stack = createContext<React.Dispatch<React.SetStateAction<Sheet[]>> | null>(null);
-export const usePageSheetStack = () => useContext(Stack);
 
-/** One stack per Android window. Its stable dispatch is the only value the
- * route tree subscribes to. Updating an entry must not promote it above a picker. */
+function createStack(update: React.Dispatch<React.SetStateAction<Sheet[]>>) {
+  let open = false;
+  const listeners = new Set<() => void>();
+  return {
+    update,
+    getSnapshot: () => open,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    setOpen(next: boolean) {
+      if (open === next) return;
+      open = next;
+      listeners.forEach(listener => listener());
+    },
+  };
+}
+
+const Stack = createContext<ReturnType<typeof createStack> | null>(null);
+export const usePageSheetStack = () => useContext(Stack)?.update ?? null;
+const noSubscribe = () => () => {};
+const closed = () => false;
+
+export function useHasOpenPageSheet(): boolean {
+  const stack = useContext(Stack);
+  return useSyncExternalStore(stack?.subscribe ?? noSubscribe, stack?.getSnapshot ?? closed, closed);
+}
+
+/** One stable stack per Android window. Only the bar subscribes to visibility.
+ * Updating an entry must not promote it above a picker. */
 export function MoePageSheetHost({ children, nativeBack }: {
   children: ReactNode;
   nativeBack?: RefObject<(() => boolean) | null>;
 }) {
   const [sheets, update] = useState<Sheet[]>([]);
+  const [stack] = useState(() => createStack(update));
   const current = sheets.filter(sheet => sheet.focused).at(-1);
   const top = useRef(current);
-  useLayoutEffect(() => { top.current = current; }, [current]);
+  useLayoutEffect(() => {
+    top.current = current;
+    stack.setOpen(!!current);
+  }, [current, stack]);
   useLayoutEffect(() => {
     if (!current?.id) return;
     const back = () => {
@@ -36,13 +66,14 @@ export function MoePageSheetHost({ children, nativeBack }: {
 
   if (Platform.OS !== 'android') return <>{children}</>;
   return (
-    <Stack.Provider value={update}>
+    <Stack.Provider value={stack}>
       <View collapsable={false} style={{ flex: 1 }} pointerEvents={current ? 'none' : 'auto'}
         importantForAccessibility={current ? 'no-hide-descendants' : 'auto'}>
         {children}
       </View>
       {sheets.map(sheet => (
-        <View key={sheet.id} collapsable={false} style={[StyleSheet.absoluteFillObject, !sheet.focused && { display: 'none' }]}
+        <View key={sheet.id} nativeID="moe-glass-foreground-overlay" collapsable={false}
+          style={[StyleSheet.absoluteFillObject, !sheet.focused && { display: 'none' }]}
           pointerEvents={current === sheet ? 'auto' : 'none'} accessibilityViewIsModal
           importantForAccessibility={current === sheet ? 'yes' : 'no-hide-descendants'}>
           {sheet.node}

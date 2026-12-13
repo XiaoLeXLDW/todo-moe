@@ -33,20 +33,19 @@ function pageEase(t: number) {
   return (1 - (1 + x) * Math.exp(-x)) / (1 - 7.5 * Math.exp(-6.5));
 }
 
-function PageSurface({ progress, children }: { progress: SharedValue<number>; children: ReactNode }) {
+function PageSurface({ progress, settled, children }: { progress: SharedValue<number>; settled: boolean; children: ReactNode }) {
   const { height } = useWindowDimensions();
   const { bg } = useThemeColors();
   const scrim = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const slide = useAnimatedStyle(() => {
-    const translateY = (1 - progress.value) * height;
-    const radius = Math.min(24, translateY);
-    return { opacity: 1, borderTopLeftRadius: radius, borderTopRightRadius: radius, transform: [{ translateY }] };
-  });
+  const slide = useAnimatedStyle(() => ({ transform: [{ translateY: (1 - progress.value) * height }] }));
   return (
     <>
       <Animated.View testID="moe-page-scrim" pointerEvents="none"
         style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,0,0,0.48)' }, scrim]} />
-      <Animated.View testID="moe-page-surface" style={[{ flex: 1, overflow: 'hidden', backgroundColor: bg }, slide]}>
+      <Animated.View testID="moe-page-surface" style={[{
+        flex: 1, overflow: 'hidden', backgroundColor: bg,
+        borderTopLeftRadius: settled ? 0 : 24, borderTopRightRadius: settled ? 0 : 24,
+      }, slide]}>
         {children}
       </Animated.View>
     </>
@@ -135,8 +134,10 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
     }
     if (visible) {
       retainOwner?.(true);
+      let started = false;
       const enter = () => {
-        if (!current) return;
+        if (!current || started) return;
+        started = true;
         clearPending();
         entered.current = true;
         requestMotionFrames(400);
@@ -159,11 +160,15 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
         }
       };
       // A held window reversing its exit does not receive a second onShow.
-      if (!inWindow && Platform.OS === 'android' && process.env.NODE_ENV !== 'test' && !entered.current) {
-        show.current = () => {
+      if (Platform.OS === 'android' && process.env.NODE_ENV !== 'test' && !entered.current) {
+        // Commit the offscreen page before starting its clock. Dialogs first
+        // wait for the native window, then use the same one-frame warmup.
+        const schedule = () => {
           show.current = null;
           frame = requestAnimationFrame(enter);
         };
+        if (inWindow && page) schedule();
+        else show.current = schedule;
         fallback = setTimeout(enter, SHOW_TIMEOUT_MS);
       } else enter();
     } else {
@@ -208,7 +213,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
-      {page ? <PageSurface progress={progress}>{content}</PageSurface>
+      {page ? <PageSurface progress={progress} settled={settled}>{content}</PageSurface>
         : <Animated.View style={[{ flex: 1 }, layerStyle]}>{content}</Animated.View>}
     </View>
   );

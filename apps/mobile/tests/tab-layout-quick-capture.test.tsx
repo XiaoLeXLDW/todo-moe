@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable } from 'react-native';
+import { Platform, Pressable } from 'react-native';
+import { NavigationContext } from '@react-navigation/core';
 import * as Reanimated from 'react-native-reanimated';
 import { Plus } from 'lucide-react-native';
 import { act, create } from 'react-test-renderer';
@@ -9,6 +10,8 @@ import Index from '../app/index';
 import { unstable_settings as drawerLayoutSettings } from '../app/(drawer)/_layout';
 import TabLayout from '../app/(drawer)/(tabs)/_layout';
 import { MoeTabBar } from '../moe/MoeTabBar';
+import { MoeModal } from '../moe/MoeModal';
+import { MoePageSheetHost } from '../moe/MoePageSheetHost';
 import { useRegisterSelectionDock } from '../moe/MoeSelectionChrome';
 
 const panCallbacks = vi.hoisted(() => ({ current: {} as Record<string, (...args: any[]) => void> }));
@@ -673,6 +676,64 @@ describe('mobile tab quick capture', () => {
     act(() => nativeBar().props.onSelect({ nativeEvent: { index: 1 } }));
     expect(dispatch).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
+  });
+
+  it.each([true, false])('freezes the stationary bar and capture only through focused page exit (native=%s)', (native) => {
+    nativeBarMode.enabled = native;
+    const originalOS = Platform.OS;
+    Object.assign(Platform, { OS: 'android' });
+    const listeners = new Map<string, () => void>();
+    const navigation = {
+      isFocused: () => true,
+      addListener: (name: string, listener: () => void) => {
+        listeners.set(name, listener);
+        return () => listeners.delete(name);
+      },
+    };
+    const route = vi.fn(() => <TabLayout />);
+    const Route = route;
+    const tabs = <Route />;
+    const render = (visible: boolean) => (
+      <MoePageSheetHost>
+        {tabs}
+        <NavigationContext.Provider value={navigation as never}>
+          <MoeModal page visible={visible} />
+        </NavigationContext.Provider>
+      </MoePageSheetHost>
+    );
+    let tree!: ReturnType<typeof create>;
+    const check = (sampling: boolean) => {
+      const surfaces = tree.root.findByType(MoeTabBar).findAll(node =>
+        typeof node.type === 'string' && ['NativeLiquidTabBar', 'GlassSurface'].includes(node.type));
+      expect(surfaces.map(node => node.props.samplingEnabled)).toEqual([sampling, sampling]);
+      expect(surfaces.map(node => Boolean(node.props.retainBackdrop))).toEqual([!sampling, !sampling]);
+      expect(tree.root.findByType(MoeTabBar).findByProps({ accessibilityElementsHidden: false }).props.pointerEvents).toBe('auto');
+    };
+    let finish!: () => void;
+    const timing = vi.spyOn(Reanimated, 'withTiming').mockImplementation((value, config, callback) => {
+      if (config?.duration === 210) finish = () => callback?.(true);
+      return value;
+    });
+    try {
+      act(() => { tree = create(render(false)); });
+      check(true);
+      act(() => tree.update(render(true)));
+      check(false);
+      expect(tree.root.findByProps({ nativeID: 'moe-glass-foreground-overlay' })).toBeTruthy();
+      act(() => listeners.get('blur')!());
+      check(true);
+      act(() => listeners.get('focus')!());
+      check(false);
+      act(() => tree.update(render(false)));
+      check(false);
+      act(() => finish());
+      check(true);
+      expect(route).toHaveBeenCalledOnce();
+    } finally {
+      act(() => tree?.unmount());
+      timing.mockRestore();
+      Object.assign(Platform, { OS: originalOS });
+    }
   });
 
   it('hides the native tab capsule and capture controls only for the active selection route', () => {

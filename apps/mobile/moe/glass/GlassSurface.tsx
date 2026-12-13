@@ -14,6 +14,7 @@ export type GlassLensMotion = {
     height: number;
 };
 type NativeProps = { mode: GlassMode; dark: boolean; reducedMotion: boolean; samplingEnabled?: boolean; cornerRadius?: number; lensState?: number[];
+    retainBackdrop?: boolean;
     surfaceTint?: string; fallbackSurface?: string; borderColor?: string; tintOpacity?: number; blurDp?: number; refractionDp?: number;
     thickness?: number; highlight?: number; innerShadow?: number; chromaticEdge?: number; pressResponse?: number; velocityResponse?: number;
     style: StyleProp<ViewStyle>; children?: React.ReactNode };
@@ -27,11 +28,12 @@ const AnimatedNativeGlass = NativeGlass ? Animated.createAnimatedComponent(Nativ
 
 export const glassCapabilities = () => platformGlassCapabilities(Platform.OS, Number(Platform.Version), NativeGlass !== null);
 
-export function GlassSurface({ mode, dark = false, reducedMotion = false, samplingEnabled = true, cornerRadius = 28, lens, accent, style, children }: {
+export function GlassSurface({ mode, dark = false, reducedMotion = false, samplingEnabled = true, retainBackdrop = false, cornerRadius = 28, lens, accent, style, children }: {
     mode: GlassMode;
     dark?: boolean;
     reducedMotion?: boolean;
     samplingEnabled?: boolean;
+    retainBackdrop?: boolean;
     cornerRadius?: number;
     lens?: GlassLensMotion;
     accent?: boolean;
@@ -50,7 +52,7 @@ export function GlassSurface({ mode, dark = false, reducedMotion = false, sampli
     // Toggling off keeps the same tree, preserving navigation and accessibility.
     if (AnimatedNativeGlass) {
         return <AnimatedNativeGlass animatedProps={animatedProps} mode={effective} dark={dark} reducedMotion={reducedMotion}
-            samplingEnabled={samplingEnabled} cornerRadius={cornerRadius} {...recipe}
+            samplingEnabled={samplingEnabled} retainBackdrop={retainBackdrop} cornerRadius={cornerRadius} {...recipe}
             style={[styles.surface, { borderRadius: cornerRadius }, style]}>{children}</AnimatedNativeGlass>;
     }
     return (

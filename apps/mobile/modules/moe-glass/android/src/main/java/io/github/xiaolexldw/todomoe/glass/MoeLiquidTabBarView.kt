@@ -23,6 +23,7 @@ data class LiquidTabBarProps(
   val dark: Boolean = false, val accentColor: String = "#625BD3",
   val surfaceColor: String = "#FFFFFF", val contentColor: String = "#667085",
   val mode: String = "off", val reducedMotion: Boolean = false, val samplingEnabled: Boolean = true,
+  val retainBackdrop: Boolean = false,
 )
 
 /** RN owns only this 64dp frame. Compose owns the bar, copies, gestures and optics. */
@@ -35,7 +36,9 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
   private var source: Any? = null
   private val frameRate = MotionFrameRate(this)
   private val releaseHiddenSource = Runnable {
-    if (Build.VERSION.SDK_INT >= 33 && !maySample()) (source as? HardwareComposeBackdrop)?.release()
+    if (Build.VERSION.SDK_INT >= 33 && !props.samplingEnabled && !props.retainBackdrop) {
+      (source as? HardwareComposeBackdrop)?.release()
+    }
   }
   private val compose = ComposeView(context).apply {
     clipChildren = false
@@ -66,11 +69,11 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
         backdrop.release()
         return
       }
-      if (old.samplingEnabled != props.samplingEnabled) {
+      if (old.samplingEnabled != props.samplingEnabled || old.retainBackdrop != props.retainBackdrop) {
         removeCallbacks(releaseHiddenSource)
-        // Freeze the last source through the 220ms RN keyboard/capture fade,
-        // then relinquish even the idle lease while the bar remains mounted.
-        if (!props.samplingEnabled && isAttachedToWindow) postDelayed(releaseHiddenSource, 240L)
+        // Hidden bars release after the keyboard/capture fade. A stationary
+        // bar under a page needs its last frame until the page slides away.
+        if (!props.samplingEnabled && !props.retainBackdrop && isAttachedToWindow) postDelayed(releaseHiddenSource, 240L)
       }
       if (old.dark != props.dark || old.surfaceColor != props.surfaceColor) backdrop.invalidateSource()
       backdrop.updateSources()

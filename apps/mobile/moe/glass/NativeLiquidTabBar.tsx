@@ -14,6 +14,7 @@ export type NativeLiquidTabBarProps = {
     mode: GlassMode;
     reducedMotion: boolean;
     samplingEnabled: boolean;
+    retainBackdrop?: boolean;
     onSelect: (event: NativeSyntheticEvent<{ index: number }>) => void;
     style?: StyleProp<ViewStyle>;
 };

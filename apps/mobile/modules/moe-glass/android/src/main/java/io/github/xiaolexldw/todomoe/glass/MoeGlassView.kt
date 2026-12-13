@@ -35,8 +35,9 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
   private var dark = false
   private var reducedMotion = false
   private var samplingEnabled = true
+  private var retainBackdrop = false
   private val frameRate = MotionFrameRate(this)
-  private val releaseHidden = Runnable { if (!samplingEnabled) releaseBuffer() }
+  private val releaseHidden = Runnable { if (!samplingEnabled && !retainBackdrop) releaseBuffer() }
   private var cornerRadiusDp = 28f
   private var surfaceTint = Color.rgb(248, 247, 253)
   private var fallbackSurface = Color.rgb(248, 247, 253)
@@ -139,15 +140,21 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
   fun setSamplingEnabled(value: Boolean) {
     if (samplingEnabled == value) return
     samplingEnabled = value
-    removeCallbacks(releaseHidden)
-    if (!value && isAttachedToWindow) {
-      frameRate.release()
-      postDelayed(releaseHidden, 240L)
-    }
+    if (!value && isAttachedToWindow) frameRate.release()
+    updateHiddenRelease()
     if (Build.VERSION.SDK_INT >= 31) sourceLeases.forEach { (it as HardwareBackdropScene.Lease).setActive(value) }
     updateObservers()
-    // Retain the recorded backdrop for keyboard-driven opacity/translation exit.
     invalidate()
+  }
+  fun setRetainBackdrop(value: Boolean) {
+    if (retainBackdrop == value) return
+    retainBackdrop = value
+    updateHiddenRelease()
+  }
+  private fun updateHiddenRelease() {
+    // Expo can deliver the two props in either order.
+    removeCallbacks(releaseHidden)
+    if (!samplingEnabled && !retainBackdrop && isAttachedToWindow) postDelayed(releaseHidden, 240L)
   }
   private fun color(value: String, fallback: Int) = try { Color.parseColor(value) } catch (_: IllegalArgumentException) { fallback }
   private fun unit(value: Double, fallback: Float) = if (value.isFinite()) value.coerceIn(0.0, 1.0).toFloat() else fallback
