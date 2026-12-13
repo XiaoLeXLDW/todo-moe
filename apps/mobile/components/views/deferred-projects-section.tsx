@@ -69,7 +69,7 @@ export function DeferredProjectsSection({
             disabled={selectionMode}
             restore={{ label: t('projects.reactivate'), onPress: () => onActivateProject(project.id) }}
           >
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               style={[styles.projectRow, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
               onPress={() => onOpenProject(project.id)}
             >

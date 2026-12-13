@@ -126,6 +126,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
     .activeOffsetX([-8, 8])
     .failOffsetY([-16, 16])
     .onStart(() => {
+      if (!reduced) runOnJS(requestMotionFrames)(600);
       dragging.value = true;
       suppressTap.value = true;
       press.value = reduced ? 0 : withTiming(1, { duration: MOE_VISUAL.motion.pressMs });
@@ -205,20 +206,21 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
                   const focused = state.routes[state.index]?.key === route.key;
                   const Icon = name === 'focus' ? CalendarDays : name === 'projects' ? Folder : Inbox;
                   return (
-                    <Pressable key={name} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={moeTabLabel(name, chinese)}
+                    <Pressable key={name} unstable_pressDelay={0} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={moeTabLabel(name, chinese)}
                       accessibilityActions={[{ name: 'activate' }]}
                       onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'activate') selectTab(index); }}
                       testID={`moe-tab-${name}`} style={styles.tab}
                       onPressIn={() => {
+                        if (!reduced) requestMotionFrames(360);
                         // Pressability may deliver press-in and press in one JS turn.
                         // Clear the previous pointer's gate on UI before press reads it.
                         runOnUISync((isDragging, blockedTap) => {
                           'worklet';
                           if (!isDragging.value) blockedTap.value = false;
                         }, dragging, suppressTap);
-                        press.value = reduced ? 0 : withTiming(1, { duration: MOE_VISUAL.motion.pressMs });
+                        press.value = reduced ? 0 : withTiming(1, { duration: MOE_VISUAL.motion.pressMs, easing: cubicRelease });
                       }}
-                      onPressOut={() => { if (!dragging.value) press.value = withTiming(0, { duration: MOE_VISUAL.motion.settleMs }); }}
+                      onPressOut={() => { if (!dragging.value) press.value = reduced ? 0 : withSpring(0, MOE_VISUAL.motion.controlSpring); }}
                       onPress={() => { if (!suppressTap.value) selectTab(index); }}
                       onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}>
                       <Icon size={22} strokeWidth={focused ? 2.5 : 2.15} opacity={focused ? 1 : 0.78} color={focused ? tc.tint : tc.secondaryText} />
@@ -236,9 +238,9 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
           testID="moe-capture" style={[styles.capture, { shadowColor: tc.tint }]}
           onPressIn={() => {
             longPress.current = false;
-            capturePress.value = reduced ? 0 : withSpring(1, MOE_VISUAL.motion.sheetSpring);
+            capturePress.value = reduced ? 0 : withTiming(1, { duration: MOE_VISUAL.motion.pressMs, easing: cubicRelease });
           }}
-          onPressOut={() => { capturePress.value = reduced ? 0 : withSpring(0, { damping: 12, stiffness: 310, mass: 0.58 }); }}
+          onPressOut={() => { capturePress.value = reduced ? 0 : withSpring(0, MOE_VISUAL.motion.controlSpring); }}
           onPress={() => { if (!longPress.current) capture(defaultAutoRecord); }}
           onLongPress={() => { longPress.current = true; capture(!defaultAutoRecord); }}>
           <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={!unavailable}

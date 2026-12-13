@@ -96,11 +96,11 @@ describe('ProjectRow', () => {
     });
 
     const swipeable = tree.root.find((node) => (node.type as unknown) === 'Swipeable');
-    expect(swipeable.props.friction).toBe(1.25);
+    expect(swipeable.props.friction).toBe(1);
     expect(swipeable.props.leftThreshold).toBeUndefined();
     expect(swipeable.props.rightThreshold).toBe(72);
     expect(swipeable.props.dragOffsetFromLeftEdge).toBeUndefined();
-    expect(swipeable.props.dragOffsetFromRightEdge).toBe(28);
+    expect(swipeable.props.dragOffsetFromRightEdge).toBe(12);
     expect(swipeable.props.overshootLeft).toBeUndefined();
     expect(swipeable.props.overshootRight).toBe(false);
   });

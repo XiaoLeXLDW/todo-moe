@@ -41,9 +41,48 @@ describe('MoeModal window ownership', () => {
   });
   afterEach(() => {
     act(() => tree.unmount());
+    vi.unstubAllEnvs();
     expect(mock.listeners.size).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
+  });
+
+  it('holds a real Android page at the origin until the frame after onShow', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const onShow = vi.fn();
+    act(() => { tree = create(<MoeModal page onShow={onShow}><Text>Editor</Text></MoeModal>); });
+    const layer = tree.root.findByProps({ importantForAccessibility: 'auto' });
+    act(() => { vi.advanceTimersByTime(180); });
+    expect(mock.frames).not.toHaveBeenCalled();
+    expect(layer.props.style.at(-1)).toMatchObject({ opacity: 0, transform: [{ translateY: 68 }, { scale: 0.975 }] });
+    act(() => tree.root.findByType(Modal).props.onShow());
+    expect(onShow).toHaveBeenCalledOnce();
+    expect(mock.frames).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(20); });
+    expect(mock.frames).toHaveBeenCalledOnce();
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(mock.frames).toHaveBeenCalledOnce();
+  });
+
+  it('releases a missing native show once and drops a queued frame when closed', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    act(() => { tree = create(<MoeModal transparent><Text>Picker</Text></MoeModal>); });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(mock.frames).toHaveBeenCalledOnce();
+    act(() => tree.root.findByType(Modal).props.onShow());
+    act(() => { vi.advanceTimersByTime(20); });
+    expect(mock.frames).toHaveBeenCalledOnce();
+    act(() => tree.update(<MoeModal key="other" page />));
+    act(() => tree.root.findByType(Modal).props.onShow());
+    act(() => tree.update(<MoeModal key="other" page visible={false} />));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(mock.frames).toHaveBeenCalledOnce();
+    expect(tree.root.findByType(Modal).props.visible).toBe(false);
+  });
+
+  it('starts immediately when the renderer has no native window', () => {
+    act(() => { tree = create(<MoeModal page />); });
+    expect(mock.frames).toHaveBeenCalledOnce();
   });
 
   it('retains only the outgoing card and ignores a queued completion after reopening', () => {

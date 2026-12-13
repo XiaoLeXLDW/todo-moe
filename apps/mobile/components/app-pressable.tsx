@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, View, type GestureResponderEvent, type PressableProps, type PressableStateCallbackType, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StyleSheet, type GestureResponderEvent, type PressableProps } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useThemeTokens } from '../hooks/use-theme-tokens';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { resolveMoeMotion } from '../moe/preference-model';
 import { cubicRelease } from '../moe/completion-motion';
 import { requestMotionFrames } from '../moe/frame-rate';
 import { useMoePreferences } from '../moe/preferences';
+import { MOE_VISUAL } from '../moe/visual-system';
 
 type AppPressableProps = PressableProps & {
+    layout?: React.ComponentProps<typeof AnimatedPressable>['layout'];
     /** Fixed-layout task rows keep their press overlay while the pointer starts a selection. */
     scaleOnPress?: boolean;
     /** Overlay color while pressed; defaults to a theme-aware dim layer. Useful
@@ -16,11 +19,7 @@ type AppPressableProps = PressableProps & {
     pressedColor?: string;
 };
 
-// React Native always provides createAnimatedComponent at runtime. The fallback
-// keeps lightweight renderer/test hosts usable without weakening the app path.
-const AnimatedPressable = typeof Animated.createAnimatedComponent === 'function'
-    ? Animated.createAnimatedComponent(Pressable)
-    : Pressable;
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 /**
  * The app's standard `Pressable`: every theme gets visible press feedback
@@ -29,13 +28,15 @@ const AnimatedPressable = typeof Animated.createAnimatedComponent === 'function'
  * background swap so controls layered above other colors (task rows over
  * swipe actions) never flash what's underneath while pressed.
  */
-export function AppPressable({ style, children, pressedColor, scaleOnPress = true, onPressIn, onPressOut, ...rest }: AppPressableProps) {
+export function AppPressable({ style, children, pressedColor, scaleOnPress = true, onPressIn, onPressOut, onPress, ...rest }: AppPressableProps) {
     const { isMaterial, state, isDark } = useThemeTokens();
     const reducedMotion = useReducedMotion();
     const preferences = useMoePreferences();
     const motion = resolveMoeMotion(preferences.motion, reducedMotion);
     const [pressed, setPressed] = useState(false);
-    const pressScale = useRef(new Animated.Value(1)).current;
+    const needsPressed = typeof style === 'function' || typeof children === 'function';
+    const held = useRef(false);
+    const pressure = useSharedValue(0);
     const hasRipple = isMaterial && Boolean(state.rippleColor);
     // android_ripple is inert off Android, so the overlay covers those cases.
     const rippleHandlesFeedback = hasRipple && Platform.OS === 'android';
@@ -43,56 +44,64 @@ export function AppPressable({ style, children, pressedColor, scaleOnPress = tru
         ?? (isMaterial
             ? state.stateLayerColor('pressed')
             : isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.08)');
-    // Animated's native prop reduction flattens style objects, not Pressable
-    // callbacks. Resolve the callback here so layout and paint survive it.
-    const resolvedStyle = typeof style === 'function'
-        ? style({ pressed } as PressableStateCallbackType)
-        : style;
-    const flattenedStyle = StyleSheet.flatten(resolvedStyle as StyleProp<ViewStyle>) as ViewStyle | undefined;
+    const resolvedStyle = typeof style === 'function' ? style({ pressed }) : style;
+    const flattenedStyle = StyleSheet.flatten(resolvedStyle);
     const overlayRadius = flattenedStyle?.borderRadius;
     const transforms = Array.isArray(flattenedStyle?.transform) ? flattenedStyle.transform : [];
+    const depth = scaleOnPress ? 1 - motion.pressScale : 0;
+    const scaleStyle = useAnimatedStyle(() => ({
+        transform: [...transforms, { scale: 1 - depth * pressure.value }],
+    }));
+    const overlayStyle = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, pressure.value)) }));
 
     const handlePressIn = useCallback((event: GestureResponderEvent) => {
-        setPressed(true);
-        pressScale.stopAnimation();
-        if (motion.reduced || !scaleOnPress) pressScale.setValue(1);
-        else Animated.timing(pressScale, { toValue: motion.pressScale, duration: 90, easing: cubicRelease, useNativeDriver: true }).start();
+        held.current = true;
+        if (!motion.reduced) requestMotionFrames(MOE_VISUAL.motion.pressMs + 100);
+        pressure.value = motion.reduced ? 1 : withTiming(1, { duration: MOE_VISUAL.motion.pressMs, easing: cubicRelease });
+        if (needsPressed) setPressed(true);
         onPressIn?.(event);
-    }, [motion.pressScale, motion.reduced, onPressIn, pressScale, scaleOnPress]);
+    }, [motion.reduced, needsPressed, onPressIn, pressure]);
+    // Short taps can deliver onPress before RN's minimum press duration
+    // expires. Release the visual once, without delaying the actual action.
+    const release = useCallback(() => {
+        if (!held.current) return;
+        held.current = false;
+        if (!motion.reduced) requestMotionFrames(300);
+        pressure.value = motion.reduced ? 0 : withSpring(0, MOE_VISUAL.motion.controlSpring);
+        if (needsPressed) setPressed(false);
+    }, [motion.reduced, needsPressed, pressure]);
     const handlePressOut = useCallback((event: GestureResponderEvent) => {
-        setPressed(false);
-        pressScale.stopAnimation();
-        if (motion.reduced || !scaleOnPress) pressScale.setValue(1);
-        else {
-            requestMotionFrames(310);
-            Animated.spring(pressScale, { toValue: 1, damping: 16, stiffness: 320, mass: 0.65, useNativeDriver: true }).start();
-        }
+        release();
         onPressOut?.(event);
-    }, [motion.reduced, onPressOut, pressScale, scaleOnPress]);
+    }, [onPressOut, release]);
+    const handlePress = useCallback((event: GestureResponderEvent) => {
+        release();
+        onPress?.(event);
+    }, [onPress, release]);
 
     useEffect(() => {
-        if (scaleOnPress && !motion.reduced) return;
-        pressScale.stopAnimation();
-        pressScale.setValue(1);
-    }, [motion.reduced, pressScale, scaleOnPress]);
+        if (rest.disabled) release();
+    }, [release, rest.disabled]);
 
     return (
         <AnimatedPressable
+            unstable_pressDelay={0}
             android_ripple={hasRipple ? { color: state.rippleColor } : undefined}
-            style={[resolvedStyle, { transform: [...transforms, { scale: pressScale }] }]}
+            style={[resolvedStyle, scaleStyle]}
             onPressIn={handlePressIn}
             onPressOut={handlePressOut}
+            onPress={onPress ? handlePress : undefined}
             {...rest}
         >
-            {/* The cast keeps this portable across react-native versions whose
-                PressableStateCallbackType gained/lost optional members. */}
-            {typeof children === 'function' ? children({ pressed } as PressableStateCallbackType) : children}
-            {!rippleHandlesFeedback && pressed ? (
-                <View
+            {typeof children === 'function' ? children({ pressed }) : children}
+            {!rippleHandlesFeedback ? (
+                <Animated.View
+                    accessible={false}
                     pointerEvents="none"
                     style={[
                         StyleSheet.absoluteFillObject,
                         { backgroundColor: overlayColor, borderRadius: overlayRadius },
+                        overlayStyle,
                     ]}
                 />
             ) : null}

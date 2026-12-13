@@ -10,6 +10,14 @@ const tokenState = vi.hoisted(() => ({
   rippleColor: undefined as string | undefined,
 }));
 
+// The renderer has no UI thread. Read the animated style when the test
+// samples the view, without forcing a React render to obtain new values.
+vi.mock('react-native-reanimated', async (original) => ({
+  ...await original() as object,
+  useAnimatedStyle: (read: () => Record<string, unknown>) => Object.defineProperties({},
+    Object.fromEntries(Object.keys(read()).map(key => [key, { enumerable: true, get: () => read()[key] }]))),
+}));
+
 vi.mock('../hooks/use-theme-tokens', () => ({
   useThemeTokens: () => ({
     isMaterial: tokenState.isMaterial,
@@ -54,6 +62,34 @@ const flatStyle = (view: { props: Record<string, unknown> }) => {
 };
 
 describe('AppPressable', () => {
+  it('responds on touch without committing React updates for a static button', () => {
+    tokenState.isMaterial = false;
+    const commit = vi.fn();
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => {
+      tree = renderer.create(<React.Profiler id="button" onRender={commit}>
+        <AppPressable style={{ minHeight: 44 }}><Text>Action</Text></AppPressable>
+      </React.Profiler>);
+    });
+    commit.mockClear();
+    pressIn(tree);
+    pressOut(tree);
+    expect(commit).not.toHaveBeenCalled();
+    expect(pressable(tree).props.unstable_pressDelay).toBe(0);
+    renderer.act(() => tree.unmount());
+  });
+
+  it('continues to supply pressed state to a render child', () => {
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => {
+      tree = renderer.create(<AppPressable>{({ pressed }) => <Text>{pressed ? 'held' : 'idle'}</Text>}</AppPressable>);
+    });
+    pressIn(tree);
+    expect(tree.root.findByType(Text).props.children).toBe('held');
+    pressOut(tree);
+    expect(tree.root.findByType(Text).props.children).toBe('idle');
+    renderer.act(() => tree.unmount());
+  });
   it('passes a resolved style to the animated wrapper so native flattening preserves the button box', () => {
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
@@ -106,17 +142,20 @@ describe('AppPressable', () => {
         </AppPressable>,
       );
     });
-    expect(findOverlays(tree).length).toBe(0);
+    const overlay = findOverlays(tree)[0];
+    expect(overlay.props.pointerEvents).toBe('none');
+    expect(flatStyle(overlay).opacity).toBe(0);
 
     pressIn(tree);
     const overlays = findOverlays(tree);
     expect(overlays.length).toBe(1);
     const flat = flatStyle(overlays[0]);
+    expect(flat.opacity).toBe(1);
     expect(flat.backgroundColor).toBe('rgba(0, 0, 0, 0.08)');
     expect(flat.borderRadius).toBe(14);
 
     pressOut(tree);
-    expect(findOverlays(tree).length).toBe(0);
+    expect(flatStyle(overlay).opacity).toBe(0);
   });
 
   it('uses an explicit pressedColor override and chains onPressIn', () => {

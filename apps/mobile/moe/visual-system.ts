@@ -10,10 +10,12 @@ export const MOE_VISUAL = {
     // Three 104dp slots at most, plus the 4dp lens gutter on each side.
     bar: { height: 64, inset: 4, gap: 12, maxWidth: 396, captureSize: 64, bottomGap: 14 },
     motion: {
-        pressMs: 110,
+        pressMs: 48,
         settleMs: 180,
+        exitMs: 175,
         keyboardMs: 220,
-        sheetSpring: { damping: 22, stiffness: 300, mass: 0.72 },
+        controlSpring: { damping: 24, stiffness: 410, mass: 0.62 },
+        sheetSpring: { damping: 33, stiffness: 380, mass: 0.72, overshootClamping: true },
         lensSpring: { damping: 24, stiffness: 310, mass: 0.8 },
     },
 } as const;

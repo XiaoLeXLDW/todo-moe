@@ -5,6 +5,8 @@ import { AppPressable } from '@/components/app-pressable';
 import { styles as settingsStyles } from '@/components/settings/settings.styles';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { moeHaptic } from './haptics';
+import { MoeChoiceHighlight } from './MoeChoiceHighlight';
+import { MOE_VISUAL } from './visual-system';
 
 export function MoeChoices<Value extends string | number>({ title, selected, choices, onSelect, renderIcon }: {
   title: string;
@@ -21,12 +23,13 @@ export function MoeChoices<Value extends string | number>({ title, selected, cho
         const color = checked ? tc.tint : tc.text;
         return (
           <AppPressable
-            key={value} accessibilityRole="radio" accessibilityState={{ checked }}
+            key={value} unstable_pressDelay={0} accessibilityRole="radio" accessibilityState={{ checked }}
             onPress={() => { moeHaptic('selectionTick'); onSelect(value); }}
             style={[settingsStyles.pickerOption, moeChoiceStyles.choice, {
-              backgroundColor: checked ? tc.inputBg : tc.cardBg, borderColor: checked ? tc.tint : tc.border,
+              backgroundColor: tc.cardBg, borderColor: checked ? tc.tint : tc.border,
             }]}
           >
+            <MoeChoiceHighlight selected={checked} color={tc.inputBg} radius={MOE_VISUAL.controlRadius} />
             {renderIcon ? renderIcon(value, color) : <View style={moeChoiceStyles.mark} />}
             <Text style={[settingsStyles.pickerOptionText, moeChoiceStyles.text, { color }]}>{name}</Text>
             <View style={moeChoiceStyles.mark} pointerEvents="none" accessible={false}>

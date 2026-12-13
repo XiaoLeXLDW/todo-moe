@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { Alert, Animated as NativeAnimated, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Animated as NativeAnimated, Text, View } from 'react-native';
 import { tFallback, type Project } from '@mindwtr/core';
 import * as Haptics from '@/moe/haptics';
 import { Copy, Trash2, AlertTriangle } from 'lucide-react-native';
@@ -139,7 +139,7 @@ export function ProjectRow({
                 project.isFocused && { borderColor: '#F59E0B', borderWidth: 1 },
             ]}
         >
-            <TouchableOpacity
+            <AppPressable unstable_pressDelay={0}
                 testID={`project-row-focus-${project.id}`}
                 onPress={() => {
                     void Haptics.selectionAsync().catch(() => {});
@@ -157,8 +157,8 @@ export function ProjectRow({
                     inactiveColor={tc.secondaryText}
                     disabled={!project.isFocused && focusedCount >= 5}
                 />
-            </TouchableOpacity>
-            <TouchableOpacity
+            </AppPressable>
+            <AppPressable unstable_pressDelay={0}
                 style={styles.projectTouchArea}
                 onPress={() => onOpenProject(project)}
                 accessibilityRole="button"
@@ -206,7 +206,7 @@ export function ProjectRow({
                         {getStatusLabel(project, t)}
                     </Text>
                 )}
-            </TouchableOpacity>
+            </AppPressable>
         </View>
     );
 

@@ -4,6 +4,7 @@ import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, wi
 
 import { cubicRelease } from '@/moe/completion-motion';
 import { requestMotionFrames } from '@/moe/frame-rate';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
@@ -25,7 +26,7 @@ function SyncPhase({ state }: PullSyncIndicatorProps) {
     if (reduced) { phase.value = 1; return; }
     requestMotionFrames(350);
     phase.value = state === 'success'
-      ? withSpring(1, { damping: 13, stiffness: 280, mass: 0.55 })
+      ? withSpring(1, MOE_VISUAL.motion.controlSpring)
       : withTiming(1, { duration: 340, easing: state === 'error' ? Easing.linear : cubicRelease });
     return () => cancelAnimation(phase);
   }, [phase, reduced, state]);

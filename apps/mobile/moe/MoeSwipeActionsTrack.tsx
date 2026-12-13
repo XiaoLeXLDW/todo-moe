@@ -3,9 +3,9 @@ import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { moeHaptic } from './haptics';
 import { Animated as NativeAnimated, StyleSheet } from 'react-native';
 
-export const MOE_SWIPE_FRICTION = 1.25;
+export const MOE_SWIPE_FRICTION = 1;
 export const MOE_SWIPE_OPEN_THRESHOLD = 72;
-export const MOE_SWIPE_DRAG_OFFSET = 28;
+export const MOE_SWIPE_DRAG_OFFSET = 12;
 
 type SwipeActionsTrackProps = {
     progress: NativeAnimated.AnimatedInterpolation<number>;
@@ -31,15 +31,15 @@ export function MoeSwipeActionsTrack({ progress, dragX, rowMarginBottom, childre
         <NativeAnimated.View style={[moeSwipeActionStyles.track,
             rowMarginBottom !== undefined && { marginBottom: rowMarginBottom }]}>
             {React.Children.map(React.Children.toArray(children), (child, index) => {
-                const onset = Math.min(index * 0.14, 0.4);
+                const onset = Math.min(index * 0.07, 0.21);
                 const curve = (outputRange: number[]) => progress.interpolate({
-                    inputRange: [onset, 0.58, 0.84, 1], outputRange, extrapolate: 'clamp',
+                    inputRange: [onset, 0.45, 0.8, 1], outputRange, extrapolate: 'clamp',
                 });
                 return <NativeAnimated.View style={{ flexDirection: 'row',
                     opacity: curve([0, 0.85, 1, 1]),
                     transform: reduced ? [] : [
                         { translateX: curve([index === 0 ? 16 : 24, 4, 0.5, 0]) },
-                        { scale: curve([0.90, 0.99, 1.015, 1]) },
+                        { scale: curve([0.94, 0.985, 1, 1]) },
                     ],
                 }}>{child}</NativeAnimated.View>;
             })}

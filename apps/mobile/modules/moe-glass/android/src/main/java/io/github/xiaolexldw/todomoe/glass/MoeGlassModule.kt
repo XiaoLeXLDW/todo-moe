@@ -1,32 +1,55 @@
 package io.github.xiaolexldw.todomoe.glass
 
 import android.os.Build
+import android.view.View as AndroidView
+import android.view.inspector.WindowInspector
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class MoeGlassModule : Module() {
-  private var activityMotion: MotionFrameRate? = null
+  private var motionRoot: AndroidView? = null
+  private var windowMotion: MotionFrameRate? = null
+  private val detach = object : AndroidView.OnAttachStateChangeListener {
+    override fun onViewAttachedToWindow(view: AndroidView) = Unit
+    override fun onViewDetachedFromWindow(view: AndroidView) {
+      if (view === motionRoot) releaseMotion()
+    }
+  }
+
+  private fun releaseMotion() {
+    motionRoot?.removeOnAttachStateChangeListener(detach)
+    motionRoot = null
+    windowMotion?.dispose()
+    windowMotion = null
+  }
 
   override fun definition() = ModuleDefinition {
     Name("MoeGlass")
     Constant("soft") { Build.VERSION.SDK_INT >= 31 }
     Constant("liquid") { Build.VERSION.SDK_INT >= 33 }
     AsyncFunction("requestMotionFrames") { durationMs: Int ->
-      val root = appContext.currentActivity?.window?.decorView
-      if (root != null && Build.VERSION.SDK_INT >= 34) {
-        val rate = activityMotion ?: MotionFrameRate(root).also { activityMotion = it }
-        rate.pulse(durationMs)
+      val activityRoot = appContext.currentActivity?.window?.decorView
+      if (activityRoot != null && Build.VERSION.SDK_INT >= 34) {
+        // RN Modal owns a separate decor view. On API 35+ put the View vote
+        // on the focused surface, including a picker above an editor. Look
+        // up process windows only when the previously used root loses focus.
+        val root = when {
+          Build.VERSION.SDK_INT < 35 || activityRoot.hasWindowFocus() -> activityRoot
+          motionRoot?.hasWindowFocus() == true -> motionRoot
+          else -> WindowInspector.getGlobalWindowViews().lastOrNull { it.isAttachedToWindow && it.hasWindowFocus() }
+        } ?: activityRoot
+        if (root !== motionRoot) {
+          releaseMotion()
+          motionRoot = root
+          root.addOnAttachStateChangeListener(detach)
+          windowMotion = MotionFrameRate(root)
+        }
+        windowMotion?.pulse(durationMs)
       }
     }.runOnQueue(Queues.MAIN)
-    OnActivityEntersBackground {
-      activityMotion?.dispose()
-      activityMotion = null
-    }
-    OnActivityDestroys {
-      activityMotion?.dispose()
-      activityMotion = null
-    }
+    OnActivityEntersBackground { releaseMotion() }
+    OnActivityDestroys { releaseMotion() }
     View(MoeGlassView::class) {
       // Exclude RN foreground children from background sampling as a group.
       GroupView<MoeGlassView> { }

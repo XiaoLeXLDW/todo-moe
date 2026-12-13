@@ -1,6 +1,7 @@
 import { useContext, useEffect, type RefObject } from 'react';
 import { NavigationContext } from '@react-navigation/core';
 import type { Swipeable } from 'react-native-gesture-handler';
+import { requestMotionFrames } from './frame-rate';
 
 type Row = RefObject<Swipeable | null>;
 
@@ -28,9 +29,12 @@ export function useSwipeRow(row: Row, disabled = false) {
     }, [disabled, row]);
     useEffect(() => () => release(row), [row]);
 
+    const followDrag = () => { if (!disabled) requestMotionFrames(550); };
     return {
         // Give a vertical drag to the scroll view before it can reveal actions.
         failOffsetY: [-16, 16] as [number, number],
+        onSwipeableOpenStartDrag: followDrag,
+        onSwipeableCloseStartDrag: followDrag,
         onBegan() {
             if (open?.row !== row) closeOpenSwipe();
         },

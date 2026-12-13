@@ -136,7 +136,7 @@ describe('DeferredProjectsSection', () => {
 
     const row = tree.root.findByType('Swipeable' as never);
     expect(row.props.renderLeftActions).toBeUndefined();
-    expect(row.props).toMatchObject({ friction: 1.25, rightThreshold: 72, dragOffsetFromRightEdge: 28, overshootRight: false });
+    expect(row.props).toMatchObject({ friction: 1, rightThreshold: 72, dragOffsetFromRightEdge: 12, overshootRight: false });
     expect(swipeButton(row, 'projects.reactivate')).toBeUndefined();
     act(() => { row.props.releaseLeftSwipe(); });
     expect(onActivateProject).not.toHaveBeenCalled();
