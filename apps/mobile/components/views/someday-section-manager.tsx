@@ -52,7 +52,7 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
           ) : (
             <Text style={[styles.sectionTitle, { color: tc.text }]} numberOfLines={1}>{section.title}</Text>
           )}
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={`${tFallback(t, 'projects.moveUp', 'Move up')}: ${section.title}`}
             disabled={index === 0}
@@ -62,7 +62,7 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
           >
             <Ionicons name="chevron-up" size={18} color={tc.secondaryText} />
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={`${tFallback(t, 'projects.moveDown', 'Move down')}: ${section.title}`}
             disabled={index === sorted.length - 1}
@@ -73,11 +73,11 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
             <Ionicons name="chevron-down" size={18} color={tc.secondaryText} />
           </TouchableOpacity>
           {renamingId === section.id ? (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('common.save')} onPress={saveRename} style={styles.iconButton}>
+            <TouchableOpacity delayPressIn={0} accessibilityRole="button" accessibilityLabel={t('common.save')} onPress={saveRename} style={styles.iconButton}>
               <Ionicons name="checkmark" size={18} color={tc.tint} />
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               accessibilityRole="button"
               accessibilityLabel={`${tFallback(t, 'viewSections.rename', 'Rename section')}: ${section.title}`}
               onPress={() => {
@@ -89,7 +89,7 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
               <Ionicons name="pencil-outline" size={18} color={tc.secondaryText} />
             </TouchableOpacity>
           )}
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={`${t('common.delete')}: ${section.title}`}
             onPress={() => onDelete(section.id)}

@@ -39,7 +39,7 @@ function TopicHelp({ topic, autoReveal, t, tc }: Props) {
     return (
         <View style={styles.root}>
             <View style={styles.row}>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={label}
+                <Pressable unstable_pressDelay={0} accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={label}
                     onPress={() => {
                         interacted.current = true;
                         if (expanded) close(); else setExpanded(true);
@@ -48,14 +48,14 @@ function TopicHelp({ topic, autoReveal, t, tc }: Props) {
                     <HelpCircle size={16} color={tc.secondaryText} />
                     {expanded && <Text style={[styles.label, { color: tc.secondaryText }]}>{label}</Text>}
                 </Pressable>
-                {expanded && <Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')}
+                {expanded && <Pressable unstable_pressDelay={0} accessibilityRole="button" accessibilityLabel={t('common.dismiss')}
                     onPress={close} style={styles.control}>
                     <X size={18} color={tc.secondaryText} />
                 </Pressable>}
             </View>
             {expanded && <View style={styles.body}>
                 <Text style={[styles.copy, { color: tc.secondaryText }]}>{t(copy.body)}</Text>
-                <Pressable accessibilityRole="link"
+                <Pressable unstable_pressDelay={0} accessibilityRole="link"
                     onPress={() => {
                         setError(false);
                         void Linking.openURL(getOnboardingGuideUrl(topic, 'mobile')).catch(() => setError(true));

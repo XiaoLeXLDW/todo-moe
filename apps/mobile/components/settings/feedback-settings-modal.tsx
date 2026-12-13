@@ -157,7 +157,7 @@ export function FeedbackSettingsModal({
                 style={styles.feedbackModalOverlay}
             >
                 <View style={styles.feedbackModalBackdrop}>
-                    <Pressable style={styles.feedbackModalBackdropPressable} onPress={onClose} />
+                    <Pressable unstable_pressDelay={0} style={styles.feedbackModalBackdropPressable} onPress={onClose} />
                     <MoeModalPanel
                         style={[styles.feedbackModalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     >
@@ -170,7 +170,7 @@ export function FeedbackSettingsModal({
                                     {tr('settings.feedbackDesc')}
                                 </Text>
                             </View>
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 accessibilityLabel={tr('common.close')}
                                 onPress={onClose}
                                 style={styles.feedbackCloseButton}
@@ -186,7 +186,7 @@ export function FeedbackSettingsModal({
                                         {tr('settings.feedbackSent')}
                                     </Text>
                                 </View>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.feedbackPrimaryButton, { backgroundColor: filledButton.backgroundColor }]}
                                     onPress={onClose}
                                 >
@@ -207,7 +207,7 @@ export function FeedbackSettingsModal({
                             >
                                 {onOpenGitHub ? (
                                     <View style={[styles.feedbackGitHubOption, { borderBottomColor: tc.border }]}>
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             accessibilityRole="link"
                                             onPress={() => onOpenGitHub(category)}
                                             style={styles.feedbackNoticeLink}
@@ -229,7 +229,7 @@ export function FeedbackSettingsModal({
                                         const selected = item === category;
                                         const Icon = categoryIcons[item];
                                         return (
-                                            <TouchableOpacity
+                                            <TouchableOpacity delayPressIn={0}
                                                 key={item}
                                                 style={[
                                                     styles.feedbackCategoryButton,
@@ -264,7 +264,7 @@ export function FeedbackSettingsModal({
                                             {feedbackLocations.map((location) => {
                                                 const selected = location === bugLocation;
                                                 return (
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         key={location}
                                                         accessibilityRole="button"
                                                         accessibilityState={{ selected }}
@@ -388,7 +388,7 @@ export function FeedbackSettingsModal({
                         )}
                         {status !== 'sent' ? (
                             <View style={[styles.feedbackActions, { borderTopColor: tc.border }]}>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.feedbackSecondaryButton, { borderColor: tc.border }]}
                                     onPress={onClose}
                                 >
@@ -396,7 +396,7 @@ export function FeedbackSettingsModal({
                                         {tr('common.cancel')}
                                     </Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     disabled={!canSubmit}
                                     style={[
                                         styles.feedbackPrimaryButton,

@@ -1,3 +1,5 @@
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
+import { AppPressable } from '@/components/app-pressable';
 import {
   CALENDAR_TIME_ESTIMATE_OPTIONS,
   formatQuickAddHelp,
@@ -92,7 +94,7 @@ export function CalendarTaskComposerModal({
       transparent
       visible={Boolean(composer)}
     >
-      <Pressable
+      <Pressable unstable_pressDelay={0}
         accessible={false}
         onPress={closeComposer}
         style={keyboardInset > 0
@@ -121,7 +123,7 @@ export function CalendarTaskComposerModal({
                   {composer.date.toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' })}
                 </Text>
               </View>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 accessibilityLabel={t('common.close')}
                 accessibilityRole="button"
                 hitSlop={6}
@@ -129,7 +131,7 @@ export function CalendarTaskComposerModal({
                 style={styles.composerCloseButton}
               >
                 <Text style={[styles.composerCloseText, { color: tc.secondaryText }]}>×</Text>
-              </Pressable>
+              </AppPressable>
             </View>
 
             <View style={[styles.composerModeToggle, { backgroundColor: tc.inputBg, borderColor: tc.border }]}>
@@ -139,18 +141,19 @@ export function CalendarTaskComposerModal({
               ].map((option) => {
                 const active = composer.mode === option.value;
                 return (
-                  <Pressable
+                  <AppPressable unstable_pressDelay={0}
                     accessibilityLabel={option.label}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
                     key={option.value}
                     onPress={() => setMode(option.value)}
-                    style={[styles.composerModeButton, active && { backgroundColor: tc.tint }]}
+                    style={styles.composerModeButton}
                   >
+                    <MoeChoiceHighlight selected={active} color={tc.tint} radius={styles.composerModeButton.borderRadius} />
                     <Text style={[styles.composerModeText, { color: active ? tc.onTint : tc.secondaryText }]}>
                       {option.label}
                     </Text>
-                  </Pressable>
+                  </AppPressable>
                 );
               })}
             </View>
@@ -183,7 +186,7 @@ export function CalendarTaskComposerModal({
                   {candidates.map((task) => {
                     const selected = task.id === composer.selectedTaskId;
                     return (
-                      <Pressable
+                      <AppPressable unstable_pressDelay={0}
                         accessibilityLabel={task.title}
                         accessibilityRole="button"
                         accessibilityState={{ selected }}
@@ -200,7 +203,7 @@ export function CalendarTaskComposerModal({
                         <Text style={[styles.taskItemTitle, { color: selected ? tc.tint : tc.text }]} numberOfLines={1}>
                           {task.title}
                         </Text>
-                      </Pressable>
+                      </AppPressable>
                     );
                   })}
                   {candidates.length === 0 && (
@@ -253,7 +256,7 @@ export function CalendarTaskComposerModal({
                 const active = composer.durationMinutes === option.minutes;
                 const durationLabel = formatDurationLabel(option.minutes);
                 return (
-                  <Pressable
+                  <AppPressable unstable_pressDelay={0}
                     accessibilityLabel={durationLabel}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
@@ -263,15 +266,16 @@ export function CalendarTaskComposerModal({
                     style={[
                       styles.durationChip,
                       {
-                        backgroundColor: active ? tc.tint : tc.inputBg,
+                        backgroundColor: tc.inputBg,
                         borderColor: active ? tc.tint : tc.border,
                       },
                     ]}
                   >
+                    <MoeChoiceHighlight selected={active} color={tc.tint} radius={styles.durationChip.borderRadius} />
                     <Text style={[styles.durationChipText, { color: active ? tc.onTint : tc.secondaryText }]}>
                       {durationLabel}
                     </Text>
-                  </Pressable>
+                  </AppPressable>
                 );
               })}
             </View>
@@ -287,15 +291,15 @@ export function CalendarTaskComposerModal({
             )}
 
             <View style={styles.composerActions}>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 accessibilityLabel={t('common.cancel')}
                 accessibilityRole="button"
                 onPress={closeComposer}
                 style={[styles.composerCancelButton, { backgroundColor: tc.inputBg }]}
               >
                 <Text style={[styles.composerActionText, { color: tc.text }]}>{t('common.cancel')}</Text>
-              </Pressable>
-              <Pressable
+              </AppPressable>
+              <AppPressable unstable_pressDelay={0}
                 accessibilityLabel={t('common.save')}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: saveDisabled }}
@@ -310,7 +314,7 @@ export function CalendarTaskComposerModal({
                 ]}
               >
                 <Text style={[styles.composerActionText, { color: tc.onTint }]}>{t('common.save')}</Text>
-              </Pressable>
+              </AppPressable>
             </View>
           </MoeModalPanel>
         )}

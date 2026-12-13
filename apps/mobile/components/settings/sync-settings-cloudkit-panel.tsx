@@ -45,7 +45,7 @@ export function SyncCloudKitBackendPanel({
             </View>
 
             <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={styles.settingRow}
                     onPress={onSync}
                     disabled={isSyncing || !isSyncEnabled}

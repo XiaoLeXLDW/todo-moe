@@ -224,7 +224,7 @@ export function AppleRemindersImportSection({
         {tr('settings.appleRemindersImport.appleReminders')}
       </Text>
       <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           accessibilityRole="button"
           disabled={busy}
           onPress={openListPicker}
@@ -261,7 +261,7 @@ export function AppleRemindersImportSection({
             value={deleteImportedReminders}
           />
         </View>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           accessibilityRole="button"
           disabled={busy}
           onPress={() => void importReminders()}
@@ -286,14 +286,14 @@ export function AppleRemindersImportSection({
         transparent
         visible={pickerOpen}
       >
-        <Pressable style={styles.pickerOverlay} onPress={() => setPickerOpen(false)}>
+        <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setPickerOpen(false)}>
           <MoeModalPanel pressable style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
             <Text style={[styles.pickerTitle, { color: tc.text }]}>
               {tr('settings.appleRemindersImport.chooseCaptureList')}
             </Text>
             <ScrollView style={styles.pickerList} contentContainerStyle={styles.pickerListContent}>
               {lists.map((list) => (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   key={list.id}
                   accessibilityRole="button"
                   disabled={busy}

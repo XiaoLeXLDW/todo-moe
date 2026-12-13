@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { CalendarPeriodNavigation } from './calendar-period-navigation';
 
+vi.mock('@/contexts/theme-context', () => ({ useTheme: () => ({ isDark: false }) }));
+
 describe('CalendarPeriodNavigation', () => {
   it.each([
     ['26. August 2026', 'Vorheriger Tag', 'Nächster Tag', 'day' as const],

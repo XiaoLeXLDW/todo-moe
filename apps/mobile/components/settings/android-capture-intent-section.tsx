@@ -110,7 +110,7 @@ export function AndroidCaptureIntentSection() {
                     >
                         {config.token}
                     </Text>
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                         accessibilityRole="button"
                         testID="android-capture-intent-copy"
                         style={[localStyles.copyButton, { borderColor: tc.tint }]}

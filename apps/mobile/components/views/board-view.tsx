@@ -1,5 +1,7 @@
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
 import { MOE_VISUAL } from '@/moe/visual-system';
-import { AppState, View, Text, StyleSheet, Pressable, TextInput } from 'react-native';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { AppState, View, Text, StyleSheet, TextInput } from 'react-native';
 import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture, Swipeable } from 'react-native-gesture-handler';
@@ -160,12 +162,13 @@ function DraggableTask({
     .failOffsetX([-24, 24])
     .onStart(() => {
       isDragging.value = true;
-      scale.value = reduced ? 1 : withSpring(1.04, { damping: 18, stiffness: 310, mass: 0.7 });
+      if (!reduced) runOnJS(requestMotionFrames)(650);
+      scale.value = reduced ? 1 : withSpring(1.04, MOE_VISUAL.motion.controlSpring);
       zIndex.value = 1000;
       runOnJS(onDragStart)(task.id, currentColumnIndex);
     })
     .onUpdate((event) => {
-      translateY.value = event.translationY;
+      if (!reduced) translateY.value = event.translationY;
       onDragMove(event.absoluteY, event.translationY);
     })
     .onEnd((event, success) => {
@@ -173,8 +176,9 @@ function DraggableTask({
       if (success) runOnJS(handleDropAndEndFromGesture)(task.id, event.translationY + dragScrollCompensation.value);
       else runOnJS(onDragEnd)();
 
-      translateY.value = reduced ? 0 : withSpring(0, { damping: 23, stiffness: 320, mass: 0.7 });
-      scale.value = reduced ? 1 : withSpring(1);
+      if (!reduced) runOnJS(requestMotionFrames)(350);
+      translateY.value = reduced ? 0 : withSpring(0, MOE_VISUAL.motion.sheetSpring);
+      scale.value = reduced ? 1 : withSpring(1, MOE_VISUAL.motion.controlSpring);
       zIndex.value = 1;
     });
 
@@ -185,7 +189,7 @@ function DraggableTask({
   );
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [
+    transform: reduced ? [] : [
       { translateY: translateY.value + (isDragActive ? dragScrollCompensation.value : 0) },
       { scale: scale.value },
     ],
@@ -741,7 +745,7 @@ export function BoardView() {
     <View style={[styles.container, { backgroundColor: tc.bg }]}>
       <View style={[styles.filterBar, { borderBottomColor: tc.border }]}>
         <View style={styles.filterBarHeader}>
-          <Pressable
+          <AppPressable unstable_pressDelay={0}
             onPress={() => setFiltersOpen((open) => !open)}
             accessibilityRole="button"
             accessibilityState={{ expanded: filtersOpen }}
@@ -757,11 +761,11 @@ export function BoardView() {
             <Text style={[styles.filterToggleText, { color: boardFiltersActive ? tc.onTint : tc.text }]}>
               {t('filters.label')}{boardActiveFilterCount > 0 ? ` (${boardActiveFilterCount})` : ''}
             </Text>
-          </Pressable>
+          </AppPressable>
           {boardFiltersActive && (
-            <Pressable onPress={clearFilters} accessibilityRole="button" hitSlop={8}>
+            <AppPressable unstable_pressDelay={0} onPress={clearFilters} accessibilityRole="button" hitSlop={8}>
               <Text style={[styles.filterClearText, { color: tc.tint }]}>{t('filters.clear')}</Text>
-            </Pressable>
+            </AppPressable>
           )}
         </View>
         <View style={styles.searchRow}>
@@ -784,7 +788,7 @@ export function BoardView() {
             ]}
           />
           {searchActive && (
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
               onPress={clearSearch}
               accessibilityRole="button"
               accessibilityLabel={t('filters.clear')}
@@ -792,7 +796,7 @@ export function BoardView() {
               style={[styles.searchClearButton, { backgroundColor: tc.cardBg }]}
             >
               <X size={16} color={tc.secondaryText} />
-            </Pressable>
+            </AppPressable>
           )}
         </View>
         {filtersOpen && (
@@ -806,7 +810,7 @@ export function BoardView() {
                       ? (criteria.tags ?? []).includes(token)
                       : (criteria.contexts ?? []).includes(token);
                     return (
-                      <Pressable
+                      <AppPressable unstable_pressDelay={0}
                         key={`token:${token}`}
                         onPress={() => handleToggleToken(token)}
                         accessibilityRole="button"
@@ -814,18 +818,19 @@ export function BoardView() {
                         style={[
                           styles.filterChip,
                           {
-                            backgroundColor: selected ? tc.tint : tc.filterBg,
+                            backgroundColor: tc.filterBg,
                             borderColor: selected ? tc.tint : tc.border,
                           },
                         ]}
                       >
+                        <MoeChoiceHighlight selected={selected} color={tc.tint} radius={styles.filterChip.borderRadius} />
                         <Text
                           maxFontSizeMultiplier={BOARD_FILTER_CHIP_MAX_FONT_SCALE}
                           style={[styles.filterChipText, { color: selected ? tc.onTint : tc.text }]}
                         >
                           {token}
                         </Text>
-                      </Pressable>
+                      </AppPressable>
                     );
                   })}
                 </View>
@@ -839,7 +844,7 @@ export function BoardView() {
                     && 'preset' in criteria.dueDateRange
                     && criteria.dueDateRange.preset === preset;
                   return (
-                    <Pressable
+                    <AppPressable unstable_pressDelay={0}
                       key={`due:${preset}`}
                       onPress={() => handleToggleDuePreset(preset)}
                       accessibilityRole="button"
@@ -847,18 +852,19 @@ export function BoardView() {
                       style={[
                         styles.filterChip,
                         {
-                          backgroundColor: selected ? tc.tint : tc.filterBg,
+                          backgroundColor: tc.filterBg,
                           borderColor: selected ? tc.tint : tc.border,
                         },
                       ]}
                     >
+                      <MoeChoiceHighlight selected={selected} color={tc.tint} radius={styles.filterChip.borderRadius} />
                       <Text
                         maxFontSizeMultiplier={BOARD_FILTER_CHIP_MAX_FONT_SCALE}
                         style={[styles.filterChipText, { color: selected ? tc.onTint : tc.text }]}
                       >
                         {t(`filters.datePreset.${preset}`)}
                       </Text>
-                    </Pressable>
+                    </AppPressable>
                   );
                 })}
               </View>
@@ -869,7 +875,7 @@ export function BoardView() {
                 {(() => {
                   const selected = selectedProjectIds.includes(SAVED_FILTER_NO_PROJECT_ID);
                   return (
-                    <Pressable
+                    <AppPressable unstable_pressDelay={0}
                       key={`project:${SAVED_FILTER_NO_PROJECT_ID}`}
                       onPress={() => handleToggleProject(SAVED_FILTER_NO_PROJECT_ID)}
                       accessibilityRole="button"
@@ -877,25 +883,26 @@ export function BoardView() {
                       style={[
                         styles.filterChip,
                         {
-                          backgroundColor: selected ? tc.tint : tc.filterBg,
+                          backgroundColor: tc.filterBg,
                           borderColor: selected ? tc.tint : tc.border,
                         },
                       ]}
                     >
+                      <MoeChoiceHighlight selected={selected} color={tc.tint} radius={styles.filterChip.borderRadius} />
                       <Text
                         maxFontSizeMultiplier={BOARD_FILTER_CHIP_MAX_FONT_SCALE}
                         style={[styles.filterChipText, { color: selected ? tc.onTint : tc.text }]}
                       >
                         {t('taskEdit.noProjectOption')}
                       </Text>
-                    </Pressable>
+                    </AppPressable>
                   );
                 })()}
                 {sortedProjects.map((project) => {
                   const selected = selectedProjectIds.includes(project.id);
                   const projectColor = project.areaId ? areaById.get(project.areaId)?.color : undefined;
                   return (
-                    <Pressable
+                    <AppPressable unstable_pressDelay={0}
                       key={`project:${project.id}`}
                       onPress={() => handleToggleProject(project.id)}
                       accessibilityRole="button"
@@ -904,11 +911,12 @@ export function BoardView() {
                         styles.filterChip,
                         styles.projectFilterChip,
                         {
-                          backgroundColor: selected ? tc.tint : tc.filterBg,
+                          backgroundColor: tc.filterBg,
                           borderColor: selected ? tc.tint : tc.border,
                         },
                       ]}
                     >
+                      <MoeChoiceHighlight selected={selected} color={tc.tint} radius={styles.filterChip.borderRadius} />
                       <View style={[styles.projectFilterDot, { backgroundColor: projectColor || tc.secondaryText }]} />
                       <Text
                         maxFontSizeMultiplier={BOARD_FILTER_CHIP_MAX_FONT_SCALE}
@@ -917,7 +925,7 @@ export function BoardView() {
                       >
                         {project.title}
                       </Text>
-                    </Pressable>
+                    </AppPressable>
                   );
                 })}
               </View>

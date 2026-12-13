@@ -317,7 +317,7 @@ export function SyncEncryptionCard({ appData, t, tc, transportBusy = false }: Sy
                             {t('settings.syncEncryptionStateUnavailable')}
                         </Text>
                     </View>
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                         accessibilityRole="button"
                         accessibilityState={{ busy, disabled: busy }}
                         disabled={busy}
@@ -382,7 +382,7 @@ export function SyncEncryptionCard({ appData, t, tc, transportBusy = false }: Sy
     );
 
     const renderAction = (label: string, onPress: () => void, disabled = false) => (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityState={{ busy, disabled: disabled || busy }}
             disabled={disabled || busy}
@@ -416,7 +416,7 @@ export function SyncEncryptionCard({ appData, t, tc, transportBusy = false }: Sy
         : null;
 
     const renderRevealToggle = () => (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
             accessibilityRole="switch"
             accessibilityState={{ checked: revealed }}
             onPress={() => setRevealed((shown) => !shown)}

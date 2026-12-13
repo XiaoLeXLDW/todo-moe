@@ -1,3 +1,4 @@
+import { AppPressable } from '@/components/app-pressable';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -106,7 +107,7 @@ export function MobileAreaSwitcher({ maxWidth = 160 }: { maxWidth?: number } = {
 
   return (
     <>
-      <Pressable
+      <AppPressable unstable_pressDelay={0}
         accessibilityLabel={`${t('projects.areaFilter')}: ${summaryLabel}`}
         accessibilityRole="button"
         accessibilityState={{ expanded: visible }}
@@ -128,7 +129,7 @@ export function MobileAreaSwitcher({ maxWidth = 160 }: { maxWidth?: number } = {
           {triggerLabel}
         </CompactText>
         <ChevronDown color={isDefaultScope ? tc.secondaryText : tc.tint} size={13} strokeWidth={2.1} />
-      </Pressable>
+      </AppPressable>
 
       <MoeModal
         onRequestClose={() => setVisible(false)}
@@ -136,7 +137,7 @@ export function MobileAreaSwitcher({ maxWidth = 160 }: { maxWidth?: number } = {
         visible={visible}
       >
         <View style={styles.modalRoot}>
-          <Pressable
+          <Pressable unstable_pressDelay={0}
             accessibilityLabel={t('common.close')}
             accessibilityRole="button"
             onPress={() => setVisible(false)}
@@ -168,7 +169,7 @@ export function MobileAreaSwitcher({ maxWidth = 160 }: { maxWidth?: number } = {
               contentContainerStyle={styles.sheetContent}
               showsVerticalScrollIndicator={false}
             >
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isDefaultScope }}
                 onPress={() => setAreaFilter({ included: [], excluded: [] })}
@@ -194,7 +195,7 @@ export function MobileAreaSwitcher({ maxWidth = 160 }: { maxWidth?: number } = {
                 const isExcluded = resolvedAreaFilter.excluded.includes(option.id);
                 const tone = isExcluded ? tc.danger : isIncluded ? tc.tint : null;
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity delayPressIn={0}
                     key={option.id}
                     accessibilityLabel={isExcluded ? `${option.label} (${excludedLabel})` : option.label}
                     // Three states can't ride a boolean, and `selected` alone

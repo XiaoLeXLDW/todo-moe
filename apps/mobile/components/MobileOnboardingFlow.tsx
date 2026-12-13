@@ -55,7 +55,7 @@ export function MobileOnboardingFlow({
               </View>
             </View>
             <View style={styles.body}>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               accessibilityRole="button"
               accessibilityState={{ busy, disabled: busy }}
               activeOpacity={0.82}
@@ -106,7 +106,7 @@ export function MobileOnboardingFlow({
               <Text style={[styles.footerText, stackFooter ? styles.footerTextStacked : null, { color: tc.secondaryText }]}>
                 {t('onboarding.footer')}
               </Text>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: busy }}
                 disabled={busy}
@@ -118,7 +118,7 @@ export function MobileOnboardingFlow({
             </View>
           </ScrollView>
 
-          <Pressable
+          <Pressable unstable_pressDelay={0}
             accessibilityLabel={t('onboarding.skip')}
             accessibilityRole="button"
             accessibilityState={{ disabled: busy }}
@@ -154,7 +154,7 @@ function OnboardingOption({
   const tc = useThemeColors();
 
   return (
-    <TouchableOpacity
+    <TouchableOpacity delayPressIn={0}
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled === true }}
       activeOpacity={0.78}

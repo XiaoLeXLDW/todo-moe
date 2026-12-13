@@ -79,7 +79,7 @@ export function TokenPickerModal({
       transparent
       onRequestClose={onClose}
     >
-      <Pressable
+      <Pressable unstable_pressDelay={0}
         style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
         onPress={onClose}
       >
@@ -123,7 +123,7 @@ export function TokenPickerModal({
             {filteredTokens.length > 0 ? filteredTokens.map((token) => {
               const isActive = selectedTokens.includes(token);
               return (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   key={token}
                   onPress={() => toggleToken(token)}
                   accessibilityRole="button"
@@ -150,10 +150,10 @@ export function TokenPickerModal({
             )}
           </ScrollView>
           <View style={styles.buttonRow}>
-            <TouchableOpacity onPress={onClose} style={styles.actionButton}>
+            <TouchableOpacity delayPressIn={0} onPress={onClose} style={styles.actionButton}>
               <Text style={[styles.actionButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={() => {
                 if (canConfirm) {
                   onConfirm(confirmValues);

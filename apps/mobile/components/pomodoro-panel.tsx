@@ -1,3 +1,4 @@
+import { AppPressable } from '@/components/app-pressable';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -141,7 +142,7 @@ export function PomodoroPanel({
   const phaseColor = timerState.phase === 'focus' ? tc.tint : tc.success;
 
   const collapseToggle = (
-    <Pressable
+    <AppPressable unstable_pressDelay={0}
       accessibilityLabel={collapsed ? expandLabel : collapseLabel}
       accessibilityRole="button"
       hitSlop={8}
@@ -151,7 +152,7 @@ export function PomodoroPanel({
       {collapsed
         ? <ChevronDown size={18} color={tc.secondaryText} />
         : <ChevronUp size={18} color={tc.secondaryText} />}
-    </Pressable>
+    </AppPressable>
   );
 
   if (collapsed) {
@@ -206,7 +207,7 @@ export function PomodoroPanel({
         {presetOptions.map((preset) => {
           const active = durations.focusMinutes === preset.focusMinutes && durations.breakMinutes === preset.breakMinutes;
           return (
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
               key={preset.id}
               onPress={() => handleApplyPreset(preset.focusMinutes, preset.breakMinutes)}
               disabled={isHydratingSession}
@@ -220,7 +221,7 @@ export function PomodoroPanel({
               ]}
             >
               <Text style={[styles.presetText, { color: active ? tc.onTint : tc.secondaryText }]}>{preset.label}</Text>
-            </Pressable>
+            </AppPressable>
           );
         })}
       </View>
@@ -234,7 +235,7 @@ export function PomodoroPanel({
 
       {linkTaskEnabled && (
         <View style={styles.taskLinkRow}>
-          <Pressable
+          <AppPressable unstable_pressDelay={0}
             accessibilityRole="button"
             accessibilityLabel={selectedTaskLabel}
             onPress={() => setIsTaskPickerOpen(true)}
@@ -247,9 +248,9 @@ export function PomodoroPanel({
               </Text>
             </View>
             <Text style={[styles.taskPickerAction, { color: tc.tint }]}>{changeTaskLabel}</Text>
-          </Pressable>
+          </AppPressable>
           {selectedTask && (
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
               accessibilityRole="button"
               accessibilityLabel={markDoneLabel}
               onPress={handleMarkDone}
@@ -266,13 +267,13 @@ export function PomodoroPanel({
               <Text style={[styles.actionDoneText, { color: tc.success }]}>
                 {taskDoneShortLabel}
               </Text>
-            </Pressable>
+            </AppPressable>
           )}
         </View>
       )}
 
       <View style={styles.timerActionRow}>
-        <Pressable
+        <AppPressable unstable_pressDelay={0}
           onPress={handleToggleRun}
           disabled={isHydratingSession}
           style={[
@@ -287,8 +288,8 @@ export function PomodoroPanel({
           <Text style={[styles.actionPrimaryText, { color: filledButton.textColor ?? tc.onTint }]}>
             {timerState.isRunning ? pauseLabel : startLabel}
           </Text>
-        </Pressable>
-        <Pressable
+        </AppPressable>
+        <AppPressable unstable_pressDelay={0}
           onPress={handleReset}
           disabled={isHydratingSession}
           style={[styles.actionSecondary, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
@@ -296,8 +297,8 @@ export function PomodoroPanel({
           <Text style={[styles.actionSecondaryText, { color: tc.secondaryText }]}>
             {resetLabel}
           </Text>
-        </Pressable>
-        <Pressable
+        </AppPressable>
+        <AppPressable unstable_pressDelay={0}
           accessibilityRole="button"
           accessibilityLabel={switchLabel}
           onPress={handleSwitchPhase}
@@ -307,7 +308,7 @@ export function PomodoroPanel({
           <Text style={[styles.actionSecondaryText, { color: tc.secondaryText }]}>
             {switchLabel}
           </Text>
-        </Pressable>
+        </AppPressable>
       </View>
 
       {lastEvent && (
@@ -323,10 +324,10 @@ export function PomodoroPanel({
           onRequestClose={() => setIsTaskPickerOpen(false)}
         >
           <View style={styles.modalRoot}>
-            <Pressable style={styles.modalScrim} onPress={() => setIsTaskPickerOpen(false)} />
+            <Pressable unstable_pressDelay={0} style={styles.modalScrim} onPress={() => setIsTaskPickerOpen(false)} />
             <MoeModalPanel style={[styles.taskPickerSheet, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
               <Text style={[styles.taskPickerSheetTitle, { color: tc.text }]}>{selectedTaskLabel}</Text>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 accessibilityRole="button"
                 accessibilityState={{ selected: !selectedTaskId }}
                 onPress={() => {
@@ -344,13 +345,13 @@ export function PomodoroPanel({
                 <Text style={[styles.taskPickerOptionText, { color: !selectedTaskId ? tc.tint : tc.text }]}>
                   {timerOnlyLabel}
                 </Text>
-              </Pressable>
+              </AppPressable>
               <FlatList
                 data={tasks}
                 renderItem={({ item: task }) => {
                   const selected = task.id === selectedTaskId;
                   return (
-                    <Pressable
+                    <AppPressable unstable_pressDelay={0}
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
                       onPress={() => {
@@ -371,7 +372,7 @@ export function PomodoroPanel({
                       >
                         {task.title}
                       </Text>
-                    </Pressable>
+                    </AppPressable>
                   );
                 }}
                 keyExtractor={(task) => task.id}

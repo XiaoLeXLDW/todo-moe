@@ -468,7 +468,7 @@ export function ExpandedMarkdownEditor({
             <KeyboardAccessoryHost>
                 <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top', 'bottom']}>
                     <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             onPress={() => handleClose()}
                             style={[
                                 styles.closeButton,
@@ -484,7 +484,7 @@ export function ExpandedMarkdownEditor({
                             {resolvedHeaderTitle}
                         </Text>
 
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             onPress={handleToggleMode}
                             style={[
                                 styles.modeButton,

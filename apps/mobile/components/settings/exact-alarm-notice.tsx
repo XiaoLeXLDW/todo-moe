@@ -68,7 +68,7 @@ export function ExactAlarmNoticeRow({ label, description, actionLabel, divider, 
             <View style={noticeStyles.container} testID="exact-alarm-notice">
                 <Text style={[noticeStyles.label, { color: tc.text }]}>{label}</Text>
                 <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{description}</Text>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={noticeStyles.action}
                     onPress={onPress}
                     accessibilityRole="button"
@@ -88,7 +88,7 @@ export function ExactAlarmNoticeRow({ label, description, actionLabel, divider, 
             description={description}
             testID="exact-alarm-notice"
         >
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
                 style={[styles.manageEditorButton, { backgroundColor: tc.tint, borderColor: tc.tint }]}
                 onPress={onPress}
                 accessibilityRole="button"

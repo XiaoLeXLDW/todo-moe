@@ -70,7 +70,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
       >
         <View style={styles.header}>
           <Text style={[styles.headerTitle, { color: tc.text }]}>{t('mindSweep.title')}</Text>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             testID="mind-sweep-close"
             onPress={onClose}
             hitSlop={8}
@@ -94,7 +94,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                 {scopeOptions.map((option) => {
                   const selected = scope === option.value;
                   return (
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                       key={option.value}
                       testID={`mind-sweep-scope-${option.value}`}
                       onPress={() => setScope(option.value)}
@@ -115,7 +115,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                   );
                 })}
               </View>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 testID="mind-sweep-start"
                 onPress={() => setStepIndex(0)}
                 accessibilityRole="button"
@@ -155,7 +155,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                   placeholderTextColor={tc.secondaryText}
                   style={[styles.input, { borderColor: tc.border, color: tc.text }]}
                 />
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   testID="mind-sweep-add"
                   onPress={() => void handleAdd()}
                   disabled={!draft.trim()}
@@ -178,7 +178,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                 </View>
               )}
               <View style={styles.navRow}>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   testID="mind-sweep-back"
                   onPress={() => setStepIndex((index) => index - 1)}
                   disabled={stepIndex === 0}
@@ -187,7 +187,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                 >
                   <Text style={[styles.secondaryButtonText, { color: tc.text }]}>{t('mindSweep.back')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   testID="mind-sweep-next"
                   onPress={() => setStepIndex((index) => index + 1)}
                   accessibilityRole="button"
@@ -210,7 +210,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
               {capturedCount > 0 && (
                 <Text style={[styles.bodyText, { color: tc.secondaryText }]}>{t('mindSweep.summaryHint')}</Text>
               )}
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 testID="mind-sweep-finish"
                 onPress={onClose}
                 accessibilityRole="button"

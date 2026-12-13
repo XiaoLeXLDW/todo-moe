@@ -79,7 +79,7 @@ function CollapsibleSettingHeader({
 }: CollapsibleSettingHeaderProps) {
     return (
         <View style={styles.settingRow}>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
                 style={{ flex: 1, flexDirection: 'row', alignItems: 'center', marginRight: 12 }}
                 onPress={onToggle}
                 activeOpacity={0.7}
@@ -638,7 +638,7 @@ export function CalendarSettingsScreen() {
                                 calendarPushTargetOptions.map((target, idx) => {
                                     const selected = target.id === calendarPushTargetCalendarId;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={target.id ?? 'mindwtr-managed'}
                                             accessibilityRole="button"
                                             accessibilityLabel={`${target.name}. ${target.description}`}
@@ -687,7 +687,7 @@ export function CalendarSettingsScreen() {
                                         {CALENDAR_PUSH_COLOR_OPTIONS.map((color) => {
                                             const selected = color.toUpperCase() === calendarPushColor.toUpperCase();
                                             return (
-                                                <TouchableOpacity
+                                                <TouchableOpacity delayPressIn={0}
                                                     key={color}
                                                     accessibilityRole="button"
                                                     accessibilityLabel={`${tFallback(t, 'settings.calendarMobile.mindwtrCalendarColor', 'Mindwtr calendar color')} ${color}`}
@@ -708,7 +708,7 @@ export function CalendarSettingsScreen() {
                                 </View>
                             )}
 
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 accessibilityRole="button"
                                 accessibilityLabel={tr('settings.calendarMobile.refreshCalendars')}
                                 onPress={() => void loadCalendarPushTargetState()}
@@ -725,7 +725,7 @@ export function CalendarSettingsScreen() {
                                 <Ionicons color={tc.tint} name="refresh-outline" size={20} />
                             </TouchableOpacity>
 
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 accessibilityRole="button"
                                 accessibilityLabel={tr('settings.calendarMobile.deleteMindwtrCalendar')}
                                 onPress={handleDeleteMindwtrCalendar}
@@ -783,7 +783,7 @@ export function CalendarSettingsScreen() {
                                             ? t('settings.calendarAccessDenied')
                                             : t('settings.calendarAccessRequired')}
                                     </Text>
-                                    <TouchableOpacity
+                                    <TouchableOpacity delayPressIn={0}
                                         style={[
                                             styles.backendOption,
                                             { borderColor: tc.border, backgroundColor: tc.filterBg, marginTop: 12, alignSelf: 'flex-start' },
@@ -870,7 +870,7 @@ export function CalendarSettingsScreen() {
                         />
 
                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 }}>
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[
                                     styles.backendOption,
                                     { borderColor: tc.border, backgroundColor: newCalendarUrl.trim() ? filledButton.backgroundColor : tc.filterBg },
@@ -886,7 +886,7 @@ export function CalendarSettingsScreen() {
                                 </CompactText>
                             </TouchableOpacity>
 
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[styles.backendOption, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                 onPress={() => void handleTestFetch()}
                             >
@@ -899,7 +899,7 @@ export function CalendarSettingsScreen() {
                             </TouchableOpacity>
                         </View>
 
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             style={[
                                 styles.backendOption,
                                 { borderColor: tc.border, backgroundColor: tc.filterBg, marginTop: 12, alignSelf: 'flex-start' },
@@ -933,7 +933,7 @@ export function CalendarSettingsScreen() {
                                             {maskCalendarUrl(calendar.url)}
                                         </Text>
                                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                                            <TouchableOpacity
+                                            <TouchableOpacity delayPressIn={0}
                                                 accessibilityRole="button"
                                                 accessibilityState={{ selected: !hasExplicitExternalCalendarColor(calendar.id, calendar.color) }}
                                                 accessibilityLabel={`${calendar.name} ${t('taskEdit.textDirection.auto')}`}
@@ -954,7 +954,7 @@ export function CalendarSettingsScreen() {
                                             {EXTERNAL_CALENDAR_COLORS.map((color) => {
                                                 const selected = hasExplicitExternalCalendarColor(calendar.id, calendar.color) && calendar.color === color;
                                                 return (
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         key={color}
                                                         accessibilityRole="button"
                                                         accessibilityState={{ selected }}
@@ -980,7 +980,7 @@ export function CalendarSettingsScreen() {
                                             onValueChange={(value) => void handleToggleCalendar(calendar.id, value)}
                                             trackColor={{ false: '#767577', true: '#3B82F6' }}
                                         />
-                                        <TouchableOpacity onPress={() => void handleRemoveCalendar(calendar.id)}>
+                                        <TouchableOpacity delayPressIn={0} onPress={() => void handleRemoveCalendar(calendar.id)}>
                                             <Text style={{ color: '#EF4444', fontSize: 13, fontWeight: '600' }}>
                                                 {t('settings.externalCalendarRemove')}
                                             </Text>

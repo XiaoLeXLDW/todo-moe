@@ -20,6 +20,7 @@ const { storeState } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock('@/contexts/theme-context', () => ({ useTheme: () => ({ isDark: false }) }));
 vi.mock('@mindwtr/core', async () => {
   const actual = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
   const useTaskStore = Object.assign((selector?: (state: typeof storeState) => unknown) => (
@@ -125,7 +126,7 @@ describe('PomodoroPanel', () => {
   });
 
   it('keeps restored local session history when persisting the timer state', async () => {
-    vi.mocked(AsyncStorage.getItem).mockResolvedValueOnce(JSON.stringify({
+    vi.mocked(AsyncStorage.getItem).mockImplementation(async key => key === '@mindwtr_pomodoro_state' ? JSON.stringify({
       durations: { focusMinutes: 25, breakMinutes: 5 },
       timerState: {
         phase: 'focus',
@@ -140,12 +141,12 @@ describe('PomodoroPanel', () => {
           'task-1': 2,
         },
       },
-    }));
+    }) : null);
 
     await renderPanel();
     await act(async () => undefined);
 
-    const lastWrite = vi.mocked(AsyncStorage.setItem).mock.calls.at(-1);
+    const lastWrite = vi.mocked(AsyncStorage.setItem).mock.calls.filter(([key]) => key === '@mindwtr_pomodoro_state').at(-1);
     expect(lastWrite?.[0]).toBe('@mindwtr_pomodoro_state');
     expect(JSON.parse(String(lastWrite?.[1]))).toMatchObject({
       timerState: expect.objectContaining({ completedFocusSessions: 4 }),

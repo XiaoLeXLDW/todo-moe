@@ -78,7 +78,7 @@ export function AiSettingsSpeechCard({
 }: AiSettingsSpeechCardProps) {
     return (
         <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
-            <TouchableOpacity style={styles.settingRow} onPress={onToggleOpen}>
+            <TouchableOpacity delayPressIn={0} style={styles.settingRow} onPress={onToggleOpen}>
                 <View style={styles.settingInfo}>
                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.speechTitle')}</Text>
                     <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.speechDesc')}</Text>
@@ -113,7 +113,7 @@ export function AiSettingsSpeechCard({
                     <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
                         <View style={styles.backendToggle}>
                             {!isFossBuild && (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[
                                         styles.backendOption,
                                         { borderColor: tc.border, backgroundColor: speechProvider === 'openai' ? tc.filterBg : 'transparent' },
@@ -129,7 +129,7 @@ export function AiSettingsSpeechCard({
                                 </TouchableOpacity>
                             )}
                             {!isFossBuild && (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[
                                         styles.backendOption,
                                         { borderColor: tc.border, backgroundColor: speechProvider === 'gemini' ? tc.filterBg : 'transparent' },
@@ -144,7 +144,7 @@ export function AiSettingsSpeechCard({
                                     </CompactText>
                                 </TouchableOpacity>
                             )}
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[
                                     styles.backendOption,
                                     { borderColor: tc.border, backgroundColor: speechProvider === 'whisper' ? tc.filterBg : 'transparent' },
@@ -176,7 +176,7 @@ export function AiSettingsSpeechCard({
                                     autoCorrect={false}
                                     style={[styles.modelTextInput, { borderColor: tc.border, color: tc.text }]}
                                 />
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.modelSuggestButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                     onPress={onOpenModelPicker}
                                 >
@@ -189,7 +189,7 @@ export function AiSettingsSpeechCard({
                                 </TouchableOpacity>
                             </View>
                         ) : (
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[styles.dropdownButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                 onPress={onOpenModelPicker}
                             >
@@ -236,7 +236,7 @@ export function AiSettingsSpeechCard({
                                     {whisperDownloadState === 'downloading' ? (
                                         <ActivityIndicator color={tc.tint} />
                                     ) : whisperDownloaded ? (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             style={[styles.backendOption, { borderColor: tc.border }]}
                                             onPress={onDeleteWhisperModel}
                                         >
@@ -248,7 +248,7 @@ export function AiSettingsSpeechCard({
                                             </CompactText>
                                         </TouchableOpacity>
                                     ) : (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             style={[styles.backendOption, { borderColor: tc.border }]}
                                             onPress={onDownloadWhisperModel}
                                         >
@@ -333,7 +333,7 @@ export function AiSettingsSpeechCard({
                     </View>
                     <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
                         <View style={styles.backendToggle}>
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[
                                     styles.backendOption,
                                     { borderColor: tc.border, backgroundColor: speechMode === 'smart_parse' ? tc.filterBg : 'transparent' },
@@ -347,7 +347,7 @@ export function AiSettingsSpeechCard({
                                     {t('settings.speechModeSmart')}
                                 </CompactText>
                             </TouchableOpacity>
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[
                                     styles.backendOption,
                                     { borderColor: tc.border, backgroundColor: speechMode === 'transcribe_only' ? tc.filterBg : 'transparent' },
@@ -377,7 +377,7 @@ export function AiSettingsSpeechCard({
                                 { value: 'title_only', label: t('settings.speechFieldTitle') },
                                 { value: 'description_only', label: t('settings.speechFieldDescription') },
                             ].map((option) => (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={option.value}
                                     style={[
                                         styles.backendOption,

@@ -148,7 +148,7 @@ export default function FocusChecklistPage() {
                                 multiline
                             />
 
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 onPress={() => handleDeleteItem(index)}
                                 style={styles.deleteBtn}
                                 accessibilityRole="button"
@@ -159,7 +159,7 @@ export default function FocusChecklistPage() {
                         </View>
                     ))}
 
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                         style={styles.addBtn}
                         onPress={handleAddItem}
                         accessibilityRole="button"
@@ -180,7 +180,7 @@ export default function FocusChecklistPage() {
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]}>
             <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     onPress={() => router.canGoBack() ? router.back() : router.replace('/focus')}
                     style={styles.backBtn}
                     accessibilityRole="button"

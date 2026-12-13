@@ -44,7 +44,7 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
         catch { showToast({ title: label('无法打开链接', 'Could not open link'), message: label('请稍后再试，或在浏览器打开 Todo Moe 仓库。', 'Try again later or open the Todo Moe repository in your browser.'), tone: 'warning' }); }
     };
     const row = (title: string, subtitle: string, onPress: () => void, external = false) => (
-        <TouchableOpacity accessibilityRole={external ? 'link' : 'button'} onPress={onPress} style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border, minHeight: 60 }]}>
+        <TouchableOpacity delayPressIn={0} accessibilityRole={external ? 'link' : 'button'} onPress={onPress} style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border, minHeight: 60 }]}>
             <View style={{ flex: 1, paddingVertical: 8 }}>
                 <Text style={[styles.settingLabel, { color: tc.text }]}>{title}</Text>
                 <Text style={{ color: tc.secondaryText, marginTop: 4, lineHeight: 20 }}>{subtitle}</Text>
@@ -72,7 +72,7 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
                     {row(label('源代码', 'Source code'), 'XiaoLeXLDW / todo-moe', () => void openLink(TODO_MOE_REPOSITORY), true)}
                     {row(label('隐私说明', 'Privacy information'), label('本地数据、可选服务与权限', 'Local data, optional services, and permissions'), () => setDocument({ title: label('隐私说明', 'Privacy information'), text: getProductPrivacy(language) }))}
                     {row(label('开源许可与致谢', 'Open-source licenses & credits'), label('AGPL-3.0-only · 离线阅读', 'AGPL-3.0-only · available offline'), () => setLicensesOpen(true))}
-                    <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded: buildOpen }} onPress={() => setBuildOpen(!buildOpen)} style={styles.settingRow}>
+                    <TouchableOpacity delayPressIn={0} accessibilityRole="button" accessibilityState={{ expanded: buildOpen }} onPress={() => setBuildOpen(!buildOpen)} style={styles.settingRow}>
                         <Text style={[styles.settingLabel, { color: tc.secondaryText }]}>{label('构建信息', 'Build information')} {buildOpen ? '⌃' : '⌄'}</Text>
                     </TouchableOpacity>
                     {buildOpen && <Text selectable style={{ color: tc.secondaryText, padding: 16, lineHeight: 22 }}>{`${identity.channel}\n${identity.packageName}\n${label('源码', 'Source')}: ${build?.sourceSha || unknown}${build?.dirty ? label('（含未提交改动）', ' (with uncommitted changes)') : ''}\n${label('上游 Mindwtr', 'Upstream Mindwtr')}: ${build?.upstreamVersion || unknown}\n${build?.upstreamSha || ''}`}</Text>}
@@ -81,7 +81,7 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
             </ScrollView>
             <MoeModal visible={licensesOpen || document !== null} page onRequestClose={closeReader}>
                 <SafeAreaView style={{ flex: 1, backgroundColor: tc.bg }}>
-                    <TouchableOpacity accessibilityRole="button" accessibilityLabel={label('返回', 'Back')} onPress={closeReader} style={{ padding: 20, minHeight: 56 }}>
+                    <TouchableOpacity delayPressIn={0} accessibilityRole="button" accessibilityLabel={label('返回', 'Back')} onPress={closeReader} style={{ padding: 20, minHeight: 56 }}>
                         <Text style={{ color: tc.text, fontSize: 18 }}>‹ {document?.title || label('开源许可与致谢', 'Open-source licenses & credits')}</Text>
                     </TouchableOpacity>
                     {document ? <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}><Text selectable style={{ color: tc.text, fontSize: 15, lineHeight: 24 }}>{document.text}</Text></ScrollView> : <>

@@ -60,7 +60,7 @@ export function AiSettingsAssistantOpenAiPanel({
             <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
                 <View style={styles.backendToggle}>
                     {(['low', 'medium', 'high'] as AIReasoningEffort[]).map((effort) => (
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             key={effort}
                             style={[
                                 styles.backendOption,
@@ -99,7 +99,7 @@ export function AiSettingsAssistantOpenAiPanel({
                     style={[styles.textInput, { borderColor: tc.border, color: tc.text }]}
                 />
             </View>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
                 style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                 onPress={() => setExtraParamsOpen((open) => !open)}
             >
@@ -135,7 +135,7 @@ export function AiSettingsAssistantOpenAiPanel({
                     <Text style={[styles.settingDescription, { color: aiExtraBodyParamsError ? tc.danger : tc.secondaryText, marginTop: 6 }]}>
                         {aiExtraBodyParamsError || t('settings.aiExtraBodyParamsHint')}
                     </Text>
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                         style={{
                             alignItems: 'center',
                             borderColor: tc.border,

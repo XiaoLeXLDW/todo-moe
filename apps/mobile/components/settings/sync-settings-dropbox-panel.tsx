@@ -67,7 +67,7 @@ export function SyncDropboxBackendPanel({
                         {dropboxConnected ? tr('settings.syncMobile.statusConnected') : tr('settings.syncMobile.statusNotConnected')}
                     </Text>
                 </View>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={onConnectToggle}
                     disabled={dropboxBusy || !dropboxConfigured || isExpoGo}
@@ -86,7 +86,7 @@ export function SyncDropboxBackendPanel({
                     </View>
                     {dropboxBusy && <ActivityIndicator size="small" color={tc.tint} />}
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={onTestConnection}
                     disabled={isTestingConnection || !dropboxConfigured || !dropboxConnected}
@@ -99,7 +99,7 @@ export function SyncDropboxBackendPanel({
                     </View>
                     {isTestingConnection && <ActivityIndicator size="small" color={tc.tint} />}
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={onSync}
                     disabled={isSyncing || !dropboxConfigured || !dropboxConnected}

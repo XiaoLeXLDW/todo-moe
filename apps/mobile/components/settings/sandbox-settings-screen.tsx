@@ -43,7 +43,7 @@ export function SandboxSettingsScreen() {
                         </View>
                     ) : (
                         <View style={localStyles.actions}>
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 accessibilityRole="button"
                                 onPress={() => run('reset')}
                                 style={[localStyles.secondaryButton, { borderColor: tc.border }]}
@@ -51,7 +51,7 @@ export function SandboxSettingsScreen() {
                                 <RotateCcw size={17} color={tc.tint} />
                                 <Text style={[localStyles.secondaryButtonText, { color: tc.tint }]}>{t('sandbox.reset')}</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 accessibilityRole="button"
                                 onPress={() => run('exit')}
                                 style={[localStyles.primaryButton, { backgroundColor: tc.tint }]}

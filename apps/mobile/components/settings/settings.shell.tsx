@@ -1,5 +1,6 @@
+import { AppPressable } from '@/components/app-pressable';
 import React from 'react';
-import { Linking, Pressable, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Linking, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ChevronRight, ExternalLink as ExternalLinkIcon, type LucideIcon } from 'lucide-react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -52,7 +53,7 @@ export function MenuItem({
     ].filter(Boolean).join('. ');
 
     return (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
             accessibilityState={{ disabled }}
@@ -116,7 +117,7 @@ export function SettingsGuideLink({
     const tc = useThemeColors();
 
     return (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
             accessibilityHint="Opens an external guide in your browser."
             accessibilityLabel={`${title}. ${description}`}
             accessibilityRole="link"
@@ -179,7 +180,7 @@ export function SettingsTopBar({ title }: { title?: string } = {}) {
                 },
             ]}
         >
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
                 accessibilityRole="button"
                 accessibilityLabel={backText}
                 disabled={!canGoBack}
@@ -188,7 +189,7 @@ export function SettingsTopBar({ title }: { title?: string } = {}) {
                 style={[styles.topBarBackButton, !canGoBack && styles.topBarBackButtonHidden]}
             >
                 <Ionicons color={tc.text} name="chevron-back" size={24} />
-            </Pressable>
+            </AppPressable>
             <Text style={[styles.topBarTitle, { color: tc.text }]} numberOfLines={2}>
                 {title ?? t('settings.title')}
             </Text>

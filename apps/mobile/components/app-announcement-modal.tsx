@@ -51,7 +51,7 @@ export function AppAnnouncementModal({
       visible={visible && Boolean(announcement)}
     >
       {announcement && <SafeAreaView style={styles.overlay}>
-        <Pressable style={styles.backdrop} onPress={onDismiss}>
+        <Pressable unstable_pressDelay={0} style={styles.backdrop} onPress={onDismiss}>
           <MoeModalPanel pressable
             accessibilityRole="alert"
             accessibilityViewIsModal
@@ -65,7 +65,7 @@ export function AppAnnouncementModal({
               <View style={styles.titleBlock}>
                 <Text style={[styles.title, { color: tc.text }]}>{announcement.title}</Text>
               </View>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityLabel="Dismiss announcement"
                 accessibilityRole="button"
                 hitSlop={8}
@@ -87,7 +87,7 @@ export function AppAnnouncementModal({
             </ScrollView>
 
             <View style={[styles.actions, { borderTopColor: tc.border }]}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 activeOpacity={0.82}
                 onPress={onDismiss}
@@ -98,7 +98,7 @@ export function AppAnnouncementModal({
                 </Text>
               </TouchableOpacity>
               {action ? (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   accessibilityRole="button"
                   activeOpacity={0.86}
                   onPress={() => onAction(action)}

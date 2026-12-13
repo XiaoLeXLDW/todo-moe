@@ -49,11 +49,11 @@ export function SyncFileBackendPanel({
                             {syncPath ? syncPath.split('/').pop() : t('common.notSet')}
                         </Text>
                     </View>
-                    <TouchableOpacity onPress={onSelectFolder}>
+                    <TouchableOpacity delayPressIn={0} onPress={onSelectFolder}>
                         <Text style={[styles.linkText, { color: tc.tint }]}>{t('settings.selectFolder')}</Text>
                     </TouchableOpacity>
                 </View>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={onSync}
                     disabled={isSyncing || !syncPath}

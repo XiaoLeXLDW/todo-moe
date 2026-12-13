@@ -236,7 +236,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                     visible={languagePickerOpen}
                     onRequestClose={() => setLanguagePickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setLanguagePickerOpen(false)}>
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setLanguagePickerOpen(false)}>
                         <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
@@ -246,7 +246,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                                 {LANGUAGES.map((lang) => {
                                     const selected = language === lang.id;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={lang.id}
                                             accessibilityRole="radio"
                                             accessibilityState={{ checked: selected }}
@@ -286,7 +286,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                     visible={weekStartPickerOpen}
                     onRequestClose={() => setWeekStartPickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setWeekStartPickerOpen(false)}>
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setWeekStartPickerOpen(false)}>
                         <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
@@ -296,7 +296,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                                 {weekStartOptions.map((option) => {
                                     const selected = weekStart === option.value;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={option.value}
                                             accessibilityRole="radio"
                                             accessibilityState={{ checked: selected }}
@@ -335,7 +335,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                     visible={dateFormatPickerOpen}
                     onRequestClose={() => setDateFormatPickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setDateFormatPickerOpen(false)}>
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setDateFormatPickerOpen(false)}>
                         <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
@@ -345,7 +345,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                                 {dateFormatOptions.map((option) => {
                                     const selected = dateFormat === option.value;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={option.value}
                                             accessibilityRole="radio"
                                             accessibilityState={{ checked: selected }}
@@ -386,7 +386,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                             visible={calendarSystemPickerOpen}
                             onRequestClose={() => setCalendarSystemPickerOpen(false)}
                         >
-                            <Pressable style={styles.pickerOverlay} onPress={() => setCalendarSystemPickerOpen(false)}>
+                            <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setCalendarSystemPickerOpen(false)}>
                                 <MoeModalPanel
                                     style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                     onStartShouldSetResponder={() => true}
@@ -396,7 +396,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                                         {calendarSystemOptions.map((option) => {
                                             const selected = calendarSystem === option.value;
                                             return (
-                                                <TouchableOpacity
+                                                <TouchableOpacity delayPressIn={0}
                                                     key={option.value}
                                                     accessibilityRole="radio"
                                                     accessibilityState={{ checked: selected }}
@@ -437,7 +437,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                     visible={timeFormatPickerOpen}
                     onRequestClose={() => setTimeFormatPickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setTimeFormatPickerOpen(false)}>
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setTimeFormatPickerOpen(false)}>
                         <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
@@ -447,7 +447,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
                                 {timeFormatOptions.map((option) => {
                                     const selected = timeFormat === option.value;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={option.value}
                                             accessibilityRole="radio"
                                             accessibilityState={{ checked: selected }}

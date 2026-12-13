@@ -27,7 +27,7 @@ export function AIResponseModal({ visible, title, message, actions, onClose }: A
             transparent
             onRequestClose={onClose}
         >
-            <Pressable style={styles.overlay} onPress={onClose}>
+            <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={onClose}>
                 <MoeModalPanel pressable style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]} onPress={() => {}}>
                     <Text style={[styles.title, { color: tc.text }]}>{title}</Text>
                     {message ? (
@@ -39,7 +39,7 @@ export function AIResponseModal({ visible, title, message, actions, onClose }: A
                         {actions.map((action, index) => {
                             const isPrimary = action.variant === 'primary';
                             return (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={`${action.label}-${index}`}
                                     style={[
                                         styles.actionButton,

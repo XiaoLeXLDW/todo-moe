@@ -18,7 +18,7 @@ export function GettingStartedActions({ onAction }: { onAction: (action: Getting
     return <View style={styles.root}>
         <Text style={[styles.copy, { color: tc.secondaryText }]}>{t('onboarding.tryWorkflow')}</Text>
         <View style={styles.actions}>
-            {actions.map(({ id, label, Icon }) => <Pressable key={id} accessibilityRole="button"
+            {actions.map(({ id, label, Icon }) => <Pressable unstable_pressDelay={0} key={id} accessibilityRole="button"
                 onPress={() => onAction(id)}
                 style={({ pressed }) => [styles.action, { borderColor: tc.border, backgroundColor: pressed ? tc.filterBg : tc.cardBg }]}>
                 <Icon size={16} color={tc.text} />

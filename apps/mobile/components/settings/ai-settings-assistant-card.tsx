@@ -95,7 +95,7 @@ export function AiSettingsAssistantCard({
 
     return (
         <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
-            <TouchableOpacity style={styles.settingRow} onPress={onToggleOpen}>
+            <TouchableOpacity delayPressIn={0} style={styles.settingRow} onPress={onToggleOpen}>
                 <View style={styles.settingInfo}>
                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.ai')}</Text>
                     <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.aiDesc')}</Text>
@@ -127,7 +127,7 @@ export function AiSettingsAssistantCard({
                     </View>
                     <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
                         <View style={styles.backendToggle}>
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[
                                     styles.backendOption,
                                     { borderColor: tc.border, backgroundColor: aiProvider === 'openai' ? tc.filterBg : 'transparent' },
@@ -142,7 +142,7 @@ export function AiSettingsAssistantCard({
                                 </CompactText>
                             </TouchableOpacity>
                             {!isFossBuild && (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[
                                         styles.backendOption,
                                         { borderColor: tc.border, backgroundColor: aiProvider === 'gemini' ? tc.filterBg : 'transparent' },
@@ -158,7 +158,7 @@ export function AiSettingsAssistantCard({
                                 </TouchableOpacity>
                             )}
                             {!isFossBuild && (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[
                                         styles.backendOption,
                                         { borderColor: tc.border, backgroundColor: aiProvider === 'anthropic' ? tc.filterBg : 'transparent' },
@@ -192,7 +192,7 @@ export function AiSettingsAssistantCard({
                                 autoCorrect={false}
                                 style={[styles.modelTextInput, { borderColor: tc.border, color: tc.text }]}
                             />
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[styles.modelSuggestButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                 onPress={() => onModelPickerChange('model')}
                             >
@@ -223,7 +223,7 @@ export function AiSettingsAssistantCard({
                                 autoCorrect={false}
                                 style={[styles.modelTextInput, { borderColor: tc.border, color: tc.text }]}
                             />
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[styles.modelSuggestButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                 onPress={() => onModelPickerChange('copilot')}
                             >
@@ -276,7 +276,7 @@ export function AiSettingsAssistantCard({
                         />
                     )}
 
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                         style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                         onPress={() => setAdvancedOpen((open) => !open)}
                         accessibilityRole="button"
@@ -300,7 +300,7 @@ export function AiSettingsAssistantCard({
                                 </View>
                             </View>
                             <View style={{ paddingHorizontal: 16, paddingBottom: 12 }}>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.dropdownButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                     onPress={() => setTimeoutPickerOpen(true)}
                                     accessibilityRole="button"
@@ -318,7 +318,7 @@ export function AiSettingsAssistantCard({
                                 visible={timeoutPickerOpen}
                                 onRequestClose={() => setTimeoutPickerOpen(false)}
                             >
-                                <Pressable style={styles.pickerOverlay} onPress={() => setTimeoutPickerOpen(false)}>
+                                <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setTimeoutPickerOpen(false)}>
                                     <MoeModalPanel
                                         style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                         onStartShouldSetResponder={() => true}
@@ -331,7 +331,7 @@ export function AiSettingsAssistantCard({
                                                 const selected = aiRequestTimeoutSeconds === seconds;
                                                 const label = tr('settings.aiRequestTimeoutSeconds', { seconds });
                                                 return (
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         key={seconds}
                                                         style={[
                                                             styles.pickerOption,

@@ -68,7 +68,7 @@ export function SandboxWorkspaceBanner() {
                     </View>
                 ) : (
                     <View style={styles.actions}>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             accessibilityRole="button"
                             accessibilityLabel={t('sandbox.reset')}
                             onPress={() => run('reset')}
@@ -78,7 +78,7 @@ export function SandboxWorkspaceBanner() {
                             <RotateCcw size={16} color="#713F12" />
                             <Text style={styles.buttonText} numberOfLines={2}>{t('sandbox.resetShort')}</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             accessibilityRole="button"
                             accessibilityLabel={t('sandbox.exit')}
                             onPress={() => run('exit')}

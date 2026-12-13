@@ -58,7 +58,7 @@ export function AiSettingsAssistantAnthropicPanel({
                                 { value: 2048, label: t('settings.aiThinkingMedium') },
                                 { value: 4096, label: t('settings.aiThinkingHigh') },
                             ].map((option) => (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={option.value}
                                     style={[
                                         styles.backendOption,

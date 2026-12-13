@@ -40,7 +40,7 @@ export function AiSettingsAssistantGeminiPanel({
                         { value: 256, label: t('settings.aiThinkingMedium') },
                         { value: 512, label: t('settings.aiThinkingHigh') },
                     ].map((option) => (
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             key={option.value}
                             style={[
                                 styles.backendOption,

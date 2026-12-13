@@ -157,7 +157,7 @@ function ResolvedMobileAppLockGate({ enabled, children }: Pick<MobileAppLockGate
         </View>
         <Text style={[styles.title, { color: tc.text }]}>{resolveText('appLock.title', 'Mindwtr is locked')}</Text>
         <Text style={[styles.description, { color: tc.secondaryText }]}>{message}</Text>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           activeOpacity={0.85}
           disabled={authenticating}
           onPress={() => void authenticate()}

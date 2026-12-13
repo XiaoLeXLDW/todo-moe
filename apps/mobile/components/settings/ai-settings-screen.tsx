@@ -629,7 +629,7 @@ export function AISettingsScreen() {
                         visible={modelPicker !== null}
                         onRequestClose={() => setModelPicker(null)}
                     >
-                        <Pressable style={styles.pickerOverlay} onPress={() => setModelPicker(null)}>
+                        <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setModelPicker(null)}>
                             <MoeModalPanel
                                 style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                 onStartShouldSetResponder={() => true}
@@ -653,7 +653,7 @@ export function AISettingsScreen() {
                                                 ? aiCopilotModel === option
                                                 : speechModel === option;
                                         return (
-                                            <TouchableOpacity
+                                            <TouchableOpacity delayPressIn={0}
                                                 key={option}
                                                 style={[
                                                     styles.pickerOption,

@@ -46,7 +46,7 @@ export function ListEmptyState({
         </CompactText>
       ) : null}
       {actionLabel && onAction ? (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           style={[styles.action, { borderColor: textColor }]}
           accessibilityRole="button"
           accessibilityLabel={actionLabel}

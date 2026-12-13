@@ -372,7 +372,7 @@ function SyncSettingsView({
         if (syncHistoryEntries.length === 0) return null;
         return (
             <View style={{ marginTop: 6 }}>
-                <TouchableOpacity onPress={() => setSyncHistoryExpanded((value) => !value)} activeOpacity={0.7}>
+                <TouchableOpacity delayPressIn={0} onPress={() => setSyncHistoryExpanded((value) => !value)} activeOpacity={0.7}>
                     <Text style={[styles.settingDescription, { color: tc.secondaryText, fontWeight: '600' }]}>
                         {t('settings.syncHistory')} ({syncHistoryEntries.length}) {syncHistoryExpanded ? '▾' : '▸'}
                     </Text>
@@ -584,7 +584,7 @@ function SyncSettingsView({
                 <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>
                     {t('settings.gettingStartedContentContinueDesc')}
                 </Text>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     accessibilityRole="button"
                     accessibilityState={{
                         busy: gettingStartedBusy,
@@ -734,7 +734,7 @@ function SyncSettingsView({
                                     {backendControlOptions.map((backend) => {
                                         const selected = isBackendOptionSelected(backend);
                                         return (
-                                            <TouchableOpacity
+                                            <TouchableOpacity delayPressIn={0}
                                                 key={backend}
                                                 style={[
                                                     styles.backendOption,
@@ -954,7 +954,7 @@ function SyncSettingsView({
                                 label={tr('settings.syncMobile.pendingRemoteDeletes')}
                                 description={String(pendingRemoteDeleteCount)}
                             >
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     disabled={pendingRemoteDeleteCount === 0}
                                     onPress={handleClearPendingRemoteDeletes}
                                     style={{ opacity: pendingRemoteDeleteCount === 0 ? 0.45 : 1 }}

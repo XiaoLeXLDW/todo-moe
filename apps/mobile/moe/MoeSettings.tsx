@@ -81,11 +81,11 @@ export function MoeAppearanceSettings() {
     {preferences.colorSource === 'custom' ? <Section title={label('选择主色', 'Choose an accent')}><View style={styles.custom}>
       <View style={moeChoiceStyles.group}>{PRESETS.map((color) => {
         const selected = input.toUpperCase() === color;
-        return <Pressable key={color} hitSlop={2} accessibilityRole="button" accessibilityState={{ selected }}
+        return <AppPressable unstable_pressDelay={0} key={color} hitSlop={2} accessibilityRole="button" accessibilityState={{ selected }}
           accessibilityLabel={`${label('主色', 'Accent')} ${color}`} onPress={() => previewSeed(color)}
           style={[styles.swatch, { backgroundColor: color, borderColor: selected ? tc.text : 'transparent' }]} />;
       })}</View>
-      <Pressable accessibilityRole="adjustable" accessibilityLabel={label('色相', 'Hue')} accessibilityValue={{ min: 0, max: 359, now: hue }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+      <Pressable unstable_pressDelay={0} accessibilityRole="adjustable" accessibilityLabel={label('色相', 'Hue')} accessibilityValue={{ min: 0, max: 359, now: hue }} accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
         onAccessibilityAction={(event) => chooseHue((hue + (event.nativeEvent.actionName === 'increment' ? 15 : 345)) % 360)}
         onLayout={(event) => setWidth(event.nativeEvent.layout.width)} onPress={(event) => chooseHue(Math.min(359, Math.max(0, Math.round(event.nativeEvent.locationX / width * 359))))} style={styles.hue}>
         <View pointerEvents="none" style={styles.hueStrip}>{Array.from({ length: 24 }, (_, i) => <View key={i} style={{ flex: 1, backgroundColor: hueColor(i * 15) }} />)}</View>
@@ -93,7 +93,7 @@ export function MoeAppearanceSettings() {
       <View style={moeChoiceStyles.group}>{[-.35, -.15, 0, .25, .5].map((amount) => {
         const color = mixColor(hueColor(hue), amount < 0 ? '#000000' : '#FFFFFF', Math.abs(amount));
         const selected = input.toUpperCase() === color;
-        return <Pressable key={amount} hitSlop={2} accessibilityRole="button" accessibilityState={{ selected }}
+        return <AppPressable unstable_pressDelay={0} key={amount} hitSlop={2} accessibilityRole="button" accessibilityState={{ selected }}
           accessibilityLabel={`${label('色阶', 'Tone')} ${color}`} onPress={() => setInput(color)}
           style={[styles.swatch, { backgroundColor: color, borderColor: selected ? tc.text : 'transparent' }]} />;
       })}</View>

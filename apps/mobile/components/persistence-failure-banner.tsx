@@ -35,7 +35,7 @@ export function PersistenceFailureBannerView({ failure, conflict, onRetry, onDis
           {draft?.title && '\n'}{draft?.title}
           {draft?.description && '\n'}{draft?.description}
         </Text>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           accessibilityRole="button"
           accessibilityState={{ busy: retrying, disabled: retrying }}
           activeOpacity={0.82}

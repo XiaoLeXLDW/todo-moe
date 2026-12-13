@@ -328,7 +328,7 @@ export function MarkdownText({
           key={`code-${start}`}
           style={[styles.codeBlock, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
         >
-          <Pressable
+          <Pressable unstable_pressDelay={0}
             accessibilityRole="button"
             accessibilityLabel={copyCodeLabel}
             hitSlop={8}

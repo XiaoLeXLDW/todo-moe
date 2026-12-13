@@ -1,8 +1,10 @@
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
+import { AppPressable } from '@/components/app-pressable';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useRef, useMemo, useCallback, useState } from 'react';
-import { View, Text, FlatList, Pressable, StyleSheet, Alert, TextInput } from 'react-native';
+import { View, Text, FlatList, StyleSheet, Alert, TextInput } from 'react-native';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
 import {
     getInlineMarkdownPreview,
@@ -105,15 +107,14 @@ function ArchivedTaskItem({
             restore={{ label: restoreLabel, onPress: onRestore }}
             remove={{ label: deleteLabel, onPress: onDelete }}
         >
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
                 accessibilityRole="button"
                 accessibilityLabel={selectionMode ? `${selectLabel} ${task.title}` : `Open archived task details: ${task.title}`}
                 accessibilityState={selectionMode ? { selected: isSelected } : undefined}
                 onPress={selectionMode ? onToggleSelect : onOpen}
-                style={({ pressed }) => [
+                style={[
                     styles.taskItem,
                     { backgroundColor: tc.taskItemBg, borderColor: tc.border },
-                    pressed && styles.taskItemPressed,
                     isHighlighted && !selectionMode && { borderWidth: 2, borderColor: tc.tint },
                     selectionMode && isSelected && { borderWidth: 2, borderColor: tc.tint },
                 ]}
@@ -148,7 +149,7 @@ function ArchivedTaskItem({
                             {cancelledLabel}: {completionDateLabel}
                         </Text>
                     ) : (
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                             disabled={selectionMode}
                             onPress={(event) => {
                                 event.stopPropagation();
@@ -162,11 +163,11 @@ function ArchivedTaskItem({
                             <Text style={[styles.archivedDate, { color: tc.secondaryText }]}>
                                 {completedLabel}: {completionDateLabel}
                             </Text>
-                        </Pressable>
+                        </AppPressable>
                     )}
                 </View>
                 <View style={[styles.statusIndicator, { backgroundColor: '#6B7280' }]} />
-            </Pressable>
+            </AppPressable>
         </MoeStatusSwipeRow>
     );
 }
@@ -208,14 +209,13 @@ function ArchivedProjectItem({
             restore={{ label: restoreLabel, onPress: onRestore }}
             remove={{ label: deleteLabel, onPress: onDelete }}
         >
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
                 accessibilityRole="button"
                 accessibilityLabel={`Open archived project: ${project.title}`}
                 onPress={onOpen}
-                style={({ pressed }) => [
+                style={[
                     styles.taskItem,
                     { backgroundColor: tc.taskItemBg, borderColor: tc.border },
-                    pressed && styles.taskItemPressed,
                 ]}
             >
                 <View style={styles.taskContent}>
@@ -233,7 +233,7 @@ function ArchivedProjectItem({
                     ) : null}
                 </View>
                 <View style={[styles.statusIndicator, { backgroundColor: project.color || '#6B7280' }]} />
-            </Pressable>
+            </AppPressable>
         </MoeStatusSwipeRow>
     );
 }
@@ -596,7 +596,7 @@ export default function ArchivedScreen() {
         if (item.type === 'section') {
             const Chevron = item.collapsed ? ChevronRight : ChevronDown;
             return (
-                <Pressable
+                <AppPressable unstable_pressDelay={0}
                     accessibilityRole="button"
                     accessibilityState={{ expanded: item.collapsed !== true }}
                     disabled={!item.collapsible}
@@ -612,7 +612,7 @@ export default function ArchivedScreen() {
                         {item.title}
                     </Text>
                     <Text style={[styles.groupHeaderCount, { color: tc.secondaryText }]}>{item.count}</Text>
-                </Pressable>
+                </AppPressable>
             );
         }
         return renderArchivedTask({ item: item.task });
@@ -638,7 +638,7 @@ export default function ArchivedScreen() {
                         const selected = segment === value;
                         const label = value === 'tasks' ? tFallback(t, 'archived.tasksSegment', 'Tasks') : tFallback(t, 'projects.title', 'Projects');
                         return (
-                            <Pressable
+                            <AppPressable unstable_pressDelay={0}
                                 key={value}
                                 onPress={() => handleSegmentChange(value)}
                                 accessibilityRole="button"
@@ -646,13 +646,14 @@ export default function ArchivedScreen() {
                                 accessibilityState={{ selected }}
                                 style={[
                                     styles.segmentChip,
-                                    { backgroundColor: selected ? tc.tint : tc.filterBg, borderColor: tc.border },
+                                    { backgroundColor: tc.filterBg, borderColor: tc.border },
                                 ]}
                             >
+                                <MoeChoiceHighlight selected={selected} color={tc.tint} radius={MOE_VISUAL.pillRadius} />
                                 <Text style={[styles.segmentChipText, { color: selected ? tc.onTint : tc.text }]}>
                                     {label}
                                 </Text>
-                            </Pressable>
+                            </AppPressable>
                         );
                     })}
                 </View>
@@ -668,7 +669,7 @@ export default function ArchivedScreen() {
                             returnKeyType="search"
                             style={[styles.searchInput, { borderColor: tc.border, backgroundColor: tc.inputBg, color: tc.text }]}
                         />
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                             onPress={() => setFiltersVisible(true)}
                             accessibilityRole="button"
                             accessibilityLabel={tFallback(t, 'filters.title', 'Filters')}
@@ -690,7 +691,7 @@ export default function ArchivedScreen() {
                                     {selections.activeCount}
                                 </Text>
                             ) : null}
-                        </Pressable>
+                        </AppPressable>
                     </View>
                 )}
                 {segment === 'tasks' && archivedTasks.length > 0 && (
@@ -698,7 +699,7 @@ export default function ArchivedScreen() {
                         <Text style={[styles.summaryText, { color: tc.secondaryText }]}>
                             {archivedTasks.length} {tFallback(t, 'common.tasks', 'tasks')}
                         </Text>
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                             onPress={selectionMode ? exitSelectionMode : () => setSelectionMode(true)}
                             accessibilityRole="button"
                             accessibilityLabel={selectionMode ? tFallback(t, 'common.done', 'Done') : tFallback(t, 'bulk.select', 'Select')}
@@ -707,7 +708,7 @@ export default function ArchivedScreen() {
                             <Text style={[styles.selectButtonText, { color: tc.text }]}>
                                 {selectionMode ? tFallback(t, 'common.done', 'Done') : tFallback(t, 'bulk.select', 'Select')}
                             </Text>
-                        </Pressable>
+                        </AppPressable>
                     </View>
                 )}
                 {segment === 'projects' && archivedProjects.length > 0 && (
@@ -726,7 +727,7 @@ export default function ArchivedScreen() {
                             {selectedIds.size} {t('bulk.selected')}
                         </Text>
                         <View style={styles.bulkActions}>
-                            <Pressable
+                            <AppPressable unstable_pressDelay={0}
                                 onPress={selectAllTasks}
                                 disabled={visibleTaskIds.length === 0 || selectedIds.size === visibleTaskIds.length}
                                 accessibilityRole="button"
@@ -736,8 +737,8 @@ export default function ArchivedScreen() {
                                 <Text style={[styles.bulkButtonText, { color: tc.text }]}>
                                     {tFallback(t, 'bulk.select', 'Select')} {tFallback(t, 'common.all', 'all')}
                                 </Text>
-                            </Pressable>
-                            <Pressable
+                            </AppPressable>
+                            <AppPressable unstable_pressDelay={0}
                                 onPress={() => { void handleBulkRestore(); }}
                                 disabled={selectedIds.size === 0}
                                 accessibilityRole="button"
@@ -747,8 +748,8 @@ export default function ArchivedScreen() {
                                 <Text style={[styles.bulkButtonText, { color: tc.text }]}>
                                     {t('trash.restoreToInbox')}
                                 </Text>
-                            </Pressable>
-                            <Pressable
+                            </AppPressable>
+                            <AppPressable unstable_pressDelay={0}
                                 onPress={handleBatchDelete}
                                 disabled={selectedIds.size === 0}
                                 accessibilityRole="button"
@@ -758,7 +759,7 @@ export default function ArchivedScreen() {
                                 <Text style={[styles.bulkButtonText, { color: tc.danger }]}>
                                     {tFallback(t, 'common.delete', 'Delete')}
                                 </Text>
-                            </Pressable>
+                            </AppPressable>
                         </View>
                     </View>
                 )}
@@ -817,7 +818,7 @@ export default function ArchivedScreen() {
                                     : (tFallback(t, 'archived.emptyHint', 'Tasks you archive will appear here'))}
                             </Text>
                             {selections.hasActive ? (
-                                <Pressable
+                                <AppPressable unstable_pressDelay={0}
                                     onPress={selections.clear}
                                     accessibilityRole="button"
                                     accessibilityLabel={tFallback(t, 'filters.clear', 'Clear')}
@@ -826,7 +827,7 @@ export default function ArchivedScreen() {
                                     <Text style={[styles.selectButtonText, { color: tc.text }]}>
                                         {tFallback(t, 'filters.clear', 'Clear')}
                                     </Text>
-                                </Pressable>
+                                </AppPressable>
                             ) : null}
                         </View>
                     }
@@ -1046,9 +1047,6 @@ const styles = StyleSheet.create({
         padding: 16,
         marginBottom: 12,
         borderWidth: 1,
-    },
-    taskItemPressed: {
-        opacity: 0.85,
     },
     selectionIndicator: {
         width: 24,

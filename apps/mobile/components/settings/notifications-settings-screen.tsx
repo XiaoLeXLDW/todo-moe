@@ -238,7 +238,7 @@ export function NotificationsSettingsScreen() {
                             description={permissionDescription}
                         >
                             {!permission.granted && (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.manageEditorButton, { backgroundColor: tc.tint, borderColor: tc.tint }]}
                                     onPress={() => openSystemNotificationSettings().catch(console.error)}
                                     accessibilityRole="button"
@@ -383,7 +383,7 @@ export function NotificationsSettingsScreen() {
                     visible={weeklyReviewDayPickerOpen}
                     onRequestClose={() => setWeeklyReviewDayPickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setWeeklyReviewDayPickerOpen(false)}>
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setWeeklyReviewDayPickerOpen(false)}>
                         <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
@@ -394,7 +394,7 @@ export function NotificationsSettingsScreen() {
                                     const label = getWeekdayLabel(idx);
                                     const selected = weeklyReviewDay === idx;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={label}
                                             style={[
                                                 styles.pickerOption,
@@ -482,7 +482,7 @@ export function NotificationsSettingsScreen() {
 
                 {digestTimePicker && Platform.OS === 'ios' && (
                     <MoeModal transparent visible onRequestClose={closeDigestTimePicker}>
-                        <Pressable style={styles.pickerOverlay} onPress={closeDigestTimePicker}>
+                        <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={closeDigestTimePicker}>
                             <MoeModalPanel
                                 style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                 onStartShouldSetResponder={() => true}
@@ -500,12 +500,12 @@ export function NotificationsSettingsScreen() {
                                     }}
                                 />
                                 <View style={[styles.timePickerActions, { borderTopColor: tc.border }]}>
-                                    <TouchableOpacity onPress={closeDigestTimePicker} style={styles.timePickerActionButton}>
+                                    <TouchableOpacity delayPressIn={0} onPress={closeDigestTimePicker} style={styles.timePickerActionButton}>
                                         <Text style={[styles.timePickerActionText, { color: tc.secondaryText }]}>
                                             {tFallback(t, 'common.cancel', 'Cancel')}
                                         </Text>
                                     </TouchableOpacity>
-                                    <TouchableOpacity onPress={saveDigestTimePicker} style={styles.timePickerActionButton}>
+                                    <TouchableOpacity delayPressIn={0} onPress={saveDigestTimePicker} style={styles.timePickerActionButton}>
                                         <Text style={[styles.timePickerActionText, { color: tc.tint }]}>
                                             {tFallback(t, 'common.done', 'Done')}
                                         </Text>
@@ -533,7 +533,7 @@ export function NotificationsSettingsScreen() {
 
                 {weeklyReviewTimePicker && Platform.OS === 'ios' && (
                     <MoeModal transparent visible onRequestClose={closeWeeklyReviewTimePicker}>
-                        <Pressable style={styles.pickerOverlay} onPress={closeWeeklyReviewTimePicker}>
+                        <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={closeWeeklyReviewTimePicker}>
                             <MoeModalPanel
                                 style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                 onStartShouldSetResponder={() => true}
@@ -549,12 +549,12 @@ export function NotificationsSettingsScreen() {
                                     }}
                                 />
                                 <View style={[styles.timePickerActions, { borderTopColor: tc.border }]}>
-                                    <TouchableOpacity onPress={closeWeeklyReviewTimePicker} style={styles.timePickerActionButton}>
+                                    <TouchableOpacity delayPressIn={0} onPress={closeWeeklyReviewTimePicker} style={styles.timePickerActionButton}>
                                         <Text style={[styles.timePickerActionText, { color: tc.secondaryText }]}>
                                             {tFallback(t, 'common.cancel', 'Cancel')}
                                         </Text>
                                     </TouchableOpacity>
-                                    <TouchableOpacity onPress={saveWeeklyReviewTimePicker} style={styles.timePickerActionButton}>
+                                    <TouchableOpacity delayPressIn={0} onPress={saveWeeklyReviewTimePicker} style={styles.timePickerActionButton}>
                                         <Text style={[styles.timePickerActionText, { color: tc.tint }]}>
                                             {tFallback(t, 'common.done', 'Done')}
                                         </Text>

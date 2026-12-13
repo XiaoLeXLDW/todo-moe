@@ -1,8 +1,9 @@
+import { AppPressable } from '@/components/app-pressable';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check } from 'lucide-react-native';
 import { MOE_VISUAL } from '@/moe/visual-system';
-import { View, Text, FlatList, Pressable, StyleSheet, Alert } from 'react-native';
+import { View, Text, FlatList, StyleSheet, Alert } from 'react-native';
 import { buildTrashTimeline, getInlineMarkdownPreview, projectMatchesAreaFilterSelection, shallow, taskMatchesAreaFilterSelection, tFallback, useTaskStore } from '@mindwtr/core';
 import type { Project, StoreActionResult, Task } from '@mindwtr/core';
 import { MarkdownInlineText } from '@/components/markdown-text';
@@ -69,7 +70,7 @@ function TrashTaskItem({
       restore={{ label: restoreLabel, onPress: onRestore }}
       remove={{ label: deleteLabel, onPress: onDelete }}
     >
-      <Pressable
+      <AppPressable unstable_pressDelay={0}
         disabled={!selectionMode}
         onPress={onToggleSelect}
         accessibilityRole={selectionMode ? 'button' : undefined}
@@ -99,7 +100,7 @@ function TrashTaskItem({
           <Text style={[styles.archivedDate, { color: tc.secondaryText }]}>{deletedLabel}: {task.deletedAt ? new Date(task.deletedAt).toLocaleDateString() : 'Unknown'}</Text>
         </View>
         <View style={[styles.statusIndicator, { backgroundColor: '#6B7280' }]} />
-      </Pressable>
+      </AppPressable>
     </MoeStatusSwipeRow>
   );
 }
@@ -139,7 +140,7 @@ function TrashProjectItem({
       restore={{ label: restoreLabel, onPress: onRestore }}
       remove={{ label: deleteLabel, onPress: onDelete }}
     >
-      <Pressable
+      <AppPressable unstable_pressDelay={0}
         disabled={!selectionMode}
         onPress={onToggleSelect}
         accessibilityRole={selectionMode ? 'button' : undefined}
@@ -160,7 +161,7 @@ function TrashProjectItem({
           <Text style={[styles.archivedDate, { color: tc.secondaryText }]}>{deletedLabel}: {project.deletedAt ? new Date(project.deletedAt).toLocaleDateString() : 'Unknown'}</Text>
         </View>
         <View style={[styles.statusIndicator, { backgroundColor: project.color || '#6B7280' }]} />
-      </Pressable>
+      </AppPressable>
     </MoeStatusSwipeRow>
   );
 }
@@ -407,7 +408,7 @@ export default function TrashScreen() {
               {trashedTasks.length} {tFallback(t, 'common.tasks', 'tasks')} · {trashedProjects.length} {tFallback(t, 'projects.title', 'projects')}
             </Text>
             <View style={styles.summaryActions}>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 onPress={selectionMode ? exitSelectionMode : () => setSelectionMode(true)}
                 accessibilityRole="button"
                 accessibilityLabel={selectionMode ? tFallback(t, 'common.done', 'Done') : tFallback(t, 'bulk.select', 'Select')}
@@ -416,15 +417,15 @@ export default function TrashScreen() {
                 <Text style={[styles.clearButtonText, { color: tc.text }]}>
                   {selectionMode ? tFallback(t, 'common.done', 'Done') : tFallback(t, 'bulk.select', 'Select')}
                 </Text>
-              </Pressable>
-              <Pressable
+              </AppPressable>
+              <AppPressable unstable_pressDelay={0}
                 onPress={handleClearAll}
                 style={[styles.clearButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
               >
                 <Text style={[styles.clearButtonText, { color: tc.secondaryText }]}>
                   {tFallback(t, 'trash.clearAll', 'Clear Trash')}
                 </Text>
-              </Pressable>
+              </AppPressable>
             </View>
           </View>
         )}
@@ -437,7 +438,7 @@ export default function TrashScreen() {
               {selectionCount} {t('bulk.selected')}
             </Text>
             <View style={styles.bulkActions}>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 onPress={selectAllItems}
                 disabled={trashItems.length === 0 || selectionCount === trashItems.length}
                 accessibilityRole="button"
@@ -447,8 +448,8 @@ export default function TrashScreen() {
                 <Text style={[styles.bulkButtonText, { color: tc.text }]}>
                   {tFallback(t, 'bulk.select', 'Select')} {tFallback(t, 'common.all', 'all')}
                 </Text>
-              </Pressable>
-              <Pressable
+              </AppPressable>
+              <AppPressable unstable_pressDelay={0}
                 onPress={() => { void handleBulkRestore(); }}
                 disabled={selectionCount === 0}
                 accessibilityRole="button"
@@ -458,8 +459,8 @@ export default function TrashScreen() {
                 <Text style={[styles.bulkButtonText, { color: tc.text }]}>
                   {t('trash.restore')}
                 </Text>
-              </Pressable>
-              <Pressable
+              </AppPressable>
+              <AppPressable unstable_pressDelay={0}
                 onPress={handleBulkPurge}
                 disabled={selectionCount === 0}
                 accessibilityRole="button"
@@ -469,7 +470,7 @@ export default function TrashScreen() {
                 <Text style={[styles.bulkButtonText, { color: tc.danger }]}>
                   {t('trash.deletePermanently')}
                 </Text>
-              </Pressable>
+              </AppPressable>
             </View>
           </View>
         )}

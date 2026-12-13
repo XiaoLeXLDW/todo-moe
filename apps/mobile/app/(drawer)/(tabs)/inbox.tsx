@@ -65,7 +65,7 @@ export default function InboxScreen() {
   // sort/filter controls so the Process row below is the only accented action.
   // When the inbox is empty it is promoted to the full-width primary slot.
   const mindSweepPill = (
-    <TouchableOpacity
+    <TouchableOpacity delayPressIn={0}
       style={[styles.mindSweepPill, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
       onPress={() => router.push('/mind-sweep-modal')}
       accessibilityRole="button"
@@ -87,7 +87,7 @@ export default function InboxScreen() {
     <>
     <View style={styles.actionRow}>
       {hasInboxTasks ? (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           style={[styles.processButton, { backgroundColor: processButtonBg, borderColor: processButtonBorder }]}
           onPress={() => {
             void dismissMobileHint('inbox-project');
@@ -108,7 +108,7 @@ export default function InboxScreen() {
           </View>
         </TouchableOpacity>
       ) : (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           style={[styles.processButton, { backgroundColor: processButtonBg, borderColor: processButtonBorder }]}
           onPress={() => router.push('/mind-sweep-modal')}
           accessibilityRole="button"

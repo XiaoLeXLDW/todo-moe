@@ -42,7 +42,7 @@ function ErrorFallback({ error, onRetry }: { error: Error | null; onRetry: () =>
                     {error?.message}
                 </Text>
             </View>
-            <TouchableOpacity style={[styles.button, { backgroundColor: filledButton.backgroundColor }]} onPress={onRetry}>
+            <TouchableOpacity delayPressIn={0} style={[styles.button, { backgroundColor: filledButton.backgroundColor }]} onPress={onRetry}>
                 <Text style={[styles.buttonText, { color: filledButton.textColor ?? tc.onTint }]}>{t('errorBoundary.retry')}</Text>
             </TouchableOpacity>
         </View>

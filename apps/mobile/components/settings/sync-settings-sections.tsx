@@ -148,7 +148,7 @@ export function BackgroundSyncInfoCard({
               {MOBILE_BACKGROUND_SYNC_INTERVAL_OPTIONS.map((option) => {
                 const selected = interval === option;
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity delayPressIn={0}
                     key={option}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
@@ -233,7 +233,7 @@ export function SyncBackupSection({
   return (
     <>
       <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 24 }]}>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           style={[styles.gtdNavigationRow, { borderTopWidth: 0 }]}
           onPress={() => setBackupOpen((prev) => !prev)}
           accessibilityRole="button"
@@ -258,7 +258,7 @@ export function SyncBackupSection({
         </TouchableOpacity>
         {backupOpen && (
         <>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleBackup}
             disabled={isSyncing || isBackupBusy}
@@ -274,7 +274,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'export' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleExportCsv}
             disabled={isSyncing || isBackupBusy}
@@ -290,7 +290,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'export:csv' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleExportTaskNotes}
             disabled={isSyncing || isBackupBusy}
@@ -306,7 +306,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'export:tasknotes' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleRestoreBackup}
             disabled={isSyncing || isBackupBusy}
@@ -324,7 +324,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'restore' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleMergeBackup}
             disabled={isSyncing || isBackupBusy}
@@ -342,7 +342,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'merge' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleAddGettingStartedContent}
             disabled={isGettingStartedDisabled || isSyncing || isBackupBusy}
@@ -366,7 +366,7 @@ export function SyncBackupSection({
       </View>
 
       <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           style={[styles.gtdNavigationRow, { borderTopWidth: 0 }]}
           onPress={() => setImportOpen((prev) => !prev)}
           accessibilityRole="button"
@@ -396,7 +396,7 @@ export function SyncBackupSection({
               {importGuide}
             </View>
           ) : null}
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportTodoist}
             disabled={isSyncing || isBackupBusy}
@@ -414,7 +414,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'import:todoist' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportTickTick}
             disabled={isSyncing || isBackupBusy}
@@ -432,7 +432,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'import:ticktick' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportDgt}
             disabled={isSyncing || isBackupBusy}
@@ -450,7 +450,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'import:dgt' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportOmniFocus}
             disabled={isSyncing || isBackupBusy}
@@ -468,7 +468,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'import:omnifocus' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportMindwtrCsv}
             disabled={isSyncing || isBackupBusy}
@@ -524,7 +524,7 @@ export function RecoverySnapshotsCard({
 }: RecoverySnapshotsCardProps) {
   return (
     <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
-      <TouchableOpacity
+      <TouchableOpacity delayPressIn={0}
         style={styles.settingRow}
         onPress={() => setRecoverySnapshotsOpen(!recoverySnapshotsOpen)}
         accessibilityRole="button"
@@ -570,7 +570,7 @@ export function RecoverySnapshotsCard({
                 ? snapshot
                 : `${displayLabel} (${snapshot})`;
               return (
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 key={snapshot}
                 style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                 onPress={() => handleRestoreRecoverySnapshot(snapshot)}
@@ -637,7 +637,7 @@ export function SyncPreferencesCard({
 }: SyncPreferencesCardProps) {
   return (
     <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
-      <TouchableOpacity
+      <TouchableOpacity delayPressIn={0}
         style={styles.settingRow}
         onPress={toggleSyncOptionsOpen}
         accessibilityRole="button"
@@ -771,7 +771,7 @@ function SyncEncryptionDiagnosticsBlock({ t, tc }: { t: Translate; tc: ThemeColo
   // lines are still loaded, and the log stamped, on mount regardless.
   return (
     <>
-      <TouchableOpacity
+      <TouchableOpacity delayPressIn={0}
         style={[styles.gtdNavigationRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
         onPress={() => setOpen((prev) => !prev)}
         accessibilityRole="button"
@@ -852,13 +852,13 @@ export function SyncDiagnosticsCard({
         </View>
         {loggingEnabled && (
           <>
-            <TouchableOpacity style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]} onPress={handleShareLog}>
+            <TouchableOpacity delayPressIn={0} style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]} onPress={handleShareLog}>
               <View style={styles.settingInfo}>
                 <Text style={[styles.settingLabel, { color: tc.tint }]}>{t('settings.shareLog')}</Text>
                 <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.logFile')}</Text>
               </View>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]} onPress={handleClearLog}>
+            <TouchableOpacity delayPressIn={0} style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]} onPress={handleClearLog}>
               <View style={styles.settingInfo}>
                 <Text style={[styles.settingLabel, { color: tc.secondaryText }]}>{t('settings.clearLog')}</Text>
               </View>

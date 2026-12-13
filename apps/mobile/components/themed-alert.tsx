@@ -88,7 +88,7 @@ function ThemedAlertOverlay({
   };
 
   return (
-    <Pressable
+    <Pressable unstable_pressDelay={0}
       style={embedded ? [styles.overlay, styles.embeddedOverlay] : styles.overlay}
       onPress={handleDismiss}
       accessibilityRole="button"
@@ -118,7 +118,7 @@ function ThemedAlertOverlay({
             const color = isDestructive || isPrimary ? tc.onTint : tc.text;
 
             return (
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 key={`${button.text ?? defaultButtonText}-${index}`}
                 style={[
                   styles.actionButton,

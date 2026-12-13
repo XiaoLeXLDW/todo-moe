@@ -92,7 +92,7 @@ export function MarkdownReferenceAutocomplete({
                 Keyboard.dismiss();
             }}
         >
-            <Pressable
+            <Pressable unstable_pressDelay={0}
                 style={styles.backdrop}
                 onPress={() => {
                     inputRef.current?.blur();
@@ -119,7 +119,7 @@ export function MarkdownReferenceAutocomplete({
                             const typeLabel = suggestion.entityType === 'task' ? taskLabel : projectLabel;
 
                             return (
-                                <Pressable
+                                <Pressable unstable_pressDelay={0}
                                     key={`${suggestion.entityType}:${suggestion.id}`}
                                     style={[
                                         styles.item,

@@ -83,7 +83,7 @@ export function SomedaySectionPicker({
         {options.map((section) => {
           const selected = (resolvedSelectedId ?? '') === section.id;
           return (
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               key={section.id || 'no-section'}
               accessibilityRole="button"
               accessibilityLabel={section.title}
@@ -103,7 +103,7 @@ export function SomedaySectionPicker({
             </TouchableOpacity>
           );
         })}
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           accessibilityRole="button"
           accessibilityLabel={newSectionLabel}
           onPress={() => setCreateOpen(true)}
@@ -130,7 +130,7 @@ export function SomedaySectionPicker({
               style={[pickerStyles.input, { backgroundColor: tc.bg, borderColor: tc.border, color: tc.text }]}
             />
             <View style={pickerStyles.actions}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.cancel')}
                 onPress={closeCreate}
@@ -138,7 +138,7 @@ export function SomedaySectionPicker({
               >
                 <Text style={{ color: tc.secondaryText }}>{t('common.cancel')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.save')}
                 disabled={creating || !title.trim()}

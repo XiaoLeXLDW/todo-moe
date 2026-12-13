@@ -6,6 +6,7 @@ import { MenuItem, SettingsGuideLink, SettingsTopBar, useSettingsNavigation } fr
 
 const openURL = vi.hoisted(() => vi.fn(async () => true));
 
+vi.mock('@/contexts/theme-context', () => ({ useTheme: () => ({ isDark: false }) }));
 vi.mock('react-native', async () => {
     const actual = await vi.importActual<typeof import('react-native')>('react-native');
     return {

@@ -1,3 +1,4 @@
+import { AppPressable } from '@/components/app-pressable';
 import React, { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
@@ -425,7 +426,7 @@ export function GtdSettingsScreen({
         nextScreen: SettingsScreen,
         options?: { first?: boolean; testID?: string }
     ) => (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
             testID={options?.testID}
             style={[
                 styles.gtdNavigationRow,
@@ -559,7 +560,7 @@ export function GtdSettingsScreen({
                     </View>
 
                     {SHOW_TEMP_ONBOARDING_TRIGGER ? (
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             accessibilityRole="button"
                             activeOpacity={0.75}
                             onPress={dispatchMobileOnboardingEvent}
@@ -589,7 +590,7 @@ export function GtdSettingsScreen({
                 <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{featurePomodoroDesc}</Text>
                     {!pomodoroEnabled ? (
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             accessibilityRole="button"
                             onPress={() => updateFeatureFlags({ pomodoro: true })}
@@ -701,7 +702,7 @@ export function GtdSettingsScreen({
                                 )}
                             />
                         </View>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             testID="default-area-picker-button"
                             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                             accessibilityRole="button"
@@ -780,7 +781,7 @@ export function GtdSettingsScreen({
                     transparent
                     onRequestClose={() => setDefaultAreaPickerVisible(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setDefaultAreaPickerVisible(false)}>
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setDefaultAreaPickerVisible(false)}>
                         <MoeModalPanel pressable
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onPress={(event) => event.stopPropagation()}
@@ -790,7 +791,7 @@ export function GtdSettingsScreen({
                                 {defaultAreaOptions.map((option) => {
                                     const selected = defaultAreaPickerValue === option.id;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={option.id || 'none'}
                                             testID={`default-area-picker-option-${option.id || 'none'}`}
                                             accessibilityRole="button"
@@ -928,7 +929,7 @@ export function GtdSettingsScreen({
                     <SettingsTopBar title={t('settings.timeEstimatePresets')} />
                     <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                         <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.timeEstimatePresetsDisabled')}</Text>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onPress={() => updateFeatureFlags({ timeEstimates: true })}
                         >
@@ -973,7 +974,7 @@ export function GtdSettingsScreen({
                         {timeEstimateOptions.map((value, idx) => {
                             const selected = timeEstimatePresets.includes(value);
                             return (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={value}
                                     style={[styles.settingRow, idx > 0 && { borderTopWidth: 1, borderTopColor: tc.border }]}
                                     onPress={() => togglePreset(value)}
@@ -989,7 +990,7 @@ export function GtdSettingsScreen({
                             );
                         })}
                     </View>
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                         style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}
                         onPress={resetToDefault}
                     >
@@ -1219,7 +1220,7 @@ export function GtdSettingsScreen({
                     (showTopBorder || !isFirst) && styles.taskEditorCompactRowBorder,
                 ]}
             >
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     testID={`task-editor-visibility-${fieldId}`}
                     accessibilityRole="button"
                     accessibilityLabel={`${visible ? hideInEditorLabel : showInEditorLabel}: ${fieldLabel(fieldId)}`}
@@ -1244,7 +1245,7 @@ export function GtdSettingsScreen({
                         />
                     </View>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     testID={`task-editor-row-${fieldId}`}
                     style={styles.taskEditorCompactRowMain}
                     onPress={() => setTaskEditorSelectedField(fieldId)}
@@ -1292,7 +1293,7 @@ export function GtdSettingsScreen({
                     const expanded = taskEditorExpandedSections[group.id];
                     return (
                         <View key={group.id} style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={styles.taskEditorSectionHeaderRow}
                                 onPress={() => setTaskEditorExpandedSections((prev) => ({ ...prev, [group.id]: !prev[group.id] }))}
                                 activeOpacity={0.8}
@@ -1335,7 +1336,7 @@ export function GtdSettingsScreen({
                     );
                 })}
 
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}
                     onPress={() => {
                         const nextFeatures = { ...(settings.features ?? {}) };
@@ -1369,7 +1370,7 @@ export function GtdSettingsScreen({
                 onRequestClose={() => setTaskEditorSelectedField(null)}
             >
                 <View style={styles.taskEditorSheetOverlay}>
-                    <Pressable style={StyleSheet.absoluteFill} onPress={() => setTaskEditorSelectedField(null)} />
+                    <AppPressable unstable_pressDelay={0} style={StyleSheet.absoluteFill} onPress={() => setTaskEditorSelectedField(null)} />
                     <MoeModalPanel sheet
                         style={[
                             styles.taskEditorSheetCard,
@@ -1411,7 +1412,7 @@ export function GtdSettingsScreen({
                                 <View style={[styles.settingRowColumn, { borderTopWidth: 1, borderTopColor: tc.border }]}>
                                     <Text style={[styles.settingLabel, { color: tc.text }]}>{taskEditorOrderLabel}</Text>
                                     <View style={styles.taskEditorSheetActions}>
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             style={[
                                                 styles.taskEditorSheetActionButton,
                                                 { borderColor: tc.border, backgroundColor: tc.filterBg },
@@ -1425,7 +1426,7 @@ export function GtdSettingsScreen({
                                                 {moveUpLabel}
                                             </Text>
                                         </TouchableOpacity>
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             style={[
                                                 styles.taskEditorSheetActionButton,
                                                 { borderColor: tc.border, backgroundColor: tc.filterBg },
@@ -1451,7 +1452,7 @@ export function GtdSettingsScreen({
                                     </View>
                                 </View>
 
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.taskEditorSheetDoneButton, { backgroundColor: filledButton.backgroundColor }]}
                                     onPress={() => setTaskEditorSelectedField(null)}
                                 >

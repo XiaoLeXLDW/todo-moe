@@ -1,7 +1,8 @@
+import { AppPressable } from '@/components/app-pressable';
 import { Ionicons } from '@expo/vector-icons';
 import { getHeaderTitle } from '@react-navigation/elements';
 import { Stack, useGlobalSearchParams, usePathname } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useLanguage } from '../../contexts/language-context';
@@ -41,7 +42,7 @@ function DrawerHeader({
         },
       ]}
     >
-      <Pressable
+      <AppPressable unstable_pressDelay={0}
         accessibilityRole="button"
         accessibilityLabel={backAccessibilityLabel}
         disabled={!canGoBack}
@@ -50,7 +51,7 @@ function DrawerHeader({
         style={[styles.headerBackButton, !canGoBack && styles.headerBackButtonHidden]}
       >
         <Ionicons color={tintColor} name="chevron-back" size={24} />
-      </Pressable>
+      </AppPressable>
       <Text numberOfLines={1} style={[styles.headerTitle, { color: tintColor }]}>
         {title}
       </Text>

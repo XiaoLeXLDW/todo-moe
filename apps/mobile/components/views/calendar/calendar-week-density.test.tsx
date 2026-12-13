@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { CalendarView } from '../calendar-view';
 
 const setDays = vi.hoisted(() => vi.fn());
+vi.mock('@/contexts/theme-context', () => ({ useTheme: () => ({ isDark: false }) }));
 vi.mock('./useCalendarViewController', () => ({
   useCalendarViewController: () => ({
     viewMode: 'week', weekDays: [], calendarWeekVisibleDays: 4, setCalendarWeekVisibleDays: setDays,
@@ -56,6 +57,7 @@ it('keeps a 48dp slider target separate from week scrolling and maps gestures to
   const ticks = tree.root.findAll(node => typeof node.type === 'string'
     && node.props.accessibilityLabel === 'calendar.mobile.showVisibleDayCount');
   expect(ticks).toHaveLength(6);
+  expect(ticks.every(tick => tick.props.unstable_pressDelay === 0)).toBe(true);
   act(() => {
     ticks[3].props.onPress();
     target.props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } });
