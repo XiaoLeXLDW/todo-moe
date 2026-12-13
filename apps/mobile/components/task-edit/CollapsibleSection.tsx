@@ -32,6 +32,7 @@ export function CollapsibleSection({
     const expanded = state.expanded;
     const tc = useThemeColors();
     const reduced = useReducedMotion();
+    const animate = state.toggled && !reduced;
 
     const toggle = () => {
         if (!reduced) requestMotionFrames(320);
@@ -39,7 +40,7 @@ export function CollapsibleSection({
     };
 
     return (
-        <Animated.View layout={reduced ? undefined : resize} style={[styles.container, { borderColor: tc.border }]}>
+        <Animated.View layout={animate ? resize : undefined} style={[styles.container, { borderColor: tc.border }]}>
             <AppPressable
                 unstable_pressDelay={0}
                 style={styles.header}
@@ -48,7 +49,7 @@ export function CollapsibleSection({
                 accessibilityLabel={title}
                 accessibilityState={{ expanded }}
             >
-                <MoeSectionChevron collapsed={!expanded} color={tc.secondaryText} reduced={reduced} />
+                <MoeSectionChevron collapsed={!expanded} color={tc.secondaryText} reduced={!animate} />
                 <Text style={[styles.title, { color: tc.text }]}>{title}</Text>
                 {badge > 0 && (
                     <View style={[styles.badge, { backgroundColor: tc.tint }]}>
@@ -58,8 +59,8 @@ export function CollapsibleSection({
             </AppPressable>
             {expanded && (
                 <Animated.View
-                    entering={!reduced && state.toggled ? reveal : undefined}
-                    exiting={reduced ? undefined : conceal}
+                    entering={animate ? reveal : undefined}
+                    exiting={animate ? conceal : undefined}
                     style={styles.content}
                 >
                     {children}

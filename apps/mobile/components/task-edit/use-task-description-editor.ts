@@ -28,6 +28,7 @@ const selectionsEqual = (left: MarkdownSelection, right: MarkdownSelection) => (
 
 type UseTaskDescriptionEditorParams = {
     task: Task | null;
+    sessionId?: number;
     descriptionDraft: string;
     descriptionDraftRef: React.MutableRefObject<string>;
     setDescriptionDraft: React.Dispatch<React.SetStateAction<string>>;
@@ -42,6 +43,7 @@ export type TaskDescriptionEditor = ReturnType<typeof useTaskDescriptionEditor>;
 
 export function useTaskDescriptionEditor({
     task,
+    sessionId,
     descriptionDraft,
     descriptionDraftRef,
     setDescriptionDraft,
@@ -53,20 +55,38 @@ export function useTaskDescriptionEditor({
 }: UseTaskDescriptionEditorParams) {
     const [descriptionExpanded, setDescriptionExpanded] = React.useState(false);
     const descriptionInputRef = React.useRef<TextInput | null>(null);
-    const descriptionUndoRef = React.useRef<Array<{ value: string; selection: MarkdownSelection }>>([]);
+    const descriptionUndoRef = React.useRef<{ value: string; selection: MarkdownSelection }[]>([]);
     const [descriptionUndoDepth, setDescriptionUndoDepth] = React.useState(0);
     const [isDescriptionInputFocused, setIsDescriptionInputFocused] = React.useState(false);
     const [descriptionSelectionRestorePending, setDescriptionSelectionRestorePending] = React.useState(false);
-    const [descriptionSelection, setDescriptionSelection] = React.useState<MarkdownSelection>({
-        start: descriptionDraft.length,
-        end: descriptionDraft.length,
-    });
+    const [descriptionSelection, setDescriptionSelection] = React.useState<MarkdownSelection>({ start: 0, end: 0 });
+    const [owner, setOwner] = React.useState({ taskId: task?.id, sessionId });
+    if (owner.taskId !== task?.id || owner.sessionId !== sessionId) {
+        setOwner({ taskId: task?.id, sessionId });
+        setDescriptionUndoDepth(0);
+        setIsDescriptionInputFocused(false);
+        setDescriptionExpanded(false);
+        setDescriptionSelectionRestorePending(false);
+        setDescriptionSelection({ start: 0, end: 0 });
+    }
     const descriptionSelectionRef = React.useRef(descriptionSelection);
     const lastDescriptionRangeRef = React.useRef<MarkdownSelection | null>(isRangeSelection(descriptionSelection) ? descriptionSelection : null);
     const pendingDescriptionSelectionRef = React.useRef<MarkdownSelection | null>(null);
     const ignoredNativePairChangeRef = React.useRef<IgnoredNativePairChange | null>(null);
+    const selectionRestore = React.useRef(0);
 
-    React.useEffect(() => {
+    React.useLayoutEffect(() => {
+        descriptionUndoRef.current = [];
+        pendingDescriptionSelectionRef.current = null;
+        lastDescriptionRangeRef.current = null;
+        ignoredNativePairChangeRef.current = null;
+        return () => {
+            // Pending native IME retries must not focus the next task.
+            selectionRestore.current += 1;
+        };
+    }, [owner]);
+
+    React.useLayoutEffect(() => {
         descriptionSelectionRef.current = descriptionSelection;
         if (isRangeSelection(descriptionSelection)) {
             lastDescriptionRangeRef.current = descriptionSelection;
@@ -74,9 +94,11 @@ export function useTaskDescriptionEditor({
     }, [descriptionSelection]);
 
     const restoreDescriptionSelection = React.useCallback((selection: MarkdownSelection) => {
+        const request = ++selectionRestore.current;
         pendingDescriptionSelectionRef.current = selection;
         setDescriptionSelectionRestorePending(true);
         const applySelection = () => {
+            if (selectionRestore.current !== request) return;
             descriptionInputRef.current?.focus?.();
             descriptionInputRef.current?.setNativeProps?.({ selection });
         };
@@ -86,6 +108,7 @@ export function useTaskDescriptionEditor({
             setTimeout(applySelection, 0);
         }
         const applyDelayedSelection = (shouldClearPending: boolean) => {
+            if (selectionRestore.current !== request) return;
             applySelection();
             if (
                 shouldClearPending
@@ -116,6 +139,8 @@ export function useTaskDescriptionEditor({
     }, []);
 
     React.useEffect(() => {
+        const { start, end } = descriptionSelectionRef.current;
+        if (start <= descriptionDraft.length && end <= descriptionDraft.length) return;
         setDescriptionSelection((prev) => {
             const nextStart = Math.min(prev.start, descriptionDraft.length);
             const nextEnd = Math.min(prev.end, descriptionDraft.length);
@@ -125,20 +150,6 @@ export function useTaskDescriptionEditor({
             return { start: nextStart, end: nextEnd };
         });
     }, [descriptionDraft.length]);
-
-    React.useEffect(() => {
-        descriptionUndoRef.current = [];
-        setDescriptionUndoDepth(0);
-        setIsDescriptionInputFocused(false);
-        setDescriptionExpanded(false);
-        const resetSelection = { start: 0, end: 0 };
-        pendingDescriptionSelectionRef.current = null;
-        lastDescriptionRangeRef.current = null;
-        ignoredNativePairChangeRef.current = null;
-        setDescriptionSelectionRestorePending(false);
-        descriptionSelectionRef.current = resetSelection;
-        setDescriptionSelection(resetSelection);
-    }, [task?.id]);
 
     const pushDescriptionUndoEntry = React.useCallback((value: string, selection: MarkdownSelection) => {
         const previousEntry = descriptionUndoRef.current[descriptionUndoRef.current.length - 1];
@@ -298,7 +309,7 @@ export function useTaskDescriptionEditor({
         } else {
             lastDescriptionRangeRef.current = null;
         }
-        setDescriptionSelection(selection);
+        setDescriptionSelection((current) => selectionsEqual(current, selection) ? current : selection);
     }, []);
 
     const handleDescriptionUndo = React.useCallback(() => {

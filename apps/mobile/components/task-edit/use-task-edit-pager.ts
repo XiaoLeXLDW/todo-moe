@@ -22,6 +22,7 @@ type TaskEditPagerParams = {
     openingTab?: TaskEditTab;
     isMarkdownOverlayOpen: boolean;
     setEditTab: React.Dispatch<React.SetStateAction<TaskEditTab>>;
+    sessionId?: number;
     taskId?: string;
     visible: boolean;
 };
@@ -31,6 +32,7 @@ export function useTaskEditPager({
     openingTab,
     isMarkdownOverlayOpen,
     setEditTab,
+    sessionId,
     taskId,
     visible,
 }: TaskEditPagerParams) {
@@ -48,30 +50,33 @@ export function useTaskEditPager({
         { useNativeDriver: true }
     ), [scrollX]);
     const scrollRef = useRef<ScrollView | null>(null);
-    const [preparedTask, setPreparedTask] = useState<string>();
+    // A route can replace the task inside a window that has already entered.
+    // Never let a queued transition warm a different opening of the same task.
+    const session = useMemo(() => ({ taskId, sessionId, visible }), [taskId, sessionId, visible]);
+    const [prepared, setPrepared] = useState<{ session: typeof session; entered: boolean }>();
+    const windowEntered = useRef(false);
     const preloadFrame = useRef<number | null>(null);
     const preparePages = useCallback(() => {
-        if (preloadFrame.current !== null) cancelAnimationFrame(preloadFrame.current);
-        preloadFrame.current = null;
-        setPreparedTask(taskId);
-    }, [taskId]);
-    const handleShow = useCallback(() => {
-        if (!visible || !taskId || preparedTask === taskId || preloadFrame.current !== null) return;
-        // Leave the first native frame to the modal's entrance. A gesture can
-        // promote this work immediately without remounting the active page.
+        if (session.visible) setPrepared(current => current?.session === session ? current : { session, entered: false });
+    }, [session]);
+    const handleDidEnter = useCallback(() => {
+        if (!session.visible || preloadFrame.current !== null) return;
+        windowEntered.current = true;
         preloadFrame.current = requestAnimationFrame(() => {
-            preloadFrame.current = requestAnimationFrame(() => React.startTransition(preparePages));
+            preloadFrame.current = null;
+            React.startTransition(() => setPrepared({ session, entered: true }));
         });
-    }, [preparePages, preparedTask, taskId, visible]);
+    }, [session]);
     useLayoutEffect(() => {
-        if (!visible) setPreparedTask(undefined);
+        if (!visible) windowEntered.current = false;
+        else if (windowEntered.current) handleDidEnter();
         return () => {
             if (preloadFrame.current !== null) cancelAnimationFrame(preloadFrame.current);
             preloadFrame.current = null;
         };
-    }, [taskId, visible]);
+    }, [handleDidEnter, visible]);
     const pendingPress = useRef<TaskEditTab | null>(null);
-    const position = useRef<{ tab: TaskEditTab; taskId?: string; containerWidth: number; reducedMotion: boolean } | null>(null);
+    const position = useRef<{ tab: TaskEditTab; session: typeof session; containerWidth: number; reducedMotion: boolean } | null>(null);
     const scrollTaskFormToEnd = useRef<((targetInput?: number | string) => void) | null>(null);
     const lastFocusedInputRef = useRef<number | string | undefined>(undefined);
     const pendingScrollTaskFormTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -99,8 +104,8 @@ export function useTaskEditPager({
     }, [containerWidth, scrollX]);
 
     const rememberPosition = useCallback((tab: TaskEditTab) => {
-        position.current = { tab, taskId, containerWidth, reducedMotion };
-    }, [containerWidth, reducedMotion, taskId]);
+        position.current = { tab, session, containerWidth, reducedMotion };
+    }, [containerWidth, reducedMotion, session]);
 
     useLayoutEffect(() => {
         if (!visible || !containerWidth || isMarkdownOverlayOpen) {
@@ -111,19 +116,21 @@ export function useTaskEditPager({
         // A press or swipe already positioned the native pager. Calibrate only
         // when it opens, its geometry changes, or the editor resets the task.
         const previous = position.current;
-        if (previous?.tab === editTab && previous.taskId === taskId
+        if (previous?.tab === editTab && previous.session === session
             && previous.containerWidth === containerWidth && previous.reducedMotion === reducedMotion) return;
         pendingPress.current = null;
         rememberPosition(editTab);
         scrollToTab(editTab, false);
-    }, [containerWidth, editTab, isMarkdownOverlayOpen, reducedMotion, rememberPosition, scrollToTab, taskId, visible]);
+    }, [containerWidth, editTab, isMarkdownOverlayOpen, reducedMotion, rememberPosition, scrollToTab, session, visible]);
 
     useEffect(() => () => {
+        lastFocusedInputRef.current = undefined;
+        focusScrollPendingRef.current = false;
         if (pendingScrollTaskFormTimerRef.current) {
             clearTimeout(pendingScrollTaskFormTimerRef.current);
             pendingScrollTaskFormTimerRef.current = null;
         }
-    }, []);
+    }, [session]);
 
     useEffect(() => {
         if (isMarkdownOverlayOpen) return;
@@ -186,7 +193,7 @@ export function useTaskEditPager({
     }, [isMarkdownOverlayOpen, preparePages, reducedMotion, rememberPosition, scrollToTab, setEditTab, visible]);
 
     const handleContainerLayout = useCallback((event: LayoutChangeEvent) => {
-        const nextWidth = event.nativeEvent.layout.width;
+        const nextWidth = Math.round(event.nativeEvent.layout.width);
         if (Number.isFinite(nextWidth) && nextWidth > 0 && nextWidth !== containerWidth) {
             setContainerWidth(nextWidth);
         }
@@ -215,10 +222,11 @@ export function useTaskEditPager({
         handleMomentumScrollEnd,
         handleScroll,
         handleScrollBeginDrag,
-        handleShow,
+        handleDidEnter,
         handleTabPress,
         initialContentOffset,
-        pagesPrepared: Boolean(taskId && preparedTask === taskId),
+        modalEntered: prepared?.session === session && prepared.entered,
+        pagesPrepared: prepared?.session === session,
         reducedMotion,
         registerScrollTaskFormToEnd,
         scrollRef,

@@ -52,8 +52,7 @@ afterEach(() => {
 it('starts on Preview and maps the full pager distance to exactly one inner track slot', () => {
   expect(pager.initialContentOffset).toEqual({ x: 390, y: 0 });
   expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 400, animated: false });
-  expect(indicator()).toMatchObject({ width: '50%', left: '50%' });
-  act(() => track().props.onLayout(layout(368)));
+  expect(track().props.onLayout).toBeUndefined();
   expect(indicator()).toMatchObject({ width: 183, transform: [{ translateX: {
     inputRange: [0, 400], outputRange: [0, 183], extrapolate: 'clamp', value: pager.scrollX,
   } }] });
@@ -64,9 +63,9 @@ it('starts on Preview and maps the full pager distance to exactly one inner trac
     expect(tab.props.unstable_pressDelay).toBe(0);
     expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ minHeight: 48, zIndex: 1 });
   }
-  act(() => { pager.handleContainerLayout(layout(540)); track().props.onLayout(layout(500)); });
-  expect(indicator()).toMatchObject({ width: 249, transform: [{ translateX: {
-    inputRange: [0, 540], outputRange: [0, 249],
+  act(() => pager.handleContainerLayout(layout(539.95)));
+  expect(indicator()).toMatchObject({ width: 253, transform: [{ translateX: {
+    inputRange: [0, 540], outputRange: [0, 253],
   } }] });
   expect(scrollTo).toHaveBeenLastCalledWith({ x: 540, animated: false });
 });
@@ -98,7 +97,7 @@ it('recalibrates on task changes and reopening, with no moving indicator in redu
   expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: 400, animated: false });
   act(() => tree.update(<Editor taskId="b" visible={false} />));
   motion.reduced = true;
-  act(() => { tree.update(<Editor taskId="b" />); track().props.onLayout(layout(368)); });
+  act(() => tree.update(<Editor taskId="b" />));
   expect(scrollTo).toHaveBeenCalledTimes(2);
   act(() => tabs()[0].props.onPress());
   expect(scrollTo).toHaveBeenLastCalledWith({ x: 0, animated: false });

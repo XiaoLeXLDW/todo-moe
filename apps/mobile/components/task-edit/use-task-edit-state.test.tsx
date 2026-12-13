@@ -32,6 +32,119 @@ describe('useTaskEditState', () => {
         logInfoMock.mockResolvedValue(null);
     });
 
+    it('commits a populated first render on every open and isolates same-task sessions', () => {
+        const indexed: Task = {
+            ...task, title: 'Current', description: 'Body', tags: ['#tag'], contexts: ['@home'],
+            recurrence: { rule: 'weekly', strategy: 'strict', byDay: ['MO'] },
+        };
+        const tasks = [indexed];
+        const lookup = vi.spyOn(tasks, 'find');
+        const tasksById = new Map([[task.id, indexed]]);
+        const onRender = vi.fn();
+        const snapshots: (string | undefined)[] = [];
+        let state!: ReturnType<typeof useTaskEditState>;
+        const settleAttachmentDraft = vi.fn();
+        const resetCopilotStateRef = { current: vi.fn() };
+        function Probe({ visible, sessionId }: { visible: boolean; sessionId: number }) {
+            state = useTaskEditState({
+                task, tasks, tasksById, sections: [], visible, sessionId, settleAttachmentDraft,
+                defaultTab: sessionId === 1 ? 'view' : 'task',
+                onClose: vi.fn(), onSave: vi.fn(), onSaveError: vi.fn(), resetCopilotStateRef,
+            });
+            snapshots.push(state.taskEditDraft?.draft.title);
+            return null;
+        }
+        const render = (visible: boolean, sessionId: number) => (
+            <React.Profiler id="draft" onRender={onRender}><Probe visible={visible} sessionId={sessionId} /></React.Profiler>
+        );
+        let tree!: renderer.ReactTestRenderer;
+        renderer.act(() => { tree = renderer.create(render(false, 1)); });
+        onRender.mockClear();
+        snapshots.length = 0;
+        renderer.act(() => tree.update(render(true, 1)));
+        expect(snapshots[0]).toBe('Current');
+        expect(onRender).toHaveBeenCalledOnce();
+        expect(lookup).not.toHaveBeenCalled();
+        expect(state).toMatchObject({
+            titleDraft: 'Current', descriptionDraft: 'Body', editTab: 'view',
+            contextInputDraft: '@home', tagInputDraft: '#tag', customWeekdays: ['MO'],
+        });
+        const stale = state;
+        const added = {
+            id: 'added', kind: 'file' as const, title: 'A', uri: 'file:///draft-a',
+            createdAt: task.createdAt, updatedAt: task.updatedAt,
+        };
+        renderer.act(() => {
+            state.setTitleDraft('Old draft');
+            state.setAttachments([added]);
+        });
+        onRender.mockClear();
+        renderer.act(() => tree.update(render(true, 2)));
+        expect(onRender).toHaveBeenCalledOnce();
+        expect(state.titleDraft).toBe('Current');
+        expect(state.editTab).toBe('task');
+        expect(settleAttachmentDraft).toHaveBeenCalledExactlyOnceWith({
+            baselineAttachments: undefined, draftAttachments: [added], committedAttachments: undefined,
+        });
+        renderer.act(() => {
+            stale.setDraftField('title', 'Late');
+            stale.setAttachments([added]);
+        });
+        expect(state.taskEditDraft?.draft.title).toBe('Current');
+        expect(state.taskEditDraft?.attachments).toBeUndefined();
+        expect(state.isDirtyRef.current).toBe(false);
+        renderer.act(() => tree.unmount());
+    });
+
+    it('refreshes a clean draft but keeps text edited during the debounce window', () => {
+        let state!: ReturnType<typeof useTaskEditState>;
+        function Probe({ current }: { current: Task }) {
+            state = useTaskEditState({
+                task, tasks: [current], visible: true, sections: [], resetCopilotStateRef: { current: vi.fn() },
+                onClose: vi.fn(), onSave: vi.fn(), onSaveError: vi.fn(),
+            });
+            return null;
+        }
+        let tree!: renderer.ReactTestRenderer;
+        renderer.act(() => { tree = renderer.create(<Probe current={task} />); });
+        renderer.act(() => tree.update(<Probe current={{ ...task, title: 'Changed' }} />));
+        expect(state.titleDraft).toBe('Changed');
+        renderer.act(() => state.setTitleDraft('Typing'));
+        renderer.act(() => tree.update(<Probe current={{ ...task, title: 'External change' }} />));
+        expect(state.titleDraft).toBe('Typing');
+        renderer.act(() => tree.unmount());
+    });
+
+    it('does not close or settle a different task when an old save resolves', async () => {
+        const onClose = vi.fn();
+        const settleAttachmentDraft = vi.fn();
+        let complete!: () => void;
+        const delayed = new Promise<void>((resolve) => { complete = resolve; });
+        let state!: ReturnType<typeof useTaskEditState>;
+        function Probe({ current }: { current: Task }) {
+            state = useTaskEditState({
+                task: current, tasks: [current], visible: true, sections: [], resetCopilotStateRef: { current: vi.fn() },
+                onClose, onSave: () => delayed, onSaveError: vi.fn(), settleAttachmentDraft,
+            });
+            return null;
+        }
+        let tree!: renderer.ReactTestRenderer;
+        renderer.act(() => { tree = renderer.create(<Probe current={task} />); });
+        renderer.act(() => state.setDraftField('location', 'Desk'));
+        const pending = state.draftLifecycle.save();
+        renderer.act(() => tree.update(<Probe current={{ ...task, id: 'next' }} />));
+        renderer.act(() => state.setDraftField('location', 'Home'));
+        settleAttachmentDraft.mockClear();
+        await renderer.act(async () => {
+            complete();
+            await pending;
+        });
+        expect(onClose).not.toHaveBeenCalled();
+        expect(settleAttachmentDraft).not.toHaveBeenCalled();
+        expect(state.taskEditDraft?.draft.location).toBe('Home');
+        renderer.act(() => tree.unmount());
+    });
+
     it('can synchronize a persisted field without marking the draft dirty', () => {
         let state!: ReturnType<typeof useTaskEditState>;
         const resetCopilotStateRef = { current: vi.fn() };

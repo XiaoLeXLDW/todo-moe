@@ -23,9 +23,10 @@ function TopicHelp({ topic, autoReveal, t, tc }: Props) {
     const [error, setError] = useState(false);
     const interacted = React.useRef(false);
     useEffect(() => {
+        if (!autoReveal) return;
         let active = true;
         void isMobileHintDismissed(topic).then((dismissed) => {
-            if (active && !interacted.current) setExpanded(Boolean(autoReveal && !dismissed));
+            if (active && !interacted.current) setExpanded(!dismissed);
         });
         return () => { active = false; };
     }, [topic, autoReveal]);

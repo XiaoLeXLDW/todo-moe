@@ -16,12 +16,12 @@ type TaskEditTabsProps = {
 };
 
 const TRACK_BORDER = 1;
+const TAB_PADDING = 16;
 
 export function TaskEditTabs({ editTab, onTabPress, scrollX, containerWidth, reducedMotion }: TaskEditTabsProps) {
   const { t } = useLanguage();
   const tc = useThemeColors();
-  const [trackWidth, setTrackWidth] = React.useState(0);
-  const slotWidth = (trackWidth - 2 * TRACK_BORDER) / 2;
+  const slotWidth = containerWidth / 2 - TAB_PADDING - TRACK_BORDER;
   const translateX = React.useMemo(() => {
     if (reducedMotion || slotWidth <= 0 || containerWidth <= 0) return null;
     return scrollX.interpolate({
@@ -37,7 +37,6 @@ export function TaskEditTabs({ editTab, onTabPress, scrollX, containerWidth, red
     <View style={[styles.modeTabs, { borderBottomColor: tc.border, backgroundColor: tc.cardBg }]}>
       <View
         accessibilityRole="tablist"
-        onLayout={({ nativeEvent }) => setTrackWidth(nativeEvent.layout.width)}
         style={[styles.modeTabsTrack, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
       >
         <Animated.View
@@ -88,7 +87,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 16,
+    paddingHorizontal: TAB_PADDING,
     paddingVertical: 5,
     borderBottomWidth: 1,
   },

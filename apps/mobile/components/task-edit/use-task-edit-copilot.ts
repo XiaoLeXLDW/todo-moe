@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AppData, TimeEstimate } from '@mindwtr/core';
-import { createAIProvider } from '@mindwtr/core';
-import type { AIProviderId } from '@mindwtr/core';
+import { createAIProvider, type AIProviderId, type AppData, type TimeEstimate } from '@mindwtr/core';
 import type { TaskDraft, TaskDraftSetter } from '@mindwtr/core/task-draft';
 import { buildCopilotConfig, isAIKeyRequired, loadAIKey } from '../../lib/ai-config';
 import { logError } from '../../lib/app-log';
@@ -15,6 +13,8 @@ type CopilotSuggestion = {
 /** One separately applicable piece of a copilot suggestion. */
 export type CopilotPart = { kind: 'context' | 'timeEstimate' | 'tag'; value: string };
 
+const EMPTY_TAGS: string[] = [];
+
 type UseTaskEditCopilotArgs = {
     settings: AppData['settings'];
     aiEnabled: boolean;
@@ -26,6 +26,8 @@ type UseTaskEditCopilotArgs = {
     tagOptions: string[];
     draft: TaskDraft | null;
     visible: boolean;
+    sessionId?: number;
+    taskId?: string;
     setDraftField: TaskDraftSetter;
 };
 
@@ -40,32 +42,49 @@ export function useTaskEditCopilot({
     tagOptions,
     draft,
     visible,
+    sessionId,
+    taskId,
     setDraftField,
 }: UseTaskEditCopilotArgs) {
-    const [aiKey, setAiKey] = useState('');
+    const [key, setKey] = useState<{ provider: AIProviderId; value: string } | null>(null);
+    const aiKey = key?.provider === aiProvider ? key.value : '';
     const keyRequired = isAIKeyRequired(settings);
     const [copilotSuggestion, setCopilotSuggestion] = useState<CopilotSuggestion | null>(null);
     const [copilotContext, setCopilotContext] = useState<string | undefined>(undefined);
     const [copilotEstimate, setCopilotEstimate] = useState<TimeEstimate | undefined>(undefined);
-    const [copilotTags, setCopilotTags] = useState<string[]>([]);
+    const [copilotTags, setCopilotTags] = useState(EMPTY_TAGS);
     const [showAllContexts, setShowAllContexts] = useState(false);
     const [showAllTags, setShowAllTags] = useState(false);
     const copilotMountedRef = useRef(true);
     const copilotAbortRef = useRef<AbortController | null>(null);
     const contextOptionsRef = useRef<string[]>([]);
     const tagOptionsRef = useRef<string[]>([]);
+    const active = visible && aiEnabled;
+    const [owner, setOwner] = useState({ taskId, sessionId, active });
+    if (owner.taskId !== taskId || owner.sessionId !== sessionId || owner.active !== active) {
+        setOwner({ taskId, sessionId, active });
+        setCopilotSuggestion(null);
+        setCopilotContext(undefined);
+        setCopilotEstimate(undefined);
+        setCopilotTags(EMPTY_TAGS);
+        setKey(null);
+    }
 
     useEffect(() => {
+        if (!active) return;
+        let cancelled = false;
         Promise.resolve()
-            .then(() => loadAIKey(aiProvider))
+            .then(() => cancelled ? '' : loadAIKey(aiProvider))
             .then((value) => {
-                setAiKey(typeof value === 'string' ? value : '');
+                if (!cancelled) setKey({ provider: aiProvider, value: typeof value === 'string' ? value : '' });
             })
             .catch((error) => {
+                if (cancelled) return;
                 void logError(error, { scope: 'ai', extra: { message: 'Failed to load AI key' } });
-                setAiKey('');
+                setKey(null);
             });
-    }, [aiProvider]);
+        return () => { cancelled = true; };
+    }, [active, aiProvider, owner]);
 
     useEffect(() => {
         copilotMountedRef.current = true;
@@ -80,7 +99,8 @@ export function useTaskEditCopilot({
     }, [contextOptions, tagOptions]);
 
     useEffect(() => {
-        if (!aiEnabled || (keyRequired && !aiKey)) {
+        if (!active) return;
+        if (keyRequired && !aiKey) {
             setCopilotSuggestion(null);
             return;
         }
@@ -127,32 +147,19 @@ export function useTaskEditCopilot({
                 copilotAbortRef.current = null;
             }
         };
-    }, [aiEnabled, aiKey, descriptionDraft, keyRequired, settings, timeEstimatesEnabled, titleDraft]);
-
-    useEffect(() => {
-        if (!visible) {
-            setCopilotSuggestion(null);
-            setCopilotContext(undefined);
-            setCopilotEstimate(undefined);
-            setCopilotTags([]);
-            if (copilotAbortRef.current) {
-                copilotAbortRef.current.abort();
-                copilotAbortRef.current = null;
-            }
-        }
-    }, [visible]);
+    }, [active, aiKey, descriptionDraft, keyRequired, owner, settings, timeEstimatesEnabled, titleDraft]);
 
     const resetCopilotDraft = useCallback(() => {
         setCopilotContext(undefined);
         setCopilotEstimate(undefined);
-        setCopilotTags([]);
+        setCopilotTags(EMPTY_TAGS);
     }, []);
 
     const resetCopilotState = useCallback(() => {
         setCopilotSuggestion(null);
         setCopilotContext(undefined);
         setCopilotEstimate(undefined);
-        setCopilotTags([]);
+        setCopilotTags(EMPTY_TAGS);
     }, []);
 
     // The suggestion splits into parts the user applies one at a time (#1022);

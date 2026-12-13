@@ -57,6 +57,7 @@ describe('ContextualHelp', () => {
             await act(async () => { tree = renderer.create(<ContextualHelp topic="details" t={t} tc={tc} />); });
         };
         await mount();
+        expect(isMobileHintDismissed).not.toHaveBeenCalled();
         expect(tree.root.findAllByType(Text)).toHaveLength(0);
         const help = tree.root.findAllByType(Pressable)[0];
         expect(help.props.accessibilityLabel).toBe('onboarding.help: taskEdit.details');

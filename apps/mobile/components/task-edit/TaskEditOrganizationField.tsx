@@ -101,10 +101,12 @@ export function TaskEditOrganizationField({
     timeEstimatesEnabled,
     timeSpentEnabled,
 }: TaskEditOrganizationFieldProps) {
-    const customTimeEstimateDraftSourceRef = React.useRef<string | undefined>(undefined);
-    const [customTimeEstimateDraft, setCustomTimeEstimateDraft] = React.useState('');
     const currentTimeEstimate = draft?.timeEstimate;
     const isCustomTimeEstimateSelected = isCustomTimeEstimate(currentTimeEstimate || undefined);
+    const customTimeEstimateDraftSourceRef = React.useRef<string | undefined>(currentTimeEstimate);
+    const [customTimeEstimateDraft, setCustomTimeEstimateDraft] = React.useState(() => (
+        isCustomTimeEstimateSelected && currentTimeEstimate ? formatTimeEstimateLabel(currentTimeEstimate) : ''
+    ));
 
     React.useEffect(() => {
         if (!isCustomTimeEstimateSelected) {

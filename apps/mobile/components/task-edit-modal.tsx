@@ -78,6 +78,7 @@ export type TaskEditTarget = { task: Task; initialSection?: 'checklist' };
 
 interface TaskEditModalProps extends Pick<TaskEditTarget, 'initialSection'> {
     visible: boolean;
+    sessionId?: number;
     task: Task | null;
     onClose: () => void;
     /** Return the store write's result (e.g. `updateTask(...)`) so a failed save can be reported. */
@@ -93,6 +94,7 @@ interface TaskEditModalProps extends Pick<TaskEditTarget, 'initialSection'> {
 
 function TaskEditModalInner({
     visible,
+    sessionId,
     task,
     onClose,
     onSave,
@@ -107,6 +109,7 @@ function TaskEditModalInner({
     const { showToast } = useToast();
     const {
         tasks,
+        tasksById,
         projects,
         allProjects,
         sections,
@@ -128,6 +131,7 @@ function TaskEditModalInner({
     } = useTaskStore((state) => {
         return {
             tasks: state.tasks,
+            tasksById: state._tasksById,
             projects: state.projects,
             allProjects: state._allProjects,
             sections: state.sections,
@@ -224,8 +228,10 @@ function TaskEditModalInner({
         resetCopilotStateRef,
         settleAttachmentDraft,
         sections,
+        sessionId,
         task,
         tasks,
+        tasksById,
         visible,
     });
     const [isMarkdownOverlayOpen, setIsMarkdownOverlayOpen] = useState(false);
@@ -236,9 +242,10 @@ function TaskEditModalInner({
         handleMomentumScrollEnd,
         handleScroll,
         handleScrollBeginDrag,
-        handleShow,
+        handleDidEnter,
         handleTabPress,
         initialContentOffset,
+        modalEntered,
         pagesPrepared,
         reducedMotion,
         registerScrollTaskFormToEnd,
@@ -249,25 +256,27 @@ function TaskEditModalInner({
         openingTab,
         isMarkdownOverlayOpen,
         setEditTab,
+        sessionId,
         taskId: task?.id,
-        visible,
+        visible: visible && Boolean(task),
     });
 
     const { pickerRef, setShowAreaPicker, setShowProjectPicker, setShowSectionPicker } = useOrganizationPickers();
     const recurrenceWeekdayButtons = useMemo(() => getLocalizedWeekdayButtons(language, 'narrow'), [language]);
     const recurrenceWeekdayLabels = useMemo(() => getLocalizedWeekdayLabels(language, 'long'), [language]);
     const formReady = visible && !readOnly && Boolean(taskEditDraft) && (editTab === 'task' || pagesPrepared);
-    const aiEnabled = formReady && settings.ai?.enabled === true;
+    const suggestionsReady = formReady && modalEntered;
+    const aiEnabled = suggestionsReady && settings.ai?.enabled === true;
     const aiProvider = settings.ai?.provider ?? 'openai';
 
     // Keep quick suggestions stable for an edit session. Rebuilding the full
     // library index in the store selector blocked even unrelated title saves.
     // Active token inputs and Copilot still see the latest library vocabulary.
     const sessionTokens = useMemo(() => {
-        if (!formReady || !task?.id) return null;
+        if (!suggestionsReady || !task?.id) return null;
         const { allContexts, allTags, contextTokenUsage, tagTokenUsage } = getDerivedState();
         return { allContexts, allTags, contextTokenUsage, tagTokenUsage };
-    }, [formReady, getDerivedState, task?.id]);
+    }, [suggestionsReady, getDerivedState, task?.id]);
     const tokens = sessionTokens && (isContextInputFocused || isTagInputFocused || aiEnabled)
         ? getDerivedState() : sessionTokens;
     const { allContexts = [], allTags = [], contextTokenUsage = [], tagTokenUsage = [] } = tokens ?? {};
@@ -317,6 +326,8 @@ function TaskEditModalInner({
         applyCopilotSuggestion,
     } = useTaskEditCopilot({
         settings,
+        sessionId,
+        taskId: task?.id,
         aiEnabled,
         aiProvider,
         timeEstimatesEnabled,
@@ -390,10 +401,10 @@ function TaskEditModalInner({
         tagTokenUsage,
     });
     const assignedToSuggestions = useMemo(
-        () => formReady
+        () => suggestionsReady
             ? getAssignedToSuggestions(tasks, taskEditDraft?.draft.assignedTo ?? '', MAX_VISIBLE_SUGGESTIONS, people)
             : [],
-        [formReady, people, taskEditDraft?.draft.assignedTo, tasks]
+        [suggestionsReady, people, taskEditDraft?.draft.assignedTo, tasks]
     );
 
     const closeAIModal = () => setAiModal(null);
@@ -631,7 +642,8 @@ function TaskEditModalInner({
     }, [visible]);
 
     const descriptionEditor = useTaskDescriptionEditor({
-        task,
+        task: visible ? task : null,
+        sessionId,
         descriptionDraft,
         descriptionDraftRef,
         setDescriptionDraft,
@@ -996,6 +1008,8 @@ function TaskEditModalInner({
 
     const previewTask = readOnly ? task : mergedTask;
     const markdownEditorVisible = visible && Boolean(task) && !readOnly && descriptionEditor.descriptionExpanded;
+    const toolbarVisible = descriptionEditor.isDescriptionInputFocused && editTab === 'task'
+        && !showDescriptionPreview && !descriptionEditor.descriptionExpanded;
     const previewAttachments = readOnly
         ? (task?.attachments ?? []).filter((attachment) => !attachment.deletedAt)
         : visibleAttachments;
@@ -1008,13 +1022,13 @@ function TaskEditModalInner({
             page
             presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
             allowSwipeDismissal
-            onShow={readOnly ? undefined : handleShow}
+            onDidEnter={handleDidEnter}
             onRequestClose={readOnly ? onClose : handleAttemptClose}
         >
             {/* A native editor window needs its own particle surface and coordinates. */}
             <MoeCompletionFeedbackHost active={visible && Boolean(task)} scopeKey={task?.id}>
             <MoeModalContent visible={visible && Boolean(task)}>
-            {task && previewTask && <KeyboardAccessoryHost>
+            {task && previewTask && <KeyboardAccessoryHost key={sessionId}>
                 <SafeAreaView
                     style={[styles.container, { backgroundColor: tc.bg }]}
                     edges={['top']}
@@ -1260,18 +1274,13 @@ function TaskEditModalInner({
                         setWaitingAssignmentInput={setWaitingAssignmentInput}
                         DEFAULT_PROJECT_COLOR={DEFAULT_PROJECT_COLOR}
                     />
-                    <MarkdownFormatToolbar
+                    {toolbarVisible && <MarkdownFormatToolbar
                         selection={descriptionEditor.descriptionSelection}
                         onSelectionChange={descriptionEditor.setDescriptionSelection}
                         inputRef={descriptionEditor.descriptionInputRef}
                         t={t}
                         tc={tc}
-                        visible={
-                            descriptionEditor.isDescriptionInputFocused
-                            && editTab === 'task'
-                            && !showDescriptionPreview
-                            && !descriptionEditor.descriptionExpanded
-                        }
+                        visible
                         canUndo={descriptionEditor.descriptionUndoDepth > 0}
                         onUndo={descriptionEditor.handleDescriptionUndo}
                         onApplyAction={descriptionEditor.handleDescriptionApplyAction}
@@ -1279,14 +1288,14 @@ function TaskEditModalInner({
                             descriptionToolbarInteractionUntilRef.current = Date.now() + 300;
                             descriptionEditor.setIsDescriptionInputFocused(true);
                         }}
-                    />
+                    />}
                     </>
                     )}
                 </SafeAreaView>
             </KeyboardAccessoryHost>}
             </MoeModalContent>
             </MoeCompletionFeedbackHost>
-            <ToastViewport />
+            {modalEntered && <ToastViewport />}
             {/* Last child so the alert covers the header and the toasts (#940). */}
             <ThemedAlertHost />
         </MoeModal>
@@ -1329,6 +1338,7 @@ function TaskEditModalInner({
 
 const areTaskEditModalPropsEqual = (prev: TaskEditModalProps, next: TaskEditModalProps): boolean => (
     prev.visible === next.visible && prev.task === next.task && prev.onClose === next.onClose && prev.onSave === next.onSave
+    && prev.sessionId === next.sessionId
     && prev.readOnly === next.readOnly
     && prev.initialSection === next.initialSection
     && prev.onFocusMode === next.onFocusMode && prev.defaultTab === next.defaultTab

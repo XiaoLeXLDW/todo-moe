@@ -6,6 +6,7 @@ import { createTaskDraft } from '@mindwtr/core/task-draft';
 import { useTaskEditCopilot } from './use-task-edit-copilot';
 
 const predictMetadata = vi.hoisted(() => vi.fn());
+const loadAIKey = vi.hoisted(() => vi.fn(async () => 'test-key'));
 
 // Explicit export list: the hook only reaches for the provider factory.
 vi.mock('@mindwtr/core', () => ({
@@ -15,7 +16,7 @@ vi.mock('@mindwtr/core', () => ({
 vi.mock('../../lib/ai-config', () => ({
   buildCopilotConfig: () => ({}),
   isAIKeyRequired: () => false,
-  loadAIKey: async () => 'test-key',
+  loadAIKey,
 }));
 
 vi.mock('../../lib/app-log', () => ({ logError: vi.fn() }));
@@ -36,14 +37,16 @@ function CopilotHost({
   setDraftField,
   onResult,
   titleDraft = 'Book the dentist',
+  aiEnabled = true,
 }: {
   setDraftField: (field: string, value: unknown) => void;
   onResult: (value: ReturnType<typeof useTaskEditCopilot>) => void;
   titleDraft?: string;
+  aiEnabled?: boolean;
 }) {
   const copilot = useTaskEditCopilot({
     settings: {} as never,
-    aiEnabled: true,
+    aiEnabled,
     aiProvider: 'openai',
     timeEstimatesEnabled: true,
     titleDraft,
@@ -61,12 +64,49 @@ function CopilotHost({
 describe('useTaskEditCopilot suggestion parts', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    loadAIKey.mockClear();
     predictMetadata.mockReset();
     predictMetadata.mockResolvedValue({ context: '@phone', timeEstimate: '15min', tags: ['#health', '#errand'] });
   });
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('does no key reads, predictions or redundant resets while AI is inactive', async () => {
+    const onResult = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<CopilotHost aiEnabled={false} setDraftField={vi.fn()} onResult={onResult} />);
+    });
+    await act(async () => {
+      onResult.mock.calls[0][0].resetCopilotState();
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(loadAIKey).not.toHaveBeenCalled();
+    expect(predictMetadata).not.toHaveBeenCalled();
+    expect(onResult).toHaveBeenCalledOnce();
+    act(() => tree.unmount());
+  });
+
+  it('ignores a key that resolves after closing the active session', async () => {
+    let finish!: (value: string) => void;
+    loadAIKey.mockReturnValueOnce(new Promise<string>((resolve) => { finish = resolve; }));
+    const onResult = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<CopilotHost setDraftField={vi.fn()} onResult={onResult} />);
+    });
+    expect(loadAIKey).toHaveBeenCalledOnce();
+    act(() => tree.update(<CopilotHost aiEnabled={false} setDraftField={vi.fn()} onResult={onResult} />));
+    onResult.mockClear();
+    await act(async () => {
+      finish('late');
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(onResult).not.toHaveBeenCalled();
+    expect(predictMetadata).not.toHaveBeenCalled();
+    act(() => tree.unmount());
   });
 
   const mountCopilot = async (setDraftField: (field: string, value: unknown) => void) => {

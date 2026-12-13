@@ -188,7 +188,7 @@ describe('TaskEditModal', () => {
     }
   });
 
-  it('opens just the active page and prepares its neighbour after native show or on first swipe', () => {
+  it('opens just the active page and prepares its neighbour after entry or on first swipe', () => {
     vi.useFakeTimers();
     const suggestionIndex = vi.spyOn(taskEditStore.current!, 'getDerivedState');
     const task: Task = {
@@ -473,9 +473,9 @@ describe('TaskEditModal', () => {
     expect(hosts).toHaveLength(1);
   });
 
-  it('announces the selected tab and hides the inactive pager page from accessibility', async () => {
+  it('announces the selected tab and hides the inactive pager page from accessibility', () => {
     let tree!: renderer.ReactTestRenderer;
-    await act(async () => {
+    act(() => {
       tree = renderer.create(
         <TaskEditModal
           visible
@@ -492,7 +492,6 @@ describe('TaskEditModal', () => {
           onSave={vi.fn()}
         />
       );
-      await Promise.resolve();
     });
 
     expect(tree.root.findAll((node) => typeof node.type === 'string' && node.props.accessibilityRole === 'tablist')).toHaveLength(1);
@@ -507,10 +506,7 @@ describe('TaskEditModal', () => {
       importantForAccessibility: 'auto',
     });
 
-    await act(async () => {
-      tabs[0]?.props.onPress();
-      await Promise.resolve();
-    });
+    act(() => tabs[0]?.props.onPress());
 
     const updatedTabs = tree.root.findAll((node) => typeof node.type === 'string' && node.props.accessibilityRole === 'tab');
     expect(updatedTabs.map((tab) => tab.props.accessibilityState)).toEqual([
@@ -522,6 +518,7 @@ describe('TaskEditModal', () => {
       accessibilityElementsHidden: true,
       importantForAccessibility: 'no-hide-descendants',
     });
+    act(() => tree.unmount());
   });
 
   it('saves status and completion time together after a long-press in the preview', async () => {

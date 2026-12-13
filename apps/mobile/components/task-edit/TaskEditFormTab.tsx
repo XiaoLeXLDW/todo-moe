@@ -21,8 +21,6 @@ import DateTimePicker, { type DateTimePickerEvent } from '@react-native-communit
 import { parseRRuleString, tFallback, type Attachment, type Task, type TaskEditorFieldId, type TaskEditorSectionId, type TimeEstimate, type ViewSectionDefinition } from '@mindwtr/core';
 import type { TaskDraft } from '@mindwtr/core/task-draft';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
-import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import { requestMotionFrames } from '@/moe/frame-rate';
 import { CollapsibleSection } from './CollapsibleSection';
 import { FieldHeading } from './FieldHeading';
 import type { CopilotPart } from './use-task-edit-copilot';
@@ -132,7 +130,6 @@ function TaskEditFormTabComponent({
     const contentRef = React.useRef<View>(null!);
     const checklistRef = React.useRef<View>(null);
     const locatedChecklist = React.useRef(false);
-    const reducedMotion = useReducedMotion();
     const focusChecklist = initialSection === 'checklist';
     const keyboardTopRef = React.useRef(Dimensions.get('window').height);
     const keyboardVisibleRef = React.useRef(false);
@@ -180,10 +177,9 @@ function TaskEditFormTabComponent({
         anchor.measureLayout(content, (_x, y) => {
             if (!Number.isFinite(y) || locatedChecklist.current || anchor !== checklistRef.current) return;
             locatedChecklist.current = true;
-            if (!reducedMotion) requestMotionFrames(360);
-            formScrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: !reducedMotion });
+            formScrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: false });
         });
-    }, [accessibilityHidden, reducedMotion]);
+    }, [accessibilityHidden]);
 
     const scrollHandleIntoView = React.useCallback((targetHandle: number) => {
         const scrollView = formScrollRef.current;

@@ -1,0 +1,146 @@
+import React, { Profiler } from 'react';
+import { Modal } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { useTaskStore, type Task } from '@mindwtr/core';
+import { ToastProvider } from '@/contexts/toast-context';
+import { TaskEditModal } from './task-edit-modal';
+import * as metadata from './task-metadata-suggestions';
+
+const animation = vi.hoisted(() => ({ finish: undefined as undefined | ((finished: boolean) => void) }));
+vi.mock('react-native', async (original) => ({
+  ...await original<typeof import('react-native')>(),
+  Platform: { OS: 'android', Version: 36, select: (options: any) => options.android ?? options.default },
+}));
+vi.mock('react-native-reanimated', async (original) => ({
+  ...await original() as object,
+  withTiming: (value: number, _: unknown, finish?: (finished: boolean) => void) => {
+    if (value === 1 && finish) animation.finish = finish;
+    return value;
+  },
+}));
+vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ language: 'en', t: (key: string) => key }) }));
+vi.mock('@/hooks/use-theme-tokens', async (original) => {
+  const { resolveThemeTokens } = await original<typeof import('@/hooks/use-theme-tokens')>();
+  return { resolveThemeTokens, useThemeTokens: () => resolveThemeTokens(null) };
+});
+vi.mock('@react-navigation/native', () => ({ NavigationContext: React.createContext(null) }));
+vi.mock('react-native-safe-area-context', () => ({
+  SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
+}));
+vi.mock('react-native-draggable-flatlist', () => ({
+  NestableDraggableFlatList: 'NestableDraggableFlatList', NestableScrollContainer: 'NestableScrollContainer',
+  ScaleDecorator: React.Fragment,
+}));
+vi.mock('@react-native-community/datetimepicker', () => ({ default: 'DateTimePicker' }));
+vi.mock('expo-router', () => ({ router: {} }));
+vi.mock('expo-document-picker', () => ({ getDocumentAsync: vi.fn() }));
+vi.mock('expo-sharing', () => ({ isAvailableAsync: vi.fn() }));
+vi.mock('expo-linking', () => ({ openURL: vi.fn() }));
+vi.mock('@/lib/ai-config', () => ({ loadAIKey: vi.fn().mockResolvedValue(''), isAIKeyRequired: () => false }));
+
+const task: Task = {
+  id: 'entrance', title: 'Plan a trip', status: 'next', contexts: ['@home', '@work'], tags: ['#trip'],
+  description: 'Short note', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z',
+  checklist: ['Tickets', 'Hotel', 'Map'].map(title => ({ id: title, title, isCompleted: false })),
+};
+let tree: ReactTestRenderer;
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubEnv('NODE_ENV', 'production');
+  animation.finish = undefined;
+});
+afterEach(() => {
+  act(() => tree?.unmount());
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+it.each([
+  ['view', undefined], ['task', undefined], ['view', 'checklist'],
+] as const)('commits only the active page through animation completion (%s, %s)', async (defaultTab, initialSection) => {
+  const commits = vi.fn();
+  const tokens = vi.spyOn(useTaskStore.getState(), 'getDerivedState');
+  const people = vi.spyOn(metadata, 'getAssignedToSuggestions');
+  const edit = defaultTab === 'task' || !!initialSection;
+  const render = (visible: boolean) => (
+    <ToastProvider>
+      <Profiler id="editor" onRender={commits}>
+        <TaskEditModal visible={visible} task={visible ? task : null} sessionId={visible ? 1 : undefined} defaultTab={defaultTab}
+          initialSection={initialSection} onClose={vi.fn()} onSave={vi.fn()} />
+      </Profiler>
+    </ToastProvider>
+  );
+  await act(async () => { tree = create(render(false)); });
+  commits.mockClear();
+  await act(async () => tree.update(render(true)));
+  const layer = () => {
+    const { renderToHardwareTextureAndroid, needsOffscreenAlphaCompositing } =
+      tree.root.findByProps({ importantForAccessibility: 'auto', pointerEvents: 'auto' }).props;
+    return { renderToHardwareTextureAndroid, needsOffscreenAlphaCompositing };
+  };
+  const form = () => tree.root.findAll(node => typeof node.props.renderField === 'function');
+  const preview = () => tree.root.findAll(node => node.props.mergedTask?.id === task.id);
+  const checkActive = () => {
+    expect(form()).toHaveLength(edit ? 1 : 0);
+    expect(preview()).toHaveLength(edit ? 0 : 1);
+    if (edit) {
+      expect(form()[0].props.titleDraft).toBe(task.title);
+      expect(form()[0].props.draft).toMatchObject({ contexts: '@home, @work', tags: '#trip' });
+    }
+  };
+  checkActive();
+  expect.soft(commits).toHaveBeenCalledOnce();
+  commits.mockClear();
+  act(() => tree.root.findByType(Modal).props.onShow());
+  const pager = tree.root.findByProps({ pagingEnabled: true });
+  act(() => pager.parent!.props.onLayout({ nativeEvent: { layout: { width: 390.12 } } }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(300); });
+  expect.soft(commits).not.toHaveBeenCalled();
+  expect.soft(tokens).not.toHaveBeenCalled();
+  expect.soft(people).not.toHaveBeenCalled();
+  expect.soft(layer()).toMatchObject({ renderToHardwareTextureAndroid: true, needsOffscreenAlphaCompositing: true });
+  checkActive();
+  expect(animation.finish).toBeTypeOf('function');
+  act(() => animation.finish!(true));
+  expect(layer()).toMatchObject({ renderToHardwareTextureAndroid: false, needsOffscreenAlphaCompositing: false });
+  checkActive();
+  await act(async () => { await vi.advanceTimersByTimeAsync(32); });
+  expect(form()).toHaveLength(1);
+  expect(preview()).toHaveLength(1);
+  expect(tokens).toHaveBeenCalled();
+  expect(people).toHaveBeenCalled();
+});
+
+it('lets a gesture reveal the other page without indexing, then cancels warmup on rapid reopen', () => {
+  const tokens = vi.spyOn(useTaskStore.getState(), 'getDerivedState');
+  const render = (sessionId?: number) => (
+    <ToastProvider>
+      <TaskEditModal visible={!!sessionId} sessionId={sessionId} task={sessionId ? task : null}
+        defaultTab="view" onClose={vi.fn()} onSave={vi.fn()} />
+    </ToastProvider>
+  );
+  const forms = () => tree.root.findAll(node => typeof node.props.renderField === 'function');
+  act(() => { tree = create(render(1)); });
+  const window = tree.root.findByType(Modal);
+  act(() => window.props.onShow());
+  act(() => { vi.advanceTimersByTime(20); });
+  act(() => tree.root.findByProps({ pagingEnabled: true }).props.onScrollBeginDrag());
+  expect(forms()).toHaveLength(1);
+  expect(tokens).not.toHaveBeenCalled();
+  act(() => animation.finish!(true));
+  act(() => tree.update(render()));
+  act(() => tree.update(render(2)));
+  act(() => { vi.advanceTimersByTime(300); });
+  expect(tree.root.findByType(Modal)).toBe(window);
+  expect(forms()).toHaveLength(0);
+  expect(tokens).not.toHaveBeenCalled();
+  act(() => animation.finish!(true));
+  act(() => { vi.advanceTimersByTime(32); });
+  expect(forms()).toHaveLength(1);
+  act(() => tree.update(render(3)));
+  expect(forms()).toHaveLength(0);
+  act(() => { vi.advanceTimersByTime(32); });
+  expect(forms()).toHaveLength(1);
+});

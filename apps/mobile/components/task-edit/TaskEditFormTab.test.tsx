@@ -6,6 +6,7 @@ import { createTaskDraft } from '@mindwtr/core/task-draft';
 import * as motion from '@/hooks/use-reduced-motion';
 
 import { TaskEditFormTab } from './TaskEditFormTab';
+import { CollapsibleSection } from './CollapsibleSection';
 
 vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 
@@ -773,7 +774,7 @@ describe('TaskEditFormTab keyboard handling', () => {
       act(() => anchor.props.onLayout());
       act(() => anchor.props.onLayout());
       expect(measureLayout.mock.calls[0][0]).toBe(mockContentView);
-      expect(mockScrollTo).toHaveBeenCalledExactlyOnceWith({ y: 608, animated: !reduced });
+      expect(mockScrollTo).toHaveBeenCalledExactlyOnceWith({ y: 608, animated: false });
       expect(focus).not.toHaveBeenCalled();
       act(() => tree.unmount());
     }
@@ -808,6 +809,28 @@ describe('TaskEditFormTab keyboard handling', () => {
     expect(tree.root.findByProps({ accessibilityLabel: 'checklist' })).toBeTruthy();
     act(() => detailsHeader?.props.onPress());
     expect(tree.root.findAllByProps({ accessibilityLabel: 'checklist' })).toHaveLength(0);
+  });
+
+  it('enables section transitions only after a toggle in the current session', () => {
+    vi.spyOn(motion, 'useReducedMotion').mockReturnValue(false);
+    const render = (session: number) => (
+      <CollapsibleSection title="Details" defaultExpanded resetKey={session}>
+        <TextInput />
+      </CollapsibleSection>
+    );
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(render(1)); });
+    const animations = () => tree.root.findAllByType(View)
+      .flatMap(node => [node.props.layout, node.props.entering, node.props.exiting]).filter(Boolean);
+    const toggle = () => tree.root.findByProps({ accessibilityLabel: 'Details' }).props.onPress();
+    expect(animations()).toHaveLength(0);
+    act(toggle);
+    expect(animations()).toHaveLength(1);
+    act(toggle);
+    expect(animations()).toHaveLength(3);
+    act(() => tree.update(render(2)));
+    expect(animations()).toHaveLength(0);
+    act(() => tree.unmount());
   });
 
   it('opens details when a collapsed detail section contains task data', () => {
