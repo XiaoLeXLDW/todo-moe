@@ -6,6 +6,8 @@ import { useReducedMotion } from '../hooks/use-reduced-motion';
 import type { ThemeColors } from '../hooks/use-theme-colors';
 import { useMoePreferences } from './preferences';
 import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
+import { requestMotionFrames } from './frame-rate';
+import { MOE_VISUAL } from './visual-system';
 import { MoeCompletionCheck } from './MoeCompletionCheck';
 import { MoeCompletionParticles, useMoeParticleRegistry } from './MoeCompletionParticles';
 
@@ -24,8 +26,10 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
   const preferences = useMoePreferences();
   const reduced = useReducedMotion();
   const motion = resolveMoeCompletionMotion(preferences.motion, reduced);
-  const { particles, particleMs } = motion;
-  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }), [scale]);
+  const { particles, particleMs, reduced: simple } = motion;
+  const style = useAnimatedStyle(() => simple
+    ? { opacity: scale.value }
+    : { transform: [{ scale: scale.value }] }, [scale, simple]);
   useLayoutEffect(() => {
     const changed = previous.current !== checked;
     previous.current = checked;
@@ -51,21 +55,25 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
     return () => { subscription.remove(); cancelAnimation(scale); };
   }, [scale]);
   const release = () => {
-    const completedDuringPress = pressedValue.current !== null && pressedValue.current !== previous.current;
+    if (pressedValue.current === null) return;
+    const completedDuringPress = pressedValue.current !== previous.current;
     pressedValue.current = null;
     // Android can deliver press-out after the check has already taken over.
-    if (completedDuringPress || disabled) return;
+    if (completedDuringPress || disabled) { scale.value = 1; return; }
+    if (!motion.reduced) requestMotionFrames(300);
     scale.value = motion.reduced ? 1 : withSpring(1, motion.spring);
   };
   return (
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} accessibilityLabel={label} disabled={disabled}
+    <Pressable unstable_pressDelay={0} accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} accessibilityLabel={label} disabled={disabled}
       onPressIn={() => {
-        if (disabled || motion.reduced) return;
+        if (disabled) return;
         pressedValue.current = checked;
+        if (motion.reduced) { scale.value = .68; return; }
+        requestMotionFrames(150);
         scale.value = withTiming(motion.pressedScale, { duration: motion.pressMs, easing: cubicRelease });
       }}
       onPressOut={release}
-      onPress={(event) => { event?.stopPropagation?.(); if (!disabled) onPress(); }} style={styles.target}>
+      onPress={(event) => { event?.stopPropagation?.(); release(); if (!disabled) onPress(); }} style={styles.target}>
       {checked && bursting && particles ? <View pointerEvents="none" style={styles.particleOrigin}>
         <MoeCompletionParticles owner={owner} durationMs={particleMs} color={tc.success} secondaryColor={tc.tint} profile={motion.particleProfile} />
       </View> : null}
@@ -84,10 +92,13 @@ export function MoeSelectionIndicator({ selected, visible, reduced, tc }: {
   selected: boolean; visible: boolean; reduced: boolean; tc: ThemeColors;
 }) {
   const mark = useSharedValue(reduced ? Number(selected) : 0);
-  const style = useAnimatedStyle(() => ({ opacity: Math.min(1, Math.max(0, mark.value)), transform: [{ scale: mark.value }] }), [mark]);
+  const style = useAnimatedStyle(() => ({
+    opacity: Math.min(1, Math.max(0, mark.value)), transform: reduced ? [] : [{ scale: mark.value }],
+  }), [mark, reduced]);
   useEffect(() => {
+    if (!reduced && visible) requestMotionFrames(300);
     mark.value = reduced || !visible ? Number(selected)
-      : withSpring(Number(selected), { damping: 17, stiffness: 310, mass: .62 });
+      : withSpring(Number(selected), MOE_VISUAL.motion.controlSpring);
     return () => cancelAnimation(mark);
   }, [mark, reduced, selected, visible]);
   return (

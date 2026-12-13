@@ -3,7 +3,7 @@ import { AppState, Platform, StyleSheet, View, type ViewProps } from 'react-nati
 import { NavigationContext } from '@react-navigation/core';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import Animated, {
-  cancelAnimation, Easing, measure, useAnimatedProps, useAnimatedRef, useAnimatedStyle, useSharedValue, withTiming,
+  cancelAnimation, Easing, measure, runOnJS, runOnUI, useAnimatedProps, useAnimatedRef, useAnimatedStyle, useSharedValue, withTiming,
   type AnimatedRef, type SharedValue,
 } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
@@ -28,24 +28,55 @@ type ParticleWindow = {
 const Context = createContext<ParticleWindow | null>(null);
 export function useMoeParticleRegistry() { return useContext(Context)?.registry; }
 
+function centerInWindow(root: AnimatedRef<View>, point: AnimatedRef<View>) {
+  'worklet';
+  const h = measure(root);
+  const p = measure(point);
+  return h && p && p.width > 0 && p.height > 0
+    ? { x: p.pageX - h.pageX + p.width / 2, y: p.pageY - h.pageY + p.height / 2 } : null;
+}
+
 function measureOrigin(host: ParticleWindow, anchor: AnimatedRef<View>) {
   try {
-    return runOnUISync((root, point) => {
-      'worklet';
-      const h = measure(root);
-      const p = measure(point);
-      return h && p && p.width > 0 && p.height > 0
-        ? { x: p.pageX - h.pageX + p.width / 2, y: p.pageY - h.pageY + p.height / 2 } : null;
-    }, host.hostRef, anchor);
+    return runOnUISync(centerInWindow, host.hostRef, anchor);
   } catch { return null; }
 }
 
-/** Measure the already-visible target in the press turn, before a completed
- * parent can leave its list. A null result falls back to the keyed anchor. */
+type Origin = ReturnType<typeof centerInWindow>;
+type PendingOrigin = { center?: Origin; receive?: (center: Origin) => void };
+
+/** A step may disappear after release. Queue its measurement at touch-down,
+ * without synchronously waiting for the UI thread on either touch event. */
 export function useMoeParticleOrigin() {
   const host = useContext(Context);
   const ref = useAnimatedRef<View>();
-  return { ref, locate: () => host && measureOrigin(host, ref) };
+  const pending = useRef<PendingOrigin | null>(null);
+  const prepare = () => {
+    if (!host) return;
+    const request: PendingOrigin = {};
+    pending.current = request;
+    const epoch = host.registry.epoch;
+    const resolve = (center: Origin) => {
+      if (epoch !== host.registry.epoch) return;
+      request.center = center;
+      request.receive?.(center);
+    };
+    try {
+      runOnUI((root: AnimatedRef<View>, point: AnimatedRef<View>) => {
+        'worklet';
+        runOnJS(resolve)(centerInWindow(root, point));
+      })(host.hostRef, ref);
+    } catch { resolve(null); }
+  };
+  const consume = (receive: (center: Origin) => void) => {
+    if (!pending.current) prepare(); // Accessibility activation without press-in.
+    const request = pending.current;
+    pending.current = null;
+    if (!request) receive(null);
+    else if (request.center !== undefined) receive(request.center);
+    else request.receive = receive;
+  };
+  return { ref, prepare, consume };
 }
 
 /** One always-mounted canvas serves concurrent checks, checklist steps and

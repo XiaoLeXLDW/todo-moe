@@ -69,6 +69,7 @@ vi.mock('../contexts/language-context', () => ({
     useLanguage: () => ({ t: translate }),
 }));
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 vi.mock('../hooks/use-theme-colors', () => ({
     useThemeColors: () => ({
         cardBg: '#ffffff',

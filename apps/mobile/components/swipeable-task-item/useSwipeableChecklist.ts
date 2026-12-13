@@ -98,19 +98,17 @@ export function useSwipeableChecklist(
     }, [expandedChecklistRows, rowKey, setChecklistExpanded]);
 
     const toggleChecklistItem = useCallback((itemId: string) => {
-        if (writeDisabledRef.current) return;
-        const previousChecklist = localChecklistRef.current;
+        if (writeDisabledRef.current) return Promise.resolve();
+        const previousChecklist = getChecklistWriteSnapshot(task.id)?.checklist ?? localChecklistRef.current;
         const index = previousChecklist.findIndex((item) => item.id === itemId);
         const previousItem = previousChecklist[index];
-        if (!previousItem) return;
+        if (!previousItem) return Promise.resolve();
         const nextChecklist = previousChecklist.map((item, itemIndex) => (
             itemIndex === index ? { ...item, isCompleted: !item.isCompleted } : item
         ));
         const nextItem = nextChecklist[index];
         const operationTaskId = task.id;
-        publishLocalChecklist(nextChecklist);
-
-        enqueueChecklistWrite(
+        return enqueueChecklistWrite(
             { taskId: operationTaskId, previousChecklist, nextChecklist },
             () => commitMutation({
                 taskId: operationTaskId,
@@ -121,7 +119,7 @@ export function useSwipeableChecklist(
                 nextChecklist,
             }),
         );
-    }, [commitMutation, publishLocalChecklist, task.id]);
+    }, [commitMutation, task.id]);
 
     const checklistProgress = useMemo(
         () => getChecklistProgress({ ...task, checklist: localChecklist }),

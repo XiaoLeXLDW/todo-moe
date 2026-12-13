@@ -4,6 +4,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TaskStatusBadge } from './task-status-badge';
 
+vi.mock('../contexts/theme-context', () => ({
+    ThemeContext: React.createContext(null), useTheme: () => ({ isDark: false }),
+}));
+
 vi.mock('../contexts/language-context', () => ({
     useLanguage: () => ({
         t: (key: string) => ({
@@ -52,6 +56,7 @@ describe('TaskStatusBadge', () => {
         });
 
         const badge = tree.root.findByProps({ accessibilityLabel: 'Status: Done' });
+        expect(badge.props.unstable_pressDelay).toBe(0);
         expect(badge.props.accessibilityHint).toBe('Long-press to complete with a different time');
 
         renderer.act(() => {

@@ -1,4 +1,5 @@
 import type { Task } from '@mindwtr/core';
+import { Platform } from 'react-native';
 
 export type ChecklistItems = NonNullable<Task['checklist']>;
 
@@ -20,6 +21,7 @@ type ChecklistWriteEntry = {
     optimisticChecklist: ChecklistItems;
     pending: number;
     tail: Promise<void>;
+    frame?: Promise<void>;
 };
 
 const entries = new Map<string, ChecklistWriteEntry>();
@@ -27,6 +29,26 @@ const listeners = new Map<string, Set<(snapshot: ChecklistWriteSnapshot) => void
 
 function publish(taskId: string, snapshot: ChecklistWriteSnapshot) {
     listeners.get(taskId)?.forEach((listener) => listener(snapshot));
+}
+
+/** Reserve each intent now, but share the next Android frame for the whole
+ * card. This gate belongs to the task, so recycling a row cannot drop taps. */
+function publishAfterTouch(taskId: string, entry: ChecklistWriteEntry) {
+    if (entry.frame) return entry.frame;
+    const announce = () => publish(taskId, { checklist: entry.optimisticChecklist, pending: entry.pending });
+    if (Platform.OS !== 'android' || typeof requestAnimationFrame !== 'function') {
+        announce();
+        return;
+    }
+    entry.frame = new Promise<void>(resolve => {
+        // The display can stop delivering frames when the app loses focus.
+        const fallback = setTimeout(resolve, 48);
+        requestAnimationFrame(() => { clearTimeout(fallback); resolve(); });
+    }).then(() => {
+        entry.frame = undefined;
+        announce();
+    });
+    return entry.frame;
 }
 
 /**
@@ -76,10 +98,7 @@ export function enqueueChecklistWrite(
     }
 
     entry.pending += 1;
-    publish(mutation.taskId, {
-        checklist: entry.optimisticChecklist,
-        pending: entry.pending,
-    });
+    const ready = publishAfterTouch(mutation.taskId, entry);
 
     const execute = async () => {
         let committedChecklist: ChecklistItems | null = null;
@@ -100,10 +119,10 @@ export function enqueueChecklistWrite(
         publish(mutation.taskId, { checklist: finalChecklist, pending: 0 });
     };
 
-    // The first write starts in the press turn. Later writes chain behind the
-    // task's current tail, including writes accepted by a remounted row.
-    const queued = hadPendingWrite ? entry.tail.then(execute, execute) : execute();
+    const start = () => ready ? ready.then(execute) : execute();
+    const queued = hadPendingWrite ? entry.tail.then(start, start) : start();
     entry.tail = queued.catch(() => {});
+    return entry.tail;
 }
 
 export function resetChecklistWriteQueueForTests() {

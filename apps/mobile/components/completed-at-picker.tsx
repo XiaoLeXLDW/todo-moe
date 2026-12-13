@@ -1,3 +1,4 @@
+import { AppPressable } from '@/components/app-pressable';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -76,7 +77,7 @@ export function CompletedAtPicker({
 
     return (
         <MoeModal visible transparent onRequestClose={onCancel} accessibilityViewIsModal>
-            <Pressable style={styles.overlay} onPress={onCancel}>
+            <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={onCancel}>
                 <MoeModalPanel pressable
                     style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={(event) => event.stopPropagation()}
@@ -119,7 +120,7 @@ export function CompletedAtPicker({
                         </>
                     ) : null}
                     <View style={styles.actions}>
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                             onPress={onCancel}
                             accessibilityRole="button"
                             accessibilityLabel={tFallback(t, 'common.cancel', 'Cancel')}
@@ -128,8 +129,8 @@ export function CompletedAtPicker({
                             <Text style={[styles.actionText, { color: tc.secondaryText }]}>
                                 {tFallback(t, 'common.cancel', 'Cancel')}
                             </Text>
-                        </Pressable>
-                        <Pressable
+                        </AppPressable>
+                        <AppPressable unstable_pressDelay={0}
                             onPress={() => onConfirm(
                                 draft.toISOString(),
                                 showTimeSpent
@@ -143,7 +144,7 @@ export function CompletedAtPicker({
                             <Text style={[styles.actionText, { color: tc.tint }]}>
                                 {tFallback(t, 'common.save', 'Save')}
                             </Text>
-                        </Pressable>
+                        </AppPressable>
                     </View>
                 </MoeModalPanel>
             </Pressable>

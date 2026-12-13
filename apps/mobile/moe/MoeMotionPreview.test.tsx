@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { Animated, ScrollView } from 'react-native';
+import { ScrollView } from 'react-native';
 import { MoeMotionPreview } from './MoeMotionPreview';
 import { moeHaptic } from './haptics';
 import { MoeCheckButton } from './MoeCheckButton';
@@ -10,6 +10,14 @@ import { MoeCelebrationVisual } from './MoeCelebrationVisual';
 import { MoeCelebrationLayerHost } from './MoeCelebrationLayer';
 
 const state = vi.hoisted(() => ({ motion: 'lively', reduced: false, celebration: true, listeners: new Set<(state: string) => void>() }));
+const reflows = vi.hoisted(() => [] as ((finished: boolean) => void)[]);
+vi.mock('react-native-reanimated', async original => ({
+  ...await original() as object,
+  withTiming: (target: number, config: { duration: number }, finish?: (finished: boolean) => void) => {
+    if (config.duration === 180 && finish) reflows.push(finish);
+    return target;
+  },
+}));
 vi.mock('./haptics', () => ({ moeHaptic: vi.fn() }));
 vi.mock('./preferences', () => ({ useMoePreferences: () => ({ motion: state.motion, celebration: state.celebration }) }));
 vi.mock('../hooks/use-reduced-motion', () => ({ useReducedMotion: () => state.reduced }));
@@ -26,7 +34,7 @@ const buttons = () => tree.root.findAll(node => String(node.type) === 'Pressable
 beforeEach(() => {
   state.motion = 'lively'; state.reduced = false; state.celebration = true;
   vi.useFakeTimers();
-  vi.spyOn(Animated, 'timing').mockImplementation(() => ({ start: vi.fn(), stop: vi.fn() } as any));
+  reflows.length = 0;
   act(() => { tree = create(<MoeMotionPreview />); });
 });
 afterEach(() => {
@@ -81,11 +89,9 @@ it.each(['standard', 'lively', 'maximal', 'simple'])('clears the actual glyph af
 it('promotes the next row on each finished reflow and resets the queue on Undo', () => {
   const cycle = () => {
     act(() => tree.root.findByType(MoeCheckButton).props.onPress());
-    const timing = vi.mocked(Animated.timing);
-    const index = timing.mock.calls.findLastIndex(([, config]) => config.duration === 180 && config.useNativeDriver);
-    const completion = vi.mocked(timing.mock.results[index].value.start).mock.calls.at(-1)?.[0];
+    const completion = reflows.pop();
     expect(completion).toBeTypeOf('function');
-    act(() => completion?.({ finished: true }));
+    act(() => completion?.(true));
     expect(tree.root.findByType(MoeCheckButton).props.checked).toBe(false);
   };
   for (const expected of ['整理明天的清单', '留一点时间散步']) {

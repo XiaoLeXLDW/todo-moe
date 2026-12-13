@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Animated, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
+import Animated, { cancelAnimation, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { requestMotionFrames } from './frame-rate';
 import { useThemeColors } from '../hooks/use-theme-colors';
 import { useLanguage } from '../contexts/language-context';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
@@ -13,7 +15,7 @@ import { MoeCelebrationLayer, MoeCelebrationStage, useMoeCelebrationScope } from
 import { AppPressable } from '../components/app-pressable';
 import { styles as settingsStyles } from '../components/settings/settings.styles';
 
-type DemoStep = { completed: number; departure?: Animated.Value };
+type DemoStep = { completed: number; departure?: number };
 const initial: DemoStep = { completed: 0 };
 
 /** Settings-only fake content. No completion events, store or persisted task IDs. */
@@ -30,6 +32,7 @@ export function MoeMotionPreview() {
   const [step, setStep] = useState(initial);
   const [bursts, setBursts] = useState<number[]>([]);
   const nextBurst = useRef(0);
+  const generation = useRef(0);
   const [celebrating, setCelebrating] = useState(0);
   const owner = useId();
   const registry = useMoeParticleRegistry();
@@ -37,6 +40,7 @@ export function MoeMotionPreview() {
   const emitList = useListBurst(motion, tc, owner);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const clear = useCallback(() => {
+    generation.current += 1;
     clearTimeout(timer.current);
     registry?.cancelOwner(owner);
   }, [registry, owner]);
@@ -46,17 +50,25 @@ export function MoeMotionPreview() {
     setBursts([]);
     setCelebrating(0);
   }, [clear]);
-  const progress = motion.reduced ? undefined : step.departure;
-  const front = (step.completed - Number(!!progress)) % labels.length;
+  const departure = motion.reduced ? undefined : step.departure;
+  const progress = useSharedValue(0);
+  const front = (step.completed - Number(!!departure)) % labels.length;
+  const travel = motion.travel;
+  const outgoing = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, .55, 1], [1, .88, 0]),
+    transform: [{ translateX: progress.value * travel }],
+  }));
+  const nextRows = useAnimatedStyle(() => ({ transform: [{ translateY: -ROW_PITCH * progress.value }] }));
   useLayoutEffect(() => {
-    if (!progress) return;
-    const animation = Animated.timing(progress, { toValue: 1, duration: MOE_LIST_REFLOW_MS, delay: 60,
-      easing: cubicRelease, useNativeDriver: true });
-    animation.start(result => {
-      if (result?.finished) setStep(current => current.departure === progress ? { completed: current.completed } : current);
+    progress.value = 0;
+    if (!departure) return;
+    requestMotionFrames(MOE_LIST_REFLOW_MS);
+    const finish = () => setStep(current => current.departure === departure ? { completed: current.completed } : current);
+    progress.value = withTiming(1, { duration: MOE_LIST_REFLOW_MS, easing: cubicRelease }, finished => {
+      if (finished) runOnJS(finish)();
     });
-    return () => animation.stop();
-  }, [progress]);
+    return () => cancelAnimation(progress);
+  }, [departure, progress]);
   useEffect(() => {
     if (!bursts.length) return;
     const expiry = setTimeout(() => setBursts([]), motion.particleMs);
@@ -75,14 +87,16 @@ export function MoeMotionPreview() {
     moeHaptic('taskConfirmed');
     const id = ++nextBurst.current;
     if (motion.particles) {
-      const center = origin.locate();
-      if (registry && center) registry.launch({ ...center, operationId: 0, variant: 'task', owner, durationMs: motion.particleMs,
-        profile: motion.particleProfile, color: tc.success, secondaryColor: tc.tint });
-      else setBursts(ids => [...ids.slice(-5), id]);
+      const epoch = generation.current;
+      origin.consume(center => {
+        if (epoch !== generation.current) return;
+        if (registry && center) registry.launch({ ...center, operationId: 0, variant: 'task', owner, durationMs: motion.particleMs,
+          profile: motion.particleProfile, color: tc.success, secondaryColor: tc.tint });
+        else setBursts(ids => [...ids.slice(-5), id]);
+      });
     }
     // Advance at press time. A stale completion can only settle its own row.
-    const departure = motion.reduced ? undefined : new Animated.Value(0);
-    setStep(previous => ({ completed: previous.completed + 1, departure }));
+    setStep(previous => ({ completed: previous.completed + 1, departure: motion.reduced ? undefined : id }));
   };
   const completeList = () => {
     moeHaptic('listCompleted');
@@ -101,21 +115,20 @@ export function MoeMotionPreview() {
     </Text>}
     <View style={styles.stage}>
       <View style={styles.viewport} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Animated.View style={[styles.row, { backgroundColor: tc.inputBg }, progress && { opacity: progress.interpolate({
-          inputRange: [0, 0.55, 1], outputRange: [1, 0.88, 0],
-        }), transform: [{ translateX: progress.interpolate({ inputRange: [0, 1], outputRange: [0, motion.travel] }) }] }]}>
-          <MoeCheckButton key={front} checked={!!progress} disabled={false} particleFeedback="host" tc={tc}
+        <Animated.View style={[styles.row, { backgroundColor: tc.inputBg }, !!departure && outgoing]}>
+          <MoeCheckButton key={front} checked={!!departure} disabled={false} particleFeedback="host" tc={tc}
             label={taskLabel} onPress={complete} />
-          <Text numberOfLines={1} style={{ color: tc.text, flexShrink: 1, textDecorationLine: progress ? 'line-through' : 'none' }}>{labels[front]}</Text>
+          <Text numberOfLines={1} style={{ color: tc.text, flexShrink: 1, textDecorationLine: departure ? 'line-through' : 'none' }}>{labels[front]}</Text>
         </Animated.View>
-        <Animated.View style={progress && { transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [0, -ROW_PITCH] }) }] }}>
+        <Animated.View style={!!departure && nextRows}>
           {[1, 2].map(offset => <View key={offset} style={[styles.row, { backgroundColor: tc.inputBg }]}>
             <View style={[styles.nextCheck, { borderColor: tc.secondaryText }]} />
             <Text numberOfLines={1} style={{ color: tc.text, flexShrink: 1 }}>{labels[(front + offset) % labels.length]}</Text>
           </View>)}
         </Animated.View>
       </View>
-      <Pressable style={styles.taskTarget} accessibilityRole="checkbox" accessibilityLabel={taskLabel}
+      <AppPressable unstable_pressDelay={0} style={styles.taskTarget} accessibilityRole="checkbox" accessibilityLabel={taskLabel}
+        onPressIn={motion.particles ? origin.prepare : undefined}
         accessibilityState={{ checked: false }} accessibilityValue={{ text: labels[step.completed % labels.length] }} onPress={complete} />
       {motion.particles && <View ref={origin.ref} collapsable={false} pointerEvents="none" style={styles.origin}>
         {bursts.map(id => <MoeCompletionParticles key={id} seed={id} owner={owner} durationMs={motion.particleMs}

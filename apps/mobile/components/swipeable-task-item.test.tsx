@@ -383,9 +383,12 @@ describe('SwipeableTaskItem', () => {
     const press = () => tree.root.findByType(MoeCheckButton).props.onPress();
     renderer.act(() => { press(); press(); });
     expect(onStatusChange).toHaveBeenCalledExactlyOnceWith('done');
+    expect(hapticsMocks.impactAsync).toHaveBeenCalledExactlyOnceWith('rigid');
+    expect(hapticsMocks.notificationAsync).not.toHaveBeenCalled();
     expect(tree.root.findByType(MoeCheckButton).props.disabled).toBe(true);
     expect(celebration).not.toHaveBeenCalled();
     await renderer.act(async () => { finish({ success: false, error: 'disk full' }); });
+    expect(hapticsMocks.notificationAsync).not.toHaveBeenCalled();
     expect(tree.root.findByType(MoeCheckButton).props.checked).toBe(false);
     expect(tree.root.findByType(MoeCheckButton).props.disabled).toBe(false);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error', message: 'disk full' }));
@@ -396,6 +399,8 @@ describe('SwipeableTaskItem', () => {
       finish({ success: true });
     });
     expect(celebration).toHaveBeenCalledTimes(1);
+    expect(hapticsMocks.impactAsync).toHaveBeenCalledTimes(2);
+    expect(hapticsMocks.notificationAsync).toHaveBeenCalledExactlyOnceWith('success');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ actionLabel: 'Undo' }));
     unsubscribe();
     renderer.act(() => tree.unmount());
@@ -430,13 +435,35 @@ describe('SwipeableTaskItem', () => {
     });
 
     const swipeable = tree.root.find((node) => (node.type as unknown) === 'Swipeable');
-    expect(swipeable.props.friction).toBe(1.25);
+    expect(swipeable.props.friction).toBe(1);
     expect(swipeable.props.leftThreshold).toBeUndefined();
     expect(swipeable.props.rightThreshold).toBe(72);
     expect(swipeable.props.dragOffsetFromLeftEdge).toBeUndefined();
-    expect(swipeable.props.dragOffsetFromRightEdge).toBe(28);
+    expect(swipeable.props.dragOffsetFromRightEdge).toBe(12);
     expect(swipeable.props.overshootLeft).toBeUndefined();
     expect(swipeable.props.overshootRight).toBe(false);
+  });
+
+  it('lights the star and ticks before a slow write, then restores the controlled state on failure', async () => {
+    let finish!: (result: unknown) => void;
+    updateTask.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const task = { id: 'star-pending', title: 'Slow storage', status: 'next', createdAt: '2026-01-01', updatedAt: '2026-01-01' } as Task;
+    storeState._allTasks = [task];
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => {
+      tree = renderer.create(<SwipeableTaskItem task={task} isDark={false} tc={customTheme('#6750a4', false)} showFocusToggle />);
+    });
+    const star = () => tree.root.findByType('Star' as never);
+    const button = tree.root.findByProps({ accessibilityLabel: 'Add to focus' });
+    renderer.act(() => button.props.onPress({ stopPropagation: vi.fn() }));
+    expect(star().props.fill).toBe('#F59E0B');
+    expect(hapticsMocks.selectionAsync).toHaveBeenCalledOnce();
+    expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { isFocusedToday: true });
+    await renderer.act(async () => finish({ success: false, error: 'disk full' }));
+    expect(star().props.fill).toBe('transparent');
+    expect(hapticsMocks.selectionAsync).toHaveBeenCalledOnce();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'disk full', tone: 'error' }));
+    renderer.act(() => tree.unmount());
   });
 
 it('uses the shared rounded star treatment for focused tasks', () => {
@@ -2150,7 +2177,9 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(undoToast).toBeDefined();
 
     let pendingUndo!: Promise<void>;
+    hapticsMocks.impactAsync.mockClear();
     renderer.act(() => { pendingUndo = undoToast.onAction(); });
+    expect(hapticsMocks.impactAsync).toHaveBeenCalledOnce();
     expect(pendingUndo).toBeInstanceOf(Promise);
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Could not restore status' }));
     await renderer.act(async () => { rejectUndo(new Error('Could not restore status')); await pendingUndo; });
@@ -2281,7 +2310,12 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       const root = tree!.root;
       if (lastStep) {
         renderer.act(() => root.find(node => node.props.accessibilityLabel === 'checklist.progress').props.onPress());
-        await renderer.act(async () => { root.find(node => node.props.accessibilityLabel === 'Seal box').props.onPress(); });
+        const step = root.find(node => node.props.accessibilityLabel === 'Seal box');
+        renderer.act(() => step.props.onPress());
+        expect(step.props.accessibilityState.checked).toBe(true);
+        expect(store.getState()._tasksById.get(parent.id)?.status).toBe('next');
+        // Cover the bounded fallback too when the fake display emits no frame.
+        await renderer.act(async () => { await vi.advanceTimersByTimeAsync(48); });
       } else {
         await renderer.act(async () => { root.findByType(MoeCheckButton).props.onPress(); });
       }
@@ -2634,13 +2668,18 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Seal box')).toHaveLength(0);
     const progress = tree.root.find(node => node.props.accessibilityLabel === 'checklist.progress');
     expect(progress.props.accessibilityValue?.text).toBe('2/5');
-    renderer.act(() => row.props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
+    expect(progress.props.unstable_pressDelay).toBe(0);
+    renderer.act(() => progress.props.onPress());
+    expect(progress.props.accessibilityState.expanded).toBe(true);
     expect(row.props.accessibilityState.expanded).toBe(true);
     expect(row.props.accessibilityHint).toBe('Double-tap to collapse checklist steps.');
 
     expect(onPress).not.toHaveBeenCalled();
     expect(tree.root.find(node => node.props.accessibilityLabel === 'Seal box')).toBeTruthy();
-    expect(tree.root.find(node => node.props.accessibilityLabel === 'Edit: Checklist')).toBeTruthy();
+    const edit = tree.root.find(node => node.props.accessibilityLabel === 'Edit: Checklist');
+    expect(edit.props.unstable_pressDelay).toBe(0);
+    renderer.act(() => edit.props.onPress());
+    expect(onPress).toHaveBeenCalledExactlyOnceWith('checklist');
     expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Add Item')).toHaveLength(0);
   });
 

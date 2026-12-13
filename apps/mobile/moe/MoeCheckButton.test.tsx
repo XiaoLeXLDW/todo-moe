@@ -72,8 +72,15 @@ describe('completion checkbox interaction', () => {
   });
   it('dispatches once immediately without waiting for either press or mark animation', () => {
     const write = vi.fn(), stopPropagation = vi.fn();
+    const timing = vi.spyOn(Reanimated, 'withTiming');
+    const release = vi.spyOn(Reanimated, 'withSpring');
     act(() => { tree = create(<MoeCheckButton checked={false} disabled={false} label="Complete" onPress={write} tc={tc} />); });
+    expect(button().props.unstable_pressDelay).toBe(0);
     act(() => { button().props.onPressIn(); button().props.onPress({ stopPropagation }); });
+    expect(timing).toHaveBeenCalledWith(.88, expect.objectContaining({ duration: 48 }));
+    expect(release).toHaveBeenCalledOnce();
+    act(() => button().props.onPressOut());
+    expect(release).toHaveBeenCalledOnce();
     expect(write).toHaveBeenCalledOnce(); expect(stopPropagation).toHaveBeenCalledOnce();
     expect(button().props.accessibilityState.checked).toBe(false);
   });

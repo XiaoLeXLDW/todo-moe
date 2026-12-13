@@ -36,6 +36,7 @@ export function taskQuickChangeToast(before: Task, write: StoreActionResult, mes
         ...toast,
         actionLabel: tFallback(t, 'common.undo', 'Undo'),
         onAction: async () => {
+            moeHaptic('undoReleased');
             const outcome = await settleStoreAction(() => runAfterStoreWriteLock(() => {
                 const state = useTaskStore.getState();
                 const projects = state._allProjects ?? state.projects;
@@ -47,8 +48,7 @@ export function taskQuickChangeToast(before: Task, write: StoreActionResult, mes
                 }
                 return state.updateTask(before.id, restore, { expectedTask: after });
             }));
-            if (outcome.ok) moeHaptic('undoReleased');
-            else onError(outcome.message === TASK_UNDO_EXPIRED
+            if (!outcome.ok) onError(outcome.message === TASK_UNDO_EXPIRED
                 ? tFallback(t, 'inbox.undoExpired', 'This task changed after processing. Your changes were kept.')
                 : outcome.message);
         },

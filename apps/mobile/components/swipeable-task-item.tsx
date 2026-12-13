@@ -71,7 +71,7 @@ import { isTaskProjectWritable, taskQuickChangeToast } from '../moe/task-quick-a
  * what defeats the memo boundary below.
  */
 export type TaskRowActions = {
-    edit: (task: Task) => void;
+    edit: (task: Task, initialSection?: 'checklist') => void;
     changeStatus: (task: Task, status: TaskStatus) => void | Promise<unknown>;
     remove: (task: Task) => void | Promise<unknown>;
     /** Omitted by lists without multi-select. */
@@ -88,7 +88,7 @@ export interface SwipeableTaskItemProps {
     tc: ThemeColors;
     /** Preferred over the per-row `onPress`/`onStatusChange`/`onDelete` arrows. */
     actions?: TaskRowActions;
-    onPress?: () => void;
+    onPress?: (initialSection?: 'checklist') => void;
     onStatusChange?: (status: TaskStatus) => void | Promise<unknown>;
     onDelete?: () => void | Promise<unknown>;
     /** Receives the row's task so callers can pass one stable handler. */
@@ -157,7 +157,7 @@ export type SwipeableTaskItemRowContext = {
 
 
 type ResolvedRowCallbacks = {
-    onPress: () => void;
+    onPress: (initialSection?: 'checklist') => void;
     onStatusChange: (status: TaskStatus) => void | Promise<unknown>;
     onDelete: () => void | Promise<unknown>;
     onToggleSelect?: () => void;
@@ -193,7 +193,7 @@ function resolveRowCallbacks(props: SwipeableTaskItemProps): ResolvedRowCallback
     const { actions, task } = props;
     const toggleSelect = actions?.toggleSelect;
     return {
-        onPress: props.onPress ?? (actions ? () => actions.edit(task) : noop),
+        onPress: props.onPress ?? (actions ? section => section ? actions.edit(task, section) : actions.edit(task) : noop),
         onStatusChange: props.onStatusChange
             ?? (actions ? (status: TaskStatus) => actions.changeStatus(task, status) : noop),
         onDelete: props.onDelete ?? (actions ? () => actions.remove(task) : noop),
@@ -322,6 +322,8 @@ function SwipeableTaskItemInner({
         && isTaskActionable(task);
     const [showStatusMenu, setShowStatusMenu] = useState(false);
     const [completionPending, setCompletionPending] = useState(false);
+    const [optimisticFocus, setOptimisticFocus] = useState<{ taskId: string; focused: boolean }>();
+    const focusWrite = useRef<{ taskId: string; focused: boolean; tail: Promise<void> } | null>(null);
     const rowTransition = useMoeCompletionRow(task.id, task.status === 'done', skipUnmeasuredExit);
     const completionAppearance = useRef<FeedbackAppearance | null>(null);
     const { arm: armRowExit, cancel: cancelRowExit, settle: settleRowExit,
@@ -411,8 +413,6 @@ function SwipeableTaskItemInner({
         const autoCompletesParent = mutation.isCompleted
             && nextChecklist.length > 0
             && nextChecklist.every((item) => item.isCompleted);
-        const interactionId = `${mutation.taskId}:${mutation.itemId}:${Date.now()}`;
-
         if (!autoCompletesParent) {
             const outcome = await settleStoreAction(() => updateTask(mutation.taskId, {
                 checklist: nextChecklist,
@@ -421,11 +421,6 @@ function SwipeableTaskItemInner({
                 showActionFailure(outcome.message);
                 return false;
             }
-            void emitMoeHaptic({
-                event: mutation.isCompleted ? 'checklistStepConfirmed' : 'checklistStepReopened',
-                interactionId,
-                ownerActive: navigation?.isFocused() !== false,
-            });
             const durableTask = moeCompletionSnapshot().tasks.find((candidate) => candidate.id === mutation.taskId);
             return (durableTask?.checklist ?? nextChecklist) as ChecklistItems;
         }
@@ -451,19 +446,10 @@ function SwipeableTaskItemInner({
             return false;
         }
 
-        void emitMoeHaptic({
-            event: 'checklistStepConfirmed',
-            interactionId,
-            occurredAt: operation.occurredAt,
-            ownerActive: navigation?.isFocused() !== false,
-        });
-        void emitMoeHaptic({
-            event: celebration ? 'listCompleted' : 'taskConfirmed',
-            interactionId: operation.id,
-            occurredAt: operation.occurredAt,
-            ownerActive: navigation?.isFocused() !== false,
-        });
-        if (celebration && navigation?.isFocused() !== false) publishListCompleted(celebration);
+        if (celebration && navigation?.isFocused() !== false) {
+            void emitMoeHaptic({ event: 'listCompleted', interactionId: operation.id, occurredAt: operation.occurredAt });
+            publishListCompleted(celebration);
+        }
         showToast({
             message: formatTaskMarkedDoneMessage(t, latest.title),
             tone: 'info',
@@ -482,7 +468,7 @@ function SwipeableTaskItemInner({
                     ));
                     return;
                 }
-                const undoOccurredAt = Date.now();
+                void emitMoeHaptic({ event: 'undoReleased', interactionId: operation.id, ownerActive: navigation?.isFocused() !== false });
                 cancelMoeCompletion(mutation.taskId, operation.id);
                 cancelRowExit(operation.id, true);
                 if (wasFocusedToday) beginRowUndo(operation.id);
@@ -500,13 +486,6 @@ function SwipeableTaskItemInner({
                     if (!undoOutcome.ok) {
                         cancelRowExit(operation.id);
                         showActionFailure(undoOutcome.message);
-                    } else {
-                        void emitMoeHaptic({
-                            event: 'undoReleased',
-                            interactionId: operation.id,
-                            occurredAt: undoOccurredAt,
-                            ownerActive: navigation?.isFocused() !== false,
-                        });
                     }
                 } finally {
                     finishRowUndo(operation.id);
@@ -554,13 +533,22 @@ function SwipeableTaskItemInner({
         if (latest?.status === status) return;
         const operation = beginMoeCompletion(task.id, snapshot, status === 'done');
         if (!operation) return;
-        if (status !== 'done' && !options?.fromMenu) moeHaptic();
         setCompletionPending(status === 'done');
         const previous = latest ?? task;
         const previousStatus = previous.status;
         const wasFocusedToday = previous.isFocusedToday === true;
-        if (status === 'done') armRowExit(operation.id, completionAppearance.current ?? undefined);
-        else cancelRowExit();
+        if (status === 'done') {
+            void emitMoeHaptic({
+                event: 'taskConfirmed',
+                interactionId: operation.id,
+                occurredAt: operation.occurredAt,
+                ownerActive: navigation?.isFocused() !== false,
+            });
+            armRowExit(operation.id, completionAppearance.current ?? undefined);
+        } else {
+            moeHaptic(options?.fromMenu && status === 'next' ? 'taskConfirmed' : 'selectionTick');
+            cancelRowExit();
+        }
         return settleStoreAction(() => options?.backdated
             ? updateTask(task.id, { status, ...options.backdated }, { captureUpdatedTask: true })
             : onStatusChange(status))
@@ -577,7 +565,6 @@ function SwipeableTaskItemInner({
                 const write = outcome.result as StoreActionResult | undefined;
                 if (status !== 'done') {
                     if (write?.updatedTask && status !== previousStatus) markTaskEntry(task.id);
-                    if (options?.fromMenu) moeHaptic(status === 'next' ? 'taskConfirmed' : 'selectionTick');
                     if (write?.updatedTask) {
                         showToast(taskQuickChangeToast(previous, write,
                             formatTaskMovedMessage(t, previous.title, status), t, showActionFailure));
@@ -588,13 +575,10 @@ function SwipeableTaskItemInner({
                     // Older status callbacks return void, so keep their in-memory lookup as a fallback.
                     const recurringCompletion = write?.completion ?? write?.recurringCompletion
                         ?? (previous.recurrence ? getTaskRecurringCompletion(task.id) : undefined);
-                    void emitMoeHaptic({
-                        event: celebration ? 'listCompleted' : 'taskConfirmed',
-                        interactionId: operation.id,
-                        occurredAt: operation.occurredAt,
-                        ownerActive: navigation?.isFocused() !== false,
-                    });
-                    if (celebration && navigation?.isFocused() !== false) publishListCompleted(celebration);
+                    if (celebration && navigation?.isFocused() !== false) {
+                        void emitMoeHaptic({ event: 'listCompleted', interactionId: operation.id, occurredAt: operation.occurredAt });
+                        publishListCompleted(celebration);
+                    }
                     // Completing mirrors deleting: immediate, with an undo toast
                     // instead of a confirmation (matches the desktop undo).
                     // No title: the one-line message plus Undo is the whole point,
@@ -604,7 +588,7 @@ function SwipeableTaskItemInner({
                         tone: 'info',
                         actionLabel: tFallback(t, 'common.undo', 'Undo'),
                         onAction: async () => {
-                            const undoOccurredAt = Date.now();
+                            void emitMoeHaptic({ event: 'undoReleased', interactionId: operation.id, ownerActive: navigation?.isFocused() !== false });
                             cancelMoeCompletion(task.id, operation.id);
                             cancelRowExit(operation.id, true);
                             if (wasFocusedToday) beginRowUndo(operation.id);
@@ -616,13 +600,6 @@ function SwipeableTaskItemInner({
                                 if (!outcome.ok) {
                                     cancelRowExit(operation.id);
                                     showActionFailure(outcome.message);
-                                } else {
-                                    void emitMoeHaptic({
-                                        event: 'undoReleased',
-                                        interactionId: operation.id,
-                                        occurredAt: undoOccurredAt,
-                                        ownerActive: navigation?.isFocused() !== false,
-                                    });
                                 }
                             } finally {
                                 finishRowUndo(operation.id);
@@ -740,18 +717,30 @@ function SwipeableTaskItemInner({
         return action.patch;
     };
     const toggleFocus = () => {
-        if (interactionDisabled || selectionMode) return;
-        const patch = resolveFocusPatch(task);
+        if (interactionDisabled || selectionMode || (focusToggleDisabledLabel && !task.isFocusedToday)) return;
+        const pending = focusWrite.current?.taskId === task.id ? focusWrite.current : null;
+        const patch = resolveFocusPatch(pending ? { ...task, isFocusedToday: pending.focused } : task);
         if (!patch) return;
-        void settleStoreAction(() => updateTask(task.id, patch))
-            .then((outcome) => {
-                if (outcome.ok) {
-                    if (patch.isFocusedToday) markTaskEntry(task.id);
-                    moeHaptic('selectionTick');
-                } else {
-                    showActionFailure(outcome.message);
-                }
-            });
+        const intent = { taskId: task.id, focused: !!patch.isFocusedToday };
+        setOptimisticFocus(intent);
+        moeHaptic('selectionTick');
+        const write = async () => {
+            if (pending) {
+                await pending.tail;
+                const latest = useTaskStore.getState()._tasksById.get(task.id);
+                if (latest && (Boolean(latest.isFocusedToday) === intent.focused || !resolveFocusPatch(latest))) return;
+            }
+            const outcome = await settleStoreAction(() => updateTask(task.id, patch));
+            if (!outcome.ok) showActionFailure(outcome.message);
+            else if (intent.focused) markTaskEntry(task.id);
+        };
+        // An older store echo must not undo a second tap while it is queued.
+        const tail = write().finally(() => {
+            if (focusWrite.current?.tail !== tail) return;
+            focusWrite.current = null;
+            setOptimisticFocus(undefined);
+        });
+        focusWrite.current = { ...intent, tail };
     };
 
     const runMenuEdit = (intent: { type: 'focus' } | { type: 'project'; projectId: string }) => {
@@ -789,17 +778,23 @@ function SwipeableTaskItemInner({
                 };
                 message = tFallback(t, 'projects.taskMovedTo', 'Moved to {{name}}').replace('{{name}}', destination.title);
             }
+            if (intent.type === 'focus') {
+                setOptimisticFocus({ taskId: latest.id, focused: !!updates.isFocusedToday });
+                moeHaptic('selectionTick');
+            } else moeHaptic('taskConfirmed');
             const write = await updateTask(latest.id, updates, { captureUpdatedTask: true, expectedTask: latest });
             if (!write.success) return write;
             if (write.updatedTask) {
                 if (updates.isFocusedToday || updates.projectId || updates.status) markTaskEntry(task.id);
-                moeHaptic('taskConfirmed');
                 showToast(taskQuickChangeToast(latest, write, message, t, showActionFailure));
             }
             return write;
         })).then(outcome => {
             if (!outcome.ok) showActionFailure(outcome.message);
-        }).finally(() => { quickEditPendingRef.current = false; });
+        }).finally(() => {
+            quickEditPendingRef.current = false;
+            if (intent.type === 'focus' && !focusWrite.current) setOptimisticFocus(undefined);
+        });
     };
 
     const changeMenuStatus = (status: TaskStatus, quickNext = false) => {
@@ -961,19 +956,15 @@ function SwipeableTaskItemInner({
         if (mutationBlockedRef.current || deletePendingRef.current) return;
         deletePendingRef.current = true;
         const deleteOccurredAt = Date.now();
+        void emitMoeHaptic({ event: 'selectionTick', ownerActive: navigation?.isFocused() !== false });
         cancelRowExit();
         void deleteTaskWithUndoToast(t, task, onDelete, async () => {
-            const undoOccurredAt = Date.now();
+            void emitMoeHaptic({ event: 'undoReleased', ownerActive: navigation?.isFocused() !== false });
             const restored = await settleStoreAction(() => restoreTask(task.id));
             if (!restored.ok) {
                 showActionFailure(restored.message);
                 return;
             }
-            void emitMoeHaptic({
-                event: 'undoReleased',
-                occurredAt: undoOccurredAt,
-                ownerActive: navigation?.isFocused() !== false,
-            });
         })
             .then((outcome) => {
                 if (!outcome) return;
@@ -981,11 +972,7 @@ function SwipeableTaskItemInner({
                     showActionFailure(outcome.message);
                     return;
                 }
-                void emitMoeHaptic({
-                    event: 'deleteConfirmed',
-                    occurredAt: deleteOccurredAt,
-                    ownerActive: navigation?.isFocused() !== false,
-                });
+                void emitMoeHaptic({ event: 'deleteConfirmed', occurredAt: deleteOccurredAt, ownerActive: navigation?.isFocused() !== false });
                 showToast(outcome.result);
             })
             .finally(() => { deletePendingRef.current = false; });
@@ -1078,7 +1065,7 @@ function SwipeableTaskItemInner({
             }}
             onPress={handlePress}
             onComplete={() => handleStatusChange(task.status === 'done' ? 'inbox' : 'done')}
-            onEditChecklist={onPress}
+            onEditChecklist={() => onPress('checklist')}
             completionPending={completionPending}
             completionMeasureRefs={rowTransition.measurementRefs}
             completionAppearanceRef={completionAppearance}
@@ -1101,6 +1088,7 @@ function SwipeableTaskItemInner({
             t={t}
             task={{
                 ...task,
+                isFocusedToday: optimisticFocus?.taskId === task.id ? optimisticFocus.focused : task.isFocusedToday,
                 priority: prioritiesEnabled ? task.priority : undefined,
                 timeEstimate: timeEstimatesEnabled ? task.timeEstimate : undefined,
                 timeSpentMinutes: timeSpentEnabled ? task.timeSpentMinutes : undefined,

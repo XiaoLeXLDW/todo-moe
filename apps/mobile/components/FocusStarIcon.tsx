@@ -5,6 +5,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, w
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { cubicRelease } from '@/moe/completion-motion';
 import { requestMotionFrames } from '@/moe/frame-rate';
+import { MOE_VISUAL } from '@/moe/visual-system';
 
 export const FOCUS_STAR_COLOR = '#F59E0B';
 
@@ -47,9 +48,9 @@ function LitStar({ enter, disabled, size, style }: Pick<FocusStarIconProps, 'dis
             tilt.value = 0;
             return;
         }
-        requestMotionFrames(390);
-        const spring = { damping: 13, stiffness: 315, mass: 0.55 };
-        const launch = { duration: 92, easing: cubicRelease };
+        requestMotionFrames(360);
+        const spring = MOE_VISUAL.motion.controlSpring;
+        const launch = { duration: 78, easing: cubicRelease };
         scale.value = withSequence(withTiming(1.2, launch), withSpring(1, spring));
         tilt.value = withSequence(withTiming(18, launch), withSpring(0, spring));
     }, [disabled, reduced, scale, tilt]);

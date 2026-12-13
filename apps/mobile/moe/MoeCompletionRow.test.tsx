@@ -1,7 +1,7 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Animated as NativeAnimated, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import { NavigationContext } from '@react-navigation/core';
 import { withTiming } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
@@ -219,17 +219,16 @@ describe('completion-only native row configuration (not a Fabric animation simul
         expect(result).toBeUndefined();
     });
     it('the title uses the shared fade target and returns to full opacity on rollback', () => {
-        const timing = vi.spyOn(NativeAnimated, 'timing');
+        const timing = vi.mocked(withTiming).mockClear();
         let tree!: ReactTestRenderer;
         act(() => { tree = create(<MoeCompletionTitle completed={false}>Visible task text</MoeCompletionTitle>); });
         mounted.push(tree);
         expect(timing).not.toHaveBeenCalled();
         act(() => tree.update(<MoeCompletionTitle completed>Visible task text</MoeCompletionTitle>));
-        expect(timing).toHaveBeenLastCalledWith(expect.anything(), { toValue: 0.5, duration: 180, easing: expect.any(Function), useNativeDriver: true });
+        expect(timing).toHaveBeenLastCalledWith(0.5, { duration: 180, easing: expect.any(Function) });
         act(() => tree.update(<MoeCompletionTitle completed={false}>Visible task text</MoeCompletionTitle>));
-        expect(timing).toHaveBeenLastCalledWith(expect.anything(), { toValue: 1, duration: 180, easing: expect.any(Function), useNativeDriver: true });
+        expect(timing).toHaveBeenLastCalledWith(1, { duration: 180, easing: expect.any(Function) });
         act(() => tree.unmount());
         expect(vi.getTimerCount()).toBe(0);
-        timing.mockRestore();
     });
 });

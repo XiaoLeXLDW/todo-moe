@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList, Text, TouchableOpacity } from 'react-native';
+import { FlatList, Text, Pressable } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildEntityMap, safeFormatDate, type Project, type Task } from '@mindwtr/core';
@@ -71,6 +71,7 @@ vi.mock('@/components/task-edit-modal', () => ({
     },
 }));
 
+vi.mock('@/contexts/theme-context', () => ({ useTheme: () => ({ isDark: false }) }));
 vi.mock('@/hooks/use-theme-colors', () => ({
     useThemeColors: () => ({
         bg: '#ffffff',
@@ -224,13 +225,15 @@ describe('SearchScreen task results', () => {
         act(() => {
             rowTree = trackTree(create(resultRow));
         });
-        const checkButton = rowTree.root.findAllByType(TouchableOpacity).find(
+        const checkButton = rowTree.root.findAllByType(Pressable).find(
             (node) => node.props.accessibilityLabel === 'Mark Done'
         );
         expect(checkButton).toBeDefined();
 
         await act(async () => {
             checkButton!.props.onPress();
+            expect(emitMoeHaptic).toHaveBeenCalledWith(expect.objectContaining({ event: 'taskConfirmed' }));
+            expect(emitMoeHaptic).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'listCompleted' }));
             await Promise.resolve();
         });
 
@@ -263,7 +266,7 @@ describe('SearchScreen task results', () => {
         });
 
         const filterButton = tree.root
-            .findAllByType(TouchableOpacity)
+            .findAllByType(Pressable)
             .find((node) => node.props.accessibilityLabel === 'Filters');
         expect(filterButton).toBeDefined();
 
@@ -271,7 +274,7 @@ describe('SearchScreen task results', () => {
             filterButton!.props.onPress();
         });
 
-        const tagChip = tree.root.findAllByType(TouchableOpacity).find((node) => (
+        const tagChip = tree.root.findAllByType(Pressable).find((node) => (
             node.findAllByType(Text).some((textNode) => textNode.props.children === '#client')
         ));
         expect(tagChip).toBeDefined();
@@ -298,12 +301,12 @@ describe('SearchScreen task results', () => {
             tree = trackTree(create(<SearchScreen />));
         });
         const filterButton = tree.root
-            .findAllByType(TouchableOpacity)
+            .findAllByType(Pressable)
             .find((node) => node.props.accessibilityLabel === 'Filters');
         act(() => {
             filterButton!.props.onPress();
         });
-        const hideFutureChip = tree.root.findAllByType(TouchableOpacity).find((node) => (
+        const hideFutureChip = tree.root.findAllByType(Pressable).find((node) => (
             node.findAllByType(Text).some((textNode) => textNode.props.children === 'Hide future tasks')
         ));
         act(() => {
@@ -336,7 +339,7 @@ describe('SearchScreen task results', () => {
 
         expect(tree.root.findByType(FlatList).props.data).toEqual([]);
 
-        const hint = tree.root.findAllByType(TouchableOpacity).find((node) =>
+        const hint = tree.root.findAllByType(Pressable).find((node) =>
             node.findAllByType(Text).some((textNode) =>
                 String(textNode.props.children).includes('more in Done & Archived')
             )
@@ -359,7 +362,7 @@ describe('SearchScreen task results', () => {
             tree = trackTree(create(<SearchScreen />));
         });
 
-        const hint = tree.root.findAllByType(TouchableOpacity).find((node) =>
+        const hint = tree.root.findAllByType(Pressable).find((node) =>
             node.findAllByType(Text).some((textNode) =>
                 String(textNode.props.children).includes('more in Done & Archived')
             )
@@ -404,7 +407,7 @@ describe('SearchScreen task results', () => {
             });
 
             // Done and Archived matches are hidden until asked for.
-            const hint = tree.root.findAllByType(TouchableOpacity).find((node) =>
+            const hint = tree.root.findAllByType(Pressable).find((node) =>
                 node.findAllByType(Text).some((textNode) =>
                     String(textNode.props.children).includes('more in Done & Archived')
                 )

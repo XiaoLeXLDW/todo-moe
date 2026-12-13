@@ -1,7 +1,7 @@
 import React, { useLayoutEffect, useState } from 'react';
 import { AppState, StyleSheet } from 'react-native';
 import Animated, {
-  cancelAnimation, Easing, interpolate, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming,
+  cancelAnimation, Easing, interpolate, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming, type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
 import { checkImpactScale, cubicRelease, type resolveMoeCompletionMotion } from './completion-motion';
@@ -13,6 +13,25 @@ export function checkDashOffset(progress: number, maximal: boolean) {
   'worklet';
   const reveal = cubicRelease(progress);
   return 17 * (1 - Math.min(1, Math.max(0, maximal ? (reveal - .04) / .26 : reveal / .85)));
+}
+
+/** The same silhouette follows either the task or the checklist's own UI clock. */
+export function MoeCheckStroke({ progress, maximal, reduced, size, foreground, strokeWidth = 2.7 }: {
+  progress: SharedValue<number>;
+  maximal: boolean;
+  reduced: boolean;
+  size: number;
+  foreground: string;
+  strokeWidth?: number;
+}) {
+  const stroke = useAnimatedProps(() => ({
+    strokeDashoffset: reduced ? 0 : checkDashOffset(progress.value, maximal),
+  }), [progress, reduced, maximal]);
+  return <Svg width={size} height={size} viewBox="0 0 24 24">
+    <AnimatedPath d="M 6.5 12.3 L 10.2 16 L 17.8 8.3" fill="none" stroke={foreground}
+      strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round"
+      strokeDasharray="17 17" animatedProps={stroke} />
+  </Svg>;
 }
 
 /** One UI clock drives the silhouette, spring and SVG stroke. Mounted only
@@ -48,17 +67,10 @@ export function MoeCompletionCheck({ animate = true, motion, color, foreground, 
       ],
     };
   }, [reduced, maximal, pressedScale, completedScale, progress]);
-  const stroke = useAnimatedProps(() => ({
-    strokeDashoffset: reduced ? 0 : checkDashOffset(progress.value, maximal),
-  }), [progress, reduced, maximal]);
   return <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden
     importantForAccessibility="no-hide-descendants"
     style={[styles.check, { width: size, height: size, borderRadius: size * .375, backgroundColor: color }, style]}>
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <AnimatedPath d="M 6.5 12.3 L 10.2 16 L 17.8 8.3" fill="none" stroke={foreground}
-        strokeWidth={2.7} strokeLinecap="round" strokeLinejoin="round"
-        strokeDasharray="17 17" animatedProps={stroke} />
-    </Svg>
+    <MoeCheckStroke {...{ progress, maximal, reduced, size, foreground }} />
   </Animated.View>;
 }
 

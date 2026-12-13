@@ -57,6 +57,7 @@ export const styles = StyleSheet.create({
     focusButton: {
         width: 44,
         height: 44,
+        borderRadius: 22,
         justifyContent: 'center',
         alignItems: 'center',
     },

@@ -58,7 +58,7 @@ export function SwipeableTaskItemStatusMenu({
     return (
         <MoeModal transparent visible statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
             <View style={[styles.overlay, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 8 }]}>
-                <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessible={false}
+                <Pressable unstable_pressDelay={0} style={StyleSheet.absoluteFill} onPress={onClose} accessible={false}
                     importantForAccessibility="no" />
                 <MoeModalPanel sheet accessibilityViewIsModal style={styles.sheet}>
                     <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled

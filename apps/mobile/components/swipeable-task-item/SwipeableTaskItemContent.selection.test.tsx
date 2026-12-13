@@ -29,12 +29,27 @@ const base: Props = {
 };
 
 describe('task row selection geometry', () => {
+  it('reveals checklist contents by changing only the card height, leaving list positioning to the cell', () => {
+    const props = { ...base, checklistProgress: { completed: 0, total: 1, percent: 0 },
+      localChecklist: [{ id: 'step', title: 'Build', isCompleted: false }] };
+    let tree!: ReactTestRenderer;
+    act(() => { tree = create(<SwipeableTaskItemContent {...props} showChecklist />); });
+    const card = () => tree.root.findByType(AppPressable);
+    expect(StyleSheet.flatten(card().props.style).overflow).toBe('hidden');
+    const animation = card().props.layout({ currentHeight: 74, targetHeight: 181 });
+    expect(animation.initialValues).toEqual({ height: 74 });
+    expect(animation.animations).toEqual({ height: 181 });
+    act(() => tree.update(<SwipeableTaskItemContent {...props} selectionMode />));
+    expect(card().props.layout).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
   it('keeps identical card borders, check targets, title and trailing-button slots through every highlight state', () => {
     let tree!: ReactTestRenderer;
     act(() => { tree = create(<SwipeableTaskItemContent {...base} />); });
     const card = () => tree.root.findByType(AppPressable);
     const status = () => tree.root.findByProps({ accessibilityLabel: 'Change status. Current status: status.inbox' });
-    const focus = () => tree.root.findByProps({ accessibilityLabel: 'agenda.addToFocus' });
+    const focus = () => tree.root.find(node => ['agenda.addToFocus', 'agenda.removeFromFocus'].includes(node.props.accessibilityLabel));
     const checkTarget = tree.root.findByType(MoeCheckButton).findByType(Pressable).props.style;
     expect(checkTarget).toMatchObject({ width: 48, minHeight: 48, marginLeft: -10, marginRight: 2 });
     const statusSlot = StyleSheet.flatten(status().props.style);
@@ -48,7 +63,10 @@ describe('task row selection geometry', () => {
       const style = StyleSheet.flatten(card().props.style);
       expect(style.borderWidth).toBe(1);
       expect(style.borderRadius).toBe(18);
-      expect(card().props.scaleOnPress).toBe(false);
+      expect(card().props.scaleOnPress).toBe(!mode.selectionMode);
+      expect(card().props.unstable_pressDelay).toBe(32);
+      expect(status().props.unstable_pressDelay).toBe(0);
+      expect(focus().props.unstable_pressDelay).toBe(0);
       expect(StyleSheet.flatten(tree.root.findByProps({ children: base.task.title }).props.style)).toEqual(titleSlot);
       expect(StyleSheet.flatten(status().props.style)).toMatchObject(statusSlot);
       if (mode.isHighlighted || mode.task?.isFocusedToday || mode.isMultiSelected) {

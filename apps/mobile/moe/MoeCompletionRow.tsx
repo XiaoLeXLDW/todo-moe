@@ -1,7 +1,8 @@
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { Animated as NativeAnimated, AppState, type TextProps } from 'react-native';
+import { AppState, type TextProps } from 'react-native';
 import { NavigationContext } from '@react-navigation/core';
-import Animated, { LinearTransition, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { LinearTransition, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { MOE_VISUAL } from './visual-system';
 import { runOnUISync } from 'react-native-worklets';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { requestMotionFrames } from './frame-rate';
@@ -162,7 +163,7 @@ export function useMoeCompletionRow(taskId: string, completed: boolean, skipUnme
         if (motion.reduced || (!restored.current && !inserted.current)) return undefined;
         if (inserted.current) return () => {
             'worklet';
-            const spring = { damping: 19, stiffness: 330, mass: 0.62 };
+            const spring = MOE_VISUAL.motion.controlSpring;
             return {
                 initialValues: { opacity: 0.40, transform: [{ translateY: 14 }, { scale: 0.968 }] },
                 animations: { opacity: withTiming(1, { duration: 160, easing: cubicRelease }),
@@ -196,19 +197,20 @@ export function useMoeCompletionListLayout() {
 export function MoeCompletionTitle({ completed, style, ...props }: TextProps & { completed: boolean }) {
     const motion = useCompletionMotion();
     const target = completed ? motion.finishedOpacity : 1;
-    const opacity = useRef(new NativeAnimated.Value(target)).current;
+    const opacity = useSharedValue(target);
+    const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
     const previousTarget = useRef(target);
-    useEffect(() => {
+    useLayoutEffect(() => {
         const changed = previousTarget.current !== target;
         previousTarget.current = target;
-        if (motion.reduced || AppState.currentState !== 'active') { opacity.setValue(target); return; }
+        if (motion.reduced || AppState.currentState !== 'active') { opacity.value = target; return; }
         if (!changed) return;
-        const animation = NativeAnimated.timing(opacity, { toValue: target, duration: motion.textMs, easing: cubicRelease, useNativeDriver: true });
-        animation.start();
+        requestMotionFrames(motion.textMs);
+        opacity.value = withTiming(target, { duration: motion.textMs, easing: cubicRelease });
         const subscription = AppState.addEventListener('change', (state) => {
-            if (state !== 'active') { animation.stop(); opacity.setValue(target); }
+            if (state !== 'active') opacity.value = target;
         });
-        return () => { animation.stop(); subscription.remove(); };
+        return () => subscription.remove();
     }, [motion.reduced, motion.textMs, opacity, target]);
-    return <NativeAnimated.Text {...props} style={[style, completed && { textDecorationLine: 'line-through' }, { opacity }]} />;
+    return <Animated.Text {...props} style={[style, completed && { textDecorationLine: 'line-through' }, fade]} />;
 }

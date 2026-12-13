@@ -4,6 +4,7 @@ import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { tFallback } from '@mindwtr/core';
 import type { Task } from '@mindwtr/core';
 import type { ThemeColors } from '../../hooks/use-theme-colors';
+import { AppPressable } from '../app-pressable';
 import { styles } from './swipeable-task-item.styles';
 
 type ProjectNextActionPromptModalProps = {
@@ -60,7 +61,7 @@ export function ProjectNextActionPromptModal({
             onRequestClose={submitting ? undefined : onCancel}
             accessibilityViewIsModal
         >
-            <Pressable style={styles.modalOverlay} disabled={submitting} onPress={onCancel}>
+            <Pressable unstable_pressDelay={0} style={styles.modalOverlay} disabled={submitting} onPress={onCancel}>
                 <MoeModalPanel pressable
                     style={[styles.nextActionContainer, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={() => {}}
@@ -81,7 +82,7 @@ export function ProjectNextActionPromptModal({
                             </Text>
                             <ScrollView style={styles.nextActionCandidateList} nestedScrollEnabled keyboardShouldPersistTaps="handled">
                                 {candidates.map((candidate) => (
-                                    <Pressable
+                                    <AppPressable
                                         key={candidate.id}
                                         style={[
                                             styles.nextActionCandidate,
@@ -103,7 +104,7 @@ export function ProjectNextActionPromptModal({
                                         <Text style={[styles.nextActionCandidateMeta, { color: tc.secondaryText }]}>
                                             {t(`status.${candidate.status}`)}
                                         </Text>
-                                    </Pressable>
+                                    </AppPressable>
                                 ))}
                             </ScrollView>
                         </View>
@@ -133,7 +134,7 @@ export function ProjectNextActionPromptModal({
 
                     <View style={styles.nextActionActions}>
                         {scope !== 'section' && (
-                            <Pressable
+                            <AppPressable
                                 style={styles.nextActionCompleteButton}
                                 onPress={onCompleteProject}
                                 disabled={submitting}
@@ -146,9 +147,9 @@ export function ProjectNextActionPromptModal({
                                 >
                                     {tFallback(t, 'projects.nextActionPromptComplete', 'Complete project')}
                                 </Text>
-                            </Pressable>
+                            </AppPressable>
                         )}
-                        <Pressable
+                        <AppPressable
                             style={[styles.nextActionSecondaryButton, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                             onPress={onCancel}
                             disabled={submitting}
@@ -158,8 +159,8 @@ export function ProjectNextActionPromptModal({
                             <Text style={[styles.nextActionSecondaryText, { color: tc.text }]}>
                                 {tFallback(t, 'common.skip', 'Skip')}
                             </Text>
-                        </Pressable>
-                        <Pressable
+                        </AppPressable>
+                        <AppPressable
                             style={[
                                 styles.nextActionPrimaryButton,
                                 { backgroundColor: addDisabled ? tc.filterBg : tc.tint },
@@ -177,7 +178,7 @@ export function ProjectNextActionPromptModal({
                                     {tFallback(t, 'projects.nextActionPromptAddButton', 'Add next action')}
                                 </Text>
                             )}
-                        </Pressable>
+                        </AppPressable>
                     </View>
                     </ScrollView>
                 </MoeModalPanel>

@@ -1,5 +1,5 @@
 import React, { type ReactNode, useMemo } from 'react';
-import { Pressable, StyleSheet, Text, View, type AccessibilityState, type ViewStyle } from 'react-native';
+import { StyleSheet, Text, View, type AccessibilityState, type ViewStyle } from 'react-native';
 import { CircleDot, History, Hourglass, Pencil, Repeat } from 'lucide-react-native';
 import { useStatusColors } from '../../hooks/use-status-colors';
 import {
@@ -32,23 +32,32 @@ import { MoeCheckButton, MoeSelectionIndicator } from '../../moe/MoeCheckButton'
 import { mixColor } from '../../moe/themes';
 import { MoeCompletionTitle } from '../../moe/MoeCompletionRow';
 import { useReducedMotion } from '../../hooks/use-reduced-motion';
-import { cubicRelease } from '../../moe/completion-motion';
-import Reanimated, { withTiming } from 'react-native-reanimated';
+import { cubicRelease, MOE_LIST_REFLOW_MS } from '../../moe/completion-motion';
+import Reanimated, { withTiming, type LayoutAnimationsValues } from 'react-native-reanimated';
 import type { CompletionMeasureRefs } from '../../moe/MoeCompletionFeedback';
 import type { FeedbackAppearance } from '../../moe/MoeCompletionFeedbackState';
 import { MoeChecklistItem } from '../../moe/MoeChecklistItem';
 import { MoeChecklistProgress } from '../../moe/MoeChecklistProgress';
 
-// Keep the final Yoga height available to the cell's reflow animation.
+// Yoga and VirtualizedList see the final size immediately. Animate only the
+// card's clip, leaving position and undo handoff to the surrounding cell.
+function checklistCardLayout(values: LayoutAnimationsValues) {
+    'worklet';
+    return {
+        initialValues: { height: values.currentHeight },
+        animations: { height: withTiming(values.targetHeight, { duration: MOE_LIST_REFLOW_MS, easing: cubicRelease }) },
+    };
+}
+
 function checklistEnter() {
     'worklet';
-    const config = { duration: 175, easing: cubicRelease };
+    const config = { duration: MOE_LIST_REFLOW_MS, easing: cubicRelease };
     return { initialValues: { opacity: 0, transform: [{ translateY: -5 }] },
         animations: { opacity: withTiming(1, config), transform: [{ translateY: withTiming(0, config) }] } };
 }
 function checklistExit() {
     'worklet';
-    const config = { duration: 160, easing: cubicRelease };
+    const config = { duration: MOE_LIST_REFLOW_MS, easing: cubicRelease };
     return { initialValues: { opacity: 1, transform: [{ translateY: 0 }] },
         animations: { opacity: withTiming(0, config), transform: [{ translateY: withTiming(-4, config) }] } };
 }
@@ -92,7 +101,7 @@ interface SwipeableTaskItemContentProps {
     onProjectPress?: (projectId: string) => void;
     onTagPress?: (tag: string) => void;
     onToggleChecklist: () => void;
-    onToggleChecklistItem: (itemId: string) => void;
+    onToggleChecklistItem: (itemId: string) => void | Promise<void>;
     onToggleFocus: () => void;
     projects: Project[];
     sectionById: Map<string, Section>;
@@ -109,6 +118,17 @@ interface SwipeableTaskItemContentProps {
     task: Task;
     tc: ThemeColors;
 }
+
+const ChecklistStep = React.memo(function ChecklistStep({ item, disabled, finalStep, onToggle, tc }: {
+    item: NonNullable<Task['checklist']>[number];
+    disabled: boolean;
+    finalStep: boolean;
+    onToggle: SwipeableTaskItemContentProps['onToggleChecklistItem'];
+    tc: ThemeColors;
+}) {
+    return <MoeChecklistItem checked={item.isCompleted === true} disabled={disabled} finalStep={finalStep}
+        label={item.title} onPress={() => onToggle(item.id)} tc={tc} />;
+});
 
 export function hasInspectableTaskChecklist(
     task: Pick<Task, 'status'>,
@@ -283,7 +303,8 @@ export function SwipeableTaskItemContent({
             );
         }
         return (
-            <Pressable
+            <AppPressable
+                unstable_pressDelay={0}
                 key={key}
                 onPress={(event) => {
                     event.stopPropagation();
@@ -297,7 +318,7 @@ export function SwipeableTaskItemContent({
                 <View style={styles.inlineMetaItem}>
                     {children}
                 </View>
-            </Pressable>
+            </AppPressable>
         );
     };
 
@@ -507,10 +528,12 @@ export function SwipeableTaskItemContent({
     }
 
     const reduced = useReducedMotion();
+    const animateChecklist = canInspectChecklist && !reduced && !selectionMode;
     const highlighted = selectionMode ? isMultiSelected : isHighlighted || (showFocusHighlight && canShowFocusToggle && task.isFocusedToday);
     const canComplete = Boolean(onComplete && task.status !== 'reference' && task.status !== 'archived' && !isTaskCancelled(task));
     const cardStyle = StyleSheet.flatten<ViewStyle>([
         styles.taskItem,
+        animateChecklist && { overflow: 'hidden' },
         { backgroundColor: tc.taskItemBg, borderColor: isDark ? '#FFFFFF22' : tc.border, borderTopColor: isDark ? '#FFFFFF36' : '#FFFFFFB3' },
         isAvailableNextAction && !selectionMode && {
             backgroundColor: mixColor(tc.taskItemBg, tc.tint, isDark ? 0.08 : 0.05),
@@ -526,7 +549,9 @@ export function SwipeableTaskItemContent({
     return (
         <AppPressable
             style={cardStyle}
-            scaleOnPress={!selectable && !selectionMode}
+            layout={animateChecklist ? checklistCardLayout : undefined}
+            unstable_pressDelay={32}
+            scaleOnPress={!selectionMode}
             onPress={onPress}
             onLongPress={onLongPress}
             delayLongPress={300}
@@ -573,7 +598,8 @@ export function SwipeableTaskItemContent({
                         {task.title}
                     </MoeCompletionTitle>
                     {canShowFocusToggle && (
-                        <Pressable
+                        <AppPressable
+                            unstable_pressDelay={0}
                             onPress={(event) => {
                                 event.stopPropagation();
                                 onToggleFocus();
@@ -590,7 +616,7 @@ export function SwipeableTaskItemContent({
                                 focused={task.isFocusedToday === true}
                                 inactiveColor={tc.secondaryText}
                             />
-                        </Pressable>
+                        </AppPressable>
                     )}
                 </View>
                 {canInspectChecklist && !hideChecklistProgress && checklistProgress ? (
@@ -619,21 +645,22 @@ export function SwipeableTaskItemContent({
                 )}
                 {footerContent}
                 {showChecklist && (localChecklist || []).length > 0 && (
-                    <Reanimated.View collapsable={false} entering={reduced ? undefined : checklistEnter}
-                        exiting={reduced ? undefined : checklistExit} style={[styles.checklistItems, { borderColor: tc.border }]}>
+                    <Reanimated.View collapsable={false} entering={animateChecklist ? checklistEnter : undefined}
+                        exiting={animateChecklist ? checklistExit : undefined} style={[styles.checklistItems, { borderColor: tc.border }]}>
                         {(localChecklist || []).map((item, index) => (
-                            <MoeChecklistItem
+                            <ChecklistStep
                                 key={item.id || index}
-                                checked={item.isCompleted === true}
+                                item={item}
                                 finalStep={!!checklistProgress && checklistProgress.completed + Number(!item.isCompleted) === checklistProgress.total}
                                 disabled={checklistWriteDisabled}
-                                label={item.title}
-                                onPress={() => onToggleChecklistItem(item.id)}
+                                onToggle={onToggleChecklistItem}
                                 tc={tc}
                             />
                         ))}
                         {!interactionDisabled && canInspectChecklist ? (
-                            <Pressable
+                            <AppPressable
+                                unstable_pressDelay={0}
+                                pressedColor={isDark ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.09)'}
                                 accessibilityLabel={editChecklistLabel}
                                 accessibilityRole="button"
                                 onPress={(event) => {
@@ -647,7 +674,7 @@ export function SwipeableTaskItemContent({
                                 <Text style={[styles.checklistEditText, { color: tc.tint }]}>
                                     {editChecklistLabel}
                                 </Text>
-                            </Pressable>
+                            </AppPressable>
                         ) : null}
                     </Reanimated.View>
                 )}
@@ -659,7 +686,8 @@ export function SwipeableTaskItemContent({
                 )}
             </View>
             {!hideStatusBadge && (
-                <Pressable
+                <AppPressable
+                    unstable_pressDelay={0}
                     disabled={interactionDisabled || selectionMode}
                     pointerEvents={selectionMode ? 'none' : 'auto'}
                     importantForAccessibility={selectionMode ? 'no-hide-descendants' : 'auto'}
@@ -697,7 +725,7 @@ export function SwipeableTaskItemContent({
                             {t(`status.${task.status}`)}
                         </Text>
                     )}
-                </Pressable>
+                </AppPressable>
             )}
         </AppPressable>
     );

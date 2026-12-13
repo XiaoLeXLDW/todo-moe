@@ -234,7 +234,14 @@ it('uses the pressed checklist target before the last step removes the parent, t
   const onPress = vi.fn(() => tree.update(<Window ids={[]} />));
   act(() => { tree = create(<Window ids={[]}><MoeChecklistItem checked={false} finalStep label="step" disabled={false}
     onPress={onPress} tc={colors} /></Window>); });
-  act(() => tree.root.findByType('Pressable' as never).props.onPress());
+  const button = tree.root.findByType('Pressable' as never);
+  act(() => button.props.onPressIn());
+  expect(measure).toHaveBeenCalledTimes(2);
+  expect(native.read().bursts).toEqual([]);
+  expect(onPress).not.toHaveBeenCalled();
+  vi.mocked(measure).mockClear();
+  act(() => button.props.onPress());
+  expect(measure).not.toHaveBeenCalled();
   expect(onPress).toHaveBeenCalledOnce();
   act(() => { vi.advanceTimersByTime(500); });
   expect(native.read().bursts.slice(0, 6)).toEqual([1, 61, 73, 680, 2, 1]);

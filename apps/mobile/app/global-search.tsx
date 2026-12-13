@@ -1,3 +1,4 @@
+import { AppPressable } from '@/components/app-pressable';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useState, useEffect, useRef } from 'react';
 import {
@@ -5,7 +6,6 @@ import {
     Text,
     TextInput,
     FlatList,
-    TouchableOpacity,
     StyleSheet,
     ActivityIndicator,
     ScrollView,
@@ -85,12 +85,12 @@ function SearchCheck({ taskId, label, color, complete }: {
     const feedback = useMoeCompletionFeedback(taskId);
     return (
         <Reanimated.View ref={feedback.refs.row} collapsable={false}>
-            <TouchableOpacity onPress={() => complete(feedback)} hitSlop={10}
+            <AppPressable unstable_pressDelay={0} onPress={() => complete(feedback)} hitSlop={10}
                 accessibilityRole="button" accessibilityLabel={label}>
                 <Reanimated.View ref={feedback.refs.check} collapsable={false}>
                     <CheckCircle size={24} color={color} />
                 </Reanimated.View>
-            </TouchableOpacity>
+            </AppPressable>
         </Reanimated.View>
     );
 }
@@ -370,6 +370,8 @@ export default function SearchScreen() {
         if (!task || task.deletedAt || isTaskFinished(task)) return;
         const operation = beginMoeCompletion(task.id, { tasks: before._allTasks, projects: before._allProjects });
         if (!operation) return;
+        void emitMoeHaptic({ event: 'taskConfirmed', interactionId: operation.id, occurredAt: operation.occurredAt,
+            ownerActive: navigation?.isFocused() !== false });
         if (!motion.reduced) feedback.present(task.id, operation.id, {
             tintColor: tc.tint, checkColor: tc.success, checkForeground: tc.onTint,
         }, motion.tailMs);
@@ -383,9 +385,10 @@ export default function SearchScreen() {
                     return;
                 }
                 const ownerActive = navigation?.isFocused() !== false;
-                if (reward && ownerActive) publishListCompleted(reward);
-                void emitMoeHaptic({ event: reward ? 'listCompleted' : 'taskConfirmed',
-                    interactionId: operation.id, occurredAt: operation.occurredAt, ownerActive });
+                if (reward && ownerActive) {
+                    publishListCompleted(reward);
+                    void emitMoeHaptic({ event: 'listCompleted', interactionId: operation.id, occurredAt: operation.occurredAt });
+                }
                 const completion = outcome.result?.completion;
                 if (!completion?.before) return;
                 const { status, isFocusedToday } = completion.before;
@@ -394,6 +397,7 @@ export default function SearchScreen() {
                     tone: 'info',
                     actionLabel: tFallback(t, 'common.undo', 'Undo'),
                     onAction: async () => {
+                        void emitMoeHaptic({ event: 'undoReleased', interactionId: operation.id });
                         cancelMoeCompletion(task.id, operation.id);
                         feedback.cancel(task.id, operation.id);
                         const undoOutcome = await settleStoreAction(() => (
@@ -401,7 +405,6 @@ export default function SearchScreen() {
                                 recurringUndoOptions(completion, language, showToast))
                         ));
                         if (!undoOutcome.ok) showTaskActionFailure(undoOutcome.message);
-                        else void emitMoeHaptic({ event: 'undoReleased', interactionId: operation.id });
                     },
                     replaceKey: TASK_COMPLETION_TOAST_KEY,
                     durationMs: 5200,
@@ -527,7 +530,7 @@ export default function SearchScreen() {
     }
 
     const renderChip = (label: string, selected: boolean, onPress: () => void) => (
-        <TouchableOpacity
+        <AppPressable unstable_pressDelay={0}
             key={label}
             onPress={onPress}
             style={[
@@ -546,7 +549,7 @@ export default function SearchScreen() {
             >
                 {label}
             </Text>
-        </TouchableOpacity>
+        </AppPressable>
     );
     const filtersActive = filtersOpen || hasActiveFilters;
     const searchPlaceholderRaw = t('search.placeholder');
@@ -569,11 +572,11 @@ export default function SearchScreen() {
                     returnKeyType="search"
                 />
                 {query.length > 0 && (
-                    <TouchableOpacity onPress={() => setQuery('')}>
+                    <AppPressable unstable_pressDelay={0} onPress={() => setQuery('')}>
                         <X size={20} color={tc.secondaryText} />
-                    </TouchableOpacity>
+                    </AppPressable>
                 )}
-                <TouchableOpacity
+                <AppPressable unstable_pressDelay={0}
                     accessibilityLabel={t('filters.label')}
                     accessibilityRole="button"
                     onPress={openFilters}
@@ -586,11 +589,11 @@ export default function SearchScreen() {
                     ]}
                 >
                     <SlidersHorizontal size={18} color={filtersActive ? tc.tint : tc.secondaryText} />
-                </TouchableOpacity>
+                </AppPressable>
                 {canSave && (
-                    <TouchableOpacity onPress={openSaveModal} style={styles.saveButton}>
+                    <AppPressable unstable_pressDelay={0} onPress={openSaveModal} style={styles.saveButton}>
                         <Text style={[styles.saveButtonText, { color: tc.tint }]}>{t('search.saveSearch')}</Text>
-                    </TouchableOpacity>
+                    </AppPressable>
                 )}
             </View>
 
@@ -618,7 +621,7 @@ export default function SearchScreen() {
                     behavior={Platform.OS === 'ios' ? 'padding' : undefined}
                     style={styles.filtersSheetRoot}
                 >
-                    <Pressable
+                    <Pressable unstable_pressDelay={0}
                         accessibilityLabel={t('common.close')}
                         accessibilityRole="button"
                         onPress={() => setFiltersOpen(false)}
@@ -629,22 +632,22 @@ export default function SearchScreen() {
                             <Text style={[styles.filtersTitle, { color: tc.text }]}>{t('filters.label')}</Text>
                             <View style={styles.filtersHeaderActions}>
                                 {hasActiveFilters && (
-                                    <TouchableOpacity
+                                    <AppPressable unstable_pressDelay={0}
                                         accessibilityRole="button"
                                         onPress={clearFilters}
                                         style={styles.filtersTextButton}
                                     >
                                         <Text style={[styles.clearFiltersText, { color: tc.tint }]}>{filterPresentation.clear}</Text>
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                 )}
-                                <TouchableOpacity
+                                <AppPressable unstable_pressDelay={0}
                                     accessibilityLabel={t('common.close')}
                                     accessibilityRole="button"
                                     onPress={() => setFiltersOpen(false)}
                                     style={styles.filtersIconButton}
                                 >
                                     <X size={18} color={tc.secondaryText} />
-                                </TouchableOpacity>
+                                </AppPressable>
                             </View>
                         </View>
                         <ScrollView
@@ -765,7 +768,7 @@ export default function SearchScreen() {
                 </View>
             )}
             {hasActiveSearch && hiddenCompletedCount > 0 && (
-                <TouchableOpacity
+                <AppPressable unstable_pressDelay={0}
                     onPress={() => setIncludeCompleted(true)}
                     accessibilityRole="button"
                     style={[styles.hiddenMatchesHint, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
@@ -773,7 +776,7 @@ export default function SearchScreen() {
                     <Text style={[styles.hiddenMatchesHintText, { color: tc.tint }]}>
                         {t('search.hiddenCompletedMatches').replace('{{count}}', String(hiddenCompletedCount))}
                     </Text>
-                </TouchableOpacity>
+                </AppPressable>
             )}
 
             <FlatList
@@ -793,7 +796,7 @@ export default function SearchScreen() {
                 renderItem={({ item }) => {
                     const resultDate = item.type === 'task' ? resolveResultDate(item.item) : null;
                     return (
-                        <TouchableOpacity
+                        <AppPressable unstable_pressDelay={0}
                             style={[styles.resultItem, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onPress={() => handleSelect(item)}
                         >
@@ -824,7 +827,7 @@ export default function SearchScreen() {
                                 )}
                             </View>
                             <ChevronRight size={20} color={tc.secondaryText} />
-                        </TouchableOpacity>
+                        </AppPressable>
                     );
                 }}
               removeClippedSubviews={false}
@@ -847,12 +850,12 @@ export default function SearchScreen() {
                             autoFocus
                         />
                         <View style={styles.modalActions}>
-                            <TouchableOpacity onPress={() => setShowSaveModal(false)} style={styles.modalButton}>
+                            <AppPressable unstable_pressDelay={0} onPress={() => setShowSaveModal(false)} style={styles.modalButton}>
                                 <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity onPress={handleSaveSearch} style={styles.modalButton}>
+                            </AppPressable>
+                            <AppPressable unstable_pressDelay={0} onPress={handleSaveSearch} style={styles.modalButton}>
                                 <Text style={[styles.modalButtonText, { color: tc.text }]}>{t('common.save')}</Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         </View>
                     </MoeModalPanel>
                 </View>

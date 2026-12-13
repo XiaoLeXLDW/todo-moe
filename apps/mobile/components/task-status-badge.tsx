@@ -1,7 +1,6 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useContext, useState } from 'react';
 import {
-    TouchableOpacity,
     Text,
     StyleSheet,
     ActionSheetIOS,
@@ -10,6 +9,7 @@ import {
     Pressable
 } from 'react-native';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
+import { AppPressable } from './app-pressable';
 import { tFallback, type TaskStatus } from '@mindwtr/core';
 import { useLanguage } from '../contexts/language-context';
 import { useStatusColors } from '../hooks/use-status-colors';
@@ -60,7 +60,7 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
 
     return (
         <>
-            <TouchableOpacity
+            <AppPressable unstable_pressDelay={0}
                 onPress={handlePress}
                 onLongPress={status === 'done' ? onBackdatedComplete : undefined}
                 style={[
@@ -79,14 +79,14 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                 ]}>
                     {getStatusLabel(status)}
                 </Text>
-            </TouchableOpacity>
+            </AppPressable>
 
             <MoeModal
                 transparent={true}
                 visible={modalVisible}
                 onRequestClose={() => setModalVisible(false)}
             >
-                <Pressable
+                <Pressable unstable_pressDelay={0}
                     style={styles.modalOverlay}
                     onPress={() => setModalVisible(false)}
                 >
@@ -99,7 +99,7 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                             {QUICK_STATUS_OPTIONS.map((opt) => {
                                 const optColors = statusColors[opt];
                                 return (
-                                    <Pressable
+                                    <AppPressable unstable_pressDelay={0}
                                         key={opt}
                                         style={[
                                             styles.optionButton,
@@ -116,16 +116,16 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                                         ]}>
                                             {getStatusLabel(opt)}
                                         </Text>
-                                    </Pressable>
+                                    </AppPressable>
                                 );
                             })}
                         </ScrollView>
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                             style={[styles.cancelButton, { backgroundColor: tc.filterBg }]}
                             onPress={() => setModalVisible(false)}
                         >
                             <Text style={[styles.cancelButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                        </Pressable>
+                        </AppPressable>
                     </MoeModalPanel>
                 </Pressable>
             </MoeModal>
