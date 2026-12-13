@@ -4,7 +4,6 @@ import {
     View,
     Text,
     TextInput,
-    TouchableOpacity,
     ScrollView,
     KeyboardAvoidingView,
     Platform,
@@ -15,12 +14,15 @@ import {
     findNodeHandle,
     type ScrollViewProps,
 } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { Ionicons } from '@expo/vector-icons';
 import { Type } from 'lucide-react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { parseRRuleString, tFallback, type Attachment, type Task, type TaskEditorFieldId, type TaskEditorSectionId, type TimeEstimate, type ViewSectionDefinition } from '@mindwtr/core';
 import type { TaskDraft } from '@mindwtr/core/task-draft';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { requestMotionFrames } from '@/moe/frame-rate';
 import { CollapsibleSection } from './CollapsibleSection';
 import { FieldHeading } from './FieldHeading';
 import type { CopilotPart } from './use-task-edit-copilot';
@@ -69,6 +71,7 @@ type TaskEditFormTabProps = {
     onTitleInputFocusChange?: (focused: boolean) => void;
     registerScrollToEnd?: (handler: ((targetInput?: number | string) => void) | null) => void;
     formResetKey?: string;
+    initialSection?: 'checklist';
     suspendKeyboardHandling?: boolean;
     accessibilityHidden?: boolean;
 };
@@ -119,12 +122,18 @@ function TaskEditFormTabComponent({
     onTitleInputFocusChange,
     registerScrollToEnd,
     formResetKey,
+    initialSection,
     suspendKeyboardHandling = false,
     accessibilityHidden = false,
 }: TaskEditFormTabProps) {
     const [titleFocused, setTitleFocused] = React.useState(false);
     const formScrollRef = React.useRef<ScrollView | null>(null);
     const formScrollOffsetRef = React.useRef(0);
+    const contentRef = React.useRef<View>(null!);
+    const checklistRef = React.useRef<View>(null);
+    const locatedChecklist = React.useRef(false);
+    const reducedMotion = useReducedMotion();
+    const focusChecklist = initialSection === 'checklist';
     const keyboardTopRef = React.useRef(Dimensions.get('window').height);
     const keyboardVisibleRef = React.useRef(false);
     // Android focuses before `keyboardDidShow`, so a focus scroll requested with no
@@ -147,17 +156,34 @@ function TaskEditFormTabComponent({
         Alert.alert(taskEditorLayoutHelpLabel, taskEditorLayoutHelpText);
     }, [taskEditorLayoutHelpLabel, taskEditorLayoutHelpText]);
 
-    React.useEffect(() => {
+    React.useLayoutEffect(() => {
         formScrollOffsetRef.current = 0;
+        locatedChecklist.current = false;
+        if (focusChecklist) return;
         const resetScroll = () => {
             formScrollRef.current?.scrollTo({ y: 0, animated: false });
         };
         if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(resetScroll);
-        } else {
-            setTimeout(resetScroll, 0);
+            const frame = requestAnimationFrame(resetScroll);
+            return () => cancelAnimationFrame(frame);
         }
-    }, [formResetKey]);
+        const timer = setTimeout(resetScroll, 0);
+        return () => clearTimeout(timer);
+    }, [focusChecklist, formResetKey]);
+
+    const revealChecklist = React.useCallback(() => {
+        const anchor = checklistRef.current;
+        const content = contentRef.current;
+        if (!anchor || !content || locatedChecklist.current || accessibilityHidden) return;
+        // The field can live in any user-defined section. Measure relative
+        // to the scroll content, independent of nested headers or page motion.
+        anchor.measureLayout(content, (_x, y) => {
+            if (!Number.isFinite(y) || locatedChecklist.current || anchor !== checklistRef.current) return;
+            locatedChecklist.current = true;
+            if (!reducedMotion) requestMotionFrames(360);
+            formScrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: !reducedMotion });
+        });
+    }, [accessibilityHidden, reducedMotion]);
 
     const scrollHandleIntoView = React.useCallback((targetHandle: number) => {
         const scrollView = formScrollRef.current;
@@ -344,6 +370,14 @@ function TaskEditFormTabComponent({
     const schedulingFilledCount = countFilledFields(schedulingFields);
     const organizationFilledCount = countFilledFields(organizationFields);
     const detailsFilledCount = countFilledFields(detailsFields);
+    const containsTarget = (fields: TaskEditorFieldId[]) => focusChecklist && fields.includes('checklist');
+    const renderFormField = (fieldId: TaskEditorFieldId) => (
+        focusChecklist && fieldId === 'checklist' ? (
+            <View key={fieldId} ref={checklistRef} collapsable={false} onLayout={revealChecklist} testID="task-edit-checklist-anchor">
+                {renderField(fieldId)}
+            </View>
+        ) : <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
+    );
 
     return (
         <View
@@ -358,6 +392,8 @@ function TaskEditFormTabComponent({
             >
                 <ScrollView
                     ref={formScrollRef}
+                    innerViewRef={focusChecklist ? contentRef : undefined}
+                    onScrollBeginDrag={() => { locatedChecklist.current = true; }}
                     style={styles.content}
                     contentContainerStyle={[
                         styles.contentContainer,
@@ -384,7 +420,7 @@ function TaskEditFormTabComponent({
                                     labelStyle={[styles.label, { color: tc.secondaryText, marginBottom: 0 }]}
                                     rowStyle={{ marginBottom: 0 }}
                                 />
-                                <TouchableOpacity
+                                <AppPressable
                                     accessibilityLabel={taskEditorLayoutHelpLabel}
                                     accessibilityRole="button"
                                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -395,7 +431,7 @@ function TaskEditFormTabComponent({
                                     ]}
                                 >
                                     <Ionicons name="help-circle-outline" size={18} color={tc.secondaryText} />
-                                </TouchableOpacity>
+                                </AppPressable>
                             </View>
                             <TextInput
                             style={[styles.input, inputStyle, textDirectionStyle, styles.titleInput]}
@@ -417,20 +453,20 @@ function TaskEditFormTabComponent({
                     </View>
                     {aiEnabled && (
                         <View style={styles.aiRow}>
-                            <TouchableOpacity
+                            <AppPressable
                                 style={[styles.aiButton, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                                 onPress={handleAIClarify}
                                 disabled={isAIWorking}
                             >
                                 <Text style={[styles.aiButtonText, { color: tc.tint }]}>{t('taskEdit.aiClarify')}</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
+                            </AppPressable>
+                            <AppPressable
                                 style={[styles.aiButton, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                                 onPress={handleAIBreakdown}
                                 disabled={isAIWorking}
                             >
                                 <Text style={[styles.aiButtonText, { color: tc.tint }]}>{t('taskEdit.aiBreakdown')}</Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                             {isAIWorking && (
                                 <View style={styles.aiWorking}>
                                     <ActivityIndicator size="small" color={tc.tint} />
@@ -454,7 +490,7 @@ function TaskEditFormTabComponent({
                                     {t('copilot.suggested')}
                                 </Text>
                                 {pendingCopilotParts.map((part) => (
-                                    <TouchableOpacity
+                                    <AppPressable
                                         key={`${part.kind}:${part.value}`}
                                         accessibilityRole="button"
                                         accessibilityLabel={part.value}
@@ -462,17 +498,17 @@ function TaskEditFormTabComponent({
                                         onPress={() => applyCopilotPart(part)}
                                     >
                                         <Text style={[styles.copilotText, { color: tc.text }]}>{part.value}</Text>
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                 ))}
                                 {pendingCopilotParts.length > 1 && (
-                                    <TouchableOpacity
+                                    <AppPressable
                                         accessibilityRole="button"
                                         accessibilityLabel={t('copilot.applyAll')}
                                         style={styles.copilotApplyAll}
                                         onPress={applyCopilotSuggestion}
                                     >
                                         <Text style={[styles.copilotText, { color: tc.tint }]}>{t('copilot.applyAll')}</Text>
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                 )}
                             </View>
                             <Text style={[styles.copilotHint, { color: tc.secondaryText }]}>
@@ -498,9 +534,7 @@ function TaskEditFormTabComponent({
                             </View>
                         </View>
                     )}
-                    {basicFields.map((fieldId) => (
-                        <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
-                    ))}
+                    {basicFields.map(renderFormField)}
 
                     {draft?.status === 'someday' && onSomedaySectionChange && onCreateSomedaySection ? (
                         <View style={styles.formGroup}>
@@ -526,12 +560,10 @@ function TaskEditFormTabComponent({
                             resetKey={`${formResetKey ?? 'task'}:scheduling`}
                             title={t('taskEdit.scheduling')}
                             badge={schedulingFilledCount}
-                            defaultExpanded={sectionOpenDefaults.scheduling || schedulingFilledCount > 0}
+                            defaultExpanded={sectionOpenDefaults.scheduling || schedulingFilledCount > 0 || containsTarget(schedulingFields)}
                         >
                             <ContextualHelp topic="scheduling" t={t} tc={tc} />
-                            {schedulingFields.map((fieldId) => (
-                                <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
-                            ))}
+                            {schedulingFields.map(renderFormField)}
                         </CollapsibleSection>
                     )}
 
@@ -540,11 +572,9 @@ function TaskEditFormTabComponent({
                             resetKey={`${formResetKey ?? 'task'}:organization`}
                             title={t('taskEdit.organization')}
                             badge={organizationFilledCount}
-                            defaultExpanded={sectionOpenDefaults.organization || organizationFilledCount > 0}
+                            defaultExpanded={sectionOpenDefaults.organization || organizationFilledCount > 0 || containsTarget(organizationFields)}
                         >
-                            {organizationFields.map((fieldId) => (
-                                <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
-                            ))}
+                            {organizationFields.map(renderFormField)}
                         </CollapsibleSection>
                     )}
 
@@ -553,12 +583,10 @@ function TaskEditFormTabComponent({
                             resetKey={`${formResetKey ?? 'task'}:details`}
                             title={t('taskEdit.details')}
                             badge={detailsFilledCount}
-                            defaultExpanded={sectionOpenDefaults.details || detailsFilledCount > 0}
+                            defaultExpanded={sectionOpenDefaults.details || detailsFilledCount > 0 || containsTarget(detailsFields)}
                         >
                             <ContextualHelp topic="details" t={t} tc={tc} autoReveal={false} />
-                            {detailsFields.map((fieldId) => (
-                                <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
-                            ))}
+                            {detailsFields.map(renderFormField)}
                         </CollapsibleSection>
                     )}
 

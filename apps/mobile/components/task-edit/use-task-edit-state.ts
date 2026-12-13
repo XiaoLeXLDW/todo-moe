@@ -509,7 +509,11 @@ export function useTaskEditState({
         descriptionDebounceRef,
         descriptionDraft,
         descriptionDraftRef,
-        editTab,
+        // A retained editor can reopen with a different starting page. Do not
+        // mount the previous task's page while the draft effect catches up.
+        editTab: visible && liveTask && liveTask.id !== baseTaskRef.current?.id
+            ? resolveInitialTaskEditTab(defaultTab, liveTask)
+            : editTab,
         isAIWorking,
         isContextInputFocused,
         isDirtyRef,

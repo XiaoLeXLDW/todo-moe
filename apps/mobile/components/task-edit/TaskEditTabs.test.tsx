@@ -6,6 +6,7 @@ import { TaskEditTabs } from './TaskEditTabs';
 import { useTaskEditPager } from './use-task-edit-pager';
 
 const motion = vi.hoisted(() => ({ reduced: false }));
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 vi.mock('../../hooks/use-reduced-motion', () => ({ useReducedMotion: () => motion.reduced }));
 vi.mock('../../hooks/use-theme-colors', () => ({ useThemeColors: () => ({
   cardBg: '#fff', tint: '#234', filterBg: '#eee', border: '#ccc', text: '#222', onTint: '#fff',
@@ -59,7 +60,10 @@ it('starts on Preview and maps the full pager distance to exactly one inner trac
   expect(Animated.event).toHaveBeenCalledExactlyOnceWith(
     [{ nativeEvent: { contentOffset: { x: pager.scrollX } } }], { useNativeDriver: true });
   expect(tabs().map(tab => tab.props.accessibilityState.selected)).toEqual([false, true]);
-  for (const tab of tabs()) expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ minHeight: 48, zIndex: 1 });
+  for (const tab of tabs()) {
+    expect(tab.props.unstable_pressDelay).toBe(0);
+    expect(StyleSheet.flatten(tab.props.style)).toMatchObject({ minHeight: 48, zIndex: 1 });
+  }
   act(() => { pager.handleContainerLayout(layout(540)); track().props.onLayout(layout(500)); });
   expect(indicator()).toMatchObject({ width: 249, transform: [{ translateX: {
     inputRange: [0, 540], outputRange: [0, 249],

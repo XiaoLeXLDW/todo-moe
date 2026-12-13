@@ -3,10 +3,14 @@ import { Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, Scroll
 import { act, create } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTaskDraft } from '@mindwtr/core/task-draft';
+import * as motion from '@/hooks/use-reduced-motion';
 
 import { TaskEditFormTab } from './TaskEditFormTab';
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
+
 const mockScrollTo = vi.hoisted(() => vi.fn());
+const mockContentView = vi.hoisted(() => ({}));
 const mockFindNodeHandle = vi.hoisted(() => vi.fn(() => 9001));
 const mockMeasureInWindow = vi.hoisted(() => vi.fn());
 
@@ -18,6 +22,7 @@ vi.mock('react-native', async (importOriginal) => {
     findNodeHandle: mockFindNodeHandle,
     ScrollView: ReactModule.forwardRef((props: any, ref) => {
       ReactModule.useImperativeHandle(ref, () => ({ scrollTo: mockScrollTo }));
+      ReactModule.useImperativeHandle(props.innerViewRef, () => mockContentView);
       return ReactModule.createElement('ScrollView', props, props.children);
     }),
     UIManager: {
@@ -741,6 +746,39 @@ describe('TaskEditFormTab keyboard handling', () => {
     expect(renderField).toHaveBeenCalledWith('location');
   });
 
+  it.each([
+    ['basic', false], ['scheduling', false], ['organization', false], ['details', false], ['details', true],
+  ] as const)(
+    'reveals the checklist in %s once without focusing an input (reduced motion %s)',
+    (section, reduced) => {
+      vi.spyOn(motion, 'useReducedMotion').mockReturnValue(reduced);
+      const measureLayout = vi.fn((_content, ready) => ready(0, 620, 300, 180));
+      const focus = vi.fn();
+      let tree!: ReturnType<typeof create>;
+      act(() => {
+        tree = create(
+          <TaskEditFormTab {...baseProps} initialSection="checklist"
+            {...{ [`${section}Fields`]: ['checklist'] }}
+            renderField={() => <TextInput accessibilityLabel="Step" />}
+          />,
+          { createNodeMock: ({ props }: any) => props.testID === 'task-edit-checklist-anchor' ? { measureLayout } : { focus } }
+        );
+      });
+      if (section !== 'basic') {
+        const header = tree.root.findByProps({ accessibilityLabel: `taskEdit.${section}` });
+        expect(header.props.accessibilityState.expanded).toBe(true);
+      }
+      expect(tree.root.findByProps({ accessibilityLabel: 'Step' }).props.autoFocus).toBeFalsy();
+      const anchor = tree.root.findByProps({ testID: 'task-edit-checklist-anchor' });
+      act(() => anchor.props.onLayout());
+      act(() => anchor.props.onLayout());
+      expect(measureLayout.mock.calls[0][0]).toBe(mockContentView);
+      expect(mockScrollTo).toHaveBeenCalledExactlyOnceWith({ y: 608, animated: !reduced });
+      expect(focus).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    }
+  );
+
   it('keeps empty detail fields collapsed by default', () => {
     const renderField = vi.fn((fieldId) => (
       <TextInput accessibilityLabel={fieldId} value={`field:${fieldId}`} />
@@ -762,8 +800,14 @@ describe('TaskEditFormTab keyboard handling', () => {
     const renderedInputs = tree.root.findAllByType(TextInput);
 
     expect(detailsHeader?.props.accessibilityState).toMatchObject({ expanded: false });
+    expect(detailsHeader?.props.unstable_pressDelay).toBe(0);
     expect(renderedInputs.some((input) => input.props.accessibilityLabel === 'description')).toBe(false);
     expect(renderedInputs.some((input) => input.props.accessibilityLabel === 'checklist')).toBe(false);
+    act(() => detailsHeader?.props.onPress());
+    expect(detailsHeader?.props.accessibilityState).toMatchObject({ expanded: true });
+    expect(tree.root.findByProps({ accessibilityLabel: 'checklist' })).toBeTruthy();
+    act(() => detailsHeader?.props.onPress());
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'checklist' })).toHaveLength(0);
   });
 
   it('opens details when a collapsed detail section contains task data', () => {

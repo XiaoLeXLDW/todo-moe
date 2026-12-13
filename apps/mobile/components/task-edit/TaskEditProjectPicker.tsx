@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { getProjectChoiceState, tFallback, type Project } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -130,7 +131,7 @@ export function TaskEditProjectPicker({
     const header = (
         <>
             {leadingOptions.map((option) => (
-                <Pressable
+                <AppPressable
                     key={option.key}
                     onPress={() => {
                         option.onPress();
@@ -143,9 +144,9 @@ export function TaskEditProjectPicker({
                     accessibilityState={{ selected: Boolean(option.selected), disabled: Boolean(option.disabled) || isCreating }}
                 >
                     <Text style={[styles.pickerItemText, { color: option.disabled ? tc.secondaryText : tc.text }]}>{option.label}</Text>
-                </Pressable>
+                </AppPressable>
             ))}
-            <Pressable
+            <AppPressable
                 onPress={() => {
                     onSelectProject(undefined);
                     closePicker();
@@ -157,11 +158,11 @@ export function TaskEditProjectPicker({
                 accessibilityState={{ selected: selectedProjectId === null, disabled: isCreating }}
             >
                 <Text style={[styles.pickerItemText, { color: tc.text }]}>{t('taskEdit.noProjectOption')}</Text>
-            </Pressable>
+            </AppPressable>
         </>
     );
     const renderProject = (project: Project) => (
-        <Pressable
+        <AppPressable
             key={project.id}
             onPress={() => {
                 onSelectProject(project.id);
@@ -174,7 +175,7 @@ export function TaskEditProjectPicker({
             accessibilityState={{ selected: selectedProjectId === project.id, disabled: isCreating }}
         >
             <Text style={[styles.pickerItemText, { color: tc.text }]}>{project.title}</Text>
-        </Pressable>
+        </AppPressable>
     );
     const listStyle = [styles.pickerList, { borderColor: tc.border, backgroundColor: tc.inputBg }];
 
@@ -209,7 +210,7 @@ export function TaskEditProjectPicker({
                         accessibilityHint={t('common.search')}
                     />
                     {allowCreate && canCreate && (
-                        <Pressable
+                        <AppPressable
                             onPress={handleCreateProject}
                             disabled={isCreating}
                             style={styles.pickerItem}
@@ -226,7 +227,7 @@ export function TaskEditProjectPicker({
                                     + {t('projects.create')} &quot;{projectQuery.trim()}&quot;
                                 </Text>
                             )}
-                        </Pressable>
+                        </AppPressable>
                     )}
                     {createError ? (
                         <View style={styles.pickerItem}>
@@ -270,7 +271,7 @@ export function TaskEditProjectPicker({
                         </ScrollView>
                     )}
                     <View style={styles.modalButtons}>
-                        <TouchableOpacity
+                        <AppPressable
                             onPress={closePicker}
                             disabled={isCreating}
                             style={styles.modalButton}
@@ -279,7 +280,7 @@ export function TaskEditProjectPicker({
                             accessibilityState={{ disabled: isCreating }}
                         >
                             <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
                 </MoeModalPanel>
             </View>

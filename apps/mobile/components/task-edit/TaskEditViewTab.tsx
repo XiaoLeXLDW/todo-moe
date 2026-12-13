@@ -1,5 +1,6 @@
 import React from 'react';
-import { Image, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, ScrollView, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { CheckSquare, Square } from 'lucide-react-native';
 import {
   formatRecurrenceLabel,
@@ -23,7 +24,6 @@ import type {
 } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { MoeChecklistItem } from '@/moe/MoeChecklistItem';
-import { moeHaptic } from '@/moe/haptics';
 import { MarkdownInlineText, MarkdownText } from '../markdown-text';
 import { AttachmentProgressIndicator } from '../AttachmentProgressIndicator';
 import { TaskStatusBadge } from '../task-status-badge';
@@ -106,14 +106,14 @@ function TaskEditViewTabComponent({
       );
     }
     return (
-      <TouchableOpacity
+      <AppPressable
         style={[styles.viewRow, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? `${label}: ${value}`}
       >
         {content}
-      </TouchableOpacity>
+      </AppPressable>
     );
   };
 
@@ -130,7 +130,7 @@ function TaskEditViewTabComponent({
             );
           }
           return (
-            <TouchableOpacity
+            <AppPressable
               key={item}
               style={[styles.viewPill, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
               onPress={() => onPress(item)}
@@ -138,7 +138,7 @@ function TaskEditViewTabComponent({
               accessibilityLabel={`Open ${type === 'tag' ? 'tag' : 'context'} ${item}`}
             >
               <Text style={[styles.viewPillText, { color: tc.text }]}>{item}</Text>
-            </TouchableOpacity>
+            </AppPressable>
           );
         })}
       </View>
@@ -301,7 +301,6 @@ function TaskEditViewTabComponent({
                       entry.id === item.id ? { ...entry, isCompleted: !entry.isCompleted } : entry
                     );
                     applyChecklistUpdate(nextChecklist);
-                    moeHaptic(item.isCompleted ? 'checklistStepReopened' : 'checklistStepConfirmed');
                   }}
                 >
                   {content}
@@ -337,7 +336,7 @@ function TaskEditViewTabComponent({
           <Text style={[styles.viewLabel, { color: tc.secondaryText }]}>{t('attachments.title')}</Text>
           <View style={styles.viewAttachmentGrid}>
             {visibleAttachments.map((attachment) => (
-              <TouchableOpacity
+              <AppPressable
                 key={attachment.id}
                 style={[styles.viewAttachmentCard, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                 onPress={() => openAttachment(attachment)}
@@ -373,7 +372,7 @@ function TaskEditViewTabComponent({
                     </View>
                   );
                 })()}
-              </TouchableOpacity>
+              </AppPressable>
             ))}
           </View>
         </View>

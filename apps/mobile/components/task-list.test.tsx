@@ -106,7 +106,7 @@ const storeState = vi.hoisted(() => ({
   setHighlightTask: setHighlightTaskMock,
 }));
 
-vi.mock('react-native', () => ({
+vi.mock('react-native', async (original) => ({
   Animated: {
     View: ({ children, ...props }: any) => React.createElement('Animated.View', props, children),
     Value: class {
@@ -141,7 +141,7 @@ vi.mock('react-native', () => ({
   Pressable: ({ children, onPress, ...props }: any) => React.createElement('Pressable', { ...props, onPress }, children),
   RefreshControl: () => null,
   ScrollView: ({ children, ...props }: any) => React.createElement('ScrollView', props, children),
-  StyleSheet: { create: (styles: unknown) => styles },
+  StyleSheet: (await original<typeof import('react-native')>()).StyleSheet,
   Text: ({ children, ...props }: any) => React.createElement('Text', props, children),
   // TokenPickerModal's search field.
   TextInput: () => React.createElement('TextInput'),
@@ -981,11 +981,13 @@ describe('TaskList', () => {
     });
 
     const rows = tree.root.findAllByType('SwipeableTaskItem' as unknown as React.ElementType);
-    act(() => rows[0].props.actions.edit(firstTask));
+    act(() => rows[0].props.actions.edit(firstTask, 'checklist'));
     const firstEditor = taskEditModalPropsSpy.mock.calls.at(-1)?.[0];
+    expect(firstEditor.initialSection).toBe('checklist');
     const pendingSave = firstEditor.onSave(firstTask.id, { title: 'Review launch notes v2' });
     act(() => firstEditor.onClose());
     act(() => rows[1].props.actions.edit(secondTask));
+    expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0].initialSection).toBeUndefined();
     expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({
       visible: true,
       task: secondTask,

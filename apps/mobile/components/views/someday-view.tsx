@@ -12,7 +12,7 @@ import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { compareSomedayTasks } from '@/lib/list-order';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
-import { TaskEditModal } from '../task-edit-modal';
+import { TaskEditModal, type TaskEditTarget } from '../task-edit-modal';
 import { getBulkMoveStatusOptions } from '../task-list/TaskListBulkBar';
 import { useTaskListSelection } from '../use-task-list-selection';
 import { TaskListView } from '../task-list-view';
@@ -37,7 +37,7 @@ export function SomedayView() {
   }), shallow);
   const { isDark } = useTheme();
   const { t } = useLanguage();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
   const router = useRouter();
   const restoreActionLabel = tFallback(t, 'trash.restoreToInbox', 'Restore');
 
@@ -140,7 +140,7 @@ export function SomedayView() {
         isDark={isDark}
         themeColors={tc}
         t={t}
-        onPressTask={setEditingTask}
+        onPressTask={(task, initialSection) => setEditTarget({ task, initialSection })}
         onChangeTaskStatus={handleStatusChange}
         onDeleteTask={(task) => deleteTask(task.id)}
         highlightTaskId={highlightTaskId}
@@ -172,9 +172,10 @@ export function SomedayView() {
       />
 
       <TaskEditModal
-        visible={editingTask !== null}
-        task={editingTask}
-        onClose={() => setEditingTask(null)}
+        visible={editTarget !== null}
+        task={editTarget?.task ?? null}
+        initialSection={editTarget?.initialSection}
+        onClose={() => setEditTarget(null)}
         onSave={handleSaveTask}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}

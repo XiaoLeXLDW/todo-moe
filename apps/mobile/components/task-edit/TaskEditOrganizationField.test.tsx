@@ -1,9 +1,12 @@
 import React, { type ComponentProps } from 'react';
-import { Text, TextInput, TouchableOpacity } from 'react-native';
+import { Text, TextInput } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import renderer, { act } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TaskEditOrganizationField } from './TaskEditOrganizationField';
+
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 
 const styles = {
     formGroup: {},
@@ -195,7 +198,7 @@ describe('TaskEditOrganizationField', () => {
         act(() => { tree = renderer.create(<TaskEditOrganizationField {...props} />); });
         try {
             expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'No Section')).toBe(true);
-            act(() => tree.root.findByType(TouchableOpacity).props.onPress());
+            act(() => tree.root.findByType(AppPressable).props.onPress());
             expect(setShowSectionPicker).toHaveBeenCalledWith(true);
         } finally {
             act(() => tree.unmount());

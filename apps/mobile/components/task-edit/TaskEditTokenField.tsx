@@ -1,5 +1,6 @@
 import React from 'react';
-import { Keyboard, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Keyboard, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { AtSign, Tag } from 'lucide-react-native';
 
 import { FieldHeading } from './FieldHeading';
@@ -79,7 +80,7 @@ export function TaskEditTokenField({
                 {contextTokenSuggestions.length > 0 && (
                     <View style={[styles.tokenSuggestionsMenu, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         {contextTokenSuggestions.map((token, index) => (
-                            <TouchableOpacity
+                            <AppPressable
                                 key={token}
                                 style={[
                                     styles.tokenSuggestionItem,
@@ -88,7 +89,7 @@ export function TaskEditTokenField({
                                 onPress={() => applyContextSuggestion(token)}
                             >
                                 <Text style={[styles.tokenSuggestionText, { color: tc.text }]}>{token}</Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         ))}
                     </View>
                 )}
@@ -97,13 +98,13 @@ export function TaskEditTokenField({
                         {frequentContextSuggestions.map((token) => {
                             const isActive = selectedContextTokens.has(token);
                             return (
-                                <TouchableOpacity
+                                <AppPressable
                                     key={token}
                                     style={getQuickTokenChipStyle(isActive)}
                                     onPress={() => toggleQuickContextToken(token)}
                                 >
                                     <Text style={getQuickTokenTextStyle(isActive)}>{token}</Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             );
                         })}
                     </View>
@@ -144,7 +145,7 @@ export function TaskEditTokenField({
             {tagTokenSuggestions.length > 0 && (
                 <View style={[styles.tokenSuggestionsMenu, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     {tagTokenSuggestions.map((token, index) => (
-                        <TouchableOpacity
+                        <AppPressable
                             key={token}
                             style={[
                                 styles.tokenSuggestionItem,
@@ -153,7 +154,7 @@ export function TaskEditTokenField({
                             onPress={() => applyTagSuggestion(token)}
                         >
                             <Text style={[styles.tokenSuggestionText, { color: tc.text }]}>{token}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     ))}
                 </View>
             )}
@@ -162,13 +163,13 @@ export function TaskEditTokenField({
                     {frequentTagSuggestions.map((token) => {
                         const isActive = selectedTagTokens.has(token);
                         return (
-                            <TouchableOpacity
+                            <AppPressable
                                 key={token}
                                 style={getQuickTokenChipStyle(isActive)}
                                 onPress={() => toggleQuickTagToken(token)}
                             >
                                 <Text style={getQuickTokenTextStyle(isActive)}>{token}</Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         );
                     })}
                 </View>

@@ -396,6 +396,7 @@ describe('ProjectDetailModal progressive disclosure', () => {
         });
 
         const summary = tree.root.findByProps({ testID: 'project-details-summary' });
+        expect(tree.root.findAllByType(Modal)).toHaveLength(1);
         expect(summary.props.children).toBe('Someday · Parallel · Personal · 3 Sections');
         expect(tree.root.findAllByProps({ testID: 'project-status-picker' })).toHaveLength(0);
         expect(tree.root.findAllByProps({ testID: 'project-actions-section' })).toHaveLength(0);

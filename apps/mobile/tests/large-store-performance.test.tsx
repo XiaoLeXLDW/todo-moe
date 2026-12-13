@@ -1,4 +1,5 @@
 import React from 'react';
+import { Modal } from 'react-native';
 import { performance } from 'node:perf_hooks';
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -770,8 +771,11 @@ describe('large-store mobile interaction performance', () => {
     await act(async () => {
       await Promise.resolve();
     });
+    expect(heavyEditorTabRenderCounts.form).toBe(0);
+    expect(heavyEditorTabRenderCounts.view).toBeGreaterThan(0);
     await act(async () => {
-      vi.runOnlyPendingTimers();
+      editorTree!.root.findByType(Modal).props.onShow({});
+      vi.advanceTimersByTime(64);
       await Promise.resolve();
     });
 

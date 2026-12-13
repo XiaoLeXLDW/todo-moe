@@ -38,7 +38,7 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { SwipeableTaskItem, type TaskRowActions } from './swipeable-task-item';
-import { TaskEditModal } from './task-edit-modal';
+import { TaskEditModal, type TaskEditTarget } from './task-edit-modal';
 import { InboxProcessingModal } from './inbox-processing-modal';
 import { ErrorBoundary } from './ErrorBoundary';
 import { SandboxWorkspaceCue } from './sandbox-workspace-cue';
@@ -97,7 +97,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
         sessionTouchedRef.current = true;
         setReviewSession((session) => ({ ...session, step }));
     }, []);
-    const [editingTask, setEditingTask] = useState<Task | null>(null);
+    const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
     const [isTaskModalVisible, setIsTaskModalVisible] = useState(false);
     const [showInboxProcessing, setShowInboxProcessing] = useState(false);
     const [externalEvents, setExternalEvents] = useState<ExternalCalendarEvent[]>([]);
@@ -275,8 +275,8 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
         }
     }, [onClose]);
 
-    const openTask = useCallback((task: Task) => {
-        setEditingTask(task);
+    const openTask = useCallback((task: Task, initialSection?: 'checklist') => {
+        setEditTarget({ task, initialSection });
         setIsTaskModalVisible(true);
     }, []);
 
@@ -290,7 +290,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
 
     const closeTask = () => {
         setIsTaskModalVisible(false);
-        setEditingTask(null);
+        setEditTarget(null);
     };
     const handleFollowUpToday = useCallback((task: Task) => {
         void updateTask(task.id, { reviewAt: followUpTodayReviewAt });
@@ -304,7 +304,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
         for (const task of waitingTasks) {
             const reviewDue = isDueForReview(task.reviewAt, today);
             byTaskId.set(task.id, (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[
                         styles.followUpButton,
                         { backgroundColor: tc.filterBg, opacity: reviewDue ? 0.7 : 1 },
@@ -422,7 +422,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                                 <Text style={[styles.guideText, { color: tc.secondaryText }]}>{t('dailyReview.todayDesc')}</Text>
                             </View>
                             <View style={styles.calendarSection}>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.calendarToggleButton, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                     onPress={() => setCalendarExpanded((expanded) => !expanded)}
                                     activeOpacity={0.75}
@@ -508,7 +508,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                                 <Text style={[styles.guideText, { color: tc.secondaryText }]}>{t('dailyReview.inboxDesc')}</Text>
                             </View>
                             {inboxTasks.length > 0 && (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.processButton, { backgroundColor: filledButton.backgroundColor }]}
                                     onPress={() => setShowInboxProcessing(true)}
                                     hitSlop={8}
@@ -554,7 +554,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                     <View style={styles.centerContent}>
                         <CheckCircle2 size={56} color={tc.tint} strokeWidth={1.5} style={styles.bigIcon} />
                         <Text style={[styles.description, { color: tc.secondaryText }]}>{t('dailyReview.completeDesc')}</Text>
-                        <TouchableOpacity style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor }]} onPress={finishReview}>
+                        <TouchableOpacity delayPressIn={0} style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor }]} onPress={finishReview}>
                             <Text style={[styles.primaryButtonText, { color: filledButton.textColor ?? tc.onTint }]}>{t('review.finish')}</Text>
                         </TouchableOpacity>
                     </View>
@@ -571,7 +571,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
             <SafeAreaView style={[styles.modalContainer, { backgroundColor: tc.bg }]} edges={['top']}>
                 <SandboxWorkspaceCue />
                 <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                         onPress={onClose}
                         style={styles.closeButton}
                         accessibilityRole="button"
@@ -608,7 +608,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                             },
                         ]}
                     >
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             onPress={back}
                             disabled={!previousStepId}
                             accessibilityState={{ disabled: !previousStepId }}
@@ -616,7 +616,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                         >
                             <Text style={[styles.footerButtonText, { color: tc.text }]}>{t('review.back')}</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={next} style={[styles.footerButton, { backgroundColor: filledButton.backgroundColor }]}>
+                        <TouchableOpacity delayPressIn={0} onPress={next} style={[styles.footerButton, { backgroundColor: filledButton.backgroundColor }]}>
                             <Text style={[styles.footerPrimaryText, { color: filledButton.textColor ?? tc.onTint }]}>{t('review.nextStepBtn')}</Text>
                         </TouchableOpacity>
                     </MoeToastFooter>
@@ -631,7 +631,8 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                 <ErrorBoundary>
                     <TaskEditModal
                         visible={isTaskModalVisible}
-                        task={editingTask}
+                        task={editTarget?.task ?? null}
+                        initialSection={editTarget?.initialSection}
                         onClose={closeTask}
                         onSave={(taskId, updates) => {
                             const result = updateTask(taskId, updates);

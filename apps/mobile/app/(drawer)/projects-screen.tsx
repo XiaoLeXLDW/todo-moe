@@ -632,7 +632,7 @@ export default function ProjectsScreen() {
     if (item.type === 'section-toggle') {
       const showTopBorder = index > 0;
       return (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           accessibilityRole="button"
           accessibilityState={{ expanded: item.expanded }}
           onPress={() => {
@@ -654,7 +654,7 @@ export default function ProjectsScreen() {
     if (item.type === 'area-header') {
       return (
         <View style={[styles.folderHeader, { backgroundColor: tc.filterBg }]}>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           onPress={() => toggleAreaCollapse(item.areaId)}
           accessibilityRole="button"
           accessibilityLabel={item.title}
@@ -678,7 +678,7 @@ export default function ProjectsScreen() {
           <MoeSectionChevron collapsed={!!item.collapsed} color={tc.secondaryText} reduced={reducedMotion} />
         </TouchableOpacity>
         {item.sectionKind === 'active' ? (
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             onPress={() => beginProjectInArea(item.areaId)}
             disabled={creatingProject}
             accessibilityRole="button"
@@ -696,7 +696,7 @@ export default function ProjectsScreen() {
       return (
         <View style={[styles.emptyFolderCard, { borderColor: tc.border }]}>
           <Text style={[styles.helperText, { color: tc.secondaryText }]}>{t('projects.empty')}</Text>
-          <TouchableOpacity onPress={() => beginProjectInArea(item.areaId)} disabled={creatingProject}
+          <TouchableOpacity delayPressIn={0} onPress={() => beginProjectInArea(item.areaId)} disabled={creatingProject}
             accessibilityRole="button" style={styles.emptyCreateButton}>
             <Plus size={18} color={tc.tint} />
             <Text style={{ color: tc.tint, fontWeight: '600' }}>{t('projects.add')} {t('taskEdit.projectLabel')}</Text>
@@ -954,7 +954,7 @@ export default function ProjectsScreen() {
       <View style={[styles.inputContainer, { borderBottomColor: tc.border }]}>
         <View style={styles.organizationHeader}>
           <Text accessibilityRole="header" style={[styles.organizationTitle, { color: tc.text }]}>{t('projects.title')}</Text>
-          <TouchableOpacity onPress={openFolderManager} accessibilityRole="button"
+          <TouchableOpacity delayPressIn={0} onPress={openFolderManager} accessibilityRole="button"
             accessibilityLabel={t('projects.manageAreas')} style={[styles.folderManagerButton, { borderColor: tc.border }]}>
             <Text style={{ color: tc.tint, fontWeight: '600' }}>{t('projects.manageAreas')}</Text>
           </TouchableOpacity>
@@ -990,7 +990,7 @@ export default function ProjectsScreen() {
         </View>
         {newProjectTitle.trim().length > 0 && sortedAreas.length > 0 && (
           <View style={styles.tagFilterChips}>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               style={[
                 styles.tagFilterChip,
                 newProjectAreaId === ''
@@ -1013,7 +1013,7 @@ export default function ProjectsScreen() {
               </Text>
             </TouchableOpacity>
             {sortedAreas.map((area) => (
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 key={area.id}
                 style={[
                   styles.tagFilterChip,
@@ -1040,7 +1040,7 @@ export default function ProjectsScreen() {
           </View>
         )}
         <View style={styles.filterSection}>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={styles.filterHeader}
             onPress={() => setShowTagFilter((prev) => !prev)}
             accessibilityRole="button"
@@ -1064,7 +1064,7 @@ export default function ProjectsScreen() {
           </TouchableOpacity>
           {showTagFilter && (
             <View style={styles.tagFilterChips}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 style={[
                   styles.tagFilterChip,
                   selectedTagFilter === ALL_TAGS
@@ -1086,7 +1086,7 @@ export default function ProjectsScreen() {
                 </Text>
               </TouchableOpacity>
               {tagFilterOptions.list.map((tag) => (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   key={tag}
                   style={[
                     styles.tagFilterChip,
@@ -1110,7 +1110,7 @@ export default function ProjectsScreen() {
                 </TouchableOpacity>
               ))}
               {tagFilterOptions.hasNoTags && (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   style={[
                     styles.tagFilterChip,
                     selectedTagFilter === NO_TAGS
@@ -1151,7 +1151,7 @@ export default function ProjectsScreen() {
           <View style={styles.emptyContainer}>
             <Text style={[styles.emptyText, { color: tc.secondaryText }]}>{projectListEmptyLabel}</Text>
             {projectListViewStateHydrated ? (
-              <TouchableOpacity onPress={() => beginProjectInArea(newProjectAreaId)} disabled={creatingProject}
+              <TouchableOpacity delayPressIn={0} onPress={() => beginProjectInArea(newProjectAreaId)} disabled={creatingProject}
                 accessibilityRole="button" style={styles.emptyCreateButton}>
                 <Plus size={18} color={tc.tint} />
                 <Text style={{ color: tc.tint }}>{t('projects.add')} {t('taskEdit.projectLabel')}</Text>

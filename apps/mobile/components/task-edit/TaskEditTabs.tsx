@@ -1,10 +1,11 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { View, Text, Pressable, Animated, StyleSheet } from 'react-native';
+import { View, Text, Animated, StyleSheet } from 'react-native';
 import { Eye, Pencil } from 'lucide-react-native';
 
 import { useLanguage } from '../../contexts/language-context';
 import { useThemeColors } from '../../hooks/use-theme-colors';
+import { AppPressable } from '../app-pressable';
 
 type TaskEditTabsProps = {
   editTab: 'task' | 'view';
@@ -49,7 +50,8 @@ export function TaskEditTabs({ editTab, onTabPress, scrollX, containerWidth, red
               : { width: '50%', left: editTab === 'view' ? '50%' : 0 },
           ]}
         />
-        <Pressable
+        <AppPressable
+          unstable_pressDelay={0}
           accessibilityRole="tab"
           accessibilityState={{ selected: editTab === 'task' }}
           style={styles.modeTab}
@@ -61,8 +63,9 @@ export function TaskEditTabs({ editTab, onTabPress, scrollX, containerWidth, red
               {t('markdown.edit')}
             </Text>
           </View>
-        </Pressable>
-        <Pressable
+        </AppPressable>
+        <AppPressable
+          unstable_pressDelay={0}
           accessibilityRole="tab"
           accessibilityState={{ selected: editTab === 'view' }}
           style={styles.modeTab}
@@ -74,7 +77,7 @@ export function TaskEditTabs({ editTab, onTabPress, scrollX, containerWidth, red
               {t('markdown.preview')}
             </Text>
           </View>
-        </Pressable>
+        </AppPressable>
       </View>
     </View>
   );

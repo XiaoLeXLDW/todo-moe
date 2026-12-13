@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import type { Section } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -110,7 +111,7 @@ export function TaskEditSectionPicker({
                         accessibilityHint={t('common.search')}
                     />
                     {!hasExactMatch && sectionQuery.trim() && projectId && (
-                        <Pressable
+                        <AppPressable
                             onPress={handleCreateSection}
                             style={styles.pickerItem}
                             accessibilityRole="button"
@@ -119,13 +120,13 @@ export function TaskEditSectionPicker({
                             <Text style={[styles.pickerItemText, { color: tc.tint }]}>
                                 + {t('projects.create')} &quot;{sectionQuery.trim()}&quot;
                             </Text>
-                        </Pressable>
+                        </AppPressable>
                     )}
                     <ScrollView
                         style={[styles.pickerList, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
                         contentContainerStyle={{ paddingVertical: 4 }}
                     >
-                        <Pressable
+                        <AppPressable
                             onPress={() => {
                                 onSelectSection(undefined);
                                 onClose();
@@ -135,9 +136,9 @@ export function TaskEditSectionPicker({
                             accessibilityLabel={t('taskEdit.noSectionOption')}
                         >
                             <Text style={[styles.pickerItemText, { color: tc.text }]}>{t('taskEdit.noSectionOption')}</Text>
-                        </Pressable>
+                        </AppPressable>
                         {filteredSections.map((section) => (
-                            <Pressable
+                            <AppPressable
                                 key={section.id}
                                 onPress={() => {
                                     onSelectSection(section.id);
@@ -148,7 +149,7 @@ export function TaskEditSectionPicker({
                                 accessibilityLabel={section.title}
                             >
                                 <Text style={[styles.pickerItemText, { color: tc.text }]}>{section.title}</Text>
-                            </Pressable>
+                            </AppPressable>
                         ))}
                         {filteredSections.length === 0 && normalizedQuery ? (
                             <View style={styles.pickerItem}>
@@ -163,14 +164,14 @@ export function TaskEditSectionPicker({
                         ) : null}
                     </ScrollView>
                     <View style={styles.modalButtons}>
-                        <TouchableOpacity
+                        <AppPressable
                             onPress={onClose}
                             style={styles.modalButton}
                             accessibilityRole="button"
                             accessibilityLabel={t('common.cancel')}
                         >
                             <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
                 </MoeModalPanel>
             </View>

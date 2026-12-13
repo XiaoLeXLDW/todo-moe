@@ -34,7 +34,7 @@ export interface TaskListViewProps {
   t: (key: string) => string;
 
   /** Row interaction handlers. */
-  onPressTask: (task: Task) => void;
+  onPressTask: TaskRowActions['edit'];
   onChangeTaskStatus: (task: Task, status: TaskStatus) => void | Promise<unknown>;
   onDeleteTask: (task: Task) => void | Promise<unknown>;
   highlightTaskId?: string | null;
@@ -138,7 +138,7 @@ export function TaskListView({
     visibleTaskIds,
   };
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: (task) => rowActionSourcesRef.current.onPressTask(task),
+    edit: (...args) => rowActionSourcesRef.current.onPressTask(...args),
     changeStatus: (task, status) => rowActionSourcesRef.current.onChangeTaskStatus(task, status),
     remove: (task) => rowActionSourcesRef.current.onDeleteTask(task),
     toggleSelect: (task) => {

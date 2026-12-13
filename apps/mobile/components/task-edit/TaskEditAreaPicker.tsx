@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { tFallback, type Area } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -156,7 +157,7 @@ export function TaskEditAreaPicker({
                         accessibilityHint={t('common.search')}
                     />
                     {allowCreate && !hasExactAreaMatch && areaQuery.trim() && (
-                        <Pressable
+                        <AppPressable
                             onPress={handleCreateArea}
                             disabled={isCreating}
                             style={styles.pickerItem}
@@ -173,7 +174,7 @@ export function TaskEditAreaPicker({
                                     + {t('areas.create')} &quot;{areaQuery.trim()}&quot;
                                 </Text>
                             )}
-                        </Pressable>
+                        </AppPressable>
                     )}
                     {createError ? (
                         <View style={styles.pickerItem}>
@@ -192,7 +193,7 @@ export function TaskEditAreaPicker({
                         contentContainerStyle={{ paddingVertical: 4 }}
                     >
                         {leadingOptions.map((option) => (
-                            <Pressable
+                            <AppPressable
                                 key={option.key}
                                 onPress={() => {
                                     option.onPress();
@@ -205,9 +206,9 @@ export function TaskEditAreaPicker({
                                 accessibilityState={{ selected: Boolean(option.selected), disabled: Boolean(option.disabled) || isCreating }}
                             >
                                 <Text style={[styles.pickerItemText, { color: option.disabled ? tc.secondaryText : tc.text }]}>{option.label}</Text>
-                            </Pressable>
+                            </AppPressable>
                         ))}
-                        <Pressable
+                        <AppPressable
                             onPress={() => {
                                 onSelectArea(undefined);
                                 closePicker();
@@ -219,9 +220,9 @@ export function TaskEditAreaPicker({
                             accessibilityState={{ selected: selectedAreaId === null, disabled: isCreating }}
                         >
                             <Text style={[styles.pickerItemText, { color: tc.text }]}>{t('taskEdit.noAreaOption')}</Text>
-                        </Pressable>
+                        </AppPressable>
                         {filteredAreas.map((area) => (
-                            <Pressable
+                            <AppPressable
                                 key={area.id}
                                 onPress={() => {
                                     onSelectArea(area.id);
@@ -234,7 +235,7 @@ export function TaskEditAreaPicker({
                                 accessibilityState={{ selected: selectedAreaId === area.id, disabled: isCreating }}
                             >
                                 <Text style={[styles.pickerItemText, { color: tc.text }]}>{area.name}</Text>
-                            </Pressable>
+                            </AppPressable>
                         ))}
                         {filteredAreas.length === 0 && (
                             <View style={styles.pickerItem}>
@@ -249,7 +250,7 @@ export function TaskEditAreaPicker({
                         )}
                     </ScrollView>
                     <View style={styles.modalButtons}>
-                        <TouchableOpacity
+                        <AppPressable
                             onPress={closePicker}
                             disabled={isCreating}
                             style={styles.modalButton}
@@ -258,7 +259,7 @@ export function TaskEditAreaPicker({
                             accessibilityState={{ disabled: isCreating }}
                         >
                             <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
                 </MoeModalPanel>
             </View>

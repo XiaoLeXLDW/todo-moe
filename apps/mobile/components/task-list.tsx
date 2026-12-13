@@ -1,7 +1,8 @@
+import { AppPressable } from '@/components/app-pressable';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import React, { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { View, FlatList, Text, RefreshControl, Pressable, TouchableOpacity, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
-import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
+import { MoeModal, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
 import { router } from 'expo-router';
 import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react-native';
 import DraggableFlatList, { type DragEndParams, type RenderItemParams } from 'react-native-draggable-flatlist';
@@ -24,7 +25,7 @@ import {
   getProjectSectionsForView,
 } from '@mindwtr/core';
 
-import { TaskEditModal } from './task-edit-modal';
+import { TaskEditModal, type TaskEditTarget } from './task-edit-modal';
 import { ErrorBoundary } from './ErrorBoundary';
 import { CompactText } from './compact-text';
 import { ListEmptyState } from './list-empty-state';
@@ -121,7 +122,7 @@ const SLOW_TASK_LIST_COMMIT_MS = 500;
 function MoeDragLift({ active, reduced, children }: { active: boolean; reduced: boolean; children: React.ReactNode }) {
   const lift = useSharedValue(0);
   useEffect(() => {
-    lift.value = reduced ? 0 : withSpring(active ? 1 : 0, { damping: 17, stiffness: 280, mass: 0.6 });
+    lift.value = reduced ? 0 : withSpring(active ? 1 : 0, MOE_VISUAL.motion.controlSpring);
   }, [active, lift, reduced]);
   const style = useAnimatedStyle(() => ({
     opacity: 1 - lift.value * 0.04,
@@ -320,7 +321,7 @@ function TaskListComponent({
     setHighlightTask: state.setHighlightTask,
     getFocusedCount: state.getFocusedCount,
   }), shallow);
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const editingSessionRef = useRef(0);
   const [editingSessionId, setEditingSessionId] = useState(0);
@@ -1169,18 +1170,18 @@ function TaskListComponent({
     };
   }, [highlightTaskId, setHighlightTask]);
 
-  const handleEditTask = useCallback((task: Task) => {
+  const handleEditTask = useCallback((task: Task, initialSection?: 'checklist') => {
     const nextSessionId = editingSessionRef.current + 1;
     editingSessionRef.current = nextSessionId;
     setEditingSessionId(nextSessionId);
-    setEditingTask(task);
+    setEditTarget({ task, initialSection });
     setIsModalVisible(true);
   }, []);
 
   const closeTaskEditor = useCallback((expectedSessionId: number) => {
     if (editingSessionRef.current !== expectedSessionId) return;
     setIsModalVisible(false);
-    setEditingTask(null);
+    setEditTarget(null);
   }, []);
 
   const onSaveTask = useCallback((taskId: string, updates: Partial<Task>) => {
@@ -1251,7 +1252,7 @@ function TaskListComponent({
     toggleMultiSelect,
   };
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: (task) => rowActionSourcesRef.current.handleEditTask(task),
+    edit: (...args) => rowActionSourcesRef.current.handleEditTask(...args),
     changeStatus: projectReadOnly
       ? () => undefined
       : (task, status) => rowActionSourcesRef.current.handleTaskStatusChange(task.id, status),
@@ -1346,7 +1347,7 @@ function TaskListComponent({
             {statusLabel}
           </CompactText>
         </View>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           accessibilityLabel={`${tFallback(t, 'board.dragTask', 'Drag task')}: ${task.title}`}
           accessibilityRole="button"
           activeOpacity={0.85}
@@ -1388,7 +1389,7 @@ function TaskListComponent({
     if (item.type === 'section') {
       if (item.collapsible) {
         return (
-          <TouchableOpacity
+          <AppPressable unstable_pressDelay={0}
             accessibilityRole="button"
             accessibilityState={{ expanded: item.collapsed !== true }}
             onPress={() => toggleSection(item.id)}
@@ -1403,7 +1404,7 @@ function TaskListComponent({
             <Text style={[styles.sectionCount, { color: themeColors.secondaryText }]}>
               {item.count}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         );
       }
 
@@ -1441,7 +1442,7 @@ function TaskListComponent({
         </View>
         {canReorderSection && typeof group.sectionId === 'string' ? (
           <View style={styles.sectionReorderControls}>
-            <TouchableOpacity
+            <AppPressable unstable_pressDelay={0}
               accessibilityLabel={`${moveSectionUpLabel}: ${group.title}`}
               accessibilityRole="button"
               disabled={!canMoveSectionUp}
@@ -1454,8 +1455,8 @@ function TaskListComponent({
               ]}
             >
               <ArrowUp size={16} color={themeColors.secondaryText} />
-            </TouchableOpacity>
-            <TouchableOpacity
+            </AppPressable>
+            <AppPressable unstable_pressDelay={0}
               accessibilityLabel={`${moveSectionDownLabel}: ${group.title}`}
               accessibilityRole="button"
               disabled={!canMoveSectionDown}
@@ -1468,7 +1469,7 @@ function TaskListComponent({
               ]}
             >
               <ArrowDown size={16} color={themeColors.secondaryText} />
-            </TouchableOpacity>
+            </AppPressable>
           </View>
         ) : null}
       </View>
@@ -1515,18 +1516,20 @@ function TaskListComponent({
 
       {primaryActionRow}
 
-      <TaskFilterSheet
-        visible={filtersVisible}
-        onClose={() => setFiltersVisible(false)}
-        selections={selections}
-        options={{
-          tokens: tokenFilterOptions,
-          timeEstimates: timeEstimateFilterOptions,
-          visibility: metadataFilterVisibility,
-        }}
-        themeColors={themeColors}
-        t={t}
-      />
+      <MoeModalPresence visible={filtersVisible}>
+        <TaskFilterSheet
+          visible={filtersVisible}
+          onClose={() => setFiltersVisible(false)}
+          selections={selections}
+          options={{
+            tokens: tokenFilterOptions,
+            timeEstimates: timeEstimateFilterOptions,
+            visibility: metadataFilterVisibility,
+          }}
+          themeColors={themeColors}
+          t={t}
+        />
+      </MoeModalPresence>
 
       {canUseProjectReorder && hasProjectReorderItems && projectReorderMode && (
         <View style={[styles.projectReorderModeBar, { backgroundColor: themeColors.cardBg, borderBottomColor: themeColors.border }]}>
@@ -1535,7 +1538,7 @@ function TaskListComponent({
               ? tFallback(t, 'projects.projectOrder', 'Project order')
               : tFallback(t, 'projects.taskOrder', 'Task order')}
           </Text>
-          <TouchableOpacity
+          <AppPressable unstable_pressDelay={0}
             accessibilityLabel={projectReorderMode
               ? t('common.done')
               : tFallback(t, 'projects.reorderTasks', 'Order tasks')}
@@ -1556,7 +1559,7 @@ function TaskListComponent({
             ]}>
               {t('common.done')}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         </View>
       )}
 
@@ -1664,63 +1667,71 @@ function TaskListComponent({
 
       {shouldRenderFloatingBulkBar && bulkBarProps ? <TaskListBulkBar {...bulkBarProps} /> : null}
 
-      <TaskListTagModal
-        onChangeTag={setTagInput}
-        onClose={() => {
-          setTagModalVisible(false);
-          setTagInput('');
-        }}
-        onSave={handleBatchAddTag}
-        t={t}
-        tagInput={tagInput}
-        themeColors={themeColors}
-        visible={tagModalVisible}
-      />
+      <MoeModalPresence visible={tagModalVisible}>
+        <TaskListTagModal
+          onChangeTag={setTagInput}
+          onClose={() => {
+            setTagModalVisible(false);
+            setTagInput('');
+          }}
+          onSave={handleBatchAddTag}
+          t={t}
+          tagInput={tagInput}
+          themeColors={themeColors}
+          visible={tagModalVisible}
+        />
+      </MoeModalPresence>
 
-      <TokenPickerModal
-        visible={removeTagPickerVisible}
-        title={tFallback(t, 'bulk.removeTag', 'Remove tag')}
-        description={tFallback(t, 'bulk.removeTag', 'Remove tag')}
-        tokens={removableTagOptions}
-        placeholder={t('bulk.tagPlaceholder')}
-        multiSelect
-        onClose={() => setRemoveTagPickerVisible(false)}
-        onConfirm={(values) => {
-          void handleBatchRemoveTags(values);
-        }}
-      />
+      <MoeModalPresence visible={removeTagPickerVisible}>
+        <TokenPickerModal
+          visible={removeTagPickerVisible}
+          title={tFallback(t, 'bulk.removeTag', 'Remove tag')}
+          description={tFallback(t, 'bulk.removeTag', 'Remove tag')}
+          tokens={removableTagOptions}
+          placeholder={t('bulk.tagPlaceholder')}
+          multiSelect
+          onClose={() => setRemoveTagPickerVisible(false)}
+          onConfirm={(values) => {
+            void handleBatchRemoveTags(values);
+          }}
+        />
+      </MoeModalPresence>
 
-      <TaskListBulkOrganizeModal
-        areas={areas}
-        isApplying={bulkActionLoading}
-        onApply={async (input) => {
-          await handleBatchOrganize(input);
-          setBulkOrganizeVisible(false);
-        }}
-        onClose={() => setBulkOrganizeVisible(false)}
-        projects={projects}
-        selectedCount={selectedIdsArray.length}
-        t={t}
-        themeColors={themeColors}
-        visible={bulkOrganizeVisible}
-      />
+      <MoeModalPresence visible={bulkOrganizeVisible}>
+        <TaskListBulkOrganizeModal
+          areas={areas}
+          isApplying={bulkActionLoading}
+          onApply={async (input) => {
+            await handleBatchOrganize(input);
+            setBulkOrganizeVisible(false);
+          }}
+          onClose={() => setBulkOrganizeVisible(false)}
+          projects={projects}
+          selectedCount={selectedIdsArray.length}
+          t={t}
+          themeColors={themeColors}
+          visible={bulkOrganizeVisible}
+        />
+      </MoeModalPresence>
 
-      <TaskListSortModal
-        onClose={() => setSortModalVisible(false)}
-        onSelect={(option) => {
-          if (statusFilter === 'done' && onChangeViewSortBy) {
-            onChangeViewSortBy(option);
-          } else {
-            void updateSettings({ taskSortBy: option });
-          }
-          setSortModalVisible(false);
-        }}
-        sortBy={sortBy}
-        sortOptions={sortOptions}
-        t={t}
-        themeColors={themeColors}
-        visible={sortModalVisible}
-      />
+      <MoeModalPresence visible={sortModalVisible}>
+        <TaskListSortModal
+          onClose={() => setSortModalVisible(false)}
+          onSelect={(option) => {
+            if (statusFilter === 'done' && onChangeViewSortBy) {
+              onChangeViewSortBy(option);
+            } else {
+              void updateSettings({ taskSortBy: option });
+            }
+            setSortModalVisible(false);
+          }}
+          sortBy={sortBy}
+          sortOptions={sortOptions}
+          t={t}
+          themeColors={themeColors}
+          visible={sortModalVisible}
+        />
+      </MoeModalPresence>
 
       {showGroupControl && (
         <MoeModal
@@ -1728,13 +1739,13 @@ function TaskListComponent({
           transparent
           onRequestClose={() => setReferenceGroupModalVisible(false)}
         >
-          <Pressable style={styles.modalOverlay} onPress={() => setReferenceGroupModalVisible(false)}>
+          <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={() => setReferenceGroupModalVisible(false)}>
             <MoeModalPanel style={styles.modalCardOuter}>
             <MoeGlassPanel active={referenceGroupModalVisible} cornerRadius={MOE_VISUAL.panelRadius} style={styles.modalCard}>
               <Text style={[styles.modalTitle, { color: themeColors.text }]}>{groupLabel}</Text>
               <View style={styles.sortList}>
                 {groupByOptions.map((option) => (
-                  <Pressable
+                  <AppPressable unstable_pressDelay={0}
                     key={option}
                     onPress={() => {
                       handleChangeGroupBy?.(option);
@@ -1748,7 +1759,7 @@ function TaskListComponent({
                     <Text style={[styles.sortItemText, { color: themeColors.text }]}>
                       {getGroupByLabel(option)}
                     </Text>
-                  </Pressable>
+                  </AppPressable>
                 ))}
               </View>
             </MoeGlassPanel>
@@ -1760,7 +1771,8 @@ function TaskListComponent({
       <ErrorBoundary>
         <TaskEditModal
           visible={isModalVisible}
-          task={editingTask}
+          task={editTarget?.task ?? null}
+          initialSection={editTarget?.initialSection}
           readOnly={projectReadOnly}
           onClose={() => closeTaskEditor(editingSessionId)}
           onSave={onSaveTask}

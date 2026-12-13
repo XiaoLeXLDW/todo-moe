@@ -194,7 +194,7 @@ export function ProjectAreaModals({
                 presentationStyle={overlayModalPresentation}
                 onRequestClose={() => onSetShowAreaPicker(false)}
             >
-                <Pressable style={styles.overlay} onPress={() => onSetShowAreaPicker(false)}>
+                <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={() => onSetShowAreaPicker(false)}>
                     <MoeModalPanel pressable
                         style={styles.pickerFrame}
                         onPress={(event) => event.stopPropagation()}
@@ -202,7 +202,7 @@ export function ProjectAreaModals({
                         <MoeGlassPanel active={showAreaPicker} cornerRadius={MOE_VISUAL.panelRadius}
                             style={[styles.pickerCard, { borderColor: tc.border, maxHeight: pickerCardMaxHeight }]}>
                         <Text style={[styles.linkModalTitle, { color: tc.text }]}>{t('projects.areaLabel')}</Text>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             style={[styles.pickerRow, { borderColor: tc.border }]}
                             onPress={() => {
                                 if (!selectedProject || !getLiveMutableProject(selectedProject.id)) {
@@ -217,7 +217,7 @@ export function ProjectAreaModals({
                         >
                             <Text style={[styles.pickerRowText, { color: tc.secondaryText }]}>+ {t('projects.areaLabel')}</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             style={[styles.pickerRow, { borderColor: tc.border }]}
                             onPress={async () => {
                                 if (await setProjectArea(undefined)) onSetShowAreaPicker(false);
@@ -227,7 +227,7 @@ export function ProjectAreaModals({
                         </TouchableOpacity>
                         <ScrollView style={{ maxHeight: areaListMaxHeight }}>
                             {sortedAreas.map((area) => (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={area.id}
                                     style={[styles.pickerRow, { borderColor: tc.border }]}
                                     onPress={async () => {
@@ -250,7 +250,7 @@ export function ProjectAreaModals({
                 presentationStyle={overlayModalPresentation}
                 onRequestClose={saving ? () => undefined : onCloseAreaManager}
             >
-                <Pressable
+                <Pressable unstable_pressDelay={0}
                     style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
                     onPress={saving ? undefined : onCloseAreaManager}
                 >
@@ -269,10 +269,10 @@ export function ProjectAreaModals({
                         <View style={styles.areaManagerHeader}>
                             <Text style={[styles.linkModalTitle, styles.areaManagerTitle, { color: tc.text }]}>{t('projects.areaLabel')}</Text>
                             {sortedAreas.length > 0 ? <View style={styles.areaSortButtons}>
-                                <TouchableOpacity onPress={sortAreasByName} style={[styles.areaSortButton, { borderColor: tc.border }]}>
+                                <TouchableOpacity delayPressIn={0} onPress={sortAreasByName} style={[styles.areaSortButton, { borderColor: tc.border }]}>
                                     <Text style={[styles.areaSortText, { color: tc.secondaryText }]}>{t('projects.sortByName')}</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity onPress={sortAreasByColor} style={[styles.areaSortButton, { borderColor: tc.border }]}>
+                                <TouchableOpacity delayPressIn={0} onPress={sortAreasByColor} style={[styles.areaSortButton, { borderColor: tc.border }]}>
                                     <Text style={[styles.areaSortText, { color: tc.secondaryText }]}>{t('projects.sortByColor')}</Text>
                                 </TouchableOpacity>
                             </View> : null}
@@ -292,7 +292,7 @@ export function ProjectAreaModals({
                                                     <Text style={[styles.areaManagerText, { color: tc.text }]} numberOfLines={2}>{area.name}</Text>
                                                 </View>
                                                 <View style={styles.areaManagerActions}>
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         accessibilityRole="button"
                                                         accessibilityLabel={`${t('projects.renameArea')}: ${area.name}`}
                                                         disabled={saving}
@@ -308,13 +308,13 @@ export function ProjectAreaModals({
                                                     >
                                                         <Text style={{ color: tc.tint }}>{t('common.edit')}</Text>
                                                     </TouchableOpacity>
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         onPress={() => onSetExpandedAreaColorId(isExpanded ? null : area.id)}
                                                         style={[styles.colorToggleButton, { borderColor: tc.border }]}
                                                     >
                                                         <View style={[styles.colorOption, { backgroundColor: area.color || tc.tint }]} />
                                                     </TouchableOpacity>
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         disabled={inUse}
                                                         onPress={() => {
                                                             if (inUse) {
@@ -337,7 +337,7 @@ export function ProjectAreaModals({
                                             </View>
                                             {isExpanded ? (
                                                 <View style={styles.areaColorPickerRow}>
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         accessibilityLabel={tFallback(t, 'projects.colorNone', 'None')}
                                                         style={[
                                                             styles.colorOption,
@@ -353,7 +353,7 @@ export function ProjectAreaModals({
                                                         <Ban size={16} color={tc.secondaryText} />
                                                     </TouchableOpacity>
                                                     {colors.map((color) => (
-                                                        <TouchableOpacity
+                                                        <TouchableOpacity delayPressIn={0}
                                                             key={`${area.id}-${color}`}
                                                             style={[
                                                                 styles.colorOption,
@@ -383,7 +383,7 @@ export function ProjectAreaModals({
                             <View style={styles.areaEditorHeading}>
                                 <Text style={{ color: tc.text, fontWeight: '600' }}>{editingAreaId ? t('projects.renameArea') : t('areas.new')}</Text>
                                 {editingAreaId ? (
-                                    <TouchableOpacity disabled={saving} onPress={() => {
+                                    <TouchableOpacity delayPressIn={0} disabled={saving} onPress={() => {
                                         setEditingAreaId(null);
                                         setSaveError('');
                                         onSetNewAreaName('');
@@ -404,7 +404,7 @@ export function ProjectAreaModals({
                             {saveError ? <Text accessibilityLiveRegion="polite" style={{ color: tc.danger ?? tc.text }}>{saveError}</Text> : null}
                             <View style={styles.colorPicker}>
                                 {colors.map((color) => (
-                                    <TouchableOpacity
+                                    <TouchableOpacity delayPressIn={0}
                                         key={color}
                                         style={[
                                             styles.colorOption,
@@ -416,10 +416,10 @@ export function ProjectAreaModals({
                                 ))}
                             </View>
                             <View style={styles.linkModalButtons}>
-                                <TouchableOpacity onPress={onCloseAreaManager} disabled={saving} style={styles.linkModalButton}>
+                                <TouchableOpacity delayPressIn={0} onPress={onCloseAreaManager} disabled={saving} style={styles.linkModalButton}>
                                     <Text style={[styles.linkModalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     onPress={saveArea}
                                     disabled={saving || !newAreaName.trim()}
                                     accessibilityState={{ busy: saving, disabled: saving || !newAreaName.trim() }}

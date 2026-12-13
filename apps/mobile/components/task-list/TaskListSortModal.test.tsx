@@ -20,7 +20,6 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
 vi.mock('react-native', async (importOriginal) => ({
   ...await importOriginal<typeof import('react-native')>(),
   Modal: ({ children, visible }: any) => (visible ? React.createElement('div', null, children) : null),
-  StyleSheet: { create: (styles: any) => styles },
   Pressable: ({ onPress, testID, style, ...props }: any) =>
     React.createElement('button', { ...props, 'data-testid': testID, onClick: onPress }, props.children),
   Text: ({ style, ...props }: any) => React.createElement('span', props, props.children),

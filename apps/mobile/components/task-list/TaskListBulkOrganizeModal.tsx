@@ -187,7 +187,7 @@ export function TaskListBulkOrganizeModal({
   const isBusy = isApplying || isCreatingDestination;
 
   const renderChip = (label: string, selected: boolean, onPress: () => void, disabled = false) => (
-    <TouchableOpacity
+    <TouchableOpacity delayPressIn={0}
       key={label}
       accessibilityRole="button"
       accessibilityState={{ selected, disabled: disabled || isBusy }}
@@ -221,7 +221,7 @@ export function TaskListBulkOrganizeModal({
     testID: string;
     value: string;
   }) => (
-    <TouchableOpacity
+    <TouchableOpacity delayPressIn={0}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={`${label}: ${value}`}
@@ -280,7 +280,7 @@ export function TaskListBulkOrganizeModal({
       transparent
       onRequestClose={closeModal}
     >
-      <Pressable
+      <Pressable unstable_pressDelay={0}
         style={keyboardInset > 0 ? [styles.modalOverlay, { paddingBottom: keyboardInset }] : styles.modalOverlay}
         onPress={closeModal}
       >
@@ -300,7 +300,7 @@ export function TaskListBulkOrganizeModal({
                 </Text>
               </View>
             </View>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               accessibilityRole="button"
               accessibilityLabel={tFallback(t, 'common.close', 'Close')}
               accessibilityState={{ disabled: isBusy }}
@@ -481,7 +481,7 @@ export function TaskListBulkOrganizeModal({
           </ScrollView>
 
           <View style={[styles.bulkOrganizeFooter, { borderTopColor: themeColors.border }]}>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={closeModal}
               disabled={isBusy}
               style={styles.bulkOrganizeFooterButton}
@@ -492,7 +492,7 @@ export function TaskListBulkOrganizeModal({
                 {tFallback(t, 'common.cancel', 'Cancel')}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={apply}
               disabled={isBusy || selectedCount === 0}
               style={[

@@ -11,6 +11,7 @@ import {
 } from '@mindwtr/core';
 
 import { TaskEditModal } from './task-edit-modal';
+import { ExpandedMarkdownEditor } from './expanded-markdown-editor';
 import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 import { TaskEditCustomRecurrenceModal } from './task-edit/TaskEditCustomRecurrenceModal';
 import { TaskEditWaitingAssignmentModal } from './task-edit/TaskEditOverlayModals';
@@ -119,6 +120,8 @@ vi.mock('./task-edit/TaskEditFormTab', () => ({
   TaskEditFormTab: (props: any) => React.createElement('TaskEditFormTab', props),
 }));
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
+
 vi.mock('./completed-at-picker', () => ({
   CompletedAtPicker: (props: any) => React.createElement('CompletedAtPicker', props),
 }));
@@ -183,6 +186,64 @@ describe('TaskEditModal', () => {
       taskEditStore.current._allSections = [];
       taskEditStore.current._allTasks = [];
     }
+  });
+
+  it('opens just the active page and prepares its neighbour after native show or on first swipe', () => {
+    vi.useFakeTimers();
+    const suggestionIndex = vi.spyOn(taskEditStore.current!, 'getDerivedState');
+    const task: Task = {
+      id: 'first', title: 'Task', status: 'next', tags: [], contexts: [],
+      createdAt: '2025-01-01T00:00:00.000Z', updatedAt: '2025-01-01T00:00:00.000Z',
+    };
+    const props = { task, onClose: vi.fn(), onSave: vi.fn() };
+    let tree!: renderer.ReactTestRenderer;
+    try {
+      act(() => { tree = renderer.create(<TaskEditModal {...props} visible />); });
+      expect(tree.root.findAllByType('TaskEditFormTab' as any)).toHaveLength(0);
+      expect(tree.root.findByType('TaskEditViewTab' as any)).toBeTruthy();
+      expect(tree.root.findAllByType(ExpandedMarkdownEditor)).toHaveLength(0);
+      expect(tree.root.findAllByType(Modal)).toHaveLength(1);
+      expect(suggestionIndex).not.toHaveBeenCalled();
+      act(() => tree.root.findByType(Modal).props.onShow());
+      expect(tree.root.findAllByType('TaskEditFormTab' as any)).toHaveLength(0);
+      act(() => { vi.advanceTimersByTime(64); });
+      expect(tree.root.findByType('TaskEditFormTab' as any).props.accessibilityHidden).toBe(true);
+      expect(suggestionIndex).toHaveBeenCalledOnce();
+
+      act(() => tree.update(<TaskEditModal {...props} visible={false} />));
+      act(() => tree.update(<TaskEditModal {...props} visible defaultTab="task" />));
+      expect(tree.root.findAllByType('TaskEditViewTab' as any)).toHaveLength(0);
+      expect(tree.root.findByType('TaskEditFormTab' as any).props.accessibilityHidden).toBe(false);
+      act(() => tree.root.findByProps({ pagingEnabled: true }).props.onScrollBeginDrag());
+      expect(tree.root.findByType('TaskEditViewTab' as any)).toBeTruthy();
+      expect(tree.root.findAllByType(Modal)).toHaveLength(1);
+    } finally {
+      act(() => tree?.unmount());
+      vi.useRealTimers();
+    }
+  });
+
+  it('opens the editable checklist instead of preview only for the requested session', () => {
+    const task: Task = {
+      id: 'checklist', title: 'Task', status: 'next', tags: [], contexts: [],
+      checklist: [{ id: 'step', title: 'Milk', isCompleted: false }],
+      createdAt: '2025-01-01T00:00:00.000Z', updatedAt: '2025-01-01T00:00:00.000Z',
+    };
+    const props = { task, onClose: vi.fn(), onSave: vi.fn() };
+    let tree!: renderer.ReactTestRenderer;
+    act(() => { tree = renderer.create(<TaskEditModal {...props} visible={false} />); });
+    act(() => tree.update(<TaskEditModal {...props} visible defaultTab="view" initialSection="checklist" />));
+    expect(tree.root.findByType('TaskEditFormTab' as any).props).toMatchObject({
+      initialSection: 'checklist', accessibilityHidden: false, checklist: task.checklist,
+    });
+    expect(tree.root.findAllByType('TaskEditViewTab' as any)).toHaveLength(0);
+    expect(tree.root.findByProps({ pagingEnabled: true }).props.contentOffset.x).toBe(0);
+    expect(vi.mocked(syncTaskEditPagerPosition).mock.calls.every(([params]) => params.mode === 'task')).toBe(true);
+    act(() => tree.update(<TaskEditModal {...props} visible={false} />));
+    act(() => tree.update(<TaskEditModal {...props} visible />));
+    expect(tree.root.findAllByType('TaskEditFormTab' as any)).toHaveLength(0);
+    expect(tree.root.findByType('TaskEditViewTab' as any)).toBeTruthy();
+    act(() => tree.unmount());
   });
 
   it('scopes checklist particles to the native editor window and task', () => {
@@ -440,7 +501,7 @@ describe('TaskEditModal', () => {
       { selected: false },
       { selected: true },
     ]);
-    expect(tree.root.findByType('TaskEditFormTab' as any).props.accessibilityHidden).toBe(true);
+    expect(tree.root.findAllByType('TaskEditFormTab' as any)).toHaveLength(0);
     expect(tree.root.findByProps({ testID: 'task-edit-preview-page' }).props).toMatchObject({
       accessibilityElementsHidden: false,
       importantForAccessibility: 'auto',
@@ -570,6 +631,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={{
             id: 't1',
@@ -634,6 +696,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={{
             id: 't1',
@@ -687,6 +750,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={{
             id: 't1',
@@ -733,6 +797,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={{
             id: 't1',
@@ -781,6 +846,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={{
             id: 't1',
@@ -892,6 +958,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={{
             id: 't1',
@@ -949,6 +1016,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={{
             id: 't1',
@@ -1022,6 +1090,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={initialTask}
           onClose={onClose}
@@ -1137,6 +1206,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={{
             id: 't1',
@@ -1184,6 +1254,7 @@ describe('TaskEditModal', () => {
     act(() => {
       tree = renderer.create(
         <TaskEditModal
+          defaultTab="task"
           visible
           task={{
             id: 't1',
@@ -1339,7 +1410,7 @@ describe('TaskEditModal', () => {
       let tree!: renderer.ReactTestRenderer;
       await act(async () => {
         tree = renderer.create(
-          <TaskEditModal visible task={monthlyTask(recurrence)} onClose={vi.fn()} onSave={vi.fn()} />
+          <TaskEditModal visible defaultTab="task" task={monthlyTask(recurrence)} onClose={vi.fn()} onSave={vi.fn()} />
         );
         await Promise.resolve();
       });

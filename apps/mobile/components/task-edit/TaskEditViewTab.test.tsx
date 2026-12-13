@@ -9,6 +9,8 @@ import { brandMobileText } from '@/moe/brand-text';
 import { zhHans } from '../../../../packages/core/src/i18n/locales/zh-Hans';
 import { styles as taskEditStyles } from './task-edit-modal.styles';
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
+
 vi.mock('expo-constants', () => ({ default: { expoConfig: { name: 'Todo Moe Dev' } } }));
 vi.mock('@/moe/haptics', () => ({ moeHaptic: vi.fn() }));
 vi.mock('@/moe/preferences', () => ({ useMoePreferences: () => ({ motion: 'lively' }) }));
@@ -479,9 +481,10 @@ describe('TaskEditViewTab', () => {
     const step = formatted.root.findByType(MoeChecklistItem);
     expect(step.props.finalStep).toBe(true);
     expect(step.findByType('MarkdownInlineText' as never).props.markdown).toBe('**Bread**');
-    renderer.act(() => step.props.onPress());
+    vi.mocked(moeHaptic).mockClear();
+    renderer.act(() => step.findByProps({ accessibilityRole: 'checkbox' }).props.onPress());
     expect(toggle).toHaveBeenCalledWith([{ id: 'step', title: '**Bread**', isCompleted: true }]);
-    expect(moeHaptic).toHaveBeenCalledWith('checklistStepConfirmed');
+    expect(moeHaptic).toHaveBeenCalledExactlyOnceWith('checklistStepConfirmed');
 
     const tree = renderPreview([{ id: 'item-1', title: 'Bread', isCompleted: false }]);
     expect(findAddInputs(tree)).toHaveLength(1);

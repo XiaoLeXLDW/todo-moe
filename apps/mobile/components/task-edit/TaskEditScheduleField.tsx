@@ -1,5 +1,6 @@
 import React from 'react';
-import { Keyboard, Platform, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Keyboard, Platform, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import {
     computeRelativeStartTime,
@@ -187,12 +188,12 @@ export function TaskEditScheduleField({
             <View style={{ marginTop: 8 }}>
                 <View style={styles.pickerToolbar}>
                     <View style={styles.pickerSpacer} />
-                    <Pressable
+                    <AppPressable
                         onPress={() => setShowDatePicker(null)}
                         style={[styles.pickerDone, { backgroundColor: tc.tint }]}
                     >
                         <Text style={[styles.pickerDoneText, { color: tc.onTint }]}>{t('common.done')}</Text>
-                    </Pressable>
+                    </AppPressable>
                 </View>
                 <DateTimePicker
                     key={showDatePicker}
@@ -276,7 +277,7 @@ export function TaskEditScheduleField({
         if (fieldId !== 'dueDate' || !hasReminderHandoffSchedule) return null;
         const enabled = draft.suppressMindwtrReminders === true;
         return (
-            <TouchableOpacity
+            <AppPressable
                 accessibilityRole="switch"
                 accessibilityState={{ checked: enabled }}
                 style={[
@@ -295,7 +296,7 @@ export function TaskEditScheduleField({
                 <Text style={{ marginTop: 4, color: tc.secondaryText, fontSize: 12, lineHeight: 16 }}>
                     {tFallback(t, 'taskEdit.suppressMindwtrRemindersHint', 'Skip start and due reminders for this task. It still appears in Focus and your lists.')}
                 </Text>
-            </TouchableOpacity>
+            </AppPressable>
         );
     };
     const renderRepeatReminderControl = () => {
@@ -316,7 +317,7 @@ export function TaskEditScheduleField({
         );
         return (
             <View style={{ marginTop: 8 }}>
-                <TouchableOpacity
+                <AppPressable
                     accessibilityRole="button"
                     accessibilityLabel={`${label}: ${formatValue(current)}`}
                     style={[
@@ -334,11 +335,11 @@ export function TaskEditScheduleField({
                             {formatValue(current)}
                         </Text>
                     </View>
-                </TouchableOpacity>
+                </AppPressable>
                 {repeatReminderOptionsExpanded && (
                     <View style={[styles.statusContainer, { marginTop: 8 }]}>
                         {options.map((minutes) => (
-                            <TouchableOpacity
+                            <AppPressable
                                 key={minutes}
                                 accessibilityRole="button"
                                 accessibilityLabel={formatOption(minutes)}
@@ -351,7 +352,7 @@ export function TaskEditScheduleField({
                                 <Text style={getStatusTextStyle(current === minutes)}>
                                     {formatOption(minutes)}
                                 </Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         ))}
                     </View>
                 )}
@@ -397,7 +398,7 @@ export function TaskEditScheduleField({
                     />
                     <View style={styles.statusContainer}>
                         {recurrenceOptions.map((option) => (
-                            <TouchableOpacity
+                            <AppPressable
                                 key={option.value || 'none'}
                                 style={getStatusChipStyle(
                                     recurrenceRuleValue === option.value || (!option.value && !recurrenceRuleValue)
@@ -455,7 +456,7 @@ export function TaskEditScheduleField({
                                 )}>
                                     {option.label}
                                 </Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         ))}
                     </View>
                     {recurrenceRuleValue === 'weekly' && (
@@ -481,7 +482,7 @@ export function TaskEditScheduleField({
                                 {recurrenceWeekdayButtons.map((day) => {
                                     const active = customWeekdays.includes(day.key);
                                     return (
-                                        <TouchableOpacity
+                                        <AppPressable
                                             key={day.key}
                                             style={[
                                                 styles.weekdayButton,
@@ -502,7 +503,7 @@ export function TaskEditScheduleField({
                                             }}
                                         >
                                             <Text style={[styles.weekdayButtonText, { color: active ? tc.onTint : tc.text }]}>{day.label}</Text>
-                                        </TouchableOpacity>
+                                        </AppPressable>
                                     );
                                 })}
                             </View>
@@ -543,7 +544,7 @@ export function TaskEditScheduleField({
                                 <Text style={[styles.modalLabel, { color: tc.secondaryText }]}>{t('recurrence.monthUnit')}</Text>
                             </View>
                             <View style={[styles.statusContainer, { marginTop: 8 }]}>
-                                <TouchableOpacity
+                                <AppPressable
                                     style={getStatusChipStyle(monthlyPattern === 'date')}
                                     onPress={() => {
                                         applyRecurrence(buildEditedRecurrence('monthly', {
@@ -555,15 +556,15 @@ export function TaskEditScheduleField({
                                     <Text style={getStatusTextStyle(monthlyPattern === 'date')}>
                                         {t('recurrence.monthlyOnDay')}
                                     </Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
+                                </AppPressable>
+                                <AppPressable
                                     style={getStatusChipStyle(monthlyPattern === 'custom')}
                                     onPress={openCustomRecurrence}
                                 >
                                     <Text style={getStatusTextStyle(monthlyPattern === 'custom')}>
                                         {t('recurrence.custom')}
                                     </Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             </View>
                         </>
                     )}
@@ -590,7 +591,7 @@ export function TaskEditScheduleField({
                         <View style={{ marginTop: 8 }}>
                             <Text style={[styles.modalLabel, { color: tc.secondaryText }]}>{t('recurrence.endsLabel')}</Text>
                             <View style={[styles.statusContainer, { marginTop: 8 }]}>
-                                <TouchableOpacity
+                                <AppPressable
                                     style={getStatusChipStyle(recurrenceEndMode === 'never')}
                                     onPress={() => {
                                         setShowDatePicker(null);
@@ -603,8 +604,8 @@ export function TaskEditScheduleField({
                                     <Text style={getStatusTextStyle(recurrenceEndMode === 'never')}>
                                         {t('recurrence.endsNever')}
                                     </Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
+                                </AppPressable>
+                                <AppPressable
                                     style={getStatusChipStyle(recurrenceEndMode === 'until')}
                                     onPress={() => {
                                         applyRecurrence(buildEditedRecurrence(recurrenceRuleValue, {
@@ -617,8 +618,8 @@ export function TaskEditScheduleField({
                                     <Text style={getStatusTextStyle(recurrenceEndMode === 'until')}>
                                         {t('recurrence.endsOnDate')}
                                     </Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
+                                </AppPressable>
+                                <AppPressable
                                     style={getStatusChipStyle(recurrenceEndMode === 'count')}
                                     onPress={() => {
                                         setShowDatePicker(null);
@@ -631,18 +632,18 @@ export function TaskEditScheduleField({
                                     <Text style={getStatusTextStyle(recurrenceEndMode === 'count')}>
                                         {t('recurrence.endsAfterCount')}
                                     </Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             </View>
                             {recurrenceEndMode === 'until' && (
                                 <View style={{ marginTop: 8 }}>
-                                    <TouchableOpacity
+                                    <AppPressable
                                         style={[styles.dateBtn, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                                         onPress={() => openDatePicker('recurrence-end')}
                                     >
                                         <Text style={{ color: tc.text }}>
                                             {formatDate(parsedRecurrenceRRule.until || recurrenceDefaultEndDate)}
                                         </Text>
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                     {renderInlineIOSDatePicker(['recurrence-end'])}
                                 </View>
                             )}
@@ -670,7 +671,7 @@ export function TaskEditScheduleField({
                     )}
                     {!!recurrenceRuleValue && (
                         <View style={[styles.statusContainer, { marginTop: 8 }]}>
-                            <TouchableOpacity
+                            <AppPressable
                                 style={getStatusChipStyle(recurrenceStrategyValue === 'fluid')}
                                 onPress={() => {
                                     const nextStrategy = recurrenceStrategyValue === 'fluid' ? 'strict' : 'fluid';
@@ -685,11 +686,11 @@ export function TaskEditScheduleField({
                                 <Text style={getStatusTextStyle(recurrenceStrategyValue === 'fluid')}>
                                     {t('recurrence.afterCompletion')}
                                 </Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         </View>
                     )}
                     {!!recurrenceRuleValue && (
-                        <TouchableOpacity
+                        <AppPressable
                             accessibilityRole="switch"
                             accessibilityState={{ checked: draft.showFutureRecurrence === true }}
                             style={[
@@ -709,7 +710,7 @@ export function TaskEditScheduleField({
                                 {tFallback(t, 'recurrence.showFutureInCalendarHint', 'Planning-only preview; the next task is still created when this one is completed.')}
                                 {projectedRecurrenceDateHint ? ` ${projectedRecurrenceDateHint}` : ''}
                             </Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     )}
                 </View>
             );
@@ -727,14 +728,14 @@ export function TaskEditScheduleField({
                     />
                     <View>
                         <View style={styles.dateRow}>
-                            <TouchableOpacity
+                            <AppPressable
                                 style={[styles.dateBtn, styles.flex1, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                                 onPress={() => openDatePicker('start')}
                             >
                                 <Text style={{ color: tc.text }}>{formatStartDateTime(draft.startTime)}</Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                             {!!draft.startTime && (
-                                <TouchableOpacity
+                                <AppPressable
                                     style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                     onPress={() => openDatePicker('start-time')}
                                     accessibilityRole="button"
@@ -743,10 +744,10 @@ export function TaskEditScheduleField({
                                         : tFallback(t, 'calendar.changeTime', 'Add time')}
                                 >
                                     <Clock size={14} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />
-                                </TouchableOpacity>
+                                </AppPressable>
                             )}
                             {!!draft.startTime && hasTime && (
-                                <TouchableOpacity
+                                <AppPressable
                                     style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                     onPress={() => {
                                         setDraftField('startTime', clearTimePart(draft.startTime));
@@ -754,10 +755,10 @@ export function TaskEditScheduleField({
                                     }}
                                 >
                                     <Text style={[styles.clearDateText, { color: tc.secondaryText }]}>{dateOnlyLabel}</Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             )}
                             {!!draft.startTime && (
-                                <TouchableOpacity
+                                <AppPressable
                                     style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                     onPress={() => {
                                         setDraftField('startTime', '');
@@ -767,7 +768,7 @@ export function TaskEditScheduleField({
                                     accessibilityLabel={t('common.clear')}
                                 >
                                     <CalendarX size={14} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />
-                                </TouchableOpacity>
+                                </AppPressable>
                             )}
                         </View>
                         {renderQuickDateChips('start', parsed)}
@@ -798,7 +799,7 @@ export function TaskEditScheduleField({
                                 <View style={{ marginTop: 10, gap: 8 }}>
                                     <View style={{ flexDirection: 'row', gap: 8 }}>
                                         {modeOptions.map((option) => (
-                                            <TouchableOpacity
+                                            <AppPressable
                                                 key={option.label}
                                                 accessibilityRole="button"
                                                 accessibilityState={{ selected: option.active }}
@@ -809,7 +810,7 @@ export function TaskEditScheduleField({
                                                 onPress={option.onPress}
                                             >
                                                 <Text style={[styles.statusText, { color: option.active ? tc.onTint : tc.secondaryText }]}>{option.label}</Text>
-                                            </TouchableOpacity>
+                                            </AppPressable>
                                         ))}
                                     </View>
                                     {!!draft.relativeStartOffset && (
@@ -830,7 +831,7 @@ export function TaskEditScheduleField({
                                                 {unitOptions.map((option) => {
                                                     const active = relativeUnit === option.value;
                                                     return (
-                                                        <TouchableOpacity
+                                                        <AppPressable
                                                             key={option.value}
                                                             accessibilityRole="button"
                                                             accessibilityState={{ selected: active }}
@@ -841,7 +842,7 @@ export function TaskEditScheduleField({
                                                             onPress={() => applyRelativeStartOffset(relativeAmount, option.value)}
                                                         >
                                                             <Text style={[styles.statusText, { color: active ? tc.onTint : tc.secondaryText }]}>{option.label}</Text>
-                                                        </TouchableOpacity>
+                                                        </AppPressable>
                                                     );
                                                 })}
                                             </View>
@@ -863,7 +864,7 @@ export function TaskEditScheduleField({
                 const notSetLabel = t('common.notSet');
                 return (
                     <View style={styles.formGroup}>
-                        <TouchableOpacity
+                        <AppPressable
                             style={[styles.compactFieldRow, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                             onPress={() => openDatePicker('due')}
                             accessibilityRole="button"
@@ -889,7 +890,7 @@ export function TaskEditScheduleField({
                             >
                                 {notSetLabel}
                             </CompactText>
-                        </TouchableOpacity>
+                        </AppPressable>
                         {renderQuickDateChips('due', parsed)}
                         {renderInlineIOSDatePicker(['due'])}
                         {renderReminderHandoffControl()}
@@ -907,14 +908,14 @@ export function TaskEditScheduleField({
                     />
                     <View>
                         <View style={styles.dateRow}>
-                            <TouchableOpacity
+                            <AppPressable
                                 style={[styles.dateBtn, styles.flex1, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                                 onPress={() => openDatePicker('due')}
                             >
                                 <Text style={{ color: tc.text }}>{formatDueDate(draft.dueDate)}</Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                             {!!draft.dueDate && (
-                                <TouchableOpacity
+                                <AppPressable
                                     style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                     onPress={() => openDatePicker('due-time')}
                                     accessibilityRole="button"
@@ -923,25 +924,25 @@ export function TaskEditScheduleField({
                                         : tFallback(t, 'calendar.changeTime', 'Add time')}
                                 >
                                     <Clock size={14} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />
-                                </TouchableOpacity>
+                                </AppPressable>
                             )}
                             {!!draft.dueDate && hasTime && (
-                                <TouchableOpacity
+                                <AppPressable
                                     style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                     onPress={() => updateDueDate(clearTimePart(draft.dueDate))}
                                 >
                                     <Text style={[styles.clearDateText, { color: tc.secondaryText }]}>{dateOnlyLabel}</Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             )}
                             {!!draft.dueDate && (
-                                <TouchableOpacity
+                                <AppPressable
                                     style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                     onPress={() => updateDueDate(undefined)}
                                     accessibilityRole="button"
                                     accessibilityLabel={t('common.clear')}
                                 >
                                     <CalendarX size={14} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />
-                                </TouchableOpacity>
+                                </AppPressable>
                             )}
                         </View>
                         {renderQuickDateChips('due', parsed)}
@@ -966,29 +967,29 @@ export function TaskEditScheduleField({
                     />
                     <View>
                         <View style={styles.dateRow}>
-                            <TouchableOpacity
+                            <AppPressable
                                 style={[styles.dateBtn, styles.flex1, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                                 onPress={() => openDatePicker('review')}
                             >
                                 <Text style={{ color: tc.text }}>{formatStartDateTime(draft.reviewAt)}</Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                             {!!draft.reviewAt && hasTime && (
-                                <TouchableOpacity
+                                <AppPressable
                                     style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                     onPress={() => setDraftField('reviewAt', clearTimePart(draft.reviewAt))}
                                 >
                                     <Text style={[styles.clearDateText, { color: tc.secondaryText }]}>{dateOnlyLabel}</Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             )}
                             {!!draft.reviewAt && (
-                                <TouchableOpacity
+                                <AppPressable
                                     style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                     onPress={() => setDraftField('reviewAt', '')}
                                     accessibilityRole="button"
                                     accessibilityLabel={t('common.clear')}
                                 >
                                     <CalendarX size={14} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />
-                                </TouchableOpacity>
+                                </AppPressable>
                             )}
                         </View>
                         {renderQuickDateChips('review', parsed)}

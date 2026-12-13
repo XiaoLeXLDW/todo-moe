@@ -74,12 +74,12 @@ export function ProjectLinkModal({
                         {t('attachments.linkInputHint')}
                     </Text>
                     <View style={styles.linkModalButtons}>
-                        <TouchableOpacity onPress={onClose} style={styles.linkModalButton}>
+                        <TouchableOpacity delayPressIn={0} onPress={onClose} style={styles.linkModalButton}>
                             <Text style={[styles.linkModalButtonText, { color: tc.secondaryText }]}>
                                 {t('common.cancel')}
                             </Text>
                         </TouchableOpacity>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             onPress={onSave}
                             disabled={!linkInput.trim()}
                             style={[styles.linkModalButton, !linkInput.trim() && styles.linkModalButtonDisabled]}
@@ -115,7 +115,7 @@ export function ProjectImagePreviewModal({
             presentationStyle={presentationStyle}
             onRequestClose={onClose}
         >
-            <Pressable style={styles.overlay} onPress={onClose}>
+            <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={onClose}>
                 <MoeModalPanel pressable
                     style={styles.previewCardFrame}
                     onPress={(event) => event.stopPropagation()}
@@ -126,7 +126,7 @@ export function ProjectImagePreviewModal({
                             {attachment?.title || t('attachments.title')}
                         </Text>
                         {attachment?.uri ? (
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 onPress={() => {
                                     // The OS handler (gallery, photo viewer) zooms; the
                                     // in-app preview deliberately stays simple (#1026).
@@ -141,7 +141,7 @@ export function ProjectImagePreviewModal({
                                 </Text>
                             </TouchableOpacity>
                         ) : null}
-                        <TouchableOpacity onPress={onClose} style={styles.smallButton}>
+                        <TouchableOpacity delayPressIn={0} onPress={onClose} style={styles.smallButton}>
                             <Text style={[styles.smallButtonText, { color: tc.secondaryText }]}>
                                 {t('common.close')}
                             </Text>
@@ -191,7 +191,7 @@ export function ProjectTagPickerModal({
             presentationStyle={presentationStyle}
             onRequestClose={onClose}
         >
-            <Pressable
+            <Pressable unstable_pressDelay={0}
                 style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
                 onPress={onClose}
             >
@@ -210,7 +210,7 @@ export function ProjectTagPickerModal({
                             autoCapitalize="none"
                             autoCorrect={false}
                         />
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             onPress={onAddTag}
                             style={[styles.tagAddButton, { borderColor: tc.border }]}
                         >
@@ -221,7 +221,7 @@ export function ProjectTagPickerModal({
                         {projectTagOptions.map((tag) => {
                             const isActive = selectedTags.includes(tag);
                             return (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={tag}
                                     onPress={() => onToggleTag(tag)}
                                     style={[

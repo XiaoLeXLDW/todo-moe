@@ -1,3 +1,4 @@
+import { AppPressable } from '@/components/app-pressable';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useStartupScreenReady } from '@/hooks/use-startup-screen-ready';
@@ -80,7 +81,7 @@ import { useToast } from '../../../contexts/toast-context';
 import { addHardwareBackPressListener } from '@/lib/hardware-back';
 import { buildFocusTaskSections, DEFAULT_FOCUS_SORT_BY, deriveFocusTaskLists } from '@/lib/focus-sections';
 import { setFocusWidgetFilter } from '@/lib/focus-widget-filter';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModal, type TaskEditTarget } from '@/components/task-edit-modal';
 import type { TaskEditTab } from '@/components/task-edit/use-task-edit-state';
 import { useFutureStartRevealTick, useLocalDayKey } from '@/hooks/use-local-day-key';
 import { PomodoroPanel } from '@/components/pomodoro-panel';
@@ -247,7 +248,7 @@ export default function FocusScreen() {
   const filledButton = useFilledButtonColors();
   const pullSync = useManualPullSync();
   const localDayKey = useLocalDayKey();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [taskModalDefaultTab, setTaskModalDefaultTab] = useState<TaskEditTab>('view');
   const [taskModalOpenKey, setTaskModalOpenKey] = useState('manual');
@@ -786,7 +787,7 @@ export default function FocusScreen() {
     setHighlightTask(task.id);
     setTaskModalDefaultTab(nextTaskTab);
     setTaskModalOpenKey(`route:${openKey}`);
-    setEditingTask(task);
+    setEditTarget({ task });
     setIsModalVisible(true);
   }, [openToken, setHighlightTask, taskId, taskTab, tasks]);
 
@@ -1243,10 +1244,10 @@ export default function FocusScreen() {
     return Array.from(byId.values());
   }, [focusedTasks, schedule, nextActions, reviewDue]);
 
-  const onEdit = useCallback((task: Task) => {
+  const onEdit = useCallback((task: Task, initialSection?: 'checklist') => {
     setTaskModalDefaultTab('view');
     setTaskModalOpenKey(`manual:${task.id}`);
-    setEditingTask(task);
+    setEditTarget({ task, initialSection });
     setIsModalVisible(true);
   }, []);
 
@@ -1370,7 +1371,7 @@ export default function FocusScreen() {
     if (item.type === 'project') {
       const project = item.project;
       return measureRow(
-        <TouchableOpacity
+        <AppPressable unstable_pressDelay={0}
           accessibilityRole="button"
           accessibilityLabel={`${resolveText('common.open', 'Open')} ${project.title}`}
           onPress={() => openProjectScreen(project.id)}
@@ -1402,7 +1403,7 @@ export default function FocusScreen() {
               {safeFormatDate(project.reviewAt, 'P')}
             </Text>
           ) : null}
-        </TouchableOpacity>
+        </AppPressable>
       );
     }
 
@@ -1500,7 +1501,7 @@ export default function FocusScreen() {
     return (
       <View style={[styles.reorderRow, { height: FOCUS_REORDER_ITEM_HEIGHT }]}>
         <ScaleDecorator activeScale={1.025}>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={positionLabel}
             accessibilityHint={reorderHint}
@@ -1569,7 +1570,7 @@ export default function FocusScreen() {
             >
               {t('agenda.todaysFocus') ?? "Today's Focus"}
             </CompactText>
-            <TouchableOpacity
+            <AppPressable unstable_pressDelay={0}
               accessibilityRole="button"
               accessibilityLabel={resolveText('common.done', 'Done')}
               onPress={exitFocusReorder}
@@ -1579,7 +1580,7 @@ export default function FocusScreen() {
               <Text style={[styles.reorderDoneText, { color: filledButton.textColor ?? tc.onTint }]}>
                 {resolveText('common.done', 'Done')}
               </Text>
-            </TouchableOpacity>
+            </AppPressable>
           </View>
           <DraggableFlatList
             testID="focus-reorder-list"
@@ -1656,7 +1657,7 @@ export default function FocusScreen() {
                 </Text>
               </View>
               <View style={styles.headerActions}>
-                <Pressable
+                <AppPressable unstable_pressDelay={0}
                   accessibilityLabel={collapseOtherSections
                     ? resolveText('agenda.collapseOtherSections', 'Focus only')
                     : resolveText('agenda.expandOtherSections', 'Expand sections')}
@@ -1664,42 +1665,27 @@ export default function FocusScreen() {
                   accessibilityState={{ disabled: !canToggleOtherSections }}
                   disabled={!canToggleOtherSections}
                   onPress={toggleOtherSections}
-                  style={({ pressed }) => [
-                    styles.filterButton,
-                    {
-                      opacity: !canToggleOtherSections ? 0.4 : pressed ? 0.78 : 1,
-                    },
-                  ]}
+                  style={[styles.filterButton, !canToggleOtherSections && { opacity: 0.4 }]}
                 >
                   {collapseOtherSections
                     ? <ChevronsUp size={20} color={tc.secondaryText} />
                     : <ChevronsDown size={20} color={tc.secondaryText} />}
-                </Pressable>
-                <Pressable
+                </AppPressable>
+                <AppPressable unstable_pressDelay={0}
                   accessibilityLabel={showDetails
                     ? resolveText('list.hideDetails', 'Hide details')
                     : resolveText('list.showDetails', 'Show details')}
                   accessibilityRole="button"
                   onPress={toggleShowDetails}
-                  style={({ pressed }) => [
-                    styles.filterButton,
-                    {
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}
+                  style={styles.filterButton}
                 >
                   <List size={20} color={showDetails ? tc.tint : tc.secondaryText} />
-                </Pressable>
-                <Pressable
+                </AppPressable>
+                <AppPressable unstable_pressDelay={0}
                   accessibilityLabel={resolveText('filters.label', 'Filters')}
                   accessibilityRole="button"
                   onPress={() => setFiltersVisible(true)}
-                  style={({ pressed }) => [
-                    styles.filterButton,
-                    {
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}
+                  style={styles.filterButton}
                 >
                   <SlidersHorizontal size={20} color={hasFilters ? tc.tint : tc.secondaryText} />
                   {hasFilters ? (
@@ -1709,7 +1695,7 @@ export default function FocusScreen() {
                       </Text>
                     </View>
                   ) : null}
-                </Pressable>
+                </AppPressable>
               </View>
             </View>
             {savedFocusFilters.length > 0 ? (
@@ -1719,7 +1705,7 @@ export default function FocusScreen() {
                 contentContainerStyle={styles.savedFiltersRow}
                 style={styles.savedFiltersScroller}
               >
-                <TouchableOpacity
+                <AppPressable unstable_pressDelay={0}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isDefaultPerspective }}
                   onPress={clearFilters}
@@ -1734,12 +1720,12 @@ export default function FocusScreen() {
                   <Text style={[styles.savedFilterChipText, { color: isDefaultPerspective ? tc.onTint : tc.text }]}>
                     {resolveText('common.all', 'All')}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
                 {savedFocusFilters.map((filter) => {
                   const selected = selections.activeSavedFilterId === filter.id;
                   return (
                     <View key={filter.id} style={styles.savedFilterChipGroup}>
-                      <TouchableOpacity
+                      <AppPressable unstable_pressDelay={0}
                         accessibilityRole="button"
                         accessibilityState={{ selected }}
                         onPress={() => applySavedFocusFilter(filter)}
@@ -1758,9 +1744,9 @@ export default function FocusScreen() {
                         >
                           {filter.icon ? `${filter.icon} ` : ''}{filter.name}
                         </CompactText>
-                      </TouchableOpacity>
+                      </AppPressable>
                       {selected ? (
-                        <TouchableOpacity
+                        <AppPressable unstable_pressDelay={0}
                           accessibilityRole="button"
                           accessibilityLabel={`${resolveText('common.delete', 'Delete')} ${resolveText('savedFilters.label', 'saved filter')} ${filter.name}`}
                           onPress={() => confirmDeleteSavedFilter(filter)}
@@ -1770,7 +1756,7 @@ export default function FocusScreen() {
                           ]}
                         >
                           <X size={14} color={tc.onTint} />
-                        </TouchableOpacity>
+                        </AppPressable>
                       ) : null}
                     </View>
                   );
@@ -1785,11 +1771,11 @@ export default function FocusScreen() {
                 style={styles.activeChipsScroller}
               >
                 {activeFilterChips.map((chip) => renderFilterChip(chip.label, true, chip.onPress, chip.id, chip.variant))}
-                <TouchableOpacity onPress={clearFilters} style={styles.clearFiltersButton}>
+                <AppPressable unstable_pressDelay={0} onPress={clearFilters} style={styles.clearFiltersButton}>
                   <Text style={[styles.clearFiltersText, { color: tc.secondaryText }]}>
                     {resolveText('filters.clear', 'Clear')}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
               </ScrollView>
             ) : null}
           </View>
@@ -1804,7 +1790,7 @@ export default function FocusScreen() {
               )}
             >
             <View style={styles.sectionHeaderRow}>
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
               accessibilityRole="button"
               accessibilityLabel={section.title}
               accessibilityState={{ expanded: section.expanded }}
@@ -1827,9 +1813,9 @@ export default function FocusScreen() {
               >
                 ({section.totalCount})
               </CompactText>
-            </Pressable>
+            </AppPressable>
             {section.type === 'focus' && canReorderFocus ? (
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityLabel={resolveText('projects.reorderTasks', 'Reorder')}
                 accessibilityHint="Opens a focused screen for reordering these tasks"
@@ -1889,7 +1875,7 @@ export default function FocusScreen() {
         themeColors={tc}
         t={t}
         headerActions={canSaveFocusPerspective ? (
-          <TouchableOpacity
+          <AppPressable unstable_pressDelay={0}
             accessibilityRole="button"
             onPress={openSaveFilterDialog}
             style={styles.sheetSaveButton}
@@ -1898,7 +1884,7 @@ export default function FocusScreen() {
             <Text style={[styles.sheetTextButtonText, { color: tc.tint }]}>
               {resolveText('savedFilters.save', 'Save')}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         ) : null}
         topContent={(
           <>
@@ -1943,7 +1929,7 @@ export default function FocusScreen() {
             ? [styles.dialogRoot, { paddingBottom: saveFilterKeyboardInset }]
             : styles.dialogRoot}
           >
-            <Pressable
+            <Pressable unstable_pressDelay={0}
               accessibilityRole="button"
               accessibilityLabel={resolveText('common.cancel', 'Cancel')}
               onPress={() => setSaveFilterDialogVisible(false)}
@@ -1964,7 +1950,7 @@ export default function FocusScreen() {
                 onSubmitEditing={saveCurrentFilter}
               />
               <View style={styles.dialogActions}>
-                <TouchableOpacity
+                <AppPressable unstable_pressDelay={0}
                   accessibilityRole="button"
                   onPress={() => setSaveFilterDialogVisible(false)}
                   style={styles.dialogButton}
@@ -1972,8 +1958,8 @@ export default function FocusScreen() {
                   <Text style={[styles.dialogButtonText, { color: tc.secondaryText }]}>
                     {resolveText('common.cancel', 'Cancel')}
                   </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
+                </AppPressable>
+                <AppPressable unstable_pressDelay={0}
                   accessibilityRole="button"
                   onPress={saveCurrentFilter}
                   disabled={!saveFilterName.trim()}
@@ -1986,7 +1972,7 @@ export default function FocusScreen() {
                   <Text style={[styles.dialogButtonText, { color: saveFilterName.trim() ? (filledButton.textColor ?? tc.onTint) : tc.secondaryText }]}>
                     {resolveText('common.save', 'Save')}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
               </View>
             </View>
           </View>
@@ -1999,7 +1985,7 @@ export default function FocusScreen() {
           onRequestClose={closeDeferDatePicker}
         >
           <View style={styles.sheetRoot}>
-            <Pressable
+            <Pressable unstable_pressDelay={0}
               accessibilityRole="button"
               accessibilityLabel={resolveText('common.cancel', 'Cancel')}
               onPress={closeDeferDatePicker}
@@ -2011,7 +1997,7 @@ export default function FocusScreen() {
                   {resolveText('review.startTime', 'Defer until')}
                 </Text>
                 <View style={styles.sheetHeaderActions}>
-                  <TouchableOpacity
+                  <AppPressable unstable_pressDelay={0}
                     accessibilityRole="button"
                     onPress={closeDeferDatePicker}
                     style={styles.sheetTextButton}
@@ -2019,8 +2005,8 @@ export default function FocusScreen() {
                     <Text style={[styles.sheetTextButtonText, { color: tc.secondaryText }]}>
                       {resolveText('common.cancel', 'Cancel')}
                     </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
+                  </AppPressable>
+                  <AppPressable unstable_pressDelay={0}
                     accessibilityRole="button"
                     onPress={confirmPickedDeferDate}
                     style={styles.sheetTextButton}
@@ -2028,7 +2014,7 @@ export default function FocusScreen() {
                     <Text style={[styles.sheetTextButtonText, { color: tc.tint }]}>
                       {resolveText('common.done', 'Done')}
                     </Text>
-                  </TouchableOpacity>
+                  </AppPressable>
                 </View>
               </View>
               <Text
@@ -2064,7 +2050,8 @@ export default function FocusScreen() {
       <TaskEditModal
         key={taskModalOpenKey}
         visible={isModalVisible}
-        task={editingTask}
+        task={editTarget?.task ?? null}
+        initialSection={editTarget?.initialSection}
         onClose={() => setIsModalVisible(false)}
         onSave={onSaveTask}
         defaultTab={taskModalDefaultTab}

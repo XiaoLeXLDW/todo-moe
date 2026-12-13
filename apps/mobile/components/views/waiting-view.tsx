@@ -15,7 +15,7 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { compareWaitingTasks } from '@/lib/list-order';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
-import { TaskEditModal } from '../task-edit-modal';
+import { TaskEditModal, type TaskEditTarget } from '../task-edit-modal';
 import { getBulkMoveStatusOptions } from '../task-list/TaskListBulkBar';
 import { useTaskListSelection } from '../use-task-list-selection';
 import { TaskListView } from '../task-list-view';
@@ -37,7 +37,7 @@ export function WaitingView() {
   }), shallow);
   const { isDark } = useTheme();
   const { t } = useLanguage();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
   const [selectedWaitingPerson, setSelectedWaitingPerson] = useState('');
   const router = useRouter();
   const restoreActionLabel = tFallback(t, 'trash.restoreToInbox', 'Restore');
@@ -157,7 +157,7 @@ export function WaitingView() {
           {t('process.delegateWhoLabel')}
         </Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChips}>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             onPress={() => setSelectedWaitingPerson('')}
             style={[
               styles.filterChip,
@@ -171,7 +171,7 @@ export function WaitingView() {
           {waitingPeople.map((person) => {
             const isActive = selectedWaitingPerson.toLowerCase() === person.toLowerCase();
             return (
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 key={person}
                 onPress={() => setSelectedWaitingPerson(person)}
                 style={[
@@ -187,7 +187,7 @@ export function WaitingView() {
           })}
         </ScrollView>
         {selectedWaitingPerson && (
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             onPress={() => setSelectedWaitingPerson('')}
             style={[styles.clearFilterButton, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
           >
@@ -201,7 +201,7 @@ export function WaitingView() {
         isDark={isDark}
         themeColors={tc}
         t={t}
-        onPressTask={setEditingTask}
+        onPressTask={(task, initialSection) => setEditTarget({ task, initialSection })}
         onChangeTaskStatus={handleStatusChange}
         onDeleteTask={(task) => deleteTask(task.id)}
         highlightTaskId={highlightTaskId}
@@ -231,9 +231,10 @@ export function WaitingView() {
       />
 
       <TaskEditModal
-        visible={editingTask !== null}
-        task={editingTask}
-        onClose={() => setEditingTask(null)}
+        visible={editTarget !== null}
+        task={editTarget?.task ?? null}
+        initialSection={editTarget?.initialSection}
+        onClose={() => setEditTarget(null)}
         onSave={handleSaveTask}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}

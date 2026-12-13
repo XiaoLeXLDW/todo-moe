@@ -7,7 +7,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useTaskStore, filterTasksBySearch, shallow, sortTasksBy, type Task, type TaskStatus, tFallback } from '@mindwtr/core';
 import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
 import { TASK_LIST_WINDOWING_PROPS } from '@/components/task-list-windowing';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModal, type TaskEditTarget } from '@/components/task-edit-modal';
 import { useLanguage } from '@/contexts/language-context';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
 import { useTheme } from '@/contexts/theme-context';
@@ -64,7 +64,7 @@ export default function SavedSearchScreen() {
     );
   }, [tasks, projects, query, sortBy, resolvedAreaFilter, areaById]);
 
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -105,8 +105,8 @@ export default function SavedSearchScreen() {
   const rowSourcesRef = useRef({ updateTask, deleteTask });
   rowSourcesRef.current = { updateTask, deleteTask };
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: (task) => {
-      setEditingTask(task);
+    edit: (task, initialSection) => {
+      setEditTarget({ task, initialSection });
       setIsModalVisible(true);
     },
     changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
@@ -140,7 +140,7 @@ export default function SavedSearchScreen() {
             ) : null}
           </View>
           {savedSearch && (
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={handleDeleteSearch}
               style={styles.deleteButton}
               accessibilityLabel={t('common.delete')}
@@ -168,13 +168,13 @@ export default function SavedSearchScreen() {
             </Text>
             {!savedSearch && (
               <View style={styles.emptyActions}>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   onPress={() => router.replace('/inbox')}
                   style={[styles.actionButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                 >
                   <Text style={[styles.actionText, { color: tc.text }]}>{t('nav.inbox')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   onPress={goBackOrInbox}
                   style={[styles.actionButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                 >
@@ -188,12 +188,13 @@ export default function SavedSearchScreen() {
 
       <TaskEditModal
         visible={isModalVisible}
-        task={editingTask}
+        task={editTarget?.task ?? null}
+        initialSection={editTarget?.initialSection}
         onClose={() => setIsModalVisible(false)}
         onSave={(taskId, updates) => {
           const result = updateTask(taskId, updates);
           setIsModalVisible(false);
-          setEditingTask(null);
+          setEditTarget(null);
           return result;
         }}
         defaultTab="view"

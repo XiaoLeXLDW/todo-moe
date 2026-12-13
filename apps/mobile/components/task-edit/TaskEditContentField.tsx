@@ -2,11 +2,11 @@ import React from 'react';
 import {
     Text,
     TextInput,
-    TouchableOpacity,
     View,
     Platform,
     findNodeHandle,
 } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { Ionicons } from '@expo/vector-icons';
 import {
     AlignLeft,
@@ -381,7 +381,7 @@ export function TaskEditContentField({
                             labelStyle={[styles.label, { color: tc.secondaryText }]}
                         />
                         <View style={styles.inlineActions}>
-                            <TouchableOpacity
+                            <AppPressable
                                 onPress={() => setShowDescriptionPreview((value) => !value)}
                                 accessibilityRole="button"
                                 accessibilityLabel={showDescriptionPreview ? t('markdown.edit') : t('markdown.preview')}
@@ -404,15 +404,15 @@ export function TaskEditContentField({
                                         pointerEvents="none"
                                     />
                                 )}
-                            </TouchableOpacity>
-                            <TouchableOpacity
+                            </AppPressable>
+                            <AppPressable
                                 onPress={openDescriptionExpandedEditor}
                                 accessibilityRole="button"
                                 accessibilityLabel={t('markdown.expand')}
                                 hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                             >
                                 <Ionicons name="expand-outline" size={20} color={tc.tint} />
-                            </TouchableOpacity>
+                            </AppPressable>
                         </View>
                     </View>
                     {showDescriptionPreview ? (
@@ -515,27 +515,27 @@ export function TaskEditContentField({
                         />
                     </View>
                     <View style={styles.attachmentActions}>
-                        <TouchableOpacity
+                        <AppPressable
                             onPress={addFileAttachment}
                             style={[styles.attachmentButton, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                         >
                             <Ionicons name="document-attach-outline" size={16} color={tc.tint} />
                             <Text style={[styles.attachmentButtonText, { color: tc.tint }]} numberOfLines={1}>{t('attachments.addFile')}</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
+                        </AppPressable>
+                        <AppPressable
                             onPress={addImageAttachment}
                             style={[styles.attachmentButton, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                         >
                             <Ionicons name="image-outline" size={16} color={tc.tint} />
                             <Text style={[styles.attachmentButtonText, { color: tc.tint }]} numberOfLines={1}>{t('attachments.addPhoto')}</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
+                        </AppPressable>
+                        <AppPressable
                             onPress={openAddLinkAttachment}
                             style={[styles.attachmentButton, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                         >
                             <Ionicons name="link-outline" size={16} color={tc.tint} />
                             <Text style={[styles.attachmentButtonText, { color: tc.tint }]} numberOfLines={1}>{t('attachments.addLink')}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
                     {visibleAttachments.length === 0 ? (
                         <Text style={[styles.helperText, { color: tc.secondaryText }]}>{t('common.none')}</Text>
@@ -549,7 +549,7 @@ export function TaskEditContentField({
                                 const isDownloading = attachment.localStatus === 'downloading';
                                 return (
                                     <View key={attachment.id} style={[styles.attachmentRow, { borderBottomColor: tc.border }]}>
-                                        <TouchableOpacity
+                                        <AppPressable
                                             style={styles.attachmentTitleWrap}
                                             onPress={() => openAttachment(attachment)}
                                             disabled={isDownloading}
@@ -557,17 +557,17 @@ export function TaskEditContentField({
                                             <Text style={[styles.attachmentTitle, { color: tc.tint }]} numberOfLines={1}>
                                                 {displayTitle}
                                             </Text>
-                                        </TouchableOpacity>
+                                        </AppPressable>
                                         {isDownloading ? (
                                             <Text style={[styles.attachmentStatus, { color: tc.secondaryText }]}>
                                                 {t('common.loading')}
                                             </Text>
                                         ) : canDownload ? (
-                                            <TouchableOpacity onPress={() => downloadAttachment(attachment)}>
+                                            <AppPressable onPress={() => downloadAttachment(attachment)}>
                                                 <Text style={[styles.attachmentDownload, { color: tc.tint }]}>
                                                     {t('attachments.download')}
                                                 </Text>
-                                            </TouchableOpacity>
+                                            </AppPressable>
                                         ) : isMissing ? (
                                             <Text style={[styles.attachmentStatus, { color: tc.secondaryText }]}>
                                                 {t('attachments.missing')}
@@ -575,7 +575,7 @@ export function TaskEditContentField({
                                         ) : null}
                                         <View style={styles.attachmentActions}>
                                             {attachment.kind === 'link' ? (
-                                                <TouchableOpacity
+                                                <AppPressable
                                                     onPress={() => editLinkAttachment(attachment)}
                                                     accessibilityRole="button"
                                                     accessibilityLabel={t('common.edit')}
@@ -589,9 +589,9 @@ export function TaskEditContentField({
                                                         accessible={false}
                                                         pointerEvents="none"
                                                     />
-                                                </TouchableOpacity>
+                                                </AppPressable>
                                             ) : null}
-                                            <TouchableOpacity
+                                            <AppPressable
                                                 onPress={() => removeAttachment(attachment.id)}
                                                 accessibilityRole="button"
                                                 accessibilityLabel={t('attachments.remove')}
@@ -605,7 +605,7 @@ export function TaskEditContentField({
                                                     accessible={false}
                                                     pointerEvents="none"
                                                 />
-                                            </TouchableOpacity>
+                                            </AppPressable>
                                         </View>
                                     </View>
                                 );
@@ -630,7 +630,7 @@ export function TaskEditContentField({
                             rowStyle={{ flex: 1, marginBottom: 0 }}
                         />
                         {canReorderChecklist ? (
-                            <TouchableOpacity
+                            <AppPressable
                                 accessibilityRole="button"
                                 accessibilityLabel={checklistOrderMode ? t('common.done') : t('projects.reorderTasks')}
                                 onPress={() => setChecklistOrderMode((value) => !value)}
@@ -640,7 +640,7 @@ export function TaskEditContentField({
                                 <Text style={[styles.checklistHeaderButtonText, { color: tc.tint }]}>
                                     {checklistOrderMode ? t('common.done') : t('projects.reorderTasks')}
                                 </Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         ) : null}
                     </View>
                     <View style={[styles.checklistContainer, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
@@ -667,7 +667,7 @@ export function TaskEditContentField({
                                                 {itemTitle}
                                             </Text>
                                             <View style={styles.checklistOrderControls}>
-                                                <TouchableOpacity
+                                                <AppPressable
                                                     accessibilityRole="button"
                                                     accessibilityLabel={`${t('projects.moveUp')}: ${itemTitle}`}
                                                     disabled={!canMoveUp}
@@ -680,8 +680,8 @@ export function TaskEditContentField({
                                                     testID={`mobile-checklist-move-up-${checklistItemKey}`}
                                                 >
                                                     <Ionicons name="chevron-up" size={18} color={canMoveUp ? tc.tint : tc.secondaryText} />
-                                                </TouchableOpacity>
-                                                <TouchableOpacity
+                                                </AppPressable>
+                                                <AppPressable
                                                     accessibilityRole="button"
                                                     accessibilityLabel={`${t('projects.moveDown')}: ${itemTitle}`}
                                                     disabled={!canMoveDown}
@@ -694,7 +694,7 @@ export function TaskEditContentField({
                                                     testID={`mobile-checklist-move-down-${checklistItemKey}`}
                                                 >
                                                     <Ionicons name="chevron-down" size={18} color={canMoveDown ? tc.tint : tc.secondaryText} />
-                                                </TouchableOpacity>
+                                                </AppPressable>
                                             </View>
                                         </View>
                                     );
@@ -762,7 +762,7 @@ export function TaskEditContentField({
                                                 blurOnSubmit={false}
                                                 onSubmitEditing={() => handleChecklistSubmit(index, checklistItemKey)}
                                             />
-                                            <TouchableOpacity
+                                            <AppPressable
                                                 accessibilityRole="button"
                                                 accessibilityLabel={`${t('common.delete')}: ${item.title.trim() || t('taskEdit.itemNamePlaceholder')}`}
                                                 onPress={() => {
@@ -771,11 +771,11 @@ export function TaskEditContentField({
                                                 style={styles.deleteBtn}
                                             >
                                                 <Text style={[styles.deleteBtnText, { color: tc.secondaryText }]}>×</Text>
-                                            </TouchableOpacity>
+                                            </AppPressable>
                                         </View>
                                     );
                                 })}
-                                <TouchableOpacity
+                                <AppPressable
                                     accessibilityRole="button"
                                     accessibilityLabel={t('taskEdit.addItem')}
                                     style={[styles.addChecklistBtn, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
@@ -797,10 +797,10 @@ export function TaskEditContentField({
                                 >
                                     <Plus size={14} color={tc.tint} accessible={false} />
                                     <Text style={[styles.addChecklistText, { color: tc.tint }]}>{t('taskEdit.addItem')}</Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                                 {checklistItems.length > 0 && (
                                     <View style={styles.checklistActions}>
-                                        <TouchableOpacity
+                                        <AppPressable
                                             accessibilityRole="button"
                                             accessibilityLabel={t('taskEdit.resetChecklist')}
                                             style={[styles.checklistActionButton, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
@@ -809,7 +809,7 @@ export function TaskEditContentField({
                                             <Text style={[styles.checklistActionText, { color: tc.secondaryText }]}>
                                                 {t('taskEdit.resetChecklist')}
                                             </Text>
-                                        </TouchableOpacity>
+                                        </AppPressable>
                                     </View>
                                 )}
                             </>

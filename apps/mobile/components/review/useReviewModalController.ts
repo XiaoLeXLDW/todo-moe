@@ -1,3 +1,4 @@
+import type { TaskEditTarget } from '../task-edit-modal';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
 import {
@@ -105,7 +106,7 @@ export function useReviewModalController({
         sessionTouchedRef.current = true;
         setReviewSession((session) => ({ ...session, step }));
     }, []);
-    const [editingTask, setEditingTask] = useState<Task | null>(null);
+    const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
     const [showEditModal, setShowEditModal] = useState(false);
     const [expandedProject, setExpandedProject] = useState<string | null>(null);
     const [aiSuggestions, setAiSuggestions] = useState<ReviewSuggestion[]>([]);
@@ -175,9 +176,9 @@ export function useReviewModalController({
         onClose();
     }, [onClose]);
 
-    const handleTaskPress = useCallback((task: Task) => {
+    const handleTaskPress = useCallback((task: Task, initialSection?: 'checklist') => {
         setEditModalTab('view');
-        setEditingTask(task);
+        setEditTarget({ task, initialSection });
         setShowEditModal(true);
     }, []);
 
@@ -233,7 +234,7 @@ export function useReviewModalController({
                 const created = useTaskStore.getState().tasks.find((task) => task.id === result.id);
                 if (created) {
                     setEditModalTab('task');
-                    setEditingTask(created);
+                    setEditTarget({ task: created });
                     setShowEditModal(true);
                 }
             }
@@ -551,7 +552,8 @@ export function useReviewModalController({
         contextReviewGroups,
         currentStep: displayedStep,
         editModalTab,
-        editingTask,
+        editingTask: editTarget?.task ?? null,
+        initialSection: editTarget?.initialSection,
         expandedContextGroups,
         expandedExternalDays,
         expandedProject,

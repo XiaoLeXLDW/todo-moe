@@ -44,7 +44,7 @@ export function TaskListTagModal({
       transparent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.modalOverlay} onPress={onClose}>
+      <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={onClose}>
         <MoeModalPanel pressable style={styles.modalCardOuter} onPress={(event) => event.stopPropagation()}>
         <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={visible} style={styles.modalCard}>
           <Text style={[styles.modalTitle, { color: themeColors.text }]}>{t('bulk.addTag')}</Text>
@@ -59,10 +59,10 @@ export function TaskListTagModal({
             ]}
           />
           <View style={styles.modalButtons}>
-            <TouchableOpacity onPress={onClose} style={styles.modalButton}>
+            <TouchableOpacity delayPressIn={0} onPress={onClose} style={styles.modalButton}>
               <Text style={[styles.modalButtonText, { color: themeColors.secondaryText }]}>{t('common.cancel')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={onSave}
               disabled={!tagInput.trim()}
               style={[styles.modalButton, !tagInput.trim() && styles.modalButtonDisabled]}

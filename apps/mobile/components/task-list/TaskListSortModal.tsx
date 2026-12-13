@@ -1,3 +1,4 @@
+import { AppPressable } from '@/components/app-pressable';
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
@@ -52,13 +53,13 @@ export function TaskListSortModal({
       transparent
       onRequestClose={onClose}
     >
-      <Pressable style={styles.modalOverlay} onPress={onClose}>
+      <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={onClose}>
         <MoeModalPanel style={styles.modalCardOuter}>
         <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={visible} style={styles.modalCard}>
           <Text style={[styles.modalTitle, { color: themeColors.text }]}>{t('sort.label')}</Text>
           <View style={styles.sortList}>
             {visibleSortOptions.map((option) => (
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 key={option}
                 onPress={() => onSelect(option)}
                 testID={`sort-option-${option}`}
@@ -70,7 +71,7 @@ export function TaskListSortModal({
                 <Text style={[styles.sortItemText, { color: themeColors.text }]}>
                   {t(`sort.${option}`)}
                 </Text>
-              </Pressable>
+              </AppPressable>
             ))}
           </View>
         </GlassSurface>

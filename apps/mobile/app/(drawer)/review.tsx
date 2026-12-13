@@ -1,3 +1,4 @@
+import { AppPressable } from '@/components/app-pressable';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -25,7 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDown, ChevronRight, ChevronsDown, ChevronsUp } from 'lucide-react-native';
 import { logError } from '../../lib/app-log';
 
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModal, type TaskEditTarget } from '@/components/task-edit-modal';
 import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
 import { TaskListBulkOrganizeModal } from '@/components/task-list/TaskListBulkOrganizeModal';
 import { TokenPickerModal } from '@/components/token-picker-modal';
@@ -47,7 +48,7 @@ export default function ReviewScreen() {
   }), shallow);
   const { isDark } = useTheme();
   const { t } = useLanguage();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [reviewPickerVisible, setReviewPickerVisible] = useState(false);
@@ -242,8 +243,8 @@ export default function ReviewScreen() {
   // a fresh set of arrows (#766).
   const rowSourcesRef = useRef({ updateTask, deleteTask, toggleMultiSelect });
   rowSourcesRef.current = { updateTask, deleteTask, toggleMultiSelect };
-  const openTaskEditor = useCallback((task: Task) => {
-    setEditingTask(task);
+  const openTaskEditor = useCallback((task: Task, initialSection?: 'checklist') => {
+    setEditTarget({ task, initialSection });
     setIsModalVisible(true);
   }, []);
   const rowActions = useMemo<TaskRowActions>(() => ({
@@ -276,7 +277,7 @@ export default function ReviewScreen() {
     <View style={[styles.container, { backgroundColor: tc.bg }]}>
       {!selectionMode && (
         <View style={[styles.reviewActionBar, { backgroundColor: tc.cardBg, borderBottomColor: tc.border }]}>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={expansionControlLabel}
             accessibilityState={{ disabled: areaGroupIds.length === 0 }}
@@ -296,7 +297,7 @@ export default function ReviewScreen() {
               ? <ChevronsUp size={20} color={tc.secondaryText} strokeWidth={2.4} />
               : <ChevronsDown size={20} color={tc.secondaryText} strokeWidth={2.4} />}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.startReviewButton, { backgroundColor: filledButton.backgroundColor }]}
             onPress={() => setReviewPickerVisible(true)}
             activeOpacity={0.85}
@@ -314,12 +315,12 @@ export default function ReviewScreen() {
             <Text style={[styles.bulkCount, { color: tc.secondaryText }]}>
               {selectedIdsArray.length} {t('bulk.selected')}
             </Text>
-            <TouchableOpacity onPress={exitSelectionMode} style={styles.bulkCancelButton}>
+            <TouchableOpacity delayPressIn={0} onPress={exitSelectionMode} style={styles.bulkCancelButton}>
               <Text style={[styles.bulkCancelText, { color: tc.tint }]}>{t('common.cancel')}</Text>
             </TouchableOpacity>
           </View>
           <View style={styles.bulkActions}>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={() => setBulkOrganizeVisible(true)}
               disabled={!hasSelection || bulkActionLoading}
               style={[
@@ -334,21 +335,21 @@ export default function ReviewScreen() {
                 {translateOr('bulk.organize', 'Organize')}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={() => setMoveModalVisible(true)}
               disabled={!hasSelection}
               style={[styles.bulkActionButton, { backgroundColor: tc.filterBg, opacity: hasSelection ? 1 : 0.5 }]}
             >
               <Text style={[styles.bulkActionText, { color: tc.text }]}>{t('bulk.moveTo')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={() => setTagModalVisible(true)}
               disabled={!hasSelection}
               style={[styles.bulkActionButton, { backgroundColor: tc.filterBg, opacity: hasSelection ? 1 : 0.5 }]}
             >
               <Text style={[styles.bulkActionText, { color: tc.text }]}>{t('bulk.addTag')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={() => setRemoveTagPickerVisible(true)}
               disabled={!hasSelection || removableTagOptions.length === 0}
               style={[
@@ -363,14 +364,14 @@ export default function ReviewScreen() {
                 {tFallback(t, 'bulk.removeTag', 'Remove tag')}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={handleBatchShare}
               disabled={!hasSelection}
               style={[styles.bulkActionButton, { backgroundColor: tc.filterBg, opacity: hasSelection ? 1 : 0.5 }]}
             >
               <Text style={[styles.bulkActionText, { color: tc.text }]}>{t('common.share')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={handleBatchDelete}
               disabled={!hasSelection}
               style={[styles.bulkActionButton, { backgroundColor: tc.filterBg, opacity: hasSelection ? 1 : 0.5 }]}
@@ -398,14 +399,14 @@ export default function ReviewScreen() {
           ].filter(Boolean).join(' · ');
           return (
             <View style={styles.reviewAreaSection}>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: areaExpanded }}
                 accessibilityLabel={`${areaGroup.title}, ${areaSummary}`}
-                style={({ pressed }) => [
+                pressedColor={tc.filterBg}
+                style={[
                   styles.reviewAreaHeader,
                   {
-                    backgroundColor: pressed ? tc.filterBg : 'transparent',
                     borderBottomColor: tc.border,
                   },
                 ]}
@@ -428,7 +429,7 @@ export default function ReviewScreen() {
                 {areaExpanded
                   ? <ChevronDown size={20} color={tc.secondaryText} strokeWidth={2.4} />
                   : <ChevronRight size={20} color={tc.secondaryText} strokeWidth={2.4} />}
-              </Pressable>
+              </AppPressable>
 
               {areaExpanded && (
                 <View style={styles.reviewAreaBody}>
@@ -444,14 +445,14 @@ export default function ReviewScreen() {
                       : `${projectGroup.tasks.length} ${activeTasksLabel} · ${projectStateLabel}`;
                     return (
                       <View key={projectGroup.id} style={styles.reviewProjectGroup}>
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                           accessibilityRole="button"
                           accessibilityState={{ expanded: projectExpanded }}
                           accessibilityLabel={`${projectGroup.title}, ${projectSummary}`}
-                          style={({ pressed }) => [
+                          pressedColor={tc.filterBg}
+                          style={[
                             styles.reviewProjectHeader,
                             {
-                              backgroundColor: pressed ? tc.filterBg : 'transparent',
                               borderBottomColor: tc.border,
                             },
                           ]}
@@ -497,7 +498,7 @@ export default function ReviewScreen() {
                                 : projectSummary}
                             </Text>
                           </View>
-                        </Pressable>
+                        </AppPressable>
                         {projectExpanded && (
                           <View style={styles.reviewGroupedTasks}>
                             {projectGroup.tasks.map(renderReviewTaskItem)}
@@ -532,13 +533,13 @@ export default function ReviewScreen() {
         transparent
         onRequestClose={() => setReviewPickerVisible(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setReviewPickerVisible(false)}>
+        <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={() => setReviewPickerVisible(false)}>
           <MoeModalPanel pressable
             style={[styles.modalCard, { backgroundColor: tc.cardBg }]}
             onPress={(e) => e.stopPropagation()}
           >
             <Text style={[styles.modalTitle, { color: tc.text }]}>{startReviewLabel}</Text>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               style={[styles.reviewPickerOption, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
               onPress={() => {
                 setReviewPickerVisible(false);
@@ -548,7 +549,7 @@ export default function ReviewScreen() {
               <Text style={[styles.reviewPickerOptionText, { color: tc.text }]}>{t('dailyReview.title')}</Text>
               <ChevronRight size={18} color={tc.secondaryText} strokeWidth={2.4} />
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               style={[styles.reviewPickerOption, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
               onPress={() => {
                 setReviewPickerVisible(false);
@@ -559,7 +560,7 @@ export default function ReviewScreen() {
               <ChevronRight size={18} color={tc.secondaryText} strokeWidth={2.4} />
             </TouchableOpacity>
             <View style={styles.modalButtons}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 onPress={() => setReviewPickerVisible(false)}
                 style={styles.modalButton}
               >
@@ -575,7 +576,7 @@ export default function ReviewScreen() {
         transparent
         onRequestClose={() => setMoveModalVisible(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setMoveModalVisible(false)}>
+        <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={() => setMoveModalVisible(false)}>
           <MoeModalPanel pressable
             style={[styles.modalCard, { backgroundColor: tc.cardBg }]}
             onPress={(e) => e.stopPropagation()}
@@ -583,7 +584,7 @@ export default function ReviewScreen() {
             <Text style={[styles.modalTitle, { color: tc.text }]}>{t('bulk.moveTo')}</Text>
             <View style={styles.moveOptions}>
               {bulkStatuses.map((status) => (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   key={status}
                   onPress={async () => {
                     setMoveModalVisible(false);
@@ -600,7 +601,7 @@ export default function ReviewScreen() {
               ))}
             </View>
             <View style={styles.modalButtons}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 onPress={() => setMoveModalVisible(false)}
                 style={styles.modalButton}
               >
@@ -616,7 +617,7 @@ export default function ReviewScreen() {
         transparent
         onRequestClose={() => setTagModalVisible(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setTagModalVisible(false)}>
+        <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={() => setTagModalVisible(false)}>
           <MoeModalPanel pressable
             style={[styles.modalCard, { backgroundColor: tc.cardBg }]}
             onPress={(e) => e.stopPropagation()}
@@ -630,7 +631,7 @@ export default function ReviewScreen() {
               style={[styles.modalInput, { backgroundColor: tc.filterBg, color: tc.text, borderColor: tc.border }]}
             />
             <View style={styles.modalButtons}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 onPress={() => {
                   setTagModalVisible(false);
                   setTagInput('');
@@ -639,7 +640,7 @@ export default function ReviewScreen() {
               >
                 <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 onPress={handleBatchAddTag}
                 disabled={!tagInput.trim()}
                 style={[styles.modalButton, !tagInput.trim() && styles.modalButtonDisabled]}
@@ -683,7 +684,8 @@ export default function ReviewScreen() {
 
       <TaskEditModal
         visible={isModalVisible}
-        task={editingTask}
+        task={editTarget?.task ?? null}
+        initialSection={editTarget?.initialSection}
         onClose={() => setIsModalVisible(false)}
         onSave={(taskId, updates) => updateTask(taskId, updates)}
         defaultTab="view"

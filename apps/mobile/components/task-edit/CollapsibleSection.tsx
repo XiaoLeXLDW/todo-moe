@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet } from 'react-native';
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
+import { View, Text, StyleSheet } from 'react-native';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
+import { AppPressable } from '../app-pressable';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
@@ -9,6 +10,7 @@ import { requestMotionFrames } from '@/moe/frame-rate';
 
 const resize = LinearTransition.duration(MOE_LIST_REFLOW_MS).easing(cubicRelease);
 const reveal = FadeIn.duration(150).easing(cubicRelease);
+const conceal = FadeOut.duration(110).easing(cubicRelease);
 
 type CollapsibleSectionProps = {
     title: string;
@@ -25,20 +27,21 @@ export function CollapsibleSection({
     resetKey,
     children,
 }: CollapsibleSectionProps) {
-    const [state, setState] = useState({ resetKey, expanded: defaultExpanded });
-    if (state.resetKey !== resetKey) setState({ resetKey, expanded: defaultExpanded });
+    const [state, setState] = useState({ resetKey, expanded: defaultExpanded, toggled: false });
+    if (state.resetKey !== resetKey) setState({ resetKey, expanded: defaultExpanded, toggled: false });
     const expanded = state.expanded;
     const tc = useThemeColors();
     const reduced = useReducedMotion();
 
     const toggle = () => {
         if (!reduced) requestMotionFrames(320);
-        setState(current => ({ resetKey, expanded: !current.expanded }));
+        setState(current => ({ resetKey, expanded: !current.expanded, toggled: true }));
     };
 
     return (
         <Animated.View layout={reduced ? undefined : resize} style={[styles.container, { borderColor: tc.border }]}>
-            <Pressable
+            <AppPressable
+                unstable_pressDelay={0}
                 style={styles.header}
                 onPress={toggle}
                 accessibilityRole="button"
@@ -52,8 +55,16 @@ export function CollapsibleSection({
                         <Text style={[styles.badgeText, { color: tc.onTint }]}>{badge}</Text>
                     </View>
                 )}
-            </Pressable>
-            {expanded && <Animated.View entering={reduced ? undefined : reveal} style={styles.content}>{children}</Animated.View>}
+            </AppPressable>
+            {expanded && (
+                <Animated.View
+                    entering={!reduced && state.toggled ? reveal : undefined}
+                    exiting={reduced ? undefined : conceal}
+                    style={styles.content}
+                >
+                    {children}
+                </Animated.View>
+            )}
         </Animated.View>
     );
 }

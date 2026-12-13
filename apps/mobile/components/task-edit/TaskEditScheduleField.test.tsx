@@ -1,11 +1,14 @@
 import React, { type ComponentProps } from 'react';
-import { Platform, Text, TextInput, TouchableOpacity } from 'react-native';
+import { Platform, Text, TextInput } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import renderer, { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configureDateFormatting, type Task } from '@mindwtr/core';
 import { createTaskDraft } from '@mindwtr/core/task-draft';
 
 import { TaskEditScheduleField } from './TaskEditScheduleField';
+
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 
 vi.mock('@react-native-community/datetimepicker', () => ({
     default: (props: Record<string, unknown>) => React.createElement('DateTimePicker', props),
@@ -820,7 +823,7 @@ describe('TaskEditScheduleField', () => {
         });
 
         const selectedButton = tree.root
-            .findAllByType(TouchableOpacity)
+            .findAllByType(AppPressable)
             .find((node) => node.findAllByType(Text).some((textNode) => textNode.props.children === 'T'));
         const selectedRecurrenceText = tree.root
             .findAllByType(Text)

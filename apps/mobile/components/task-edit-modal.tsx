@@ -62,6 +62,7 @@ import { useTaskEditDates } from './task-edit/use-task-edit-dates';
 import { useTaskEditPager } from './task-edit/use-task-edit-pager';
 import { useTaskEditPreview } from './task-edit/use-task-edit-preview';
 import {
+    resolveInitialTaskEditTab,
     useTaskEditState,
 } from './task-edit/use-task-edit-state';
 import { useTaskEditDerivedState } from './task-edit/use-task-edit-derived-state';
@@ -73,7 +74,9 @@ import { resolveMobileRecoveryMessage } from '../moe/recovery-text';
 const EMPTY_COPILOT_TAGS: string[] = [];
 const EMPTY_COPILOT_PARTS: CopilotPart[] = [];
 
-interface TaskEditModalProps {
+export type TaskEditTarget = { task: Task; initialSection?: 'checklist' };
+
+interface TaskEditModalProps extends Pick<TaskEditTarget, 'initialSection'> {
     visible: boolean;
     task: Task | null;
     onClose: () => void;
@@ -95,6 +98,7 @@ function TaskEditModalInner({
     onSave,
     onFocusMode,
     defaultTab,
+    initialSection,
     onProjectNavigate,
     onContextNavigate,
     onTagNavigate,
@@ -173,6 +177,7 @@ function TaskEditModalInner({
         tone: 'error',
         durationMs: 4200,
     }), [language, showToast, t]);
+    const openingTab = resolveInitialTaskEditTab(initialSection === 'checklist' && !readOnly ? 'task' : defaultTab, task);
     const {
         aiModal,
         contextInputDraft,
@@ -212,7 +217,7 @@ function TaskEditModalInner({
         titleDraft,
         titleDraftRef,
     } = useTaskEditState({
-        defaultTab,
+        defaultTab: openingTab,
         onClose,
         onSave: guardedOnSave,
         onSaveError: showTaskWriteError,
@@ -223,20 +228,46 @@ function TaskEditModalInner({
         tasks,
         visible,
     });
+    const [isMarkdownOverlayOpen, setIsMarkdownOverlayOpen] = useState(false);
+    const {
+        containerWidth,
+        handleContainerLayout,
+        handleInputFocus,
+        handleMomentumScrollEnd,
+        handleScroll,
+        handleScrollBeginDrag,
+        handleShow,
+        handleTabPress,
+        initialContentOffset,
+        pagesPrepared,
+        reducedMotion,
+        registerScrollTaskFormToEnd,
+        scrollRef,
+        scrollX,
+    } = useTaskEditPager({
+        editTab,
+        openingTab,
+        isMarkdownOverlayOpen,
+        setEditTab,
+        taskId: task?.id,
+        visible,
+    });
+
     const { pickerRef, setShowAreaPicker, setShowProjectPicker, setShowSectionPicker } = useOrganizationPickers();
     const recurrenceWeekdayButtons = useMemo(() => getLocalizedWeekdayButtons(language, 'narrow'), [language]);
     const recurrenceWeekdayLabels = useMemo(() => getLocalizedWeekdayLabels(language, 'long'), [language]);
-    const aiEnabled = settings.ai?.enabled === true;
+    const formReady = visible && !readOnly && Boolean(taskEditDraft) && (editTab === 'task' || pagesPrepared);
+    const aiEnabled = formReady && settings.ai?.enabled === true;
     const aiProvider = settings.ai?.provider ?? 'openai';
 
     // Keep quick suggestions stable for an edit session. Rebuilding the full
     // library index in the store selector blocked even unrelated title saves.
     // Active token inputs and Copilot still see the latest library vocabulary.
     const sessionTokens = useMemo(() => {
-        if (!visible || !task?.id) return null;
+        if (!formReady || !task?.id) return null;
         const { allContexts, allTags, contextTokenUsage, tagTokenUsage } = getDerivedState();
         return { allContexts, allTags, contextTokenUsage, tagTokenUsage };
-    }, [getDerivedState, task?.id, visible]);
+    }, [formReady, getDerivedState, task?.id]);
     const tokens = sessionTokens && (isContextInputFocused || isTagInputFocused || aiEnabled)
         ? getDerivedState() : sessionTokens;
     const { allContexts = [], allTags = [], contextTokenUsage = [], tagTokenUsage = [] } = tokens ?? {};
@@ -359,8 +390,10 @@ function TaskEditModalInner({
         tagTokenUsage,
     });
     const assignedToSuggestions = useMemo(
-        () => getAssignedToSuggestions(tasks, taskEditDraft?.draft.assignedTo ?? '', MAX_VISIBLE_SUGGESTIONS, people),
-        [people, taskEditDraft?.draft.assignedTo, tasks]
+        () => formReady
+            ? getAssignedToSuggestions(tasks, taskEditDraft?.draft.assignedTo ?? '', MAX_VISIBLE_SUGGESTIONS, people)
+            : [],
+        [formReady, people, taskEditDraft?.draft.assignedTo, tasks]
     );
 
     const closeAIModal = () => setAiModal(null);
@@ -524,8 +557,10 @@ function TaskEditModalInner({
         setWaitingAssignmentInput(null);
     }, [task?.id, visible]);
     const waitingAssignmentSuggestions = useMemo(
-        () => getAssignedToSuggestions(tasks, waitingAssignmentInput, MAX_VISIBLE_SUGGESTIONS, people),
-        [people, tasks, waitingAssignmentInput]
+        () => waitingAssignmentModalVisible
+            ? getAssignedToSuggestions(tasks, waitingAssignmentInput, MAX_VISIBLE_SUGGESTIONS, people)
+            : [],
+        [people, tasks, waitingAssignmentInput, waitingAssignmentModalVisible]
     );
     const [isTitleInputFocused, setIsTitleInputFocused] = useState(false);
 
@@ -587,28 +622,6 @@ function TaskEditModalInner({
         setDraftField('recurrenceRRule', rrule);
         setCustomRecurrenceVisible(false);
     }, [customInterval, customMode, customOrdinal, customWeekday, customMonthDays, recurrenceRRuleValue, recurrenceStrategyValue, setDraftField]);
-
-    const [isMarkdownOverlayOpen, setIsMarkdownOverlayOpen] = useState(false);
-    const {
-        containerWidth,
-        handleContainerLayout,
-        handleInputFocus,
-        handleMomentumScrollEnd,
-        handleScroll,
-        handleScrollBeginDrag,
-        handleTabPress,
-        initialContentOffset,
-        reducedMotion,
-        registerScrollTaskFormToEnd,
-        scrollRef,
-        scrollX,
-    } = useTaskEditPager({
-        editTab,
-        isMarkdownOverlayOpen,
-        setEditTab,
-        taskId: task?.id,
-        visible,
-    });
 
     useEffect(() => {
         if (!visible) {
@@ -982,6 +995,7 @@ function TaskEditModalInner({
         || isTagInputFocused;
 
     const previewTask = readOnly ? task : mergedTask;
+    const markdownEditorVisible = visible && Boolean(task) && !readOnly && descriptionEditor.descriptionExpanded;
     const previewAttachments = readOnly
         ? (task?.attachments ?? []).filter((attachment) => !attachment.deletedAt)
         : visibleAttachments;
@@ -994,6 +1008,7 @@ function TaskEditModalInner({
             page
             presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
             allowSwipeDismissal
+            onShow={readOnly ? undefined : handleShow}
             onRequestClose={readOnly ? onClose : handleAttemptClose}
         >
             {/* A native editor window needs its own particle surface and coordinates. */}
@@ -1093,7 +1108,9 @@ function TaskEditModalInner({
                             onScrollBeginDrag={handleScrollBeginDrag}
                             onMomentumScrollEnd={handleMomentumScrollEnd}
                         >
-                            <TaskEditFormTab
+                            {formReady ? <TaskEditFormTab
+                                key={task.id}
+                                initialSection={initialSection}
                                 accessibilityHidden={editTab !== 'task'}
                                 t={t}
                                 tc={tc}
@@ -1137,14 +1154,14 @@ function TaskEditModalInner({
                                 registerScrollToEnd={registerScrollTaskFormToEnd}
                                 formResetKey={`${task.id}:${visible ? 'open' : 'closed'}`}
                                 suspendKeyboardHandling={isMarkdownOverlayOpen}
-                            />
+                            /> : <View style={[styles.tabPage, { width: containerWidth || '100%' }]} />}
                             <View
                                 accessibilityElementsHidden={editTab !== 'view'}
                                 importantForAccessibility={editTab !== 'view' ? 'no-hide-descendants' : 'auto'}
                                 style={[styles.tabPage, { width: containerWidth || '100%' }]}
                                 testID="task-edit-preview-page"
                             >
-                                <TaskEditViewTab
+                                {(editTab === 'view' || pagesPrepared) && <TaskEditViewTab
                                     t={t}
                                     tc={tc}
                                     styles={styles}
@@ -1172,7 +1189,7 @@ function TaskEditModalInner({
                                     onBackdatedComplete={requestBackdatedCompletion}
                                     onStatusUpdate={handleViewStatusUpdate}
                                     showStatusField={showStatusField}
-                                />
+                                />}
                             </View>
                         </Animated.ScrollView>
                     </View>
@@ -1286,9 +1303,9 @@ function TaskEditModalInner({
             />
         ) : null}
         </MoeModalPresence>
-        {visible && task && !readOnly ? (
+        <MoeModalPresence visible={markdownEditorVisible}>
             <ExpandedMarkdownEditor
-                isOpen={descriptionEditor.descriptionExpanded}
+                isOpen={markdownEditorVisible}
                 onClose={descriptionEditor.closeDescriptionExpandedEditor}
                 value={descriptionDraft}
                 onChange={descriptionEditor.handleDescriptionChange}
@@ -1305,7 +1322,7 @@ function TaskEditModalInner({
                 onApplyAction={descriptionEditor.handleDescriptionApplyAction}
                 currentTaskId={task?.id}
             />
-        ) : null}
+        </MoeModalPresence>
         </>
     );
 }
@@ -1313,6 +1330,7 @@ function TaskEditModalInner({
 const areTaskEditModalPropsEqual = (prev: TaskEditModalProps, next: TaskEditModalProps): boolean => (
     prev.visible === next.visible && prev.task === next.task && prev.onClose === next.onClose && prev.onSave === next.onSave
     && prev.readOnly === next.readOnly
+    && prev.initialSection === next.initialSection
     && prev.onFocusMode === next.onFocusMode && prev.defaultTab === next.defaultTab
     && prev.onProjectNavigate === next.onProjectNavigate && prev.onContextNavigate === next.onContextNavigate && prev.onTagNavigate === next.onTagNavigate
 );

@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import {
     createCustomTimeEstimate,
     formatTimeEstimateLabel,
@@ -157,7 +158,7 @@ export function TaskEditOrganizationField({
         const RowIcon = icon;
         return (
             <View style={styles.formGroup}>
-                <TouchableOpacity
+                <AppPressable
                     style={[styles.compactFieldRow, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                     onPress={onPress}
                     accessibilityRole="button"
@@ -191,7 +192,7 @@ export function TaskEditOrganizationField({
                     >
                         {value}
                     </CompactText>
-                </TouchableOpacity>
+                </AppPressable>
             </View>
         );
     };
@@ -216,7 +217,7 @@ export function TaskEditOrganizationField({
                             const active = draft.status === status;
                             const statusColor = active ? tc.onTint : tc.secondaryText;
                             return (
-                                <TouchableOpacity
+                                <AppPressable
                                     key={status}
                                     style={[styles.statusChipCompact, {
                                         flexDirection: 'row',
@@ -249,7 +250,7 @@ export function TaskEditOrganizationField({
                                     >
                                         {getStatusLabel(status)}
                                     </Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             );
                         })}
                     </View>
@@ -274,16 +275,16 @@ export function TaskEditOrganizationField({
                         labelStyle={[styles.label, { color: tc.secondaryText }]}
                     />
                     <View style={styles.dateRow}>
-                        <TouchableOpacity
+                        <AppPressable
                             style={[styles.dateBtn, styles.flex1, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                             onPress={() => setShowProjectPicker(true)}
                         >
                             <Text style={{ color: tc.text }}>
                                 {projects.find((project) => project.id === projectId)?.title || t('taskEdit.noProjectOption')}
                             </Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                         {!!projectId && (
-                            <TouchableOpacity
+                            <AppPressable
                                 style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                 onPress={() => {
                                     const areaId = draft.areaId
@@ -297,7 +298,7 @@ export function TaskEditOrganizationField({
                                 accessibilityLabel={t('common.clear')}
                             >
                                 <X size={14} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />
-                            </TouchableOpacity>
+                            </AppPressable>
                         )}
                     </View>
                 </View>
@@ -316,23 +317,23 @@ export function TaskEditOrganizationField({
                         labelStyle={[styles.label, { color: tc.secondaryText }]}
                     />
                     <View style={styles.dateRow}>
-                        <TouchableOpacity
+                        <AppPressable
                             style={[styles.dateBtn, styles.flex1, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                             onPress={() => setShowSectionPicker(true)}
                         >
                             <Text style={{ color: tc.text }}>
                                 {section?.title || t('taskEdit.noSectionOption')}
                             </Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                         {!!draft.sectionId && (
-                            <TouchableOpacity
+                            <AppPressable
                                 style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                 onPress={() => setDraftField('sectionId', '')}
                                 accessibilityRole="button"
                                 accessibilityLabel={t('common.clear')}
                             >
                                 <X size={14} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />
-                            </TouchableOpacity>
+                            </AppPressable>
                         )}
                     </View>
                 </View>
@@ -358,23 +359,23 @@ export function TaskEditOrganizationField({
                         labelStyle={[styles.label, { color: tc.secondaryText }]}
                     />
                     <View style={styles.dateRow}>
-                        <TouchableOpacity
+                        <AppPressable
                             style={[styles.dateBtn, styles.flex1, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                             onPress={() => setShowAreaPicker(true)}
                         >
                             <Text style={{ color: tc.text }}>
                                 {areas.find((area) => area.id === areaId)?.name || t('taskEdit.noAreaOption')}
                             </Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                         {!!areaId && (
-                            <TouchableOpacity
+                            <AppPressable
                                 style={[styles.clearDateBtn, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                                 onPress={() => setDraftField('areaId', '')}
                                 accessibilityRole="button"
                                 accessibilityLabel={t('common.clear')}
                             >
                                 <X size={14} color={tc.secondaryText} aria-hidden accessible={false} pointerEvents="none" />
-                            </TouchableOpacity>
+                            </AppPressable>
                         )}
                     </View>
                 </View>
@@ -391,7 +392,7 @@ export function TaskEditOrganizationField({
                         labelStyle={[styles.label, { color: tc.secondaryText }]}
                     />
                     <View style={styles.statusContainer}>
-                        <TouchableOpacity
+                        <AppPressable
                             style={[...getStatusChipStyle(!draft.priority), {
                                 flexDirection: 'row',
                                 alignItems: 'center',
@@ -408,9 +409,9 @@ export function TaskEditOrganizationField({
                                 accessible={false}
                                 pointerEvents="none"
                             />
-                        </TouchableOpacity>
+                        </AppPressable>
                         {priorityOptions.map((priority) => (
-                            <TouchableOpacity
+                            <AppPressable
                                 key={priority}
                                 style={[getStatusChipStyle(draft.priority === priority), { flexDirection: 'row', alignItems: 'center', gap: 6 }]}
                                 onPress={() => setDraftField('priority', priority)}
@@ -419,7 +420,7 @@ export function TaskEditOrganizationField({
                                 <Text style={getStatusTextStyle(draft.priority === priority)}>
                                     {t(`priority.${priority}`)}
                                 </Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         ))}
                     </View>
                 </View>
@@ -434,7 +435,7 @@ export function TaskEditOrganizationField({
                         labelStyle={[styles.label, { color: tc.secondaryText }]}
                     />
                     <View style={styles.statusContainer}>
-                        <TouchableOpacity
+                        <AppPressable
                             style={[...getStatusChipStyle(!draft.energyLevel), {
                                 flexDirection: 'row',
                                 alignItems: 'center',
@@ -451,12 +452,12 @@ export function TaskEditOrganizationField({
                                 accessible={false}
                                 pointerEvents="none"
                             />
-                        </TouchableOpacity>
+                        </AppPressable>
                         {energyLevelOptions.map((energyLevel) => {
                             const EnergyIcon = getEnergyIcon(energyLevel);
                             const active = draft.energyLevel === energyLevel;
                             return (
-                                <TouchableOpacity
+                                <AppPressable
                                     key={energyLevel}
                                     style={[...getStatusChipStyle(active), {
                                         flexDirection: 'row',
@@ -475,7 +476,7 @@ export function TaskEditOrganizationField({
                                     <Text style={getStatusTextStyle(active)}>
                                         {t(`energyLevel.${energyLevel}`)}
                                     </Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             );
                         })}
                     </View>
@@ -503,7 +504,7 @@ export function TaskEditOrganizationField({
                     {(assignedToSuggestions.length > 0 || canCreateAssignedToPerson) && (
                         <View style={[styles.tokenSuggestionsMenu, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                             {canCreateAssignedToPerson && (
-                                <TouchableOpacity
+                                <AppPressable
                                     style={[
                                         styles.tokenSuggestionItem,
                                         assignedToSuggestions.length === 0 ? styles.tokenSuggestionItemLast : null,
@@ -515,10 +516,10 @@ export function TaskEditOrganizationField({
                                     accessibilityLabel={`${assignedToCreateLabel}: ${assignedToDraft}`}
                                 >
                                     <Text style={[styles.tokenSuggestionText, { color: tc.tint }]}>+ {assignedToCreateLabel} &quot;{assignedToDraft}&quot;</Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             )}
                             {assignedToSuggestions.map((name, index) => (
-                                <TouchableOpacity
+                                <AppPressable
                                     key={name}
                                     style={[
                                         styles.tokenSuggestionItem,
@@ -527,7 +528,7 @@ export function TaskEditOrganizationField({
                                     onPress={() => applyAssignedToSuggestion(name)}
                                 >
                                     <Text style={[styles.tokenSuggestionText, { color: tc.text }]}>{name}</Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             ))}
                         </View>
                     )}
@@ -546,7 +547,7 @@ export function TaskEditOrganizationField({
                     />
                     <View style={styles.statusContainer}>
                         {timeEstimateOptions.map((option) => (
-                            <TouchableOpacity
+                            <AppPressable
                                 key={option.value || 'none'}
                                 style={option.value
                                     ? getStatusChipStyle(draft.timeEstimate === option.value)
@@ -571,9 +572,9 @@ export function TaskEditOrganizationField({
                                         pointerEvents="none"
                                     />
                                 )}
-                            </TouchableOpacity>
+                            </AppPressable>
                         ))}
-                        <TouchableOpacity
+                        <AppPressable
                             key="custom"
                             style={getStatusChipStyle(isCustomTimeEstimateSelected)}
                             onPress={beginCustomTimeEstimate}
@@ -581,7 +582,7 @@ export function TaskEditOrganizationField({
                             <Text style={getStatusTextStyle(isCustomTimeEstimateSelected)}>
                                 {customTimeEstimateLabel}
                             </Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
                     {isCustomTimeEstimateSelected && (
                         <TextInput

@@ -1,6 +1,6 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Pressable, StyleSheet } from 'react-native';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { MoeModal, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
 import { MoreHorizontal, X } from 'lucide-react-native';
 
@@ -56,15 +56,15 @@ export function TaskEditHeader({
         <View style={[styles.headerSide, styles.headerLeft]}>
           {!readOnly ? (
             <View style={styles.headerLeftActions}>
-              <TouchableOpacity
+              <AppPressable
                 style={styles.closeAction}
                 onPress={onClose}
                 accessibilityRole="button"
                 accessibilityLabel={closeLabel}
               >
                 <X size={22} strokeWidth={2.25} color={tc.tint} accessible={false} />
-              </TouchableOpacity>
-              <TouchableOpacity
+              </AppPressable>
+              <AppPressable
                 style={styles.headerActionTouchable}
                 onPress={() => setMenuVisible(true)}
                 accessibilityRole="button"
@@ -72,19 +72,19 @@ export function TaskEditHeader({
                 accessibilityState={{ expanded: menuVisible }}
               >
                 <MoreHorizontal size={24} strokeWidth={2.25} color={tc.tint} accessible={false} />
-              </TouchableOpacity>
+              </AppPressable>
             </View>
           ) : null}
         </View>
         <View style={[styles.headerSide, styles.headerRight]}>
-          <TouchableOpacity
+          <AppPressable
             style={[styles.headerActionTouchable, styles.headerActionRight]}
             onPress={onDone}
             accessibilityRole="button"
             accessibilityLabel={doneLabel}
           >
             <Text style={[styles.headerBtn, { color: tc.tint }]}>{doneLabel}</Text>
-          </TouchableOpacity>
+          </AppPressable>
         </View>
       </View>
 
@@ -96,7 +96,7 @@ export function TaskEditHeader({
           onRequestClose={() => setMenuVisible(false)}
         >
           <View style={styles.menuOverlay}>
-            <Pressable
+            <Pressable unstable_pressDelay={0}
               style={styles.menuBackdrop}
               onPress={() => setMenuVisible(false)}
               accessibilityRole="button"

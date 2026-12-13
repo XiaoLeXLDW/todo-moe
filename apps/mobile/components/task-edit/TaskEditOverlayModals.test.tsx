@@ -4,6 +4,8 @@ import { Alert } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TaskEditAudioModal, TaskEditImagePreviewModal } from './TaskEditOverlayModals';
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
+
 const sharingMocks = vi.hoisted(() => ({
   isAvailableAsync: vi.fn(async () => true),
   shareAsync: vi.fn(async () => undefined),

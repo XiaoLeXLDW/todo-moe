@@ -12,6 +12,7 @@ import { MoeGlassPanel } from '@/moe/glass/MoeGlassPanel';
 import { useRegisterSelectionDock } from '@/moe/MoeSelectionChrome';
 import { useToastDock } from '@/moe/ToastDock';
 import { MOE_VISUAL } from '@/moe/visual-system';
+import { requestMotionFrames } from '@/moe/frame-rate';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 
 export const BULK_MOVE_STATUS_ORDER: TaskStatus[] = ['inbox', 'next', 'waiting', 'someday', 'done', 'reference'];
@@ -57,7 +58,7 @@ export type TaskListBulkBarProps = {
   themeColors: ThemeColors;
 };
 
-const dockSpring = { damping: 22, stiffness: 310, mass: 0.72 };
+const dockSpring = MOE_VISUAL.motion.sheetSpring;
 
 function dockEnter() {
   'worklet';
@@ -95,6 +96,9 @@ export function TaskListBulkBar({
   const filledButton = useFilledButtonColors();
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
+  React.useLayoutEffect(() => {
+    if (!reduced) requestMotionFrames(360);
+  }, [reduced]);
   const { language } = useLanguage();
   useRegisterSelectionDock();
 

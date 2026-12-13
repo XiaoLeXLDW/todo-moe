@@ -8,6 +8,8 @@ import { useTaskStore } from '@mindwtr/core';
 import { TaskEditContentField } from './TaskEditContentField';
 import { MoeCompletionCheck } from '../../moe/MoeCompletionCheck';
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
+
 const haptic = vi.hoisted(() => vi.fn());
 vi.mock('../../moe/haptics', () => ({ moeHaptic: haptic }));
 
