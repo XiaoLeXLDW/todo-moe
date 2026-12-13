@@ -160,6 +160,7 @@ export const TaskEditWaitingAssignmentModal = ({
                             {suggestions.map((name, index) => (
                                 <AppPressable
                                     key={name}
+                                    pressShape="bleed"
                                     style={[
                                         styles.tokenSuggestionItem,
                                         index === suggestions.length - 1 ? styles.tokenSuggestionItemLast : null,

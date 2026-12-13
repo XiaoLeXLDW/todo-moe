@@ -1,6 +1,6 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Text } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
 
 import { TaskEditHeader } from './TaskEditHeader';
@@ -53,6 +53,13 @@ describe('TaskEditHeader', () => {
 
     const saveButton = tree.root.findByProps({ accessibilityLabel: 'Save' });
     const closeButton = tree.root.findByProps({ accessibilityLabel: 'Close' });
+    const moreButton = tree.root.findByProps({ accessibilityLabel: 'More' });
+    for (const button of [closeButton, moreButton, saveButton]) {
+      expect(StyleSheet.flatten(button.props.style)).toMatchObject({
+        alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 44, borderRadius: 999,
+      });
+    }
+    expect(StyleSheet.flatten(saveButton.props.style)).toMatchObject({ paddingHorizontal: 10 });
 
     // Save keeps its word: a first-time user must be able to tell which
     // control commits the draft. Close is the X icon on the left.
@@ -85,6 +92,10 @@ describe('TaskEditHeader', () => {
 
     act(() => tree.root.findByProps({ accessibilityLabel: 'More' }).props.onPress());
     const cancelButton = tree.root.findByProps({ accessibilityLabel: 'Cancel task' });
+    expect(cancelButton.props.pressShape).toBe('bleed');
+    expect(StyleSheet.flatten(cancelButton.props.style)).toMatchObject({ width: '100%' });
+    const menu = tree.root.findByProps({ accessibilityViewIsModal: true });
+    expect(StyleSheet.flatten(menu.props.style)).toMatchObject({ overflow: 'hidden', borderRadius: 18 });
     act(() => cancelButton.props.onPress());
 
     expect(onCancelTask).toHaveBeenCalledOnce();

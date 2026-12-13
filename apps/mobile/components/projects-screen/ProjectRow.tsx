@@ -132,16 +132,20 @@ export function ProjectRow({
     );
 
     const rowContent = (
-        <View
+        <AppPressable
+            onPress={() => onOpenProject(project)}
+            accessibilityRole="button"
+            accessibilityLabel={`${project.title}, ${taskCountLabel}`}
             style={[
                 styles.projectItem,
                 { backgroundColor: tc.cardBg },
                 project.isFocused && { borderColor: '#F59E0B', borderWidth: 1 },
             ]}
         >
-            <AppPressable unstable_pressDelay={0}
+            <AppPressable
                 testID={`project-row-focus-${project.id}`}
-                onPress={() => {
+                onPress={(event) => {
+                    event.stopPropagation();
                     void Haptics.selectionAsync().catch(() => {});
                     onToggleProjectFocus(project.id);
                 }}
@@ -158,12 +162,7 @@ export function ProjectRow({
                     disabled={!project.isFocused && focusedCount >= 5}
                 />
             </AppPressable>
-            <AppPressable unstable_pressDelay={0}
-                style={styles.projectTouchArea}
-                onPress={() => onOpenProject(project)}
-                accessibilityRole="button"
-                accessibilityLabel={`${project.title}, ${taskCountLabel}`}
-            >
+            <View style={styles.projectTouchArea}>
                 <View style={styles.projectTitleRow}>
                     <Text style={[styles.projectTitle, { color: tc.text }]} numberOfLines={2}>
                         {project.title}
@@ -206,8 +205,8 @@ export function ProjectRow({
                         {getStatusLabel(project, t)}
                     </Text>
                 )}
-            </AppPressable>
-        </View>
+            </View>
+        </AppPressable>
     );
 
     return (

@@ -57,7 +57,7 @@ export function TaskEditHeader({
           {!readOnly ? (
             <View style={styles.headerLeftActions}>
               <AppPressable
-                style={styles.closeAction}
+                style={[styles.headerActionTouchable, styles.closeAction]}
                 onPress={onClose}
                 accessibilityRole="button"
                 accessibilityLabel={closeLabel}
@@ -107,6 +107,7 @@ export function TaskEditHeader({
               accessibilityViewIsModal
             >
               <AppPressable
+                pressShape="bleed"
                 style={styles.menuItem}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.share')}
@@ -118,6 +119,7 @@ export function TaskEditHeader({
                 <Text style={[styles.menuItemText, { color: tc.text }]}>{t('common.share')}</Text>
               </AppPressable>
               <AppPressable
+                pressShape="bleed"
                 style={styles.menuItem}
                 accessibilityRole="button"
                 accessibilityLabel={t('taskEdit.duplicateTask')}
@@ -130,6 +132,7 @@ export function TaskEditHeader({
               </AppPressable>
               {onPromoteToProject && (
                 <AppPressable
+                  pressShape="bleed"
                   style={styles.menuItem}
                   accessibilityRole="button"
                   accessibilityLabel={createProjectFromTaskLabel}
@@ -143,6 +146,7 @@ export function TaskEditHeader({
               )}
               {showConvertToReference && onConvertToReference && (
                 <AppPressable
+                  pressShape="bleed"
                   style={styles.menuItem}
                   accessibilityRole="button"
                   accessibilityLabel={t('task.convertToReference')}
@@ -156,6 +160,7 @@ export function TaskEditHeader({
               )}
               {showConvertToSection && onConvertToSection && (
                 <AppPressable
+                  pressShape="bleed"
                   style={styles.menuItem}
                   accessibilityRole="button"
                   accessibilityLabel={t('task.convertToSection')}
@@ -169,6 +174,7 @@ export function TaskEditHeader({
               )}
               {onCancelTask && cancelTaskLabel ? (
                 <AppPressable
+                  pressShape="bleed"
                   style={styles.menuItem}
                   accessibilityRole="button"
                   accessibilityLabel={cancelTaskLabel}
@@ -181,6 +187,7 @@ export function TaskEditHeader({
                 </AppPressable>
               ) : null}
               <AppPressable
+                pressShape="bleed"
                 style={styles.menuItem}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.delete')}
@@ -226,22 +233,21 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   closeAction: {
-    minHeight: 44,
-    minWidth: 44,
-    alignItems: 'flex-start',
-    justifyContent: 'center',
+    marginLeft: -10,
   },
   headerRight: {
     alignItems: 'flex-end',
   },
   headerActionTouchable: {
+    borderRadius: MOE_VISUAL.pillRadius,
     minWidth: 44,
     minHeight: 44,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerActionRight: {
-    alignItems: 'flex-end',
+    paddingHorizontal: 10,
+    marginRight: -10,
   },
   menuOverlay: {
     flex: 1,
@@ -260,6 +266,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   menuItem: {
+    width: '100%',
     minHeight: 44,
     justifyContent: 'center',
     paddingHorizontal: 16,

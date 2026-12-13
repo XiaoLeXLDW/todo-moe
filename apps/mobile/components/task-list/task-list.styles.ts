@@ -119,6 +119,7 @@ export const styles = StyleSheet.create({
     lineHeight: 16,
   },
   bulkOrganizeCloseButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
     width: 32,
     height: 32,
     alignItems: 'center',

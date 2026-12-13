@@ -2154,8 +2154,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   clearFiltersButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     minHeight: 44,
   },
   clearFiltersText: {
@@ -2176,6 +2178,9 @@ const styles = StyleSheet.create({
   },
   sectionHeaderPressable: {
     flex: 1,
+    borderRadius: MOE_VISUAL.controlRadius,
+    paddingHorizontal: 8,
+    marginHorizontal: -8,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -2453,12 +2458,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sheetTextButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
     minHeight: 44,
     justifyContent: 'center',
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   sheetSaveButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    justifyContent: 'center',
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',

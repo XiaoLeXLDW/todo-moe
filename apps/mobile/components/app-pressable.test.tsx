@@ -3,6 +3,7 @@ import React from 'react';
 import renderer from 'react-test-renderer';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { AppPressable } from './app-pressable';
+import { MOE_VISUAL } from '../moe/visual-system';
 
 const tokenState = vi.hoisted(() => ({
   isMaterial: false,
@@ -62,6 +63,51 @@ const flatStyle = (view: { props: Record<string, unknown> }) => {
 };
 
 describe('AppPressable', () => {
+  it.each([undefined, {}, { minHeight: 44 }, { borderRadius: 0 }])('rounds an unshaped control (%j)', (style) => {
+    tokenState.isMaterial = false;
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<AppPressable style={style} />); });
+    pressIn(tree);
+    expect(flatStyle(findOverlays(tree)[0])).toMatchObject({ opacity: 1, borderRadius: MOE_VISUAL.controlRadius });
+    renderer.act(() => tree.unmount());
+  });
+
+  it.each([
+    { borderTopLeftRadius: 8, borderTopRightRadius: 10, borderBottomLeftRadius: 12, borderBottomRightRadius: 14 },
+    { borderTopStartRadius: 8, borderTopEndRadius: 10, borderBottomStartRadius: 12, borderBottomEndRadius: 14 },
+    { borderStartStartRadius: 8, borderStartEndRadius: 10, borderEndStartRadius: 12, borderEndEndRadius: 14 },
+    { borderRadius: 22, borderTopRightRadius: 0, borderBottomRightRadius: 0 },
+    { borderTopRightRadius: 22, borderBottomRightRadius: 22 },
+  ])('preserves physical, logical, and split chip corners (%j)', (style) => {
+    tokenState.isMaterial = false;
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<AppPressable style={[{ marginTop: 4 }, style]} />); });
+    pressIn(tree);
+    const overlay = flatStyle(findOverlays(tree)[0]);
+    expect(overlay).toMatchObject(style);
+    if (!('borderRadius' in style)) expect(overlay.borderRadius).toBeUndefined();
+    renderer.act(() => tree.unmount());
+  });
+
+  it('overrides control corners for pills, clipped full-width rows and backdrops', () => {
+    tokenState.isMaterial = false;
+    let tree!: renderer.ReactTestRenderer;
+    const button = (shape: 'pill' | 'none' | 'bleed') => (
+      <AppPressable pressShape={shape} style={{ borderTopLeftRadius: 8 }} />
+    );
+    renderer.act(() => { tree = renderer.create(button('pill')); });
+    pressIn(tree);
+    expect(flatStyle(findOverlays(tree)[0]).borderRadius).toBe(MOE_VISUAL.pillRadius);
+    expect(flatStyle(findOverlays(tree)[0]).borderTopLeftRadius).toBeUndefined();
+    expect(pressable(tree).props.pressShape).toBeUndefined();
+    renderer.act(() => tree.update(button('bleed')));
+    expect(flatStyle(findOverlays(tree)[0]).borderRadius).toBe(0);
+    expect(flatStyle(pressable(tree)).transform).toEqual([{ scale: 1 }]);
+    renderer.act(() => tree.update(button('none')));
+    expect(findOverlays(tree)).toHaveLength(0);
+    renderer.act(() => tree.unmount());
+  });
+
   it('responds on touch without committing React updates for a static button', () => {
     tokenState.isMaterial = false;
     const commit = vi.fn();

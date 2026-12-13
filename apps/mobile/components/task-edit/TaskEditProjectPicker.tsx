@@ -244,7 +244,7 @@ export function TaskEditProjectPicker({
                     {filteredProjects.length > 12 ? (
                         <FlatList
                             style={listStyle}
-                            contentContainerStyle={{ paddingVertical: 4 }}
+                            contentContainerStyle={{ padding: 4 }}
                             keyboardShouldPersistTaps="handled"
                             data={filteredProjects}
                             ListHeaderComponent={header}
@@ -254,7 +254,7 @@ export function TaskEditProjectPicker({
                             renderItem={({ item }) => renderProject(item)}
                         />
                     ) : (
-                        <ScrollView style={listStyle} contentContainerStyle={{ paddingVertical: 4 }} keyboardShouldPersistTaps="handled">
+                        <ScrollView style={listStyle} contentContainerStyle={{ padding: 4 }} keyboardShouldPersistTaps="handled">
                             {header}
                             {filteredProjects.map(renderProject)}
                             {filteredProjects.length === 0 && (

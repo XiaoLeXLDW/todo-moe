@@ -112,11 +112,7 @@ export function MobileAreaSwitcher({ maxWidth = 160 }: { maxWidth?: number } = {
         accessibilityRole="button"
         accessibilityState={{ expanded: visible }}
         onPress={() => setVisible(true)}
-        style={({ pressed }) => [
-          styles.trigger,
-          { maxWidth },
-          pressed ? styles.triggerPressed : null,
-        ]}
+        style={[styles.trigger, { maxWidth }]}
       >
         <CompactText
           numberOfLines={1}
@@ -239,6 +235,8 @@ export function MobileAreaSwitcher({ maxWidth = 160 }: { maxWidth?: number } = {
 
 const styles = StyleSheet.create({
   trigger: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    justifyContent: 'center',
     flexShrink: 1,
     minWidth: 48,
     minHeight: 48,
@@ -247,9 +245,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-  },
-  triggerPressed: {
-    opacity: 0.72,
   },
   triggerText: {
     flexShrink: 1,

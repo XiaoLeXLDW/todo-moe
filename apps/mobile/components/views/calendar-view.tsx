@@ -749,6 +749,7 @@ export function CalendarView() {
             accessibilityRole="button"
             accessibilityLabel={option.label}
             accessibilityState={{ selected: active }}
+            scaleOnPress={false}
             style={styles.modeToggleButton}
           >
             <MoeChoiceHighlight selected={active} color={tc.tint} radius={MOE_VISUAL.pillRadius} />
@@ -1849,8 +1850,12 @@ export function CalendarView() {
                   ? getProjectedRecurrenceDisplayLabel(task, tr('calendar.projectedRecurrence'))
                   : '';
                 return (
-                  <View
+                  <AppPressable
                     key={task.id}
+                    disabled={projected}
+                    onPress={() => {
+                      if (!projected) openTaskActions(task.id);
+                    }}
                     style={[
                       styles.taskItem,
                       {
@@ -1860,29 +1865,26 @@ export function CalendarView() {
                       },
                     ]}
                   >
-                    <AppPressable unstable_pressDelay={0}
-                      disabled={projected}
-                      style={styles.taskItemMain}
-                      onPress={() => {
-                        if (!projected) openTaskActions(task.id);
-                      }}
-                    >
+                    <View style={styles.taskItemMain}>
                       <Text style={[styles.taskItemTitle, { color: projected ? tc.tint : tc.text }]} numberOfLines={1}>
                         {task.title}
                       </Text>
                       <Text style={[styles.taskItemTime, { color: tc.secondaryText }]}>
                         {projected ? `${t('calendar.deadline')} · ${projectedDisplayLabel}` : t('calendar.deadline')}
                       </Text>
-                    </AppPressable>
+                    </View>
                     {!projected && !isTaskFinished(task) && (
                       <AppPressable unstable_pressDelay={0}
                         style={[styles.quickDoneButton, { borderColor: toRgba(tc.tint, 0.35), backgroundColor: toRgba(tc.tint, 0.16) }]}
-                        onPress={() => markTaskDone(task.id)}
+                        onPress={(event) => {
+                          event.stopPropagation();
+                          markTaskDone(task.id);
+                        }}
                       >
                         <Text style={[styles.quickDoneButtonText, { color: tc.tint }]}>{t('status.done')}</Text>
                       </AppPressable>
                     )}
-                  </View>
+                  </AppPressable>
                 );
               })}
 

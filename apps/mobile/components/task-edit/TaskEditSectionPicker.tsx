@@ -124,7 +124,7 @@ export function TaskEditSectionPicker({
                     )}
                     <ScrollView
                         style={[styles.pickerList, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
-                        contentContainerStyle={{ paddingVertical: 4 }}
+                        contentContainerStyle={{ padding: 4 }}
                     >
                         <AppPressable
                             onPress={() => {

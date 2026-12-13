@@ -532,6 +532,7 @@ function ProjectOptionRow({
             accessibilityState={{ selected, disabled }}
             disabled={disabled}
             onPress={onPress}
+            pressShape="bleed"
             style={[styles.projectOptionsRow, { borderBottomColor: tc.border }, disabled ? styles.projectOptionsRowDisabled : null]}
             testID={testID}
         >
@@ -1179,6 +1180,7 @@ export function ProjectDetailModal({
                                                             <AppPressable unstable_pressDelay={0}
                                                                 key={status}
                                                                 onPress={() => handleSetProjectStatus(status)}
+                                                                pressShape="bleed"
                                                                 style={[styles.statusMenuItem, isActive && { backgroundColor: tc.filterBg }]}
                                                                 testID={`project-status-menu-item-${status}`}
                                                             >
@@ -1399,7 +1401,8 @@ export function ProjectDetailModal({
                                                             onPress={() => setNotesFullscreen(true)}
                                                             accessibilityRole="button"
                                                             accessibilityLabel={t('markdown.expand')}
-                                                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                                            style={styles.projectMetadataClearButton}
+                                                            hitSlop={4}
                                                             disabled={isArchivedProject}
                                                             accessibilityHint={isArchivedProject ? t('projects.reactivate') : undefined}
                                                             accessibilityState={{ disabled: isArchivedProject }}
@@ -1520,7 +1523,7 @@ export function ProjectDetailModal({
                                                                             {t('common.loading')}
                                                                         </Text>
                                                                     ) : canDownload ? (
-                                                                        <AppPressable unstable_pressDelay={0} onPress={() => downloadAttachment(attachment)}>
+                                                                        <AppPressable style={styles.attachmentAction} onPress={() => downloadAttachment(attachment)}>
                                                                             <Text style={[styles.attachmentDownload, { color: tc.tint }]}>
                                                                                 {t('attachments.download')}
                                                                             </Text>
@@ -1531,6 +1534,7 @@ export function ProjectDetailModal({
                                                                         </Text>
                                                                     ) : null}
                                                                     <AppPressable unstable_pressDelay={0}
+                                                                        style={styles.attachmentAction}
                                                                         onPress={() => {
                                                                             if (!isArchivedProject) removeProjectAttachment(attachment.id);
                                                                         }}

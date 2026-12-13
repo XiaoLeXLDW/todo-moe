@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, type GestureResponderEvent, type PressableProps } from 'react-native';
+import { Platform, Pressable, StyleSheet, type GestureResponderEvent, type PressableProps, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useThemeTokens } from '../hooks/use-theme-tokens';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
@@ -13,6 +13,8 @@ type AppPressableProps = PressableProps & {
     layout?: React.ComponentProps<typeof AnimatedPressable>['layout'];
     /** Fixed-layout task rows keep their press overlay while the pointer starts a selection. */
     scaleOnPress?: boolean;
+    /** Bleed is reserved for full-width rows inside a clipped menu. */
+    pressShape?: 'auto' | 'pill' | 'bleed' | 'none';
     /** Overlay color while pressed; defaults to a theme-aware dim layer. Useful
      *  on saturated backgrounds (e.g. swipe action buttons) that need a fixed
      *  darkening regardless of theme. */
@@ -21,6 +23,33 @@ type AppPressableProps = PressableProps & {
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
+const cornerKeys = [
+    'borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius',
+    'borderTopStartRadius', 'borderTopEndRadius', 'borderBottomStartRadius', 'borderBottomEndRadius',
+    'borderStartStartRadius', 'borderStartEndRadius', 'borderEndStartRadius', 'borderEndEndRadius',
+] as const;
+
+function pressCorners(style: ViewStyle | undefined, shape: AppPressableProps['pressShape']): ViewStyle | null {
+    if (shape === 'none') return null;
+    if (shape === 'bleed') return { borderRadius: 0 };
+    if (shape === 'pill') return { borderRadius: MOE_VISUAL.pillRadius };
+    // Split chips can have a square seam on one side. Keep logical corners
+    // intact so RN can resolve them using the active layout direction.
+    const corners: ViewStyle = {};
+    let rounded = false;
+    if (style) {
+        for (const key of cornerKeys) {
+            const radius = style[key];
+            if (radius == null) continue;
+            corners[key] = radius;
+            if (radius) rounded = true;
+        }
+    }
+    if (style?.borderRadius) corners.borderRadius = style.borderRadius;
+    else if (!rounded) return { borderRadius: MOE_VISUAL.controlRadius };
+    return corners;
+}
+
 /**
  * The app's standard `Pressable`: every theme gets visible press feedback
  * (#818). Material 3 on Android keeps its ripple; everywhere else a pressed
@@ -28,7 +57,10 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
  * background swap so controls layered above other colors (task rows over
  * swipe actions) never flash what's underneath while pressed.
  */
-export function AppPressable({ style, children, pressedColor, scaleOnPress = true, onPressIn, onPressOut, onPress, ...rest }: AppPressableProps) {
+export function AppPressable({
+    style, children, pressedColor, pressShape = 'auto', scaleOnPress = pressShape !== 'bleed' && pressShape !== 'none',
+    onPressIn, onPressOut, onPress, ...rest
+}: AppPressableProps) {
     const { isMaterial, state, isDark } = useThemeTokens();
     const reducedMotion = useReducedMotion();
     const preferences = useMoePreferences();
@@ -37,7 +69,7 @@ export function AppPressable({ style, children, pressedColor, scaleOnPress = tru
     const needsPressed = typeof style === 'function' || typeof children === 'function';
     const held = useRef(false);
     const pressure = useSharedValue(0);
-    const hasRipple = isMaterial && Boolean(state.rippleColor);
+    const hasRipple = pressShape !== 'none' && isMaterial && Boolean(state.rippleColor);
     // android_ripple is inert off Android, so the overlay covers those cases.
     const rippleHandlesFeedback = hasRipple && Platform.OS === 'android';
     const overlayColor = pressedColor
@@ -46,7 +78,7 @@ export function AppPressable({ style, children, pressedColor, scaleOnPress = tru
             : isDark ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.08)');
     const resolvedStyle = typeof style === 'function' ? style({ pressed }) : style;
     const flattenedStyle = StyleSheet.flatten(resolvedStyle);
-    const overlayRadius = flattenedStyle?.borderRadius;
+    const corners = pressCorners(flattenedStyle, pressShape);
     const transforms = Array.isArray(flattenedStyle?.transform) ? flattenedStyle.transform : [];
     const depth = scaleOnPress ? 1 - motion.pressScale : 0;
     const scaleStyle = useAnimatedStyle(() => ({
@@ -87,20 +119,20 @@ export function AppPressable({ style, children, pressedColor, scaleOnPress = tru
         <AnimatedPressable
             unstable_pressDelay={0}
             android_ripple={hasRipple ? { color: state.rippleColor } : undefined}
-            style={[resolvedStyle, scaleStyle]}
+            style={[resolvedStyle, rippleHandlesFeedback && corners, scaleStyle]}
             onPressIn={handlePressIn}
             onPressOut={handlePressOut}
             onPress={onPress ? handlePress : undefined}
             {...rest}
         >
             {typeof children === 'function' ? children({ pressed }) : children}
-            {!rippleHandlesFeedback ? (
+            {corners && !rippleHandlesFeedback ? (
                 <Animated.View
                     accessible={false}
                     pointerEvents="none"
                     style={[
                         StyleSheet.absoluteFillObject,
-                        { backgroundColor: overlayColor, borderRadius: overlayRadius },
+                        { backgroundColor: overlayColor, ...corners },
                         overlayStyle,
                     ]}
                 />

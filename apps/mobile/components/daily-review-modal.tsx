@@ -1,5 +1,6 @@
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { MOE_VISUAL } from '@/moe/visual-system';
+import { AppPressable } from './app-pressable';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { MoeModal, MoeModalContent } from '@/moe/MoeModal';
@@ -559,15 +560,15 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
             <SafeAreaView style={[styles.modalContainer, { backgroundColor: tc.bg }]} edges={['top']}>
                 <SandboxWorkspaceCue />
                 <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                    <TouchableOpacity delayPressIn={0}
+                    <AppPressable
                         onPress={onClose}
                         style={styles.closeButton}
                         accessibilityRole="button"
                         accessibilityLabel={t('common.close')}
-                        hitSlop={8}
+                        hitSlop={4}
                     >
                         <X size={22} color={tc.text} strokeWidth={2} />
-                    </TouchableOpacity>
+                    </AppPressable>
                     <View style={styles.headerCenter}>
                         <Text style={[styles.headerEyebrow, { color: tc.secondaryText }]}>
                             {t('dailyReview.title')}
@@ -579,7 +580,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                             {t('review.step')} {safeActiveStepIndex + 1} {t('review.of')} {activeSteps.length}
                         </Text>
                     </View>
-                    <View style={{ width: 28 }} />
+                    <View style={{ width: 34 }} />
                 </View>
 
                 <View style={styles.content}>{renderStep()}</View>
@@ -670,8 +671,10 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
     },
     closeButton: {
-        width: 28,
-        height: 28,
+        width: 44,
+        height: 44,
+        marginLeft: -10,
+        borderRadius: MOE_VISUAL.pillRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },

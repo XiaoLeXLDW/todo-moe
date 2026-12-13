@@ -16,7 +16,7 @@ export const styles = StyleSheet.create({
   sheetMotion: { flexShrink: 1, width: '100%', maxWidth: MOE_VISUAL.contentMaxWidth, alignSelf: 'center' },
   dragHandleArea: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
   dragHandle: { width: 36, height: 3, borderRadius: 2, opacity: 0.32, alignSelf: 'center', marginBottom: 6 },
-  closeButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  closeButton: { width: 44, height: 44, borderRadius: MOE_VISUAL.pillRadius, alignItems: 'center', justifyContent: 'center' },
   sheet: {
     // The keyboard-constrained viewport (or iOS padding parent) can leave less room
     // than sheetMaxHeight allows; without this the bottom-anchored sheet overflows past
@@ -220,6 +220,9 @@ export const styles = StyleSheet.create({
     textAlign: 'center',
   },
   syntaxHelpToggle: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    paddingHorizontal: 10,
+    marginLeft: -10,
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -359,6 +362,7 @@ export const styles = StyleSheet.create({
     fontSize: 14,
   },
   pickerList: {
+    overflow: 'hidden',
     flexShrink: 1,
     marginTop: 10,
     borderWidth: 1,
@@ -366,9 +370,10 @@ export const styles = StyleSheet.create({
     maxHeight: 220,
   },
   pickerListContent: {
-    paddingVertical: 6,
+    padding: 4,
   },
   pickerRow: {
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     flexDirection: 'row',
@@ -392,6 +397,9 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   bulkConfirmButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 10,
   },

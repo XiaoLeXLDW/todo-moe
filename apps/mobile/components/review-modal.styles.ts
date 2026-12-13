@@ -13,9 +13,10 @@ export const styles = StyleSheet.create({
         borderBottomWidth: 1,
     },
     closeButton: {
-        padding: 4,
-        minWidth: 28,
-        minHeight: 28,
+        width: 44,
+        height: 44,
+        marginLeft: -10,
+        borderRadius: MOE_VISUAL.pillRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -199,6 +200,9 @@ export const styles = StyleSheet.create({
         marginTop: 12,
     },
     scheduledToggle: {
+        borderRadius: MOE_VISUAL.controlRadius,
+        paddingHorizontal: 8,
+        marginHorizontal: -8,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,

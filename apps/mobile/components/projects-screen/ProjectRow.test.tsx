@@ -1,6 +1,6 @@
 import React from 'react';
 import renderer from 'react-test-renderer';
-import { Alert, Text } from 'react-native';
+import { Alert, StyleSheet, Text } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectRow } from './ProjectRow';
@@ -105,8 +105,9 @@ describe('ProjectRow', () => {
     expect(swipeable.props.overshootRight).toBe(false);
   });
 
-  it('uses a 12px hitSlop and triggers selection haptics when focusing a project', () => {
+  it('opens from the whole rounded card and isolates its circular focus action', () => {
     const onToggleProjectFocus = vi.fn();
+    const onOpenProject = vi.fn();
 
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
@@ -119,22 +120,32 @@ describe('ProjectRow', () => {
           t={(key) => key}
           onDeleteProject={vi.fn()}
           onDuplicateProject={vi.fn()}
-          onOpenProject={vi.fn()}
+          onOpenProject={onOpenProject}
           onToggleProjectFocus={onToggleProjectFocus}
         />,
       );
     });
 
     const focusButton = tree.root.find((node) => node.props.testID === 'project-row-focus-project-1');
-
+    const card = tree.root.findByProps({ accessibilityLabel: `${project.title}, 0 common.tasks` });
+    expect(StyleSheet.flatten(card.props.style)).toMatchObject({ borderRadius: 18, padding: 16, backgroundColor: tc.cardBg });
+    expect(card.findByProps({ testID: focusButton.props.testID })).toBe(focusButton);
+    expect(StyleSheet.flatten(focusButton.props.style)).toMatchObject({
+      width: 38, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+    });
     expect(focusButton.props.hitSlop).toEqual({ top: 12, bottom: 12, left: 12, right: 12 });
 
+    const stopPropagation = vi.fn();
     renderer.act(() => {
-      focusButton.props.onPress();
+      focusButton.props.onPress({ stopPropagation });
     });
 
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    expect(onOpenProject).not.toHaveBeenCalled();
     expect(hapticsMocks.selectionAsync).toHaveBeenCalledTimes(1);
     expect(onToggleProjectFocus).toHaveBeenCalledWith('project-1');
+    renderer.act(() => card.props.onPress());
+    expect(onOpenProject).toHaveBeenCalledWith(project);
   });
 
   it('shows the project task count from the precomputed summary', () => {

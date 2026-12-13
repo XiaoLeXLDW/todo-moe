@@ -630,7 +630,7 @@ export default function ProjectsScreen() {
     if (item.type === 'section-toggle') {
       const showTopBorder = index > 0;
       return (
-        <TouchableOpacity delayPressIn={0}
+        <AppPressable
           accessibilityRole="button"
           accessibilityState={{ expanded: item.expanded }}
           onPress={() => {
@@ -645,19 +645,18 @@ export default function ProjectsScreen() {
             {item.title}
           </Text>
           <MoeSectionChevron collapsed={!item.expanded} color={tc.secondaryText} reduced={reducedMotion} />
-        </TouchableOpacity>
+        </AppPressable>
       );
     }
 
     if (item.type === 'area-header') {
       return (
-        <View style={[styles.folderHeader, { backgroundColor: tc.filterBg }]}>
-        <TouchableOpacity delayPressIn={0}
+        <AppPressable
           onPress={() => toggleAreaCollapse(item.areaId)}
           accessibilityRole="button"
           accessibilityLabel={item.title}
           accessibilityState={{ expanded: !item.collapsed }}
-          style={styles.collapsibleAreaHeader}
+          style={[styles.folderHeader, { backgroundColor: tc.filterBg }]}
         >
           <View style={styles.collapsibleAreaHeaderContent}>
             {item.color ? (
@@ -674,19 +673,21 @@ export default function ProjectsScreen() {
             </Text>
           </View>
           <MoeSectionChevron collapsed={!!item.collapsed} color={tc.secondaryText} reduced={reducedMotion} />
-        </TouchableOpacity>
-        {item.sectionKind === 'active' ? (
-          <TouchableOpacity delayPressIn={0}
-            onPress={() => beginProjectInArea(item.areaId)}
-            disabled={creatingProject}
-            accessibilityRole="button"
-            accessibilityLabel={`${t('projects.add')}: ${item.title}`}
-            style={styles.folderAddButton}
-          >
-            <Plus size={20} color={tc.tint} />
-          </TouchableOpacity>
-        ) : null}
-        </View>
+          {item.sectionKind === 'active' ? (
+            <AppPressable
+              onPress={(event) => {
+                event.stopPropagation();
+                beginProjectInArea(item.areaId);
+              }}
+              disabled={creatingProject}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('projects.add')}: ${item.title}`}
+              style={styles.folderAddButton}
+            >
+              <Plus size={20} color={tc.tint} />
+            </AppPressable>
+          ) : null}
+        </AppPressable>
       );
     }
 
@@ -694,11 +695,11 @@ export default function ProjectsScreen() {
       return (
         <View style={[styles.emptyFolderCard, { borderColor: tc.border }]}>
           <Text style={[styles.helperText, { color: tc.secondaryText }]}>{t('projects.empty')}</Text>
-          <TouchableOpacity delayPressIn={0} onPress={() => beginProjectInArea(item.areaId)} disabled={creatingProject}
+          <AppPressable onPress={() => beginProjectInArea(item.areaId)} disabled={creatingProject}
             accessibilityRole="button" style={styles.emptyCreateButton}>
             <Plus size={18} color={tc.tint} />
             <Text style={{ color: tc.tint, fontWeight: '600' }}>{t('projects.add')} {t('taskEdit.projectLabel')}</Text>
-          </TouchableOpacity>
+          </AppPressable>
         </View>
       );
     }

@@ -68,6 +68,11 @@ export const styles = StyleSheet.create({
     fontWeight: '800',
   },
   navButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 40,
+    minHeight: 40,
     paddingVertical: 4,
     paddingHorizontal: 10,
   },
@@ -715,6 +720,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   weekDensityTick: {
+    borderRadius: MOE_VISUAL.pillRadius,
     minWidth: 32,
     minHeight: 28,
     alignItems: 'center',
@@ -780,6 +786,7 @@ export const styles = StyleSheet.create({
     marginTop: 2,
   },
   composerCloseButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
     width: 36,
     height: 36,
     alignItems: 'center',

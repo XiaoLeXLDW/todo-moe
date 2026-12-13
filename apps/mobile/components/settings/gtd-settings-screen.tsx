@@ -1370,7 +1370,7 @@ export function GtdSettingsScreen({
                 onRequestClose={() => setTaskEditorSelectedField(null)}
             >
                 <View style={styles.taskEditorSheetOverlay}>
-                    <AppPressable unstable_pressDelay={0} style={StyleSheet.absoluteFill} onPress={() => setTaskEditorSelectedField(null)} />
+                    <AppPressable pressShape="none" scaleOnPress={false} style={StyleSheet.absoluteFill} onPress={() => setTaskEditorSelectedField(null)} />
                     <MoeModalPanel sheet
                         style={[
                             styles.taskEditorSheetCard,

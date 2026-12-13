@@ -190,7 +190,7 @@ export function TaskEditAreaPicker({
                     ) : null}
                     <ScrollView
                         style={[styles.pickerList, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
-                        contentContainerStyle={{ paddingVertical: 4 }}
+                        contentContainerStyle={{ padding: 4 }}
                     >
                         {leadingOptions.map((option) => (
                             <AppPressable

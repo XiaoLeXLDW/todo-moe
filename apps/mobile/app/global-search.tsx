@@ -84,7 +84,7 @@ function SearchCheck({ taskId, label, color, complete }: {
     const feedback = useMoeCompletionFeedback(taskId);
     return (
         <Reanimated.View ref={feedback.refs.row} collapsable={false}>
-            <AppPressable unstable_pressDelay={0} onPress={() => complete(feedback)} hitSlop={10}
+            <AppPressable style={styles.checkButton} onPress={() => complete(feedback)} hitSlop={6}
                 accessibilityRole="button" accessibilityLabel={label}>
                 <Reanimated.View ref={feedback.refs.check} collapsable={false}>
                     <CheckCircle size={24} color={color} />
@@ -565,7 +565,8 @@ export default function SearchScreen() {
                     returnKeyType="search"
                 />
                 {query.length > 0 && (
-                    <AppPressable unstable_pressDelay={0} onPress={() => setQuery('')}>
+                    <AppPressable style={styles.filtersIconButton} onPress={() => setQuery('')}
+                        accessibilityRole="button" accessibilityLabel={t('common.clear')}>
                         <X size={20} color={tc.secondaryText} />
                     </AppPressable>
                 )}
@@ -886,8 +887,20 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
         gap: 12,
     },
+    checkButton: {
+        width: 32,
+        height: 32,
+        borderRadius: MOE_VISUAL.pillRadius,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
     saveButton: {
-        marginLeft: 4,
+        paddingHorizontal: 10,
+        marginRight: -10,
+        minHeight: 36,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: MOE_VISUAL.pillRadius,
     },
     saveButtonText: {
         fontSize: 14,
@@ -895,8 +908,11 @@ const styles = StyleSheet.create({
     },
     filterButton: {
         borderWidth: 1,
-        borderRadius: MOE_VISUAL.controlRadius,
-        padding: 6,
+        borderRadius: MOE_VISUAL.pillRadius,
+        width: 36,
+        height: 36,
+        alignItems: 'center',
+        justifyContent: 'center',
         marginLeft: 2,
     },
     helpText: {
@@ -977,9 +993,12 @@ const styles = StyleSheet.create({
     filtersTextButton: {
         minHeight: 36,
         justifyContent: 'center',
-        paddingHorizontal: 8,
+        paddingHorizontal: 10,
+        alignItems: 'center',
+        borderRadius: MOE_VISUAL.pillRadius,
     },
     filtersIconButton: {
+        borderRadius: MOE_VISUAL.pillRadius,
         minWidth: 36,
         minHeight: 36,
         alignItems: 'center',
@@ -1089,7 +1108,10 @@ const styles = StyleSheet.create({
         gap: 12,
     },
     modalButton: {
-        paddingHorizontal: 8,
+        borderRadius: MOE_VISUAL.pillRadius,
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingHorizontal: 10,
         paddingVertical: 6,
     },
     modalButtonText: {

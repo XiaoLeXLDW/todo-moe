@@ -383,9 +383,10 @@ export function TaskEditContentField({
                         <View style={styles.inlineActions}>
                             <AppPressable
                                 onPress={() => setShowDescriptionPreview((value) => !value)}
+                                style={styles.inlineIcon}
                                 accessibilityRole="button"
                                 accessibilityLabel={showDescriptionPreview ? t('markdown.edit') : t('markdown.preview')}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                hitSlop={2}
                             >
                                 {showDescriptionPreview ? (
                                     <Pencil
@@ -407,9 +408,10 @@ export function TaskEditContentField({
                             </AppPressable>
                             <AppPressable
                                 onPress={openDescriptionExpandedEditor}
+                                style={styles.inlineIcon}
                                 accessibilityRole="button"
                                 accessibilityLabel={t('markdown.expand')}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                hitSlop={2}
                             >
                                 <Ionicons name="expand-outline" size={20} color={tc.tint} />
                             </AppPressable>
@@ -563,7 +565,7 @@ export function TaskEditContentField({
                                                 {t('common.loading')}
                                             </Text>
                                         ) : canDownload ? (
-                                            <AppPressable onPress={() => downloadAttachment(attachment)}>
+                                            <AppPressable style={styles.attachmentAction} onPress={() => downloadAttachment(attachment)}>
                                                 <Text style={[styles.attachmentDownload, { color: tc.tint }]}>
                                                     {t('attachments.download')}
                                                 </Text>
@@ -573,14 +575,14 @@ export function TaskEditContentField({
                                                 {t('attachments.missing')}
                                             </Text>
                                         ) : null}
-                                        <View style={styles.attachmentActions}>
+                                        <View style={styles.inlineActions}>
                                             {attachment.kind === 'link' ? (
                                                 <AppPressable
                                                     onPress={() => editLinkAttachment(attachment)}
                                                     accessibilityRole="button"
                                                     accessibilityLabel={t('common.edit')}
-                                                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                                    style={{ opacity: 0.85 }}
+                                                    hitSlop={2}
+                                                    style={[styles.inlineIcon, { opacity: 0.85 }]}
                                                 >
                                                     <Pencil
                                                         size={14}
@@ -595,8 +597,8 @@ export function TaskEditContentField({
                                                 onPress={() => removeAttachment(attachment.id)}
                                                 accessibilityRole="button"
                                                 accessibilityLabel={t('attachments.remove')}
-                                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                                                style={{ opacity: 0.85 }}
+                                                hitSlop={2}
+                                                style={[styles.inlineIcon, { opacity: 0.85 }]}
                                             >
                                                 <Trash2
                                                     size={14}

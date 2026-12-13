@@ -18,7 +18,7 @@ export const styles = StyleSheet.create({
     fieldHelpButton: {
         width: 28,
         height: 28,
-        borderRadius: MOE_VISUAL.controlRadius,
+        borderRadius: MOE_VISUAL.pillRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -46,7 +46,9 @@ export const styles = StyleSheet.create({
     clearDateBtn: {
         paddingHorizontal: 10,
         paddingVertical: 8,
-        borderRadius: MOE_VISUAL.controlRadius,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: MOE_VISUAL.pillRadius,
     },
     clearDateText: {
         fontSize: 12,
@@ -168,6 +170,7 @@ export const styles = StyleSheet.create({
         overflow: 'hidden',
     },
     tokenSuggestionItem: {
+        width: '100%',
         paddingHorizontal: 12,
         paddingVertical: 10,
         borderBottomWidth: 1,
@@ -256,7 +259,7 @@ export const styles = StyleSheet.create({
     checklistOrderButton: {
         width: 36,
         height: 36,
-        borderRadius: MOE_VISUAL.controlRadius,
+        borderRadius: MOE_VISUAL.pillRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -294,6 +297,7 @@ export const styles = StyleSheet.create({
         textDecorationLine: 'line-through',
     },
     deleteBtn: {
+        borderRadius: MOE_VISUAL.pillRadius,
         padding: 8,
         minWidth: 44,
         minHeight: 44,
@@ -374,7 +378,8 @@ export const styles = StyleSheet.create({
         paddingVertical: 4,
     },
     copilotApplyAll: {
-        paddingHorizontal: 4,
+        borderRadius: MOE_VISUAL.pillRadius,
+        paddingHorizontal: 10,
         paddingVertical: 4,
     },
     copilotText: {
@@ -397,7 +402,9 @@ export const styles = StyleSheet.create({
     pickerDone: {
         paddingHorizontal: 12,
         paddingVertical: 6,
-        borderRadius: MOE_VISUAL.controlRadius,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: MOE_VISUAL.pillRadius,
     },
     pickerDoneText: {
         fontSize: 13,
@@ -435,7 +442,14 @@ export const styles = StyleSheet.create({
     inlineActions: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 8,
+        gap: 2,
+    },
+    inlineIcon: {
+        width: 36,
+        height: 36,
+        borderRadius: MOE_VISUAL.pillRadius,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     smallButton: {
         paddingHorizontal: 10,
@@ -626,7 +640,17 @@ export const styles = StyleSheet.create({
     },
     attachmentTitleWrap: {
         flex: 1,
-        paddingRight: 10,
+        paddingHorizontal: 8,
+        marginLeft: -8,
+        minHeight: 36,
+        justifyContent: 'center',
+    },
+    attachmentAction: {
+        paddingHorizontal: 10,
+        minHeight: 36,
+        borderRadius: MOE_VISUAL.pillRadius,
+        alignItems: 'center',
+        justifyContent: 'center',
     },
     attachmentTitle: {
         fontSize: 13,
@@ -635,7 +659,6 @@ export const styles = StyleSheet.create({
     attachmentDownload: {
         fontSize: 12,
         fontWeight: '600',
-        marginRight: 10,
     },
     attachmentStatus: {
         fontSize: 12,
@@ -738,7 +761,8 @@ export const styles = StyleSheet.create({
     modalButton: {
         paddingHorizontal: 10,
         paddingVertical: 10,
-        borderRadius: MOE_VISUAL.controlRadius,
+        borderRadius: MOE_VISUAL.pillRadius,
+        alignItems: 'center',
         minHeight: 44,
         justifyContent: 'center',
     },
@@ -750,14 +774,16 @@ export const styles = StyleSheet.create({
         opacity: 0.5,
     },
     pickerList: {
+        overflow: 'hidden',
         marginTop: 12,
         borderRadius: MOE_VISUAL.fieldRadius,
         borderWidth: 1,
         maxHeight: 260,
     },
     pickerItem: {
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingVertical: 10,
-        paddingHorizontal: 14,
+        paddingHorizontal: 10,
     },
     pickerItemText: {
         fontSize: 16,

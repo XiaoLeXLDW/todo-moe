@@ -507,6 +507,7 @@ export function TaskEditOrganizationField({
                         <View style={[styles.tokenSuggestionsMenu, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                             {canCreateAssignedToPerson && (
                                 <AppPressable
+                                    pressShape="bleed"
                                     style={[
                                         styles.tokenSuggestionItem,
                                         assignedToSuggestions.length === 0 ? styles.tokenSuggestionItemLast : null,
@@ -523,6 +524,7 @@ export function TaskEditOrganizationField({
                             {assignedToSuggestions.map((name, index) => (
                                 <AppPressable
                                     key={name}
+                                    pressShape="bleed"
                                     style={[
                                         styles.tokenSuggestionItem,
                                         index === assignedToSuggestions.length - 1 ? styles.tokenSuggestionItemLast : null,

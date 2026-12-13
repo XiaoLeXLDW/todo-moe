@@ -626,6 +626,7 @@ export default function ArchivedScreen() {
                                 accessibilityRole="button"
                                 accessibilityLabel={label}
                                 accessibilityState={{ selected }}
+                                scaleOnPress={false}
                                 style={[
                                     styles.segmentChip,
                                     { backgroundColor: tc.filterBg, borderColor: tc.border },
@@ -918,6 +919,7 @@ const styles = StyleSheet.create({
         fontWeight: '600',
     },
     groupHeader: {
+        borderRadius: MOE_VISUAL.controlRadius,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
@@ -1059,6 +1061,9 @@ const styles = StyleSheet.create({
     },
     archivedDateButton: {
         alignSelf: 'flex-start',
+        borderRadius: MOE_VISUAL.pillRadius,
+        paddingHorizontal: 10,
+        marginLeft: -10,
     },
     statusIndicator: {
         width: 4,

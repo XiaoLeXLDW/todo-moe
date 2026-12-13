@@ -759,7 +759,7 @@ export function BoardView() {
             </Text>
           </AppPressable>
           {boardFiltersActive && (
-            <AppPressable unstable_pressDelay={0} onPress={clearFilters} accessibilityRole="button" hitSlop={8}>
+            <AppPressable style={styles.filterClearButton} onPress={clearFilters} accessibilityRole="button" hitSlop={4}>
               <Text style={[styles.filterClearText, { color: tc.tint }]}>{t('filters.clear')}</Text>
             </AppPressable>
           )}
@@ -1014,6 +1014,14 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
+  filterClearButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    paddingHorizontal: 10,
+    marginRight: -10,
+    minHeight: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   filterClearText: {
     fontSize: 13,
     fontWeight: '500',
@@ -1041,7 +1049,7 @@ const styles = StyleSheet.create({
     top: 6,
     width: 28,
     height: 28,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.pillRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },

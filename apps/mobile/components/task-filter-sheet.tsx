@@ -202,6 +202,7 @@ function ActiveTaskFilterSheet({
             accessibilityRole="button"
             accessibilityState={{ selected: mode === option }}
             onPress={() => { moeHaptic('selectionTick'); selections.setMatchMode(kind, option); }}
+            scaleOnPress={false}
             style={styles.matchModeButton}
           >
             <MoeChoiceHighlight selected={mode === option} color={themeColors.tint} radius={styles.matchModeButton.borderRadius} />
@@ -459,6 +460,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sheetTextButton: {
+    alignItems: 'center',
+    borderRadius: MOE_VISUAL.pillRadius,
     minHeight: 44,
     justifyContent: 'center',
     paddingHorizontal: 10,
@@ -471,7 +474,7 @@ const styles = StyleSheet.create({
   sheetIconButton: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: MOE_VISUAL.pillRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -550,6 +553,7 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
   },
   filterChipAction: {
+    borderRadius: MOE_VISUAL.pillRadius,
     width: 28,
     height: 28,
     alignItems: 'center',

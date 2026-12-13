@@ -82,6 +82,7 @@ export function TaskEditTokenField({
                         {contextTokenSuggestions.map((token, index) => (
                             <AppPressable
                                 key={token}
+                                pressShape="bleed"
                                 style={[
                                     styles.tokenSuggestionItem,
                                     index === contextTokenSuggestions.length - 1 ? styles.tokenSuggestionItemLast : null,
@@ -147,6 +148,7 @@ export function TaskEditTokenField({
                     {tagTokenSuggestions.map((token, index) => (
                         <AppPressable
                             key={token}
+                            pressShape="bleed"
                             style={[
                                 styles.tokenSuggestionItem,
                                 index === tagTokenSuggestions.length - 1 ? styles.tokenSuggestionItemLast : null,

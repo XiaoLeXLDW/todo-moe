@@ -398,7 +398,6 @@ export default function ReviewScreen() {
                 accessibilityRole="button"
                 accessibilityState={{ expanded: areaExpanded }}
                 accessibilityLabel={`${areaGroup.title}, ${areaSummary}`}
-                pressedColor={tc.filterBg}
                 style={[
                   styles.reviewAreaHeader,
                   {
@@ -444,7 +443,6 @@ export default function ReviewScreen() {
                           accessibilityRole="button"
                           accessibilityState={{ expanded: projectExpanded }}
                           accessibilityLabel={`${projectGroup.title}, ${projectSummary}`}
-                          pressedColor={tc.filterBg}
                           style={[
                             styles.reviewProjectHeader,
                             {
@@ -737,6 +735,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   reviewAreaHeader: {
+    borderRadius: MOE_VISUAL.controlRadius,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -780,6 +779,7 @@ const styles = StyleSheet.create({
     paddingLeft: 8,
   },
   reviewProjectHeader: {
+    borderRadius: MOE_VISUAL.controlRadius,
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 4,
     paddingVertical: 12,

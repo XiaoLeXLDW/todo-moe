@@ -7,7 +7,6 @@ import {
     ScrollView,
     Text,
     TextInput,
-    TouchableOpacity,
     View,
     type TextInputKeyPressEventData,
     type TextInputSelectionChangeEventData,
@@ -15,6 +14,7 @@ import {
     type TextStyle,
 } from 'react-native';
 import { MoeModal } from '@/moe/MoeModal';
+import { AppPressable } from './app-pressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { Eye, Pencil } from 'lucide-react-native';
@@ -468,7 +468,7 @@ export function ExpandedMarkdownEditor({
             <KeyboardAccessoryHost>
                 <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top', 'bottom']}>
                     <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                        <TouchableOpacity delayPressIn={0}
+                        <AppPressable
                             onPress={() => handleClose()}
                             style={[
                                 styles.closeButton,
@@ -478,13 +478,13 @@ export function ExpandedMarkdownEditor({
                             accessibilityLabel={t('markdown.collapse')}
                         >
                             <Ionicons name="close" size={24} color={tc.text} />
-                        </TouchableOpacity>
+                        </AppPressable>
 
                         <Text style={[styles.title, { color: tc.text }]} numberOfLines={1}>
                             {resolvedHeaderTitle}
                         </Text>
 
-                        <TouchableOpacity delayPressIn={0}
+                        <AppPressable
                             onPress={handleToggleMode}
                             style={[
                                 styles.modeButton,
@@ -499,7 +499,7 @@ export function ExpandedMarkdownEditor({
                             ) : (
                                 <Pencil size={18} color={tc.tint} aria-hidden accessible={false} pointerEvents="none" />
                             )}
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
 
                     <KeyboardAvoidingView

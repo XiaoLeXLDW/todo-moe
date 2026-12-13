@@ -24,6 +24,7 @@ export function MoeChoices<Value extends string | number>({ title, selected, cho
         return (
           <AppPressable
             key={value} unstable_pressDelay={0} accessibilityRole="radio" accessibilityState={{ checked }}
+            scaleOnPress={false}
             onPress={() => { moeHaptic('selectionTick'); onSelect(value); }}
             style={[settingsStyles.pickerOption, moeChoiceStyles.choice, {
               backgroundColor: tc.cardBg, borderColor: checked ? tc.tint : tc.border,

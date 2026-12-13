@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
+import { AppPressable } from '../app-pressable';
 import { ChevronRight, ClipboardCheck, X } from 'lucide-react-native';
 import {
   createBulkOrganizeArea,
@@ -300,7 +301,7 @@ export function TaskListBulkOrganizeModal({
                 </Text>
               </View>
             </View>
-            <TouchableOpacity delayPressIn={0}
+            <AppPressable
               accessibilityRole="button"
               accessibilityLabel={tFallback(t, 'common.close', 'Close')}
               accessibilityState={{ disabled: isBusy }}
@@ -310,7 +311,7 @@ export function TaskListBulkOrganizeModal({
               style={styles.bulkOrganizeCloseButton}
             >
               <X size={20} color={themeColors.secondaryText} />
-            </TouchableOpacity>
+            </AppPressable>
           </View>
 
           <ScrollView

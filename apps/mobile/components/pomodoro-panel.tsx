@@ -432,8 +432,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   collapseToggle: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    width: 32,
+    height: 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: MOE_VISUAL.pillRadius,
   },
 
   headerText: {

@@ -147,6 +147,7 @@ export function CalendarTaskComposerModal({
                     accessibilityState={{ selected: active }}
                     key={option.value}
                     onPress={() => setMode(option.value)}
+                    scaleOnPress={false}
                     style={styles.composerModeButton}
                   >
                     <MoeChoiceHighlight selected={active} color={tc.tint} radius={styles.composerModeButton.borderRadius} />

@@ -144,6 +144,7 @@ export const styles = StyleSheet.create({
         textTransform: 'capitalize',
     },
     statusIconButton: {
+        borderRadius: MOE_VISUAL.pillRadius,
         minWidth: 44,
         minHeight: 44,
         marginLeft: 8,
@@ -240,7 +241,8 @@ export const styles = StyleSheet.create({
         // Secondary "escape hatch" pushed to the left, away from Skip/Add.
         marginRight: 'auto',
         minHeight: 44,
-        paddingHorizontal: 8,
+        paddingHorizontal: 10,
+        borderRadius: MOE_VISUAL.pillRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },

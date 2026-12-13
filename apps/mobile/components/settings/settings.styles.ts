@@ -14,6 +14,7 @@ export const styles = StyleSheet.create({
         paddingHorizontal: 8,
     },
     topBarBackButton: {
+        borderRadius: MOE_VISUAL.pillRadius,
         width: 40,
         height: 40,
         alignItems: 'center',
@@ -97,6 +98,14 @@ export const styles = StyleSheet.create({
         minHeight: 56,
     },
     settingRowColumn: { padding: 16 },
+    manageRow: { alignItems: 'center', paddingVertical: 10, gap: 6 },
+    manageRowAction: {
+        width: 40,
+        height: 40,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: MOE_VISUAL.pillRadius,
+    },
     sectionHeaderText: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: 16, marginTop: 12, marginBottom: 4 },
     taskEditorSectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
     taskEditorSectionHeaderMain: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, marginRight: 12 },

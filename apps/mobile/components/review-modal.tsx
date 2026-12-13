@@ -898,15 +898,15 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                 <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top', 'bottom']}>
                     <SandboxWorkspaceCue />
                     <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                        <TouchableOpacity delayPressIn={0}
+                        <AppPressable
                             onPress={handleClose}
                             style={styles.closeButton}
                             accessibilityRole="button"
                             accessibilityLabel={closeText}
-                            hitSlop={8}
+                            hitSlop={4}
                         >
                             <X size={22} color={tc.text} strokeWidth={2} />
-                        </TouchableOpacity>
+                        </AppPressable>
                         <View style={styles.headerTitleRow}>
                             {(() => {
                                 const HeaderIcon = steps[safeStepIndex].Icon;

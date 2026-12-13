@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
   card: { padding: 16, marginBottom: 20, overflow: 'visible' },
   stage: { marginVertical: 12, overflow: 'visible' },
   viewport: { height: ROW_PITCH * 2 - 6, overflow: 'hidden', borderRadius: 16 },
-  taskTarget: { position: 'absolute', top: 0, left: 0, right: 0, height: ROW_PITCH - 6 },
+  taskTarget: { position: 'absolute', top: 0, left: 0, right: 0, height: ROW_PITCH - 6, borderRadius: 16 },
   row: { flexDirection: 'row', alignItems: 'center', height: ROW_PITCH - 6, marginBottom: 6, paddingHorizontal: 14, borderRadius: 16 },
   nextCheck: { width: 24, height: 24, borderWidth: 1.8, borderRadius: 9, marginLeft: 2, marginRight: 14 },
   origin: { position: 'absolute', left: 27, top: (ROW_PITCH - 6) / 2 - 1, width: 2, height: 2 },

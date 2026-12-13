@@ -199,7 +199,8 @@ const styles = StyleSheet.create({
     actionButton: {
         minHeight: 44,
         justifyContent: 'center',
-        borderRadius: MOE_VISUAL.controlRadius,
+        alignItems: 'center',
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingVertical: 8,
         paddingHorizontal: 12,
     },
