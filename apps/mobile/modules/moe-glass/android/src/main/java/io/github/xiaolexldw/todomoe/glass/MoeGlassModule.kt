@@ -8,6 +8,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class MoeGlassModule : Module() {
+  private var foreground = true
   private var motionRoot: AndroidView? = null
   private var windowMotion: MotionFrameRate? = null
   private val detach = object : AndroidView.OnAttachStateChangeListener {
@@ -24,18 +25,25 @@ class MoeGlassModule : Module() {
     windowMotion = null
   }
 
+  private fun leaveForeground() {
+    // Do not let a queued JS press reacquire the Activity vote after pause.
+    foreground = false
+    releaseMotion()
+  }
+
   override fun definition() = ModuleDefinition {
     Name("MoeGlass")
     Constant("soft") { Build.VERSION.SDK_INT >= 31 }
     Constant("liquid") { Build.VERSION.SDK_INT >= 33 }
     AsyncFunction("requestMotionFrames") { durationMs: Int ->
-      val activityRoot = appContext.currentActivity?.window?.decorView
-      if (activityRoot != null && Build.VERSION.SDK_INT >= 34) {
+      val activityWindow = appContext.currentActivity?.window
+      if (foreground && activityWindow != null && Build.VERSION.SDK_INT >= 34) {
+        val activityRoot = activityWindow.decorView
         // RN Modal owns a separate decor view. On API 35+ put the View vote
         // on the focused surface, including a picker above an editor. Look
         // up process windows only when the previously used root loses focus.
         val root = when {
-          Build.VERSION.SDK_INT < 35 || activityRoot.hasWindowFocus() -> activityRoot
+          Build.VERSION.SDK_INT == 34 || activityRoot.hasWindowFocus() -> activityRoot
           motionRoot?.hasWindowFocus() == true -> motionRoot
           else -> WindowInspector.getGlobalWindowViews().lastOrNull { it.isAttachedToWindow && it.hasWindowFocus() }
         } ?: activityRoot
@@ -43,13 +51,16 @@ class MoeGlassModule : Module() {
           releaseMotion()
           motionRoot = root
           root.addOnAttachStateChangeListener(detach)
-          windowMotion = MotionFrameRate(root)
+          // DecorContext need not wrap an Activity. Only API 34 owns a
+          // foreground window vote, even when a Dialog has taken focus.
+          windowMotion = MotionFrameRate(root, if (Build.VERSION.SDK_INT == 34) activityWindow else null)
         }
         windowMotion?.pulse(durationMs)
       }
     }.runOnQueue(Queues.MAIN)
-    OnActivityEntersBackground { releaseMotion() }
-    OnActivityDestroys { releaseMotion() }
+    OnActivityEntersForeground { foreground = true }
+    OnActivityEntersBackground { leaveForeground() }
+    OnActivityDestroys { leaveForeground() }
     View(MoeGlassView::class) {
       // Exclude RN foreground children from background sampling as a group.
       GroupView<MoeGlassView> { }

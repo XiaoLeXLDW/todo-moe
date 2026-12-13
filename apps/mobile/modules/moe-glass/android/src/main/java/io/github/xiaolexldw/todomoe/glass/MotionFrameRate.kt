@@ -30,30 +30,74 @@ internal class FrameRateVotes {
 }
 
 /** Main thread only. No recurring callback or frame clock while idle. */
-internal class MotionFrameRate(private val view: View) {
+internal class MotionFrameRate(private val sdk: Int, private val target: Target) {
+  constructor(view: View, activityWindow: Window? = null) :
+    this(Build.VERSION.SDK_INT, AndroidTarget(view, activityWindow))
+
+  internal interface Target {
+    val visible: Boolean
+    fun setViewRate(rate: Float)
+    fun acquireWindow()
+    fun releaseWindow()
+    fun now(): Long
+    fun schedule(callback: Runnable, delayMs: Long)
+    fun cancel(callback: Runnable)
+  }
+
   private var active = false
-  private var window: Window? = null
   private var until = 0L
   private val expire = object : Runnable {
     override fun run() {
-      val remaining = until - SystemClock.uptimeMillis()
-      if (remaining > 0 && view.isAttachedToWindow) view.postDelayed(this, remaining)
+      val remaining = until - target.now()
+      if (remaining > 0 && target.visible) target.schedule(this, remaining)
       else release()
     }
   }
 
   fun hold() {
     if (until != 0L) {
-      view.removeCallbacks(expire)
+      target.cancel(expire)
       until = 0L
     }
-    if (active || Build.VERSION.SDK_INT < 34 || !view.isAttachedToWindow ||
-        view.windowVisibility != View.VISIBLE) return
+    if (active || sdk < 34 || !target.visible) return
     active = true
-    if (Build.VERSION.SDK_INT >= 35) view.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
-    // API 34 has no View vote. Also hint at the desired rate on LTPO devices
-    // where the HIGH category alone can resolve to 90 Hz. Never switch resolution.
-    val host = findWindow(view.context) ?: return
+    if (sdk >= 35) target.setViewRate(120f) else target.acquireWindow()
+  }
+
+  fun pulse(durationMs: Int = 100) {
+    if (!active) hold()
+    // API 34 shares a window preference. The Activity root keeps its first
+    // vote until background/detach, across presses and Dialog focus changes.
+    if (!active || sdk == 34) return
+    val duration = durationMs.coerceIn(1, 2500).toLong()
+    if (until == 0L) target.schedule(expire, duration)
+    until = maxOf(until, target.now() + duration)
+  }
+
+  fun release() {
+    if (!active) return
+    active = false
+    if (until != 0L) target.cancel(expire)
+    until = 0L
+    if (sdk >= 35) target.setViewRate(View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT)
+    else target.releaseWindow()
+  }
+
+  fun dispose() = release()
+}
+
+private class AndroidTarget(private val view: View, private val activityWindow: Window?) : MotionFrameRate.Target {
+  private var window: Window? = null
+  override val visible get() = view.isAttachedToWindow && view.windowVisibility == View.VISIBLE
+  override fun now() = SystemClock.uptimeMillis()
+  override fun schedule(callback: Runnable, delayMs: Long) { view.postDelayed(callback, delayMs) }
+  override fun cancel(callback: Runnable) { view.removeCallbacks(callback) }
+  override fun setViewRate(rate: Float) {
+    if (Build.VERSION.SDK_INT >= 35) view.requestedFrameRate = rate
+  }
+
+  override fun acquireWindow() {
+    val host = activityWindow ?: findWindow(view.context) ?: return
     val params = host.attributes
     if (params.preferredDisplayModeId != 0) return
     val display = view.display ?: return
@@ -68,21 +112,7 @@ internal class MotionFrameRate(private val view: View) {
     }
   }
 
-  fun pulse(durationMs: Int = 100) {
-    if (Build.VERSION.SDK_INT < 34) return
-    if (!active) hold()
-    if (!active) return
-    val duration = durationMs.coerceIn(1, 2500).toLong()
-    if (until == 0L) view.postDelayed(expire, duration)
-    until = maxOf(until, SystemClock.uptimeMillis() + duration)
-  }
-
-  fun release() {
-    if (!active) return
-    active = false
-    if (until != 0L) view.removeCallbacks(expire)
-    until = 0L
-    if (Build.VERSION.SDK_INT >= 35) view.requestedFrameRate = View.REQUESTED_FRAME_RATE_CATEGORY_DEFAULT
+  override fun releaseWindow() {
     val host = window ?: return
     window = null
     val params = host.attributes
@@ -91,8 +121,6 @@ internal class MotionFrameRate(private val view: View) {
       if (host.decorView.isAttachedToWindow) host.attributes = params
     }
   }
-
-  fun dispose() = release()
 
   private companion object {
     val votes = WeakHashMap<Window, FrameRateVotes>()
