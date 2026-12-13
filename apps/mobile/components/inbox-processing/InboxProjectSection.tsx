@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
 import { Folder } from 'lucide-react-native';
 
 import { styles } from '../inbox-processing-modal.styles';
@@ -78,7 +79,7 @@ export function InboxProjectSection({
           {t('taskEdit.areaLabel')}
         </Text>
         {currentArea && (
-          <TouchableOpacity
+          <AppPressable
             accessibilityRole="button"
             accessibilityLabel={optionLabel(areaLabel, currentArea.name)}
             style={[
@@ -90,10 +91,10 @@ export function InboxProjectSection({
           >
             <View style={[styles.projectDot, { backgroundColor: currentArea.color || tc.secondaryText }]} />
             <Text style={[styles.projectChipText, { color: tc.text }]}>✓ {currentArea.name}</Text>
-          </TouchableOpacity>
+          </AppPressable>
         )}
         <View style={styles.projectListContainer}>
-          <TouchableOpacity
+          <AppPressable
             accessibilityRole="button"
             accessibilityLabel={optionLabel(areaLabel, t('projects.noArea'))}
             style={[
@@ -108,11 +109,11 @@ export function InboxProjectSection({
             <Text style={[styles.projectChipText, { color: tc.text }]}>
               {noAreaSelected ? '✓ ' : ''}{t('projects.noArea')}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
           {areaOptions.map((area) => {
             const isSelected = selectedAreaId === area.id;
             return (
-              <TouchableOpacity
+              <AppPressable
                 key={area.id}
                 accessibilityRole="button"
                 accessibilityLabel={optionLabel(areaLabel, area.name)}
@@ -127,7 +128,7 @@ export function InboxProjectSection({
               >
                 <View style={[styles.projectDot, { backgroundColor: area.color || tc.secondaryText }]} />
                 <Text style={[styles.projectChipText, { color: tc.text }]}>{area.name}</Text>
-              </TouchableOpacity>
+              </AppPressable>
             );
           })}
         </View>
@@ -140,7 +141,7 @@ export function InboxProjectSection({
     return (
       <>
       {showProjectField && currentProject && (
-        <TouchableOpacity
+        <AppPressable
           accessibilityRole="button"
           accessibilityLabel={optionLabel(projectLabel, currentProject.title)}
           style={[
@@ -151,7 +152,7 @@ export function InboxProjectSection({
           accessibilityState={{ selected: selectedProjectId === currentProject.id }}
         >
           <Text style={[styles.projectChipText, { color: tc.text }]}>✓ {currentProject.title}</Text>
-        </TouchableOpacity>
+        </AppPressable>
       )}
       {renderAreaPicker()}
       {showProjectField && (
@@ -168,18 +169,18 @@ export function InboxProjectSection({
               returnKeyType="done"
             />
             {!hasExactProjectMatch && projectSearch.trim() && (
-              <TouchableOpacity
+              <AppPressable
                 accessibilityRole="button"
                 accessibilityLabel={optionLabel(t('projects.create'), projectSearch.trim())}
                 style={[styles.createProjectButton, { backgroundColor: filledButton.backgroundColor }]}
                 onPress={handleCreateProjectEarly}
               >
                 <Text style={[styles.createProjectButtonText, { color: filledButton.textColor ?? tc.onTint }]}>{t('projects.create')}</Text>
-              </TouchableOpacity>
+              </AppPressable>
             )}
           </View>
           <View style={styles.projectListContainer}>
-            <TouchableOpacity
+            <AppPressable
               accessibilityRole="button"
               accessibilityLabel={optionLabel(projectLabel, t('inbox.noProject'))}
               style={[
@@ -194,12 +195,12 @@ export function InboxProjectSection({
               <Text style={[styles.projectChipText, { color: tc.text }]}>
                 {noProjectSelected ? '✓ ' : ''}{t('inbox.noProject')}
               </Text>
-            </TouchableOpacity>
+            </AppPressable>
             {filteredProjects.map((project) => {
               const projectColor = project.areaId ? areaById.get(project.areaId)?.color : undefined;
               const isSelected = selectedProjectId === project.id;
               return (
-                <TouchableOpacity
+                <AppPressable
                   key={project.id}
                   accessibilityRole="button"
                   accessibilityLabel={optionLabel(projectLabel, project.title)}
@@ -214,7 +215,7 @@ export function InboxProjectSection({
                 >
                   <View style={[styles.projectDot, { backgroundColor: projectColor || tc.secondaryText }]} />
                   <Text style={[styles.projectChipText, { color: tc.text }]}>{project.title}</Text>
-                </TouchableOpacity>
+                </AppPressable>
               );
             })}
           </View>
@@ -269,32 +270,32 @@ export function InboxProjectSection({
                 blurOnSubmit={false}
                 returnKeyType="next"
               />
-              <TouchableOpacity
+              <AppPressable
                 accessibilityRole="button"
                 accessibilityLabel={t('process.removeAction')}
                 onPress={() => setExtraActionDrafts(extraActionDrafts.filter((_, i) => i !== index))}
                 style={styles.extraActionRemove}
               >
                 <Text style={[styles.extraActionRemoveText, { color: tc.secondaryText }]}>✕</Text>
-              </TouchableOpacity>
+              </AppPressable>
             </View>
           ))}
-          <TouchableOpacity
+          <AppPressable
             accessibilityRole="button"
             onPress={() => setExtraActionDrafts([...extraActionDrafts, ''])}
             style={styles.addActionButton}
           >
             <Text style={[styles.addActionText, { color: tc.tint }]}>+ {t('process.addAnotherAction')}</Text>
-          </TouchableOpacity>
+          </AppPressable>
         </View>
-        <TouchableOpacity
+        <AppPressable
           accessibilityRole="button"
           accessibilityLabel={t('process.createProject')}
           style={[styles.createProjectButton, styles.projectConversionSubmit, { backgroundColor: filledButton.backgroundColor }]}
           onPress={handleConvertToProject}
         >
           <Text style={[styles.createProjectButtonText, { color: filledButton.textColor ?? tc.onTint }]}>{t('process.createProject')}</Text>
-        </TouchableOpacity>
+        </AppPressable>
       </View>
     </>
   );

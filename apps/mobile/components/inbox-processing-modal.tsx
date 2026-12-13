@@ -1,6 +1,9 @@
 import React, { useRef } from 'react';
-import { KeyboardAvoidingView, Platform, Text, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Text, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
 import { MoeModal, MoeModalContent, MoeModalPresence } from '@/moe/MoeModal';
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
+import { moeHaptic } from '@/moe/haptics';
 import { LayoutList, X, Zap } from 'lucide-react-native';
 import { tFallback } from '@mindwtr/core';
 
@@ -24,7 +27,15 @@ const IOS_KEYBOARD_FOOTER_OFFSET = 48;
  * Chrome for Inbox processing: progress, Skip, close, and keyboard handling.
  * The decisions themselves live in InboxStepFlow, one question per screen.
  */
-export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalProps) {
+export function InboxProcessingModal(props: InboxProcessingModalProps) {
+  return (
+    <MoeModalPresence visible={props.visible}>
+      <InboxProcessingSession {...props} />
+    </MoeModalPresence>
+  );
+}
+
+function InboxProcessingSession({ visible, onClose }: InboxProcessingModalProps) {
   const [processingMode, setProcessingMode] = useInboxProcessingMode();
   const controller = useInboxProcessingController({ visible, onClose });
   const {
@@ -55,7 +66,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
 
   const progressHeader = (skipAction: React.ReactNode) => (
     <View style={headerStyle}>
-      <TouchableOpacity
+      <AppPressable
         style={[styles.headerActionButton, styles.headerActionButtonLeft]}
         onPress={handleClose}
         accessibilityRole="button"
@@ -63,7 +74,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
         hitSlop={8}
       >
         <X size={22} color={tc.text} strokeWidth={2} />
-      </TouchableOpacity>
+      </AppPressable>
       <View style={styles.progressContainer}>
         <Text style={[styles.progressText, { color: tc.secondaryText }]}>
           {formatProgressLabel(sessionProcessed, sessionTotal)}
@@ -106,7 +117,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
           <MoeModalContent visible={Boolean(currentTask)}>
           {currentTask && <>
           {progressHeader(
-            <TouchableOpacity
+            <AppPressable
               style={[styles.headerActionButton, styles.headerActionButtonRight]}
               onPress={handleSkipTask}
               accessibilityRole="button"
@@ -115,7 +126,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
               <Text style={[styles.skipBtn, { color: tc.tint }]}>
                 {tFallback(t, 'inbox.skip', 'Skip')}
               </Text>
-            </TouchableOpacity>,
+            </AppPressable>,
           )}
           <View style={[styles.modeSwitch, { backgroundColor: tc.inputBg, borderColor: tc.border }]}>
             {(['quick', 'guided'] as const).map((mode) => {
@@ -126,12 +137,13 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
                 : tFallback(t, 'process.modeGuided', 'Guided');
               const color = selected ? tc.onTint : tc.secondaryText;
               return (
-                <TouchableOpacity key={mode} accessibilityRole="button" accessibilityLabel={label}
-                  accessibilityState={{ selected }} onPress={() => setProcessingMode(mode)}
-                  style={[styles.modeOption, selected && { backgroundColor: tc.tint }]}>
+                <AppPressable key={mode} accessibilityRole="button" accessibilityLabel={label}
+                  accessibilityState={{ selected }} onPress={() => { moeHaptic('selectionTick'); setProcessingMode(mode); }}
+                  style={styles.modeOption}>
+                  <MoeChoiceHighlight selected={selected} color={tc.tint} radius={styles.modeOption.borderRadius} />
                   <Icon size={16} color={color} />
                   <Text style={[styles.modeLabel, { color }]}>{label}</Text>
-                </TouchableOpacity>
+                </AppPressable>
               );
             })}
           </View>

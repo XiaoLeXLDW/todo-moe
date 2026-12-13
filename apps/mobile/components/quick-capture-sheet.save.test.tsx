@@ -98,6 +98,10 @@ vi.mock('@mindwtr/core', async () => {
   resolveAreaFilterSelection: actual.resolveAreaFilterSelection,
   getPendingInitialStoreLoad: pendingInitialRead,
   executeCaptureTransaction: actual.executeCaptureTransaction,
+  filterCaptureAreas: actual.filterCaptureAreas,
+  filterCaptureProjects: actual.filterCaptureProjects,
+  hasExactCaptureProjectMatch: actual.hasExactCaptureProjectMatch,
+  hasExactCaptureAreaMatch: actual.hasExactCaptureAreaMatch,
   prepareCaptureTask: actual.prepareCaptureTask,
   buildQuickAddParseOptions: actual.buildQuickAddParseOptions,
   buildQuickAddPreviewEntries: actual.buildQuickAddPreviewEntries,
@@ -288,12 +292,14 @@ describe('QuickCaptureSheet save handling', () => {
     await withPlatform('android', async () => {
       let tree!: ReturnType<typeof create>;
       await act(async () => { tree = create(<QuickCaptureSheet visible openRequestId={1} initialValue="Capture" onClose={vi.fn()} />); });
+      expect(tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')).toHaveLength(0);
+      const body = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
+      act(() => { body.props.onOpenProjectPicker(); });
       act(() => {
         listeners.get('keyboardDidShow')?.forEach((listener) => listener({ endCoordinates: { screenY: 520, height: 320 } }));
       });
       const overlay = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers' && node.props.pickerLayer === 'overlay')[0];
       expect(overlay.props.overlayKeyboardInset).toBe(0);
-      const body = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
       expect(body.props.androidKeyboardInset ?? 0).toBe(0);
       act(() => tree.unmount());
     });
@@ -351,6 +357,7 @@ describe('QuickCaptureSheet save handling', () => {
     act(() => { body().props.onValueChange('Still typing'); });
     if (choice === 'none') act(() => { body().props.onResetArea(); });
     if (choice === 'manual') {
+      act(() => { body().props.onOpenAreaPicker(); });
       const pickers = tree.root.findAll((node) => typeof node.props.onSelectArea === 'function')[0];
       act(() => { pickers.props.onSelectArea('manual'); });
     }
@@ -1015,6 +1022,7 @@ describe('QuickCaptureSheet save handling', () => {
       type: 'text/plain',
     }));
     expect(fileSystemReadAsStringAsync).toHaveBeenCalledWith('file://tasks.txt');
+    expect(alertSpy).not.toHaveBeenCalled();
 
     const confirm = findBulkConfirm(tree);
     if (!confirm) throw new Error('Bulk confirm not rendered in the sheet');
@@ -1270,6 +1278,7 @@ describe('QuickCaptureSheet save handling', () => {
       await Promise.resolve();
     });
 
+    act(() => tree.root.find((node) => String(node.type) === 'QuickCaptureSheetBody').props.onOpenDueDatePicker());
     const pickers = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')[0];
     if (!pickers) throw new Error('QuickCaptureSheetPickers not found');
 
@@ -1321,6 +1330,7 @@ describe('QuickCaptureSheet save handling', () => {
 
     expect(dueChip()).toContain('2026');
 
+    act(() => tree.root.find((node) => String(node.type) === 'QuickCaptureSheetBody').props.onOpenDueDatePicker());
     const pickers = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')[0];
     if (!pickers) throw new Error('QuickCaptureSheetPickers not found');
     await act(async () => {
@@ -1347,6 +1357,7 @@ describe('QuickCaptureSheet save handling', () => {
       await Promise.resolve();
     });
 
+    act(() => tree.root.find((node) => String(node.type) === 'QuickCaptureSheetBody').props.onOpenDueDatePicker());
     const pickers = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')[0];
     if (!pickers) throw new Error('QuickCaptureSheetPickers not found');
 
@@ -1355,6 +1366,7 @@ describe('QuickCaptureSheet save handling', () => {
       await Promise.resolve();
     });
 
+    act(() => tree.root.find((node) => String(node.type) === 'QuickCaptureSheetBody').props.onOpenDueTimePicker());
     const refreshedPickers = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')[0];
     if (!refreshedPickers) throw new Error('QuickCaptureSheetPickers not found');
     await act(async () => {
@@ -1620,11 +1632,11 @@ describe('QuickCaptureSheet save handling', () => {
       act(() => tree.update(<QuickCaptureSheet visible={false} openRequestId={1} onClose={onClose} />));
       act(() => tree.update(<QuickCaptureSheet visible openRequestId={2} onClose={onClose} />));
       act(() => { vi.advanceTimersByTime(121); });
-      const date = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers' && node.props.pickerLayer === 'date')[0];
-      expect(date.props.showDatePicker).toBe(false);
+      const dates = () => tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers' && node.props.pickerLayer === 'date');
+      expect(dates()).toHaveLength(0);
       act(() => body().props.onOpenDueDatePicker());
       act(() => { vi.advanceTimersByTime(121); });
-      expect(date.props.showDatePicker).toBe(true);
+      expect(dates()[0].props.showDatePicker).toBe(true);
       act(() => tree.unmount());
     });
   });

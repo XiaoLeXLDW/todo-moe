@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import {
   getQuickDate,
   isQuickDatePresetSelected,
@@ -10,6 +10,8 @@ import {
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { CompactText } from '@/components/compact-text';
+import { AppPressable } from '@/components/app-pressable';
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
 
 const QUICK_DATE_LABELS: Record<QuickDatePreset, { key: string; fallback: string }> = {
   today: { key: 'quickDate.today', fallback: 'Today' },
@@ -61,7 +63,8 @@ export function QuickDateChips({
         const active = selectedPreset === preset || isQuickDatePresetSelected(preset, selectedDate, now);
 
         return (
-          <Pressable
+          <AppPressable
+            unstable_pressDelay={0}
             key={preset}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}
@@ -71,11 +74,12 @@ export function QuickDateChips({
             style={[
               styles.chip,
               {
-                backgroundColor: active ? tc.tint : tc.filterBg,
+                backgroundColor: tc.filterBg,
                 borderColor: active ? tc.tint : tc.border,
               },
             ]}
           >
+            <MoeChoiceHighlight selected={active} color={tc.tint} radius={styles.chip.borderRadius} />
             <CompactText
               style={[
                 styles.chipText,
@@ -85,7 +89,7 @@ export function QuickDateChips({
             >
               {label}
             </CompactText>
-          </Pressable>
+          </AppPressable>
         );
       })}
       {trailing}

@@ -8,6 +8,7 @@ import {
   setStorageAdapter, SqliteAdapter, useTaskStore, type AppData, type SqliteClient, type Task,
 } from '@mindwtr/core';
 import { useRootLayoutStartup } from '@/hooks/root-layout/use-root-layout-startup';
+import { AppPressable } from '@/components/app-pressable';
 import CaptureScreen from '@/app/capture-modal';
 import FocusChecklistPage from '@/app/check-focus';
 import { useTaskEditState } from '@/components/task-edit/use-task-edit-state';
@@ -38,6 +39,7 @@ vi.mock('@react-navigation/native', () => ({
   useNavigation: () => ({ isFocused: () => true, addListener: () => () => {} }),
 }));
 vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ t: (key: string) => key }) }));
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 vi.mock('@/hooks/use-theme-colors', () => ({ useThemeColors: () => ({ text: '#333333' }) }));
 vi.mock('@/contexts/toast-context', () => ({ useToast: () => ({ showToast: vi.fn() }), ToastViewport: () => null }));
 vi.mock('@/lib/ai-config', () => ({ loadAIKey: async () => '', isAIKeyRequired: () => false }));
@@ -142,7 +144,7 @@ describe('capture route dismissal during SQLite startup', () => {
     const loading = useTaskStore.getState().fetchData();
     await act(async () => { tree = create(<CaptureScreen />); });
     const input = () => tree.root.findByType(TextInput);
-    const button = (label: string) => tree.root.findAllByType(TouchableOpacity)
+    const button = (label: string) => tree.root.findAll(node => node.type === TouchableOpacity || node.type === AppPressable)
       .find((node) => node.findAllByType(Text).some((text) => text.props.children === label))!;
     act(() => input().props.onChangeText(mode === 'bulk' ? 'Cancelled first\nCancelled second' : 'Cancelled single'));
     act(() => { input().props.onSubmitEditing(); });

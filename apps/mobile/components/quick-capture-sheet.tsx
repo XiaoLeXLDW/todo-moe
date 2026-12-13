@@ -191,7 +191,7 @@ export function QuickCaptureSheet({
   // session (see loadContextOptions). The preview and the save read this one
   // object, so they cannot disagree. A background sync landing mid-draft leaves
   // it one capture stale — accepted, to keep the scan off the keystroke path.
-  const [quickAddParseOptions, setQuickAddParseOptions] = useState(readQuickAddParseOptions);
+  const [quickAddParseOptions, setQuickAddParseOptions] = useState<ReturnType<typeof readQuickAddParseOptions>>();
   // Note (task description) captured from the expanded More panel (#1118).
   const [noteValue, setNoteValue] = useState('');
   const [pendingBulkLines, setPendingBulkLines] = useState<string[] | null>(null);
@@ -224,6 +224,7 @@ export function QuickCaptureSheet({
   // native IME overlap; subtracting Activity keyboard coordinates would double-lift it.
   const overlayKeyboardInset = useKeyboardInset(visible && Platform.OS === 'ios');
   const [addAnother, setAddAnother] = useState(false);
+  const addAnotherTouched = useRef(false);
   const [focusNewTask, setFocusNewTask] = useState(false);
   const projectsRef = useRef(projects);
   const contextOptionsLoadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -478,8 +479,10 @@ export function QuickCaptureSheet({
     // The "Add another" switch is a sticky device preference: capture bursts
     // (Enter chains into the next task) should survive closing the sheet
     // instead of resetting to one-shot mode every open (#819).
+    const session = activeSubmissionSessionRef.current;
+    addAnotherTouched.current = false;
     void readQuickCaptureAddAnother().then((stored) => {
-      if (stored) setAddAnother(true);
+      if (stored && !addAnotherTouched.current && activeSubmissionSessionRef.current === session) setAddAnother(true);
     });
     if (autoRecord) return;
     clearInitialFocusTimer();
@@ -685,15 +688,16 @@ export function QuickCaptureSheet({
 
   const handleClose = useCallback(() => {
     const session = activeSubmissionSessionRef.current;
-    if (recordingBusy || (session !== null && submissionCoordinatorRef.current.isSubmitting(session))) return;
+    if (recordingBusy || (session !== null && submissionCoordinatorRef.current.isSubmitting(session))) return false;
     clearInitialFocusTimer();
     clearContextOptionsLoad();
     contextOptionsRequestRef.current += 1;
     const dirty = recording || hasCaptureDraftChanges(value, noteValue, {
       dueDate, dueDateHasTime, startTime, contextTags, projectId, selectedAreaId: areaChoice ?? null, priority, focusNewTask,
     }, draftBaselineRef.current);
-    if (dirty) { setDiscardDraftSession(session); return; }
+    if (dirty) { setDiscardDraftSession(session); return false; }
     discardDraft();
+    return true;
   }, [areaChoice, clearContextOptionsLoad, clearInitialFocusTimer, contextTags, discardDraft, dueDate, dueDateHasTime, focusNewTask, noteValue, priority, projectId, recording, recordingBusy, startTime, value]);
 
   const cancelDiscardDraft = useCallback(() => {
@@ -746,7 +750,6 @@ export function QuickCaptureSheet({
       return null;
     }
     if (!result.success) return null;
-    moeHaptic();
     return {
       createdTaskId: result.createdTaskId ?? null,
       props: result.props,
@@ -756,6 +759,7 @@ export function QuickCaptureSheet({
   const createBulkTasks = useCallback(async (lines: string[]) => {
     const session = activeSubmissionSessionRef.current;
     if (session === null || !submissionCoordinatorRef.current.tryBeginSubmission(session)) return;
+    moeHaptic('selectionTick');
     setSaving(true);
     try {
       const pending = getPendingCaptureContext();
@@ -773,7 +777,7 @@ export function QuickCaptureSheet({
         return;
       }
       if (!submissionCoordinatorRef.current.isCurrent(session)) return;
-      const taskInputs: Array<{ title: string; initialProps: Partial<Task> }> = [];
+      const taskInputs: { title: string; initialProps: Partial<Task> }[] = [];
       let currentProjects = context?.projects ?? projects;
       for (const line of lines) {
         const request = await buildCaptureRequestForInput(line, line.trim(), undefined, currentProjects, context);
@@ -827,6 +831,7 @@ export function QuickCaptureSheet({
     }
     const session = activeSubmissionSessionRef.current;
     if (session === null || !submissionCoordinatorRef.current.tryBeginSubmission(session)) return;
+    moeHaptic('selectionTick');
     setSaving(true);
     try {
       const result = await createTaskFromInput(value.trim());
@@ -1117,7 +1122,9 @@ export function QuickCaptureSheet({
     }
   }, [confirmBulkQuickAdd, showToast, t]);
 
-  const pickerProps = {
+  const showOverlay = showProjectPicker || showAreaPicker || showContextPicker || showPriorityPicker;
+  const showDateLayer = showDatePicker || showDueTimePicker || Boolean(startPickerMode);
+  const pickerProps = showOverlay || showDateLayer ? {
     areaQuery,
     filteredAreas,
     contextInputRef,
@@ -1175,7 +1182,7 @@ export function QuickCaptureSheet({
     startTime,
     t,
     tc,
-  };
+  } : null;
 
   return (
     <>
@@ -1186,8 +1193,7 @@ export function QuickCaptureSheet({
         dueDate={dueDate}
         dueLabel={dueLabel}
         dueTimeLabel={dueTimeLabel}
-        contentAccessibilityHidden={Boolean(pendingBulkLines) || discardDraftOpen
-          || showProjectPicker || showAreaPicker || showContextPicker || showPriorityPicker}
+        contentAccessibilityHidden={Boolean(pendingBulkLines) || discardDraftOpen || showOverlay}
         onDidHide={() => { resetState(); onDidHide?.(); }}
         dark={tokens.isDark}
         handleClose={handleClose}
@@ -1234,6 +1240,8 @@ export function QuickCaptureSheet({
         }}
         onToggleOptions={handleToggleOptions}
         onToggleAddAnother={(next) => {
+          addAnotherTouched.current = true;
+          moeHaptic('selectionTick');
           setAddAnother(next);
           void writeQuickCaptureAddAnother(next);
         }}
@@ -1248,6 +1256,7 @@ export function QuickCaptureSheet({
             });
             return;
           }
+          moeHaptic('selectionTick');
           setFocusNewTask((current) => !current);
         }}
         onToggleRecording={handleToggleRecording}
@@ -1273,7 +1282,9 @@ export function QuickCaptureSheet({
         value={value}
         visible={visible}
       >
-        <QuickCaptureSheetPickers {...pickerProps} pickerLayer="overlay" overlayKeyboardInset={overlayKeyboardInset} />
+        {showOverlay && pickerProps && (
+          <QuickCaptureSheetPickers {...pickerProps} pickerLayer="overlay" overlayKeyboardInset={overlayKeyboardInset} />
+        )}
         {discardDraftOpen ? (
           <QuickCaptureConfirmation
             cancelLabel={t('common.cancel')}
@@ -1297,7 +1308,7 @@ export function QuickCaptureSheet({
           />
         ) : null}
       </QuickCaptureSheetBody>
-      <QuickCaptureSheetPickers {...pickerProps} pickerLayer="date" />
+      {showDateLayer && pickerProps && <QuickCaptureSheetPickers {...pickerProps} pickerLayer="date" />}
     </>
   );
 }

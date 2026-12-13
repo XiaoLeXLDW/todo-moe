@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
 import { safeFormatDate, type QuickDatePreset } from '@mindwtr/core';
 
 import { QuickDateChips } from '../QuickDateChips';
@@ -53,7 +54,7 @@ export function InboxDateSelectorRow({
     <View style={styles.startDateRow}>
       <Text style={[styles.tokenSectionTitle, { color: tc.secondaryText }]}>{label}</Text>
       <View style={styles.startDateActions}>
-        <TouchableOpacity
+        <AppPressable
           accessibilityLabel={label}
           accessibilityRole="button"
           accessibilityValue={{ text: displayValue }}
@@ -63,19 +64,19 @@ export function InboxDateSelectorRow({
           <Text style={[styles.startDateButtonText, { color: tc.text }]}>
             {displayValue}
           </Text>
-        </TouchableOpacity>
+        </AppPressable>
         {value && (
-          <TouchableOpacity
+          <AppPressable
             accessibilityLabel={describeAction(clearLabel)}
             accessibilityRole="button"
             style={[styles.startDateClear, { borderColor: tc.border }]}
             onPress={onClear}
           >
             <Text style={[styles.startDateClearText, { color: tc.secondaryText }]}>{clearLabel}</Text>
-          </TouchableOpacity>
+          </AppPressable>
         )}
         {value && defaultScheduleTime && onDateOnly && onUseDefaultTime && (
-          <TouchableOpacity
+          <AppPressable
             accessibilityLabel={describeAction(dateModeAction)}
             accessibilityRole="button"
             style={[styles.startDateClear, { borderColor: tc.border }]}
@@ -84,7 +85,7 @@ export function InboxDateSelectorRow({
             <Text style={[styles.startDateClearText, { color: tc.secondaryText }]}>
               {dateOnly ? defaultScheduleTime : dateOnlyLabel}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         )}
       </View>
       {onQuickDateSelect ? (

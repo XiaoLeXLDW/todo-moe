@@ -23,13 +23,18 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   default: asyncStorageMock,
 }));
 
-const hapticsMock = vi.hoisted(() => ({ impactAsync: vi.fn().mockResolvedValue(undefined), notificationAsync: vi.fn().mockResolvedValue(undefined) }));
+const hapticsMock = vi.hoisted(() => ({
+  impactAsync: vi.fn().mockResolvedValue(undefined),
+  notificationAsync: vi.fn().mockResolvedValue(undefined),
+  selectionAsync: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock('expo-haptics', () => ({
   __esModule: true,
   NotificationFeedbackType: { Success: 'success', Warning: 'warning' },
   impactAsync: hapticsMock.impactAsync,
   notificationAsync: hapticsMock.notificationAsync,
+  selectionAsync: hapticsMock.selectionAsync,
 }));
 
 const reducedMotionMock = vi.hoisted(() => ({ value: false }));
@@ -355,6 +360,7 @@ describe('InboxProcessingModal', () => {
     undoTaskCompletion.mockResolvedValue(undefined);
     hapticsMock.impactAsync.mockClear();
     hapticsMock.notificationAsync.mockClear();
+    hapticsMock.selectionAsync.mockClear();
     asyncStorageMock.getItem.mockReset();
     asyncStorageMock.getItem.mockResolvedValue(null);
     asyncStorageMock.setItem.mockReset();
@@ -489,6 +495,35 @@ describe('InboxProcessingModal', () => {
     expandMoreOptions(root);
   };
 
+  it('keeps the hidden processor and its native window unmounted until opened', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<InboxProcessingModal visible={false} onClose={vi.fn()} />); });
+    expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+    expect(asyncStorageMock.getItem).not.toHaveBeenCalledWith('mindwtr:view:inboxProcessingMode:v1');
+    act(() => tree.unmount());
+  });
+
+  it('reveals a quick decision once without animated scrolling when motion is reduced', async () => {
+    vi.useFakeTimers();
+    reducedMotionMock.value = true;
+    asyncStorageMock.getItem.mockResolvedValue('quick');
+    const scrollToEnd = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    try {
+      await act(async () => {
+        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />, {
+          createNodeMock: (node) => node.type === 'ScrollView' ? { scrollToEnd } : null,
+        });
+      });
+      pressStep(tree.root, 'inbox.delegate');
+      act(() => { vi.advanceTimersByTime(20); });
+      expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false });
+    } finally {
+      act(() => tree.unmount());
+      vi.useRealTimers();
+    }
+  });
+
   it('starts each question at the correct pose and routes hardware Back through the steps before closing', () => {
     const onClose = vi.fn();
     let tree!: ReturnType<typeof create>;
@@ -521,6 +556,8 @@ describe('InboxProcessingModal', () => {
     act(() => { tree = create(<InboxProcessingModal visible onClose={onClose} />); });
     pressStep(tree.root, 'inbox.someday');
     pressStep(tree.root, 'File it');
+    expect(hapticsMock.selectionAsync).toHaveBeenCalledOnce();
+    expect(hapticsMock.notificationAsync).not.toHaveBeenCalled();
     await flushAsyncActions();
     expect(updateTask).toHaveBeenCalledOnce();
     storeState.tasks = [];
@@ -2731,7 +2768,7 @@ describe('InboxProcessingModal', () => {
       }
     });
 
-    it('does not buzz or offer Undo when the write fails', async () => {
+    it('does not signal success or offer Undo when the write fails', async () => {
       updateTask.mockResolvedValue({ success: false, error: 'nope' });
       const root = await openFlow();
 

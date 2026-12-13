@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
 import { styles } from './quick-capture-sheet.styles';
 
 // Keep the confirmation inside the presented capture. A second native modal
@@ -18,6 +19,7 @@ export function QuickCaptureConfirmation({
   return (
     <View style={styles.overlay} accessibilityViewIsModal importantForAccessibility="yes">
       <Pressable
+        unstable_pressDelay={0}
         style={styles.overlayBackdrop}
         onPress={onCancel}
         accessibilityRole="button"
@@ -27,12 +29,12 @@ export function QuickCaptureConfirmation({
         <Text style={[styles.pickerTitle, { color: tc.text }]} accessibilityRole="header">{title}</Text>
         <Text style={[styles.bulkConfirmMessage, { color: tc.secondaryText }]}>{message}</Text>
         <View style={styles.bulkConfirmActions}>
-          <TouchableOpacity onPress={onCancel} style={styles.bulkConfirmButton} accessibilityRole="button">
+          <AppPressable onPress={onCancel} style={styles.bulkConfirmButton} accessibilityRole="button">
             <Text style={[styles.pickerRowText, { color: tc.secondaryText }]}>{cancelLabel}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={onConfirm} style={styles.bulkConfirmButton} accessibilityRole="button">
+          </AppPressable>
+          <AppPressable onPress={onConfirm} style={styles.bulkConfirmButton} accessibilityRole="button">
             <Text style={[styles.pickerRowText, { color: tc.tint }]}>{confirmLabel}</Text>
-          </TouchableOpacity>
+          </AppPressable>
         </View>
       </View>
     </View>

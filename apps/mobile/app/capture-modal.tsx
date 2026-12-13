@@ -801,7 +801,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
             <Text style={[styles.title, { color: tc.text }]}>{t('nav.addTask')}</Text>
             <View style={styles.headerActions}>
               {keyboardVisible && (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   onPress={Keyboard.dismiss}
                   style={[styles.dismissKeyboardButton, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
                   accessibilityRole="button"
@@ -810,7 +810,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
                   <Ionicons name="chevron-down" size={16} color={tc.text} />
                 </TouchableOpacity>
               )}
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 onPress={() => setShowHelp((prev) => !prev)}
                 style={[styles.helpToggle, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
               >
@@ -864,7 +864,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
                 <Text style={[styles.copilotText, { color: tc.text }]}>✨</Text>
                 <Text style={[styles.copilotText, { color: tc.text }]}>{t('copilot.suggested')}</Text>
                 {pendingCopilotParts.map((part) => (
-                  <TouchableOpacity
+                  <TouchableOpacity delayPressIn={0}
                     key={`${part.kind}:${part.value}`}
                     disabled={saving}
                     accessibilityRole="button"
@@ -876,7 +876,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
                   </TouchableOpacity>
                 ))}
                 {pendingCopilotParts.length > 1 && (
-                  <TouchableOpacity
+                  <TouchableOpacity delayPressIn={0}
                     accessibilityRole="button"
                     accessibilityLabel={t('copilot.applyAll')}
                     disabled={saving}
@@ -909,17 +909,17 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
             <Text style={[styles.help, { color: tc.secondaryText }]}>{formatQuickAddHelp(t('quickAdd.help'), { priorities: prioritiesEnabled })}</Text>
           )}
           <View style={styles.actions}>
-            <TouchableOpacity disabled={savePhase === 'writing'} onPress={handleCancel} style={[styles.button, styles.cancel, { backgroundColor: tc.inputBg }]}>
+            <TouchableOpacity delayPressIn={0} disabled={savePhase === 'writing'} onPress={handleCancel} style={[styles.button, styles.cancel, { backgroundColor: tc.inputBg }]}>
               <Text style={{ color: tc.text }}>{t('common.cancel')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               disabled={saving}
               onPress={() => handleSave({ openAfterSave: true })}
               style={[styles.button, styles.editAfterSave, { borderColor: tc.border }]}
             >
               <Text style={{ color: tc.text }}>{t('quickAdd.saveAndEdit')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               disabled={saving}
               onPress={() => handleSave()}
               style={[styles.button, { backgroundColor: tc.tint }]}

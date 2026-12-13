@@ -1,5 +1,6 @@
 import React from 'react';
-import { Animated, TouchableOpacity } from 'react-native';
+import { Pressable } from 'react-native';
+import * as Reanimated from 'react-native-reanimated';
 import { Plus } from 'lucide-react-native';
 import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -327,7 +328,7 @@ const getCaptureIcon = (tree: ReturnType<typeof create>) => {
 };
 
 const getMenuButton = (tree: ReturnType<typeof create>) => {
-  const button = tree.root.findAllByType(TouchableOpacity).find(
+  const button = tree.root.findAllByType(Pressable).find(
     (node) => node.props.accessibilityLabel === 'Advanced GTD views'
   );
   if (!button) throw new Error('Menu button not found');
@@ -394,20 +395,20 @@ const hasHiddenAccessibilityAncestor = (node: any) => {
 
 const getVisibleMoreDestinationLabels = (tree: ReturnType<typeof create>) => (
   tree.root
-    .findAll((node) => (
+    .findAll((node) => typeof node.type === 'string' && node.props.accessibilityRole === 'menu')
+    .flatMap((menu) => menu.findAll((node) => (
       String(node.type) === 'Pressable'
       && node.props.accessibilityRole === 'button'
       && typeof node.props.onPress === 'function'
       && moreDestinationLabels.includes(node.props.accessibilityLabel)
       && !hasHiddenAccessibilityAncestor(node)
-    ))
+    )))
     .map((node) => node.props.accessibilityLabel)
 );
 
 const getMoreSheetMenu = (tree: ReturnType<typeof create>) => {
   const menu = tree.root.findAll((node) => (
-    String(node.type) === 'Animated.View'
-    && node.props.accessibilityRole === 'menu'
+    typeof node.type === 'string' && node.props.accessibilityRole === 'menu'
   ))[0];
   if (!menu) throw new Error('More sheet menu not found');
   return menu;
@@ -807,7 +808,7 @@ describe('mobile tab quick capture', () => {
     const tabs = tree.root.find((node) => String(node.type) === 'Tabs');
     const headerRight = tabs.props.screenOptions.headerRight();
     expect(headerRight.props.children).toHaveLength(2);
-    const settings = tree.root.findAllByType(TouchableOpacity).find((node) => node.props.accessibilityLabel === 'Settings')!;
+    const settings = tree.root.findAllByType(Pressable).find((node) => node.props.accessibilityLabel === 'Settings')!;
     act(() => { settings.props.onPress(); });
     expect(mockRouterNavigate).toHaveBeenCalledWith('/settings');
     expect(tree.root.findAll((node) => String(node.type) === 'MoeSettings')).toHaveLength(0);
@@ -898,10 +899,10 @@ describe('mobile tab quick capture', () => {
     act(() => { tree = create(<TabLayout />); });
     act(() => getMenuButton(tree).props.onPress());
     let finish!: () => void;
-    const timing = vi.spyOn(Animated, 'timing').mockImplementationOnce(() => ({
-      start(callback?: (result: { finished: boolean }) => void) { finish = () => callback?.({ finished: true }); },
-      stop: vi.fn(), reset: vi.fn(),
-    }));
+    const timing = vi.spyOn(Reanimated, 'withTiming').mockImplementationOnce((value, _config, callback) => {
+      finish = () => callback?.(true);
+      return value;
+    });
     try {
       act(() => {
         getMoreSheetButtons(tree, 'Calendar')[0].props.onPress();
@@ -951,6 +952,31 @@ describe('mobile tab quick capture', () => {
       menu.props.onResponderRelease?.({}, { dx: 4, dy: 32, vy: 1 });
     });
     expect(getVisibleMoreDestinationLabels(tree)).toHaveLength(0);
+  });
+
+  it('keeps the full More menu under the finger past 88dp, then exits past the measured bottom', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<TabLayout />); });
+    act(() => getMenuButton(tree).props.onPress());
+    const menu = getMoreSheetMenu(tree);
+    act(() => {
+      menu.props.onLayout?.({ nativeEvent: { layout: { height: 430 } } });
+      menu.props.onResponderMove({}, { dx: 0, dy: 250 });
+      tree.update(<TabLayout />);
+    });
+    const position = () => (flattenStyle(getMoreSheetMenu(tree).props.style).transform as { translateY: number }[])[0].translateY;
+    expect(position()).toBe(250);
+    const timing = vi.spyOn(Reanimated, 'withTiming').mockImplementation((value) => value);
+    try {
+      act(() => {
+        menu.props.onResponderRelease({}, { dx: 0, dy: 250, vy: 0.8 });
+        tree.update(<TabLayout />);
+      });
+      expect(position()).toBeGreaterThanOrEqual(430);
+    } finally {
+      timing.mockRestore();
+      act(() => tree.unmount());
+    }
   });
 
   it('dismisses the full More sheet on a long downward swipe', () => {

@@ -60,6 +60,8 @@ import { useTheme } from '../../contexts/theme-context';
 import { useToast } from '../../contexts/toast-context';
 import { recurringUndoOptions } from '../../moe/completion';
 import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { requestMotionFrames } from '@/moe/frame-rate';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { getAssignedToSuggestions, rankTokenSuggestions } from '../task-metadata-suggestions';
 import { buildAIConfig, isAIKeyRequired, loadAIKey } from '../../lib/ai-config';
@@ -133,6 +135,7 @@ export function useInboxProcessingController({
   const router = useRouter();
   const { isDark } = useTheme();
   const tc = useThemeColors();
+  const reducedMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
 
   const [processingSession, setProcessingSession] = useState<ProcessInboxSession>(
@@ -281,16 +284,21 @@ export function useInboxProcessingController({
     [insets.top, tc.border],
   );
 
+  // Opening the first question does not require scanning and sorting every
+  // task for suggestions in a later step. AI clarification also uses contexts.
+  const needsSuggestions = showAdvancedOptions || executionChoice === 'defer';
   const contextSuggestionPool = useMemo(() => {
+    if (!aiEnabled && !(needsSuggestions && showContextsField)) return [];
     return collectTaskTokenUsage(tasks, (task) => task.contexts, { prefix: '@' })
       .sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.count - a.count || a.token.localeCompare(b.token))
       .map((entry) => entry.token);
-  }, [tasks]);
+  }, [aiEnabled, needsSuggestions, showContextsField, tasks]);
   const tagSuggestionPool = useMemo(() => {
+    if (!showAdvancedOptions || !showTagsField) return [];
     return collectTaskTokenUsage(tasks, (task) => task.tags, { prefix: '#' })
       .sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.count - a.count || a.token.localeCompare(b.token))
       .map((entry) => entry.token);
-  }, [tasks]);
+  }, [showAdvancedOptions, showTagsField, tasks]);
   const suggestionTerms = useMemo(() => {
     const raw = `${processingTitle} ${processingDescription} ${newContext}`.toLowerCase();
     const parts = raw
@@ -326,12 +334,12 @@ export function useInboxProcessingController({
     tokenQuery,
   ]);
   const assignedToSuggestions = useMemo(
-    () => getAssignedToSuggestions(tasks, selectedAssignedTo, MAX_TOKEN_SUGGESTIONS, people),
-    [people, selectedAssignedTo, tasks],
+    () => showAdvancedOptions && showAssignedToField ? getAssignedToSuggestions(tasks, selectedAssignedTo, MAX_TOKEN_SUGGESTIONS, people) : [],
+    [people, selectedAssignedTo, showAdvancedOptions, showAssignedToField, tasks],
   );
   const delegateWhoSuggestions = useMemo(
-    () => getAssignedToSuggestions(tasks, delegateWho, MAX_TOKEN_SUGGESTIONS, people),
-    [delegateWho, people, tasks],
+    () => executionChoice === 'delegate' ? getAssignedToSuggestions(tasks, delegateWho, MAX_TOKEN_SUGGESTIONS, people) : [],
+    [delegateWho, executionChoice, people, tasks],
   );
   const contextCopilotSuggestions = useMemo(
     () => rankTokenSuggestions(contextSuggestionPool, selectedContexts, suggestionTerms, MAX_TOKEN_SUGGESTIONS),
@@ -343,14 +351,12 @@ export function useInboxProcessingController({
   );
 
   const projectFilterAreaId = selectedAreaId || undefined;
-  const areaFilteredProjects = useMemo(
-    () => filterProjectsBySelectedArea(projects, projectFilterAreaId),
-    [projects, projectFilterAreaId],
-  );
-  const { filteredProjects, exactMatch: exactProjectMatch } = useMemo(
-    () => getProjectChoiceState(areaFilteredProjects, projectSearch, projects),
-    [areaFilteredProjects, projectSearch, projects],
-  );
+  const needsProjectOptions = needsSuggestions || actionabilityChoice === 'someday' || actionabilityChoice === 'incubate';
+  const { filteredProjects, exactMatch: exactProjectMatch } = useMemo(() => {
+    if (!needsProjectOptions) return { filteredProjects: [], exactMatch: undefined };
+    const areaProjects = filterProjectsBySelectedArea(projects, projectFilterAreaId);
+    return getProjectChoiceState(areaProjects, projectSearch, projects);
+  }, [needsProjectOptions, projectFilterAreaId, projectSearch, projects]);
   const hasExactProjectMatch = Boolean(exactProjectMatch);
 
   const currentProject = useMemo(
@@ -373,13 +379,22 @@ export function useInboxProcessingController({
     || (actionabilityChoice === 'actionable' && (!twoMinuteEnabled || twoMinuteChoice === 'no') && executionChoice === null);
   const isNextTaskDisabled = isDecisionIncomplete;
 
-  // Answering a question appends the next one below the fold, so on a phone the tap looks like it
-  // did nothing until you scroll. Follow the reveal down instead.
-  const scrollProcessingToRevealedStep = useCallback(() => {
-    requestAnimationFrame(() => {
-      processingScrollRef.current?.scrollToEnd?.({ animated: true });
-    });
+  // One quick-mode decision can answer three questions in the same turn.
+  // Only the resulting screen should scroll, once its layout has committed.
+  const scrollFrame = useRef<number | null>(null);
+  const cancelScroll = useCallback(() => {
+    if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = null;
   }, []);
+  useLayoutEffect(() => cancelScroll, [cancelScroll, reducedMotion, visible]);
+  const scrollProcessingToRevealedStep = useCallback(() => {
+    cancelScroll();
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = null;
+      if (!reducedMotion) requestMotionFrames(300);
+      processingScrollRef.current?.scrollToEnd?.({ animated: !reducedMotion });
+    });
+  }, [cancelScroll, reducedMotion]);
 
   const chooseActionability = useCallback((choice: Exclude<ActionabilityChoice, null>) => {
     setActionabilityChoice(choice);
@@ -402,10 +417,11 @@ export function useInboxProcessingController({
   // Step back to an earlier question: clearing one answer clears everything the
   // flow derived from it, so the next step can never be reached out of order.
   const clearDecision = useCallback((level: 'actionability' | 'twoMinute' | 'execution') => {
+    cancelScroll();
     if (level === 'actionability') setActionabilityChoice(null);
     if (level === 'twoMinute' || (level === 'actionability' && !twoMinuteFirst)) setTwoMinuteChoice(null);
     setExecutionChoice(null);
-  }, [twoMinuteFirst]);
+  }, [cancelScroll, twoMinuteFirst]);
 
   // "More options" reveals below the fold exactly like answering a question
   // does, so expanding follows the reveal down too; collapsing stays put.
@@ -426,11 +442,13 @@ export function useInboxProcessingController({
     titleInputRef.current?.blur?.();
   }, []);
 
-  const scrollProcessingToTop = useCallback((animated: boolean = false) => {
-    requestAnimationFrame(() => {
-      processingScrollRef.current?.scrollTo?.({ y: 0, animated });
+  const scrollProcessingToTop = useCallback(() => {
+    cancelScroll();
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = null;
+      processingScrollRef.current?.scrollTo?.({ y: 0, animated: false });
     });
-  }, []);
+  }, [cancelScroll]);
 
   const primeTaskState = useCallback((task: Task | null | undefined) => {
     dirtyScheduleFieldsRef.current.clear();
@@ -517,7 +535,7 @@ export function useInboxProcessingController({
     if (!nextTask) return false;
     activeSession.current = nextSession;
     setProcessingSession(nextSession);
-    if (scrollToTop) scrollProcessingToTop(false);
+    if (scrollToTop) scrollProcessingToTop();
     primeTaskState(nextTask);
     return true;
   }, [inboxTasks, primeTaskState, scrollProcessingToTop]);
@@ -566,7 +584,7 @@ export function useInboxProcessingController({
 
   useEffect(() => {
     if (!visible || !currentTask) return;
-    scrollProcessingToTop(false);
+    scrollProcessingToTop();
   }, [currentTask, scrollProcessingToTop, visible]);
 
   const moveToNext = useCallback(() => {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,7 @@ vi.mock('@/contexts/toast-context', () => ({
 vi.mock('@/moe/glass/GlassSurface', () => ({ GlassSurface: (props: Record<string, unknown>) => React.createElement(View, props) }));
 vi.mock('@/moe/preferences', () => ({ useMoePreferences: () => ({ glass: 'soft', motion: 'standard' }) }));
 vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => false }));
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isDark: true, isMaterial: false }) }));
 
 const tc: any = {
   cardBg: '#111827',
@@ -116,7 +117,7 @@ describe('Quick capture modal composition', () => {
       );
     });
 
-    const controls = tree.root.findAllByType(TouchableOpacity);
+    const controls = tree.root.findAllByType(Pressable);
     const closeControls = controls.filter((node) => node.props.accessibilityLabel === 'Close');
     const save = controls.find((node) => node.props.accessibilityLabel === 'Save');
     expect(closeControls.length).toBeGreaterThan(0);
@@ -681,16 +682,21 @@ describe('Quick capture modal composition', () => {
     const more = tree.root.findAllByProps({ testID: 'quick-capture-more' })[0];
     expect(more.props.pointerEvents).toBe('none');
     expect(more.props.importantForAccessibility).toBe('no-hide-descendants');
-    expect(more.findAllByProps({ accessibilityLabel: 'Contexts: @computer' }).length).toBeGreaterThan(0);
-    expect(more.findAllByProps({ accessibilityLabel: 'Area: Work' }).length).toBeGreaterThan(0);
-    expect(more.findAllByProps({ accessibilityLabel: 'Priority: High' }).length).toBeGreaterThan(0);
-    expect(more.findAllByProps({ testID: 'quick-capture-project' })).toHaveLength(0);
+    expect(more.findAllByProps({ accessibilityLabel: 'Contexts: @computer' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'quick-capture-project' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Today' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Tomorrow' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Next week' })).toHaveLength(0);
-    expect(more.findAllByType(Text).some((node) => node.props.children === "Today's focus")).toBe(true);
     expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'More')).toBe(true);
+    const original = tree.root.findByType(QuickCaptureSheetBody).props as React.ComponentProps<typeof QuickCaptureSheetBody>;
+    act(() => tree.update(<QuickCaptureSheetBody {...original} optionsExpanded />));
+    const expanded = tree.root.findAllByProps({ testID: 'quick-capture-more' })[0];
+    expect(expanded.props.pointerEvents).toBe('auto');
+    expect(expanded.findAllByProps({ accessibilityLabel: 'Contexts: @computer' }).length).toBeGreaterThan(0);
+    expect(expanded.findAllByProps({ accessibilityLabel: 'Area: Work' }).length).toBeGreaterThan(0);
+    expect(expanded.findAllByProps({ accessibilityLabel: 'Priority: High' }).length).toBeGreaterThan(0);
+    expect(expanded.findAllByProps({ testID: 'quick-capture-project' })).toHaveLength(0);
+    expect(expanded.findAllByType(Text).some((node) => node.props.children === "Today's focus")).toBe(true);
   });
 
   it('folds the quick-add syntax reference behind a toggle in the expanded panel (#1120)', () => {

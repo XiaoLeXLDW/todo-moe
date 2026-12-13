@@ -18,6 +18,7 @@ import { resolveHref } from 'expo-router/build/link/href';
 import { logError } from '@/lib/app-log';
 import type { ToastOptions } from '@/contexts/toast-context';
 
+import { AppPressable } from '@/components/app-pressable';
 import CaptureScreen, { sanitizeCaptureReturnToParam } from '@/app/capture-modal';
 
 const { hardwareBack, openTaskScreen, parseQuickAdd, returnToPreviousApp, routerMocks, routeParams, showToast, stashPendingCaptureTaskOpen, storeState } = vi.hoisted(() => {
@@ -144,6 +145,7 @@ vi.mock('@/contexts/language-context', () => ({
   }),
 }));
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 vi.mock('@/hooks/use-theme-colors', () => ({
   useThemeColors: () => ({
     bg: '#0f172a',
@@ -198,10 +200,10 @@ vi.mock('@/lib/attachment-sync-utils', () => ({
 
 const findTouchableByText = (tree: ReturnType<typeof create>, label: string, root = tree.root) => {
   const button = root.findAll((node) => (
-    node.type === TouchableOpacity
+    (node.type === TouchableOpacity || node.type === AppPressable)
     && node.findAllByType(Text).some((child) => child.props.children === label)
   ))[0];
-  if (!button) throw new Error(`TouchableOpacity not found for ${label}`);
+  if (!button) throw new Error(`Button not found for ${label}`);
   return button;
 };
 
@@ -609,7 +611,7 @@ describe('CaptureScreen', () => {
     await act(async () => { tree = create(<CaptureScreen />); });
     act(() => { findTouchableByText(tree, 'Save').props.onPress(); });
     const oldConfirm = findTouchableByText(tree, 'Create tasks').props.onPress;
-    const oldCancel = tree.root.findByType(Pressable).props.onPress;
+    const oldCancel = tree.root.find(node => node.type === Pressable && node.props.accessibilityLabel === 'Cancel').props.onPress;
     routeParams.current = { text: 'New share' };
     act(() => { tree.update(<CaptureScreen />); });
     act(() => { tree.root.findByType(TextInput).props.onChangeText('Edited new share'); });
@@ -907,7 +909,7 @@ describe('CaptureScreen', () => {
     expect(routerMocks.replace).not.toHaveBeenCalled();
     expect(storeState.addTasks).not.toHaveBeenCalled();
     expect(tree.root.findAll((node) => (
-      node.type === TouchableOpacity
+      (node.type === TouchableOpacity || node.type === AppPressable)
       && node.findAllByType(Text).some((child) => child.props.children === 'Create tasks')
     ))).toHaveLength(0);
     expect(tree.root.findByType(ScrollView).props.accessibilityElementsHidden).toBe(false);

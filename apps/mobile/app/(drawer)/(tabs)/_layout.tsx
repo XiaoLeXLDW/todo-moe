@@ -1,8 +1,9 @@
 import { Link, Tabs, useFocusEffect, useRouter } from 'expo-router';
 import { Search, Inbox, Calendar, Circle, ClipboardCheck, Folder, Menu, Settings, Target } from 'lucide-react-native';
-import { Animated, Easing, PanResponder, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { MobileAreaSwitcher } from '@/components/mobile-area-switcher';
@@ -28,6 +29,7 @@ import { GlassSurface } from '@/moe/glass/GlassSurface';
 import { useMoePreferences } from '@/moe/preferences';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { requestMotionFrames } from '@/moe/frame-rate';
+import { useSheetDismissGesture } from '@/moe/useSheetDismissGesture';
 import { MoeTabBar } from '@/moe/MoeTabBar';
 import { MoeSelectionChromeProvider } from '@/moe/MoeSelectionChrome';
 import { moeTabLabel, tabHeaderLayout } from '@/moe/navigation';
@@ -59,13 +61,7 @@ function MoreSheetTile({
       accessibilityRole="button"
       accessibilityLabel={item.label}
       onPress={() => onNavigate(item.route)}
-      style={({ pressed }) => [
-        styles.moreTile,
-        {
-          backgroundColor: pressed ? tc.filterBg : tc.cardBg,
-          borderColor: tc.border,
-        },
-      ]}
+      style={[styles.moreTile, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
     >
       <View style={[styles.moreTileIcon, { backgroundColor: item.iconColor + '24' }]}>
         <IconSymbol name={item.icon} size={24} color={item.iconColor} />
@@ -99,11 +95,7 @@ function MoreSheetCompactItem({
       accessibilityRole="button"
       accessibilityLabel={item.label}
       onPress={() => onNavigate(item.route)}
-      style={({ pressed }) => [
-        styles.moreCompactItem,
-        itemStyle,
-        { backgroundColor: pressed ? tc.filterBg : 'transparent' },
-      ]}
+      style={[styles.moreCompactItem, itemStyle]}
     >
       <IconSymbol name={item.icon} size={18} color={item.iconColor} />
       <Text
@@ -141,8 +133,9 @@ function MoreNavigationSheet({
   const { left, right, top } = useSafeAreaInsets();
   const sideInset = Math.max(left, right);
   const narrow = width - 2 * sideInset < 376;
-  const hiddenTranslateY = 88;
-  const [sheetTranslateY] = useState(() => new Animated.Value(reducedMotion ? 0 : hiddenTranslateY));
+  const progress = useSharedValue(Number(reducedMotion));
+  const scrollTop = useRef(0);
+  const fallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastCloseRequestIdRef = useRef(closeRequestId);
   const closing = useRef(false);
   const destination = useRef<string | undefined>(undefined);
@@ -169,59 +162,55 @@ function MoreNavigationSheet({
       onClose(route);
       return;
     }
-    requestMotionFrames(150);
-    Animated.timing(sheetTranslateY, {
-      toValue: hiddenTranslateY,
-      duration: 150, easing: Easing.in(Easing.cubic),
-      useNativeDriver: true,
-    }).start(result => {
-      if (!mounted.current) return;
-      if (result?.finished !== false) onClose(destination.current);
-      else closing.current = false;
+    const finish = () => {
+      if (!mounted.current || fallback.current === undefined) return;
+      clearTimeout(fallback.current);
+      fallback.current = undefined;
+      onClose(destination.current);
+    };
+    const duration = MOE_VISUAL.motion.exitMs;
+    requestMotionFrames(duration);
+    fallback.current = setTimeout(finish, duration + 150);
+    progress.value = withTiming(0, { duration, easing: Easing.quad }, (finished) => {
+      if (finished) runOnJS(finish)();
     });
-  }, [hiddenTranslateY, onClose, reducedMotion, sheetTranslateY]);
-  const restoreOpenPosition = useCallback(() => {
-    if (closing.current) return;
-    if (reducedMotion) {
-      sheetTranslateY.setValue(0);
-      return;
-    }
-    requestMotionFrames(370);
-    Animated.spring(sheetTranslateY, {
-      toValue: 0, ...MOE_VISUAL.motion.sheetSpring,
-      useNativeDriver: true,
-    }).start();
-  }, [reducedMotion, sheetTranslateY]);
+  }, [onClose, progress, reducedMotion]);
   const closeSheet = useCallback(() => {
     animateClosed();
   }, [animateClosed]);
-  const settleSheetGesture = useCallback((gestureState: { dy: number; vy: number }) => {
-    if (gestureState.dy > 72 || (gestureState.dy > 24 && gestureState.vy > 0.75)) {
-      closeSheet();
-      return;
-    }
-    restoreOpenPosition();
-  }, [closeSheet, restoreOpenPosition]);
-  const sheetPanResponder = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_event, gestureState) => (
-      !closing.current && gestureState.dy > 12
-      && gestureState.dy > Math.abs(gestureState.dx)
-    ),
-    onPanResponderMove: (_event, gestureState) => {
-      if (!reducedMotion && !closing.current) sheetTranslateY.setValue(hiddenTranslateY * (1 - Math.exp(-Math.max(0, gestureState.dy) / 95)));
-    },
-    onPanResponderRelease: (_event, gestureState) => settleSheetGesture(gestureState),
-    onPanResponderTerminate: restoreOpenPosition,
-  }), [hiddenTranslateY, reducedMotion, restoreOpenPosition, settleSheetGesture, sheetTranslateY]);
+  const { offset, onLayout, panHandlers } = useSheetDismissGesture({
+    enabled: !closing.current,
+    presented: true,
+    reduced: reducedMotion,
+    onDismiss: closeSheet,
+    bottomInset: 8,
+    canStart: () => !closing.current && scrollTop.current <= 0,
+  });
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const menuStyle = useAnimatedStyle(() => ({
+    opacity: progress.value,
+    transform: reducedMotion ? [] : [
+      { translateY: offset.value + (1 - progress.value) * 64 },
+      { scale: 0.985 + progress.value * 0.015 },
+    ],
+  }));
 
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      sheetTranslateY.stopAnimation();
+      clearTimeout(fallback.current);
+      cancelAnimation(progress);
     };
-  }, [sheetTranslateY]);
-  useLayoutEffect(restoreOpenPosition, [restoreOpenPosition]);
+  }, [progress]);
+  useLayoutEffect(() => {
+    if (closing.current) return;
+    if (reducedMotion) progress.value = 1;
+    else {
+      requestMotionFrames(380);
+      progress.value = withSpring(1, MOE_VISUAL.motion.sheetSpring);
+    }
+  }, [progress, reducedMotion]);
 
   useFocusEffect(useCallback(() => {
     const subscription = addHardwareBackPressListener(() => {
@@ -260,10 +249,9 @@ function MoreNavigationSheet({
   return (
     <>
       <View pointerEvents="box-none" style={[styles.moreOverlayContainer, { bottom: tabBarHeight, top }]}>
-        <Animated.View style={[styles.moreBackdrop, { opacity: sheetTranslateY.interpolate({
-          inputRange: [0, hiddenTranslateY], outputRange: [1, 0], extrapolate: 'clamp',
-        }) }]} pointerEvents="none" />
+        <Animated.View style={[styles.moreBackdrop, backdropStyle]} pointerEvents="none" />
         <Pressable
+          unstable_pressDelay={0}
           accessibilityRole="button"
           accessibilityLabel={t('common.close')}
           style={StyleSheet.absoluteFill}
@@ -278,11 +266,11 @@ function MoreNavigationSheet({
               left: sideInset + 12,
               right: sideInset + 12,
               bottom: 8,
-              opacity: reducedMotion ? 1 : sheetTranslateY.interpolate({ inputRange: [0, hiddenTranslateY], outputRange: [1, 0], extrapolate: 'clamp' }),
-              transform: reducedMotion ? [] : [{ translateY: sheetTranslateY }],
             },
+            menuStyle,
           ]}
-          {...sheetPanResponder.panHandlers}
+          onLayout={onLayout}
+          {...panHandlers}
         >
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
             <GlassSurface mode={glass} dark={isDark} reducedMotion={reducedMotion} cornerRadius={MOE_VISUAL.panelRadius} style={StyleSheet.absoluteFill} />
@@ -290,6 +278,8 @@ function MoreNavigationSheet({
           <View style={[styles.moreSheetHandle, { backgroundColor: tc.border }]} />
           <ScrollView
             showsVerticalScrollIndicator={false}
+            onScroll={(event) => { scrollTop.current = event.nativeEvent.contentOffset.y; }}
+            scrollEventThrottle={32}
             contentContainerStyle={styles.moreSheetContent}
           >
             <View style={styles.morePrimaryGrid}>
@@ -484,11 +474,11 @@ export default function TabLayout() {
         ),
         headerLeft: () => (
           <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
-            <TouchableOpacity onPress={toggleMoreSheet} style={styles.headerIconButton} accessibilityRole="button"
+            <AppPressable onPress={toggleMoreSheet} style={styles.headerIconButton} accessibilityRole="button"
               accessibilityLabel={language.startsWith('zh') ? '高级 GTD 视图' : 'Advanced GTD views'} accessibilityState={{ expanded: moreSheetVisible }}>
               <Menu size={22} color={tc.text} />
               {syncBadgeColor ? <View style={[styles.menuSyncDot, { backgroundColor: syncBadgeColor, borderColor: tc.bg }]} /> : null}
-            </TouchableOpacity>
+            </AppPressable>
             <MobileAreaSwitcher maxWidth={header.areaWidth} />
           </View>
         ),
@@ -518,14 +508,14 @@ export default function TabLayout() {
         headerRight: () => (
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Link href="/global-search" asChild>
-              <TouchableOpacity style={styles.headerIconButton} accessibilityLabel={t('search.title')} accessibilityRole="button">
+              <AppPressable style={styles.headerIconButton} accessibilityLabel={t('search.title')} accessibilityRole="button">
                 <Search size={22} color={tc.text} />
-              </TouchableOpacity>
+              </AppPressable>
             </Link>
-            <TouchableOpacity onPress={() => router.navigate('/settings')} style={styles.headerIconButton}
+            <AppPressable onPress={() => router.navigate('/settings')} style={styles.headerIconButton}
               accessibilityLabel={t('nav.settings')} accessibilityRole="button">
               <Settings size={22} color={tc.text} />
-            </TouchableOpacity>
+            </AppPressable>
           </View>
         ),
         headerRightContainerStyle: {
