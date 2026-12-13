@@ -1026,7 +1026,8 @@ function TaskEditModalInner({
             onDidEnter={handleDidEnter}
             onRequestClose={readOnly ? onClose : handleAttemptClose}
         >
-            {/* A native editor window needs its own particle surface and coordinates. */}
+            {/* The sliding editor owns its feedback coordinates and error fallback. */}
+            <TaskEditModalErrorBoundary onClose={onClose} taskId={task?.id} t={t} tc={tc}>
             <MoeCompletionFeedbackHost active={visible && Boolean(task)} scopeKey={task?.id}>
             <MoeModalContent visible={visible && Boolean(task)}>
             {task && previewTask && <KeyboardAccessoryHost key={sessionId}>
@@ -1300,6 +1301,7 @@ function TaskEditModalInner({
             {modalEntered && <ToastViewport />}
             {/* Last child so the alert covers the header and the toasts (#940). */}
             <ThemedAlertHost />
+            </TaskEditModalErrorBoundary>
         </MoeModal>
         <MoeModalPresence>
         {visible && task && !readOnly && completedAtPickerVisible ? (

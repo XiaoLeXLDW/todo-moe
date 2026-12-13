@@ -2,12 +2,14 @@ import React from 'react';
 import type { RefObject } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, useWindowDimensions, View } from 'react-native';
 import { AppPressable } from '@/components/app-pressable';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { AtSign, CalendarDays, ChevronDown, ChevronUp, Clock, FileText, Flag, Folder, Layers, Mic, SlidersHorizontal, Square, X } from 'lucide-react-native';
 import { formatQuickAddHelp, tFallback, TASK_PRIORITY_COLORS, type TaskPriority } from '@mindwtr/core';
 import { ToastViewport } from '@/contexts/toast-context';
 import { ToastDockProvider } from '@/moe/ToastDock';
+import { MoePageSheetHost, usePageSheetStack } from '@/moe/MoePageSheetHost';
+import { useSheetSlide } from '@/moe/useSheetDismissGesture';
 import { MoeToastFooter } from '@/moe/MoeToastFooter';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { CompactText } from '@/components/compact-text';
@@ -201,16 +203,10 @@ export function QuickCaptureSheetBody({
   const preferences = useMoePreferences();
   const presentation = useQuickCapturePresentation(visible, reduced, onDidHide);
   const dismissGesture = useQuickCaptureDismissGesture({ enabled: visible && !saving && !contentAccessibilityHidden && presentation.samplingEnabled, presented: presentation.presented, reduced, onDismiss: handleClose });
-  const { progress } = presentation;
-  const { offset } = dismissGesture;
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const sheetStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: reduced ? [] : [
-      { translateY: (1 - progress.value) * 64 + offset.value },
-      { scale: 0.985 + progress.value * 0.015 },
-    ],
-  }));
+  const { backdropStyle, sheetStyle } = useSheetSlide(presentation.progress, dismissGesture, reduced);
+  const nativeBack = React.useRef<(() => boolean) | null>(null);
+  const stack = usePageSheetStack();
+  const close = saving || !visible ? () => undefined : (handleRequestClose ?? handleClose);
   // The full token reference is long; fold it so the More panel stays compact
   // on a keyboard-shrunk sheet (#1120 follow-up). Resets per open on purpose.
   const [syntaxHelpVisible, setSyntaxHelpVisible] = React.useState(false);
@@ -293,8 +289,9 @@ export function QuickCaptureSheetBody({
       navigationBarTranslucent={false}
       statusBarTranslucent={false}
       accessibilityViewIsModal
-      onRequestClose={saving || !visible ? () => undefined : (handleRequestClose ?? handleClose)}
+      onRequestClose={stack ? () => { if (!nativeBack.current?.()) close(); } : close}
     >
+      <MoePageSheetHost nativeBack={nativeBack}>
       <ToastDockProvider>
       <View style={styles.modalRoot} accessibilityViewIsModal pointerEvents={visible ? 'auto' : 'none'}>
         {Platform.OS === 'android' && hasNativeKeyboardInsets ? (
@@ -328,7 +325,7 @@ export function QuickCaptureSheetBody({
           accessibilityElementsHidden={contentAccessibilityHidden}
           importantForAccessibility={contentAccessibilityHidden ? 'no-hide-descendants' : 'auto'}
         >
-          <Animated.View onLayout={dismissGesture.onLayout} style={[styles.sheetMotion, { maxHeight: sheetMaxHeight }, sheetStyle]}>
+          <Animated.View testID="quick-capture-surface" onLayout={dismissGesture.onLayout} style={[styles.sheetMotion, { maxHeight: sheetMaxHeight }, sheetStyle]}>
           <GlassSurface mode={preferences.glass} dark={dark} reducedMotion={reduced}
             samplingEnabled={presentation.samplingEnabled} cornerRadius={MOE_VISUAL.panelRadius}
             style={[
@@ -698,6 +695,7 @@ export function QuickCaptureSheetBody({
         </View>
       </View>
       </ToastDockProvider>
+      </MoePageSheetHost>
     </Modal>
   );
 }

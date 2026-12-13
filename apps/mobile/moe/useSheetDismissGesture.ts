@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { AppState, PanResponder, type LayoutChangeEvent } from 'react-native';
-import { cancelAnimation, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { AppState, PanResponder, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
+import { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { requestMotionFrames } from './frame-rate';
 import { MOE_VISUAL } from './visual-system';
 
@@ -19,6 +19,7 @@ export function useSheetDismissGesture(options: SheetGesture) {
   const { enabled, presented, reduced } = options;
   const offset = useSharedValue(0);
   const height = useRef(0);
+  const travel = useSharedValue(0);
   const active = useRef(AppState.currentState === 'active');
   const exiting = useRef(false);
   const current = useRef(options);
@@ -92,6 +93,22 @@ export function useSheetDismissGesture(options: SheetGesture) {
     });
     return () => { subscription.remove(); cancelAnimation(offset); };
   }, [offset]);
-  const onLayout = (event: LayoutChangeEvent) => { height.current = event.nativeEvent.layout.height; };
-  return { offset, onLayout, panHandlers: responder.panHandlers };
+  const onLayout = (event: LayoutChangeEvent) => {
+    height.current = event.nativeEvent.layout.height;
+    travel.value = height.current + (options.bottomInset ?? 0);
+  };
+  return { offset, travel, onLayout, panHandlers: responder.panHandlers };
+}
+
+/** The backdrop alone fades. Carry the entire sheet past its own bottom,
+ * without adding a second translation to a gesture already dismissing it. */
+export function useSheetSlide(progress: SharedValue<number>, { offset, travel }: ReturnType<typeof useSheetDismissGesture>, reduced: boolean) {
+  const { height } = useWindowDimensions();
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const sheetStyle = useAnimatedStyle(() => {
+    const distance = (1 - progress.value) * (travel.value || height);
+    const translateY = offset.value < 0 ? distance + offset.value : Math.max(distance, offset.value);
+    return { opacity: 1, transform: reduced ? [] : [{ translateY }] };
+  });
+  return { backdropStyle, sheetStyle };
 }

@@ -1,7 +1,7 @@
 import { Link, Tabs, useFocusEffect, useRouter } from 'expo-router';
 import { Search, Inbox, Calendar, Circle, ClipboardCheck, Folder, Menu, Settings, Target } from 'lucide-react-native';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import Animated, { cancelAnimation, Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, Easing, runOnJS, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
@@ -29,7 +29,7 @@ import { GlassSurface } from '@/moe/glass/GlassSurface';
 import { useMoePreferences } from '@/moe/preferences';
 import { useThemeTokens } from '@/hooks/use-theme-tokens';
 import { requestMotionFrames } from '@/moe/frame-rate';
-import { useSheetDismissGesture } from '@/moe/useSheetDismissGesture';
+import { useSheetDismissGesture, useSheetSlide } from '@/moe/useSheetDismissGesture';
 import { MoeTabBar } from '@/moe/MoeTabBar';
 import { MoeSelectionChromeProvider } from '@/moe/MoeSelectionChrome';
 import { moeTabLabel, tabHeaderLayout } from '@/moe/navigation';
@@ -178,7 +178,7 @@ function MoreNavigationSheet({
   const closeSheet = useCallback(() => {
     animateClosed();
   }, [animateClosed]);
-  const { offset, onLayout, panHandlers } = useSheetDismissGesture({
+  const drag = useSheetDismissGesture({
     enabled: !closing.current,
     presented: true,
     reduced: reducedMotion,
@@ -186,14 +186,7 @@ function MoreNavigationSheet({
     bottomInset: 8,
     canStart: () => !closing.current && scrollTop.current <= 0,
   });
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const menuStyle = useAnimatedStyle(() => ({
-    opacity: progress.value,
-    transform: reducedMotion ? [] : [
-      { translateY: offset.value + (1 - progress.value) * 64 },
-      { scale: 0.985 + progress.value * 0.015 },
-    ],
-  }));
+  const { backdropStyle, sheetStyle: menuStyle } = useSheetSlide(progress, drag, reducedMotion);
 
   useLayoutEffect(() => {
     mounted.current = true;
@@ -269,8 +262,8 @@ function MoreNavigationSheet({
             },
             menuStyle,
           ]}
-          onLayout={onLayout}
-          {...panHandlers}
+          onLayout={drag.onLayout}
+          {...drag.panHandlers}
         >
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
             <GlassSurface mode={glass} dark={isDark} reducedMotion={reducedMotion} cornerRadius={MOE_VISUAL.panelRadius} style={StyleSheet.absoluteFill} />
@@ -636,6 +629,7 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   headerIconButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
     minWidth: 48,
     minHeight: 48,
     alignItems: 'center',

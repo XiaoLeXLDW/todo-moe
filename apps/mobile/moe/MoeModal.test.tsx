@@ -3,6 +3,7 @@ import { Modal, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MoeModal, MoeModalContent, MoeModalPanel, MoeModalPresence } from './MoeModal';
+import { MoePageSheetHost } from './MoePageSheetHost';
 
 const mock = vi.hoisted(() => ({
   enters: [] as ((finished: boolean) => void)[],
@@ -10,15 +11,20 @@ const mock = vi.hoisted(() => ({
   exits: [] as ((finished: boolean) => void)[],
   listeners: new Set<(state: string) => void>(),
   frames: vi.fn(),
+  backs: new Set<() => boolean>(),
+  timings: [] as { duration: number; easing: (t: number) => number }[],
+  sample: undefined as number | undefined,
   reduced: false,
 }));
 vi.mock('./frame-rate', () => ({ requestMotionFrames: mock.frames }));
+vi.mock('@/hooks/use-theme-colors', () => ({ useThemeColors: () => ({ bg: '#191919' }) }));
 vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => mock.reduced }));
 vi.mock('react-native-reanimated', async (original) => ({
   ...await original() as object,
-  withTiming: (value: number, _: unknown, finish?: (finished: boolean) => void) => {
+  withTiming: (value: number, config: typeof mock.timings[number], finish?: (finished: boolean) => void) => {
+    mock.timings.push(config);
     if (finish) (value ? mock.enters : mock.exits).push(finish);
-    return value;
+    return mock.sample ?? value;
   },
   withSpring: (value: number, _: unknown, finish?: (finished: boolean) => void) => {
     if (finish) mock.springs.push(finish);
@@ -28,6 +34,12 @@ vi.mock('react-native-reanimated', async (original) => ({
 vi.mock('react-native', async (original) => ({
   ...await original() as object,
   Platform: { OS: 'android', Version: 37 },
+  BackHandler: {
+    addEventListener: (_: string, handler: () => boolean) => {
+      mock.backs.add(handler);
+      return { remove: () => mock.backs.delete(handler) };
+    },
+  },
   AppState: {
     currentState: 'active',
     addEventListener: (_: string, listener: (state: string) => void) => {
@@ -44,6 +56,8 @@ describe('MoeModal window ownership', () => {
     mock.springs.length = 0;
     mock.exits.length = 0;
     mock.frames.mockClear();
+    mock.timings.length = 0;
+    mock.sample = undefined;
     mock.reduced = false;
     vi.useFakeTimers();
   });
@@ -51,18 +65,115 @@ describe('MoeModal window ownership', () => {
     act(() => tree.unmount());
     vi.unstubAllEnvs();
     expect(mock.listeners.size).toBe(0);
+    expect(mock.backs.size).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
     vi.useRealTimers();
   });
 
-  it('holds a real Android page at the origin until the frame after onShow', () => {
+  it('moves an opaque page and only fades the empty scrim, including midway through a reversal', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const render = (visible: boolean) => (
+      <MoePageSheetHost>
+        <MoeModal page visible={visible}><Text>Body</Text></MoeModal>
+      </MoePageSheetHost>
+    );
+    const sample = (fraction: number) => {
+      const surface = tree.root.findByProps({ testID: 'moe-page-surface' });
+      const scrim = tree.root.findByProps({ testID: 'moe-page-scrim' });
+      expect(React.Children.count(scrim.props.children)).toBe(0);
+      expect(scrim.props.style.at(-1)).toEqual({ opacity: fraction });
+      expect(surface.props.style.at(-1)).toMatchObject({
+        opacity: 1, transform: [{ translateY: (1 - fraction) * 844 }],
+        borderTopLeftRadius: 24, borderTopRightRadius: 24,
+      });
+    };
+    mock.sample = 0.5;
+    act(() => { tree = create(render(true)); });
+    act(() => tree.update(render(true)));
+    sample(0.5);
+    const enter = mock.timings[0];
+    expect(enter.duration).toBe(280);
+    const positions = Array.from({ length: 35 }, (_, index) => enter.easing(index / 34));
+    expect(positions[0]).toBe(0);
+    expect(positions.at(-1)).toBe(1);
+    expect(positions.slice(1).every((position, index) => position > positions[index])).toBe(true);
+    mock.sample = 0.25;
+    act(() => tree.update(render(false)));
+    act(() => tree.update(render(false)));
+    sample(0.25);
+    expect(mock.timings[1].duration).toBe(210);
+    act(() => mock.exits[0](true));
+    expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).toHaveLength(0);
+  });
+
+  it('starts immediately inside the app, stacks pages in opening order and blocks Back during exit', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const close = vi.fn();
+    const nested = vi.fn();
+    const picker = vi.fn();
+    const render = (second = false, pick = false) => (
+      <MoePageSheetHost>
+        <MoeModal page onRequestClose={close}>
+          <Text>Project</Text>
+          <MoeModal page visible={second} onRequestClose={nested}>
+            <Text>Editor</Text>
+            {pick && <MoeModal transparent onRequestClose={picker}><Text>Picker</Text></MoeModal>}
+          </MoeModal>
+        </MoeModal>
+      </MoePageSheetHost>
+    );
+    const back = () => {
+      expect(mock.backs.size).toBe(1);
+      expect([...mock.backs][0]()).toBe(true);
+    };
+    act(() => { tree = create(render()); });
+    expect(mock.enters).toHaveLength(1);
+    expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+    act(() => tree.update(render(true)));
+    expect(mock.enters).toHaveLength(2);
+    expect(tree.root.findAllByProps({ testID: 'moe-page-surface' }).every(node =>
+      node.props.style.at(-1).opacity === 1)).toBe(true);
+    act(() => tree.update(render(true, true)));
+    act(() => tree.root.findByType(Modal).props.onRequestClose());
+    expect(picker).toHaveBeenCalledOnce();
+    expect(nested).not.toHaveBeenCalled();
+    act(() => tree.update(render(true)));
+    act(back);
+    expect(nested).toHaveBeenCalledOnce();
+    act(() => tree.update(render()));
+    act(back);
+    expect(close).not.toHaveBeenCalled();
+    expect(nested).toHaveBeenCalledOnce();
+    act(() => mock.exits[0](true));
+    act(back);
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it('keeps pages opened from native containers above their own window and delegates Back there first', () => {
+    const dialog = vi.fn();
+    const page = vi.fn();
+    act(() => {
+      tree = create(<MoePageSheetHost>
+        <MoeModal transparent onRequestClose={dialog}>
+          <MoeModal page onRequestClose={page}><Text>Details</Text></MoeModal>
+        </MoeModal>
+      </MoePageSheetHost>);
+    });
+    expect(mock.backs.size).toBe(0);
+    act(() => tree.root.findByType(Modal).props.onRequestClose());
+    expect(page).toHaveBeenCalledOnce();
+    expect(dialog).not.toHaveBeenCalled();
+  });
+
+  it('keeps a fallback Android page opaque and offscreen until its window is shown', () => {
     vi.stubEnv('NODE_ENV', 'production');
     const onShow = vi.fn();
     act(() => { tree = create(<MoeModal page onShow={onShow}><Text>Editor</Text></MoeModal>); });
-    const layer = tree.root.findByProps({ importantForAccessibility: 'auto' });
+    const layer = tree.root.findByProps({ testID: 'moe-page-surface' });
     act(() => { vi.advanceTimersByTime(180); });
     expect(mock.frames).not.toHaveBeenCalled();
-    expect(layer.props.style.at(-1)).toEqual({ opacity: 0, transform: [{ translateY: 52 }] });
+    expect(layer.props.style.at(-1)).toMatchObject({ opacity: 1, transform: [{ translateY: 844 }] });
+    expect(tree.root.findByProps({ testID: 'moe-page-scrim' }).props.style.at(-1)).toEqual({ opacity: 0 });
     act(() => tree.root.findByType(Modal).props.onShow());
     expect(onShow).toHaveBeenCalledOnce();
     expect(mock.frames).not.toHaveBeenCalled();
@@ -95,7 +206,7 @@ describe('MoeModal window ownership', () => {
     expect(entered).toHaveBeenCalledOnce();
   });
 
-  it('holds both textures until the panel and backdrop finish and restores them only on exit', () => {
+  it('never promotes the window or panel to an offscreen texture during either transition', () => {
     vi.stubEnv('NODE_ENV', 'production');
     const onDidEnter = vi.fn();
     const render = (visible = true) => (
@@ -103,25 +214,21 @@ describe('MoeModal window ownership', () => {
         <MoeModalPanel sheet testID="panel" />
       </MoeModal>
     );
-    const textures = (expected: boolean) => {
-      const layers = tree.root.findAllByType(View).filter(node => node.props.renderToHardwareTextureAndroid != null);
-      expect(layers).toHaveLength(2);
-      for (const layer of layers) {
-        expect(layer.props.renderToHardwareTextureAndroid).toBe(expected);
-        expect(layer.props.needsOffscreenAlphaCompositing).toBe(expected);
-      }
+    const noTextures = () => {
+      expect(tree.root.findAllByType(View).some(node =>
+        node.props.renderToHardwareTextureAndroid || node.props.needsOffscreenAlphaCompositing)).toBe(false);
     };
     act(() => { tree = create(render()); });
     act(() => tree.root.findByType(Modal).props.onShow());
     act(() => { vi.advanceTimersByTime(20); });
     act(() => mock.enters[0](true));
     expect(onDidEnter).not.toHaveBeenCalled();
-    textures(true);
+    noTextures();
     act(() => mock.springs[0](true));
     expect(onDidEnter).toHaveBeenCalledOnce();
-    textures(false);
+    noTextures();
     act(() => tree.update(render(false)));
-    textures(true);
+    noTextures();
     act(() => mock.exits[0](true));
     expect(tree.root.findByType(Modal).props.visible).toBe(false);
   });
@@ -199,7 +306,7 @@ describe('MoeModal window ownership', () => {
     expect(tree.root.findByType(Modal).props.transparent).toBe(true);
     expect(tree.root.findByType(Text).props.children).toBe('Page');
     expect(tree.root.findByProps({ testID: 'inactive' })).toBeDefined();
-    act(() => { vi.advanceTimersByTime(300); });
+    act(() => { vi.advanceTimersByTime(330); });
     expect(tree.root.findByType(Modal).props.visible).toBe(false);
   });
 
@@ -208,7 +315,7 @@ describe('MoeModal window ownership', () => {
     const entered = vi.fn();
     act(() => { tree = create(<MoeModal visible onDidEnter={entered}><MoeModalPanel sheet /></MoeModal>); });
     expect(entered).toHaveBeenCalledOnce();
-    expect(tree.root.findByProps({ importantForAccessibility: 'auto' }).props.renderToHardwareTextureAndroid).toBe(false);
+    expect(tree.root.findByProps({ importantForAccessibility: 'auto' }).props.renderToHardwareTextureAndroid).toBeFalsy();
     act(() => tree.update(<MoeModal visible={false} />));
     expect(tree.root.findByType(Modal).props.visible).toBe(false);
     expect(mock.frames).not.toHaveBeenCalled();
@@ -226,7 +333,7 @@ describe('MoeModal window ownership', () => {
     expect(tree.root.findAllByType(Modal)[1].props.onRequestClose).toBe(back);
     act(() => tree.update(render(false)));
     expect(tree.root.findAllByType(Modal)[1].props.onRequestClose).toBeUndefined();
-    act(() => { vi.advanceTimersByTime(300); });
+    act(() => { vi.advanceTimersByTime(330); });
     expect(tree.root.findAllByType(Modal)).toHaveLength(1);
     expect(tree.root.findByType(Modal).props.visible).toBe(false);
   });

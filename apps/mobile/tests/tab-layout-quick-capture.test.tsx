@@ -965,6 +965,7 @@ describe('mobile tab quick capture', () => {
       tree.update(<TabLayout />);
     });
     const position = () => (flattenStyle(getMoreSheetMenu(tree).props.style).transform as { translateY: number }[])[0].translateY;
+    expect(flattenStyle(getMoreSheetMenu(tree).props.style).opacity).toBe(1);
     expect(position()).toBe(250);
     const timing = vi.spyOn(Reanimated, 'withTiming').mockImplementation((value) => value);
     try {

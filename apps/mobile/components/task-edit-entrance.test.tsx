@@ -4,6 +4,8 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useTaskStore, type Task } from '@mindwtr/core';
 import { ToastProvider } from '@/contexts/toast-context';
+import { MoePageSheetHost } from '@/moe/MoePageSheetHost';
+import { TaskEditModalHost, type OpenTaskEditor } from './task-edit-modal-host';
 import { TaskEditModal } from './task-edit-modal';
 import * as metadata from './task-metadata-suggestions';
 
@@ -11,6 +13,7 @@ const animation = vi.hoisted(() => ({ finish: undefined as undefined | ((finishe
 vi.mock('react-native', async (original) => ({
   ...await original<typeof import('react-native')>(),
   Platform: { OS: 'android', Version: 36, select: (options: any) => options.android ?? options.default },
+  BackHandler: { addEventListener: () => ({ remove() {} }) },
 }));
 vi.mock('react-native-reanimated', async (original) => ({
   ...await original() as object,
@@ -57,6 +60,32 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('slides a real host session in the same commit cycle without rendering the background again', async () => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  const background = vi.fn(() => null);
+  const Background = background;
+  await act(async () => {
+    tree = create(
+      <ToastProvider>
+        <MoePageSheetHost>
+          <Background />
+          <TaskEditModalHost editorRef={editorRef} onSave={vi.fn()} />
+        </MoePageSheetHost>
+      </ToastProvider>
+    );
+  });
+  background.mockClear();
+  act(() => editorRef.current!(task, undefined, 'view'));
+  expect(animation.finish).toBeTypeOf('function');
+  expect(tree.root.findByProps({ testID: 'moe-page-surface' }).props.style.at(-1).opacity).toBe(1);
+  expect(tree.root.findAllByType(Modal).filter(node => node.props.visible)).toHaveLength(0);
+  expect(tree.root.findAll(node => typeof node.props.renderField === 'function')).toHaveLength(0);
+  act(() => animation.finish!(true));
+  await act(async () => { await vi.advanceTimersByTimeAsync(32); });
+  expect(tree.root.findAll(node => typeof node.props.renderField === 'function')).toHaveLength(1);
+  expect(background).not.toHaveBeenCalled();
+});
+
 it.each([
   ['view', undefined], ['task', undefined], ['view', 'checklist'],
 ] as const)('commits only the active page through animation completion (%s, %s)', async (defaultTab, initialSection) => {
@@ -100,11 +129,11 @@ it.each([
   expect.soft(commits).not.toHaveBeenCalled();
   expect.soft(tokens).not.toHaveBeenCalled();
   expect.soft(people).not.toHaveBeenCalled();
-  expect.soft(layer()).toMatchObject({ renderToHardwareTextureAndroid: true, needsOffscreenAlphaCompositing: true });
+  expect.soft(layer()).toEqual({ renderToHardwareTextureAndroid: undefined, needsOffscreenAlphaCompositing: undefined });
   checkActive();
   expect(animation.finish).toBeTypeOf('function');
   act(() => animation.finish!(true));
-  expect(layer()).toMatchObject({ renderToHardwareTextureAndroid: false, needsOffscreenAlphaCompositing: false });
+  expect(layer()).toEqual({ renderToHardwareTextureAndroid: undefined, needsOffscreenAlphaCompositing: undefined });
   checkActive();
   await act(async () => { await vi.advanceTimersByTimeAsync(32); });
   expect(form()).toHaveLength(1);

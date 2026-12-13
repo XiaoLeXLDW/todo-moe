@@ -2,14 +2,15 @@ import React, {
   createContext, memo, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject,
 } from 'react';
 import {
-  AppState, Modal, Platform, Pressable, type ModalProps, type PressableProps, type ViewProps,
+  AppState, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View, type ModalProps, type PressableProps, type ViewProps,
 } from 'react-native';
 import Animated, {
   cancelAnimation, Easing, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue,
 } from 'react-native-reanimated';
 
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import { cubicRelease } from './completion-motion';
+import { useThemeColors } from '@/hooks/use-theme-colors';
+import { MoePageSheetHost, MoePageSheetPortal, usePageSheetStack } from './MoePageSheetHost';
 import { requestMotionFrames } from './frame-rate';
 import { MOE_VISUAL } from './visual-system';
 import { ToastDockProvider } from './ToastDock';
@@ -20,11 +21,37 @@ const Presence = createContext<{ visible: boolean; retain: Retain } | null>(null
 // cannot disable it while a closing editor is holding its last visible frame.
 const WindowActive = createContext(true);
 const Progress = createContext<SharedValue<number> | null>(null);
-const CacheTexture = createContext(false);
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
-const EXIT_MS = MOE_VISUAL.motion.exitMs;
 const SHOW_TIMEOUT_MS = 360;
 type ShowSignal = RefObject<(() => void) | null>;
+
+// Normalized critically damped step response. A single bounded clock moves
+// the page and dims the list without ever compositing the two sets of text.
+function pageEase(t: number) {
+  'worklet';
+  const x = 6.5 * t;
+  return (1 - (1 + x) * Math.exp(-x)) / (1 - 7.5 * Math.exp(-6.5));
+}
+
+function PageSurface({ progress, children }: { progress: SharedValue<number>; children: ReactNode }) {
+  const { height } = useWindowDimensions();
+  const { bg } = useThemeColors();
+  const scrim = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const slide = useAnimatedStyle(() => {
+    const translateY = (1 - progress.value) * height;
+    const radius = Math.min(24, translateY);
+    return { opacity: 1, borderTopLeftRadius: radius, borderTopRightRadius: radius, transform: [{ translateY }] };
+  });
+  return (
+    <>
+      <Animated.View testID="moe-page-scrim" pointerEvents="none"
+        style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,0,0,0.48)' }, scrim]} />
+      <Animated.View testID="moe-page-surface" style={[{ flex: 1, overflow: 'hidden', backgroundColor: bg }, slide]}>
+        {children}
+      </Animated.View>
+    </>
+  );
+}
 
 // Closing can clear the draft/title in the same commit. Only retain the last
 // visible children, never a second native window or a second copy of the draft.
@@ -48,12 +75,13 @@ export function MoeModalPresence({ children, visible: controlled }: { children: 
   );
 }
 
-function MotionLayer({ children, visible, retain, retainOwner, page, live, show, onDidEnter }: {
+function MotionLayer({ children, visible, retain, retainOwner, page, live, show, onDidEnter, inWindow }: {
   children: ReactNode;
   visible: boolean;
   retain: Retain;
   retainOwner?: Retain;
   page: boolean;
+  inWindow: boolean;
   live: boolean;
   show: ShowSignal;
   onDidEnter?: () => void;
@@ -64,13 +92,9 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
   useLayoutEffect(() => { didEnter.current = onDidEnter; }, [onDidEnter]);
   const [settled, setSettled] = useState(false);
   if (!visible && settled) setSettled(false);
-  const animating = Platform.OS === 'android' && !reduced && !settled;
   const progress = useSharedValue(reduced ? 1 : 0);
   const opacity = useSharedValue(reduced ? 1 : 0);
-  const layerStyle = useAnimatedStyle(() => ({
-    opacity: page ? progress.value : opacity.value,
-    transform: page && !reduced ? [{ translateY: (1 - progress.value) * 52 }] : [],
-  }));
+  const layerStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
   useLayoutEffect(() => () => retainOwner?.(false), [retainOwner]);
   useLayoutEffect(() => {
@@ -119,8 +143,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
         if (process.env.NODE_ENV === 'test') {
           settle();
         } else if (page) {
-          // One bounded clock drives both translation and alpha.
-          progress.value = withTiming(1, { duration: 210, easing: cubicRelease }, (finished) => {
+          progress.value = withTiming(1, { duration: 280, easing: pageEase }, (finished) => {
             if (finished) runOnJS(finish)();
           });
         } else {
@@ -136,7 +159,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
         }
       };
       // A held window reversing its exit does not receive a second onShow.
-      if (Platform.OS === 'android' && process.env.NODE_ENV !== 'test' && !entered.current) {
+      if (!inWindow && Platform.OS === 'android' && process.env.NODE_ENV !== 'test' && !entered.current) {
         show.current = () => {
           show.current = null;
           frame = requestAnimationFrame(enter);
@@ -144,15 +167,16 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
         fallback = setTimeout(enter, SHOW_TIMEOUT_MS);
       } else enter();
     } else {
-      requestMotionFrames(EXIT_MS);
-      const exit = { duration: EXIT_MS, easing: Easing.quad };
+      const duration = page ? 210 : MOE_VISUAL.motion.exitMs;
+      requestMotionFrames(duration);
+      const exit = { duration, easing: Easing.quad };
       if (!page) opacity.value = withTiming(0, exit);
       progress.value = withTiming(0, exit, (finished) => {
         if (finished) runOnJS(finish)();
       });
       // A paused UI scheduler must never leave a transparent native dialog
       // intercepting Back. Stale completions cannot dismiss a reopened window.
-      fallback = setTimeout(finish, EXIT_MS + 110);
+      fallback = setTimeout(finish, duration + 110);
     }
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') settle();
@@ -164,37 +188,43 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
       cancelAnimation(opacity);
       cancelAnimation(progress);
     };
-  }, [opacity, page, progress, reduced, retain, retainOwner, settled, show, visible]);
+  }, [inWindow, opacity, page, progress, reduced, retain, retainOwner, settled, show, visible]);
 
+  const content = (
+    <Presence.Provider value={null}>
+      <Progress.Provider value={page || reduced ? null : progress}>
+        <WindowActive.Provider value={visible}>
+          <ToastDockProvider>
+            <MoeModalContent visible={live || visible}>{children}</MoeModalContent>
+          </ToastDockProvider>
+        </WindowActive.Provider>
+      </Progress.Provider>
+    </Presence.Provider>
+  );
   return (
-    <Animated.View
-      renderToHardwareTextureAndroid={animating}
-      needsOffscreenAlphaCompositing={animating}
-      style={[{ flex: 1 }, layerStyle]}
+    <View
+      style={{ flex: 1 }}
       pointerEvents={visible ? 'auto' : 'none'}
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
-      <Presence.Provider value={null}>
-        <Progress.Provider value={page || reduced ? null : progress}>
-          <WindowActive.Provider value={visible}>
-            <CacheTexture.Provider value={animating}>
-              <ToastDockProvider>
-                <MoeModalContent visible={live || visible}>{children}</MoeModalContent>
-              </ToastDockProvider>
-            </CacheTexture.Provider>
-          </WindowActive.Provider>
-        </Progress.Provider>
-      </Presence.Provider>
-    </Animated.View>
+      {page ? <PageSurface progress={progress}>{content}</PageSurface>
+        : <Animated.View style={[{ flex: 1 }, layerStyle]}>{content}</Animated.View>}
+    </View>
   );
 }
 
-/** Keep Android's native back handling and keyboard window. The dim layer
- * fades in place while the card moves independently of its hit backdrop. */
-export function MoeModal({
-  children, visible = true, page = false, live = false, onDidEnter, ...props
-}: Omit<ModalProps, 'animationType'> & { page?: boolean; live?: boolean; onDidEnter?: () => void }) {
+type MoeModalProps = Omit<ModalProps, 'animationType' | 'onRequestClose'> & { live?: boolean; onDidEnter?: () => void } & (
+  | { page: true; onRequestClose?: () => void }
+  | { page?: false; onRequestClose?: ModalProps['onRequestClose'] }
+);
+
+/** Full pages share their window. Secondary pickers retain their native
+ * keyboard/back behavior and always appear above the containing page. */
+export function MoeModal(options: MoeModalProps) {
+  const { children, visible = true, page = false, live = false, onDidEnter, ...props } = options;
+  const stack = usePageSheetStack();
+  const nativeBack = useRef<(() => boolean) | null>(null);
   const owner = useContext(Presence);
   const parentActive = useContext(WindowActive);
   const show = useRef<(() => void) | null>(null);
@@ -204,6 +234,20 @@ export function MoeModal({
   if (active && !held) retain(true);
   const presented = active || held;
   const transparentPage = page && Platform.OS === 'android';
+  const inWindow = transparentPage && !!stack;
+  const layer = presented && (
+    <MotionLayer visible={active} retain={retain} retainOwner={owner?.retain} page={page} live={live}
+      show={show} onDidEnter={onDidEnter} inWindow={inWindow}>
+      {children}
+    </MotionLayer>
+  );
+  if (options.page && inWindow) {
+    return presented ? (
+      <MoePageSheetPortal close={active ? options.onRequestClose : undefined} onShow={active ? props.onShow : undefined}>
+        {layer}
+      </MoePageSheetPortal>
+    ) : null;
+  }
   return (
     <Modal
       {...props}
@@ -216,14 +260,11 @@ export function MoeModal({
         show.current?.();
         props.onShow?.(event);
       } : undefined}
-      onRequestClose={active ? props.onRequestClose : undefined}
+      onRequestClose={!active ? undefined : stack ? event => {
+        if (!nativeBack.current?.()) props.onRequestClose?.(event);
+      } : props.onRequestClose}
     >
-      {presented && (
-        <MotionLayer visible={active} retain={retain} retainOwner={owner?.retain} page={page} live={live}
-          show={show} onDidEnter={onDidEnter}>
-          {children}
-        </MotionLayer>
-      )}
+      {stack && presented ? <MoePageSheetHost nativeBack={nativeBack}>{layer}</MoePageSheetHost> : layer}
     </Modal>
   );
 }
@@ -235,8 +276,6 @@ type PanelProps = { sheet?: boolean; dragOffset?: SharedValue<number> } & (
 
 export function MoeModalPanel({ sheet = false, style, dragOffset, ...props }: PanelProps) {
   const progress = useContext(Progress);
-  const animating = useContext(CacheTexture);
-  const texture = { renderToHardwareTextureAndroid: animating, needsOffscreenAlphaCompositing: animating };
   const motion = useAnimatedStyle(() => {
     const remaining = 1 - (progress?.value ?? 1);
     return {
@@ -249,7 +288,7 @@ export function MoeModalPanel({ sheet = false, style, dragOffset, ...props }: Pa
   const styles = [style, sheet && { transformOrigin: 'bottom' }, motion];
   if (props.pressable) {
     const { pressable: _, ...button } = props;
-    return <AnimatedPressable unstable_pressDelay={0} {...button} {...texture} style={styles} />;
+    return <AnimatedPressable unstable_pressDelay={0} {...button} style={styles} />;
   }
-  return <Animated.View {...props} {...texture} style={styles} />;
+  return <Animated.View {...props} style={styles} />;
 }

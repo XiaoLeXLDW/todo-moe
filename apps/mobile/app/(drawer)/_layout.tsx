@@ -1,4 +1,5 @@
 import { AppPressable } from '@/components/app-pressable';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { Ionicons } from '@expo/vector-icons';
 import { getHeaderTitle } from '@react-navigation/elements';
 import { Stack, useGlobalSearchParams, usePathname } from 'expo-router';
@@ -10,6 +11,7 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { MoeCelebration } from '@/moe/MoeCelebration';
 import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
+import { requestMotionFrames } from '@/moe/frame-rate';
 
 function DrawerHeader({
   title,
@@ -81,6 +83,9 @@ export default function AppLayout() {
   return (
     <MoeCompletionFeedbackHost scopeKey={scopeKey}>
     <Stack
+      screenListeners={{
+        transitionStart: () => { if (!reducedMotion) requestMotionFrames(450); },
+      }}
       screenOptions={{
         animation: reducedMotion ? 'none' : 'slide_from_right',
         contentStyle: { backgroundColor: tc.bg },
@@ -135,6 +140,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   headerBackButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
     width: 40,
     height: 40,
     alignItems: 'center',

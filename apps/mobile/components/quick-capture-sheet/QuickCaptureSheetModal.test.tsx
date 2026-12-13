@@ -332,6 +332,9 @@ describe('Quick capture modal composition', () => {
     expect(modal.props.transparent).toBe(true);
     expect(modal.props.animationType).toBe('none');
     expect(modal.props.hardwareAccelerated).toBe(true);
+    const surface = flattenStyle(tree.root.findByProps({ testID: 'quick-capture-surface' }).props.style);
+    expect(surface.opacity).toBe(1);
+    expect(surface.transform).toEqual([{ translateY: expect.any(Number) }]);
     expect(modal.props.onRequestClose).toBe(handleRequestClose);
     const keyboardAvoiding = tree.root.findByType(KeyboardAvoidingView);
     expect(keyboardAvoiding.props.behavior).toBeUndefined();

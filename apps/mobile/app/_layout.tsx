@@ -57,6 +57,8 @@ import { ErrorBoundary } from '../components/ErrorBoundary';
 import { logError, logInfo, logWarn, setupGlobalErrorLogging } from '../lib/app-log';
 import { useThemeColors } from '../hooks/use-theme-colors';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
+import { MoePageSheetHost } from '@/moe/MoePageSheetHost';
+import { requestMotionFrames } from '@/moe/frame-rate';
 import { useRootLayoutContextAutomation } from '@/hooks/root-layout/use-root-layout-context-automation';
 import { useRootLayoutExternalCapture } from '@/hooks/root-layout/use-root-layout-external-capture';
 import { useRootLayoutPendingCaptures } from '@/hooks/root-layout/use-root-layout-pending-captures';
@@ -1180,10 +1182,13 @@ function RootLayoutContentInner({ startup, takeDraft }: {
     >
       <NavigationThemeProvider value={navigationTheme}>
           <StartupReadinessContext.Provider value={startupReadiness}>
+          <MoePageSheetHost>
             <PersistenceFailureBanner />
           <SandboxWorkspaceBanner />
           <MobileWorkspaceSwitchOverlay />
-          <Stack screenOptions={{
+          <Stack screenListeners={{
+            transitionStart: () => { if (!reducedMotion) requestMotionFrames(450); },
+          }} screenOptions={{
             contentStyle: { backgroundColor: tc.bg },
             animation: reducedMotion ? 'none' : 'slide_from_right',
           }}>
@@ -1199,7 +1204,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
               name="weekly-review"
               options={{
                 headerShown: false,
-                // ReviewModal owns the native dialog and its only entrance.
+                // ReviewModal owns the page's only entrance.
                 presentation: 'transparentModal',
                 contentStyle: { backgroundColor: 'transparent' },
                 animation: 'none',
@@ -1264,6 +1269,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
             onAction={handleUpdateReminderAction}
             onDismiss={dismissUpdateReminder}
           />
+          </MoePageSheetHost>
           </StartupReadinessContext.Provider>
         <StatusBar
           barStyle={sandboxMode ? 'dark-content' : (isDark ? 'light-content' : 'dark-content')}
