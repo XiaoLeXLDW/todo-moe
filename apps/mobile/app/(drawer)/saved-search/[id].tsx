@@ -7,7 +7,7 @@ import { useLocalSearchParams, router } from 'expo-router';
 import { useTaskStore, filterTasksBySearch, shallow, sortTasksBy, type Task, type TaskStatus, tFallback } from '@mindwtr/core';
 import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
 import { TASK_LIST_WINDOWING_PROPS } from '@/components/task-list-windowing';
-import { TaskEditModal, type TaskEditTarget } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import { useLanguage } from '@/contexts/language-context';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
 import { useTheme } from '@/contexts/theme-context';
@@ -64,8 +64,7 @@ export default function SavedSearchScreen() {
     );
   }, [tasks, projects, query, sortBy, resolvedAreaFilter, areaById]);
 
-  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = useCallback(async () => {
@@ -105,13 +104,10 @@ export default function SavedSearchScreen() {
   const rowSourcesRef = useRef({ updateTask, deleteTask });
   rowSourcesRef.current = { updateTask, deleteTask };
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: (task, initialSection) => {
-      setEditTarget({ task, initialSection });
-      setIsModalVisible(true);
-    },
+    edit: openTaskEditor,
     changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
     remove: (task) => rowSourcesRef.current.deleteTask(task.id),
-  }), []);
+  }), [openTaskEditor]);
 
   const renderTask = useCallback(({ item }: { item: Task }) => (
     <SwipeableTaskItem
@@ -186,25 +182,14 @@ export default function SavedSearchScreen() {
         }
       />
 
-      <TaskEditModal
-        visible={isModalVisible}
-        task={editTarget?.task ?? null}
-        initialSection={editTarget?.initialSection}
-        onClose={() => setIsModalVisible(false)}
-        onSave={(taskId, updates) => {
-          const result = updateTask(taskId, updates);
-          setIsModalVisible(false);
-          setEditTarget(null);
-          return result;
-        }}
+      <TaskEditModalHost
+        editorRef={editorRef}
+        onSave={updateTask}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}
         onContextNavigate={openContextsScreen}
         onTagNavigate={openContextsScreen}
-        onFocusMode={(taskId) => {
-          setIsModalVisible(false);
-          router.push(`/check-focus?id=${taskId}`);
-        }}
+        onFocusMode={(taskId) => router.push(`/check-focus?id=${taskId}`)}
       />
     </View>
   );

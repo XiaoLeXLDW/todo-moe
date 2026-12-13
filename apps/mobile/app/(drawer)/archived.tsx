@@ -47,7 +47,7 @@ import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import { CompletedAtPicker } from '@/components/completed-at-picker';
 import { MoeModalPresence } from '@/moe/MoeModal';
 import { assertBulkActionSucceeded, usePruneSelectionToVisible, useTaskListSelection } from '@/components/use-task-list-selection';
@@ -241,6 +241,7 @@ function ArchivedProjectItem({
 export default function ArchivedScreen() {
     const {
         _allTasks,
+        _tasksById,
         projects,
         areas,
         settings,
@@ -256,6 +257,7 @@ export default function ArchivedScreen() {
         setHighlightTask,
     } = useTaskStore((state) => ({
         _allTasks: state._allTasks,
+        _tasksById: state._tasksById,
         projects: state.projects,
         areas: state.areas,
         settings: state.settings,
@@ -272,7 +274,7 @@ export default function ArchivedScreen() {
     }), shallow);
     const { t } = useLanguage();
     const [segment, setSegment] = useState<ArchiveSegment>('tasks');
-    const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+    const { editorRef, openTaskEditor } = useTaskEditor();
 
     const tc = useThemeColors();
     const insets = useSafeAreaInsets();
@@ -410,10 +412,6 @@ export default function ArchivedScreen() {
             .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')),
         [projects, resolvedAreaFilter, areaById],
     );
-    const selectedTask = useMemo(
-        () => selectedTaskId ? _allTasks.find((task) => task.id === selectedTaskId && !task.deletedAt) ?? null : null,
-        [_allTasks, selectedTaskId],
-    );
     const tasksById = useMemo(
         () => archivedTasks.reduce((acc, task) => {
             acc[task.id] = task;
@@ -463,23 +461,7 @@ export default function ArchivedScreen() {
         };
     }, [highlightTaskId, setHighlightTask]);
 
-    useEffect(() => {
-        if (selectedTaskId && !selectedTask) {
-            setSelectedTaskId(null);
-        }
-    }, [selectedTask, selectedTaskId]);
-
     usePruneSelectionToVisible(setMultiSelectedIds, visibleTaskIds);
-
-    const handleOpenTask = useCallback((taskId: string) => {
-        setSelectedTaskId(taskId);
-    }, []);
-
-    const handleSaveTask = useCallback((taskId: string, updates: Partial<Task>) => {
-        const result = updateTask(taskId, updates);
-        setSelectedTaskId(null);
-        return result;
-    }, [updateTask]);
 
     const handleRestore = useCallback((taskId: string) => {
         updateTask(taskId, { status: 'inbox' });
@@ -575,7 +557,7 @@ export default function ArchivedScreen() {
         <ArchivedTaskItem
             task={item}
             tc={tc}
-            onOpen={() => handleOpenTask(item.id)}
+            onOpen={() => openTaskEditor(item)}
             onRestore={() => handleRestore(item.id)}
             onDelete={() => handleDelete(item.id)}
             onEditCompletedAt={() => setCompletedAtTaskId(item.id)}
@@ -590,7 +572,7 @@ export default function ArchivedScreen() {
             isSelected={selectedIds.has(item.id)}
             isHighlighted={item.id === highlightTaskId}
         />
-    ), [tc, handleDelete, handleOpenTask, handleRestore, highlightTaskId, selectedIds, selectionMode, t, toggleMultiSelect]);
+    ), [tc, handleDelete, openTaskEditor, handleRestore, highlightTaskId, selectedIds, selectionMode, t, toggleMultiSelect]);
 
     const renderGroupedItem = useCallback(({ item }: { item: TaskGroupItem }) => {
         if (item.type === 'section') {
@@ -878,11 +860,10 @@ export default function ArchivedScreen() {
                         </>
                     )}
                 />
-                <TaskEditModal
-                    visible={Boolean(selectedTask)}
-                    task={selectedTask}
-                    onClose={() => setSelectedTaskId(null)}
-                    onSave={handleSaveTask}
+                <TaskEditModalHost
+                    editorRef={editorRef}
+                    tasksById={_tasksById}
+                    onSave={updateTask}
                     defaultTab="view"
                     onProjectNavigate={openProjectScreen}
                     onContextNavigate={openContextsScreen}

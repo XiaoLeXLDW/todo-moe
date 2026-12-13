@@ -15,7 +15,7 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { compareWaitingTasks } from '@/lib/list-order';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
-import { TaskEditModal, type TaskEditTarget } from '../task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { getBulkMoveStatusOptions } from '../task-list/TaskListBulkBar';
 import { useTaskListSelection } from '../use-task-list-selection';
 import { TaskListView } from '../task-list-view';
@@ -37,7 +37,7 @@ export function WaitingView() {
   }), shallow);
   const { isDark } = useTheme();
   const { t } = useLanguage();
-  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [selectedWaitingPerson, setSelectedWaitingPerson] = useState('');
   const router = useRouter();
   const restoreActionLabel = tFallback(t, 'trash.restoreToInbox', 'Restore');
@@ -201,7 +201,7 @@ export function WaitingView() {
         isDark={isDark}
         themeColors={tc}
         t={t}
-        onPressTask={(task, initialSection) => setEditTarget({ task, initialSection })}
+        onPressTask={openTaskEditor}
         onChangeTaskStatus={handleStatusChange}
         onDeleteTask={(task) => deleteTask(task.id)}
         highlightTaskId={highlightTaskId}
@@ -230,11 +230,8 @@ export function WaitingView() {
         ) : null}
       />
 
-      <TaskEditModal
-        visible={editTarget !== null}
-        task={editTarget?.task ?? null}
-        initialSection={editTarget?.initialSection}
-        onClose={() => setEditTarget(null)}
+      <TaskEditModalHost
+        editorRef={editorRef}
         onSave={handleSaveTask}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}

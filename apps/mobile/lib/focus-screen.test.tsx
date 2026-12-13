@@ -574,6 +574,27 @@ describe('FocusScreen', () => {
     expect(row?.props.onLongPressActionLabel).toBeUndefined();
   });
 
+  it('isolates editor open and close from SectionList and reuses the dialog across tasks', () => {
+    const renders = vi.spyOn(nativeTestShim, 'SectionList');
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<FocusScreen />); });
+    const rows = tree.root.findAllByType(SwipeableTaskItem);
+    expect(rows.length).toBeGreaterThan(1);
+    const modal = () => tree.root.findByType('TaskEditModal' as unknown as React.ElementType);
+    const original = modal();
+    expect(renders).toHaveBeenCalled();
+    renders.mockClear();
+    for (const row of rows.slice(0, 2)) {
+      act(() => row.props.actions.edit(row.props.task));
+      expect(modal().props).toMatchObject({ visible: true, task: row.props.task, defaultTab: 'view' });
+      act(() => modal().props.onClose());
+      expect(modal().props.visible).toBe(false);
+    }
+    expect(renders).not.toHaveBeenCalled();
+    expect(modal()).toBe(original);
+    act(() => tree.unmount());
+  });
+
   it('bounds SectionList rendering for larger Focus lists', () => {
     let tree!: ReturnType<typeof create>;
 

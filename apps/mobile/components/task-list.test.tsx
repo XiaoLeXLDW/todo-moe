@@ -13,6 +13,7 @@ const taskEditModalPropsSpy = vi.hoisted(() => vi.fn());
 const bulkOrganizeModalPropsSpy = vi.hoisted(() => vi.fn());
 const taskListHeaderPropsSpy = vi.hoisted(() => vi.fn());
 const flatListPropsSpy = vi.hoisted(() => vi.fn());
+const flatListCommit = vi.hoisted(() => vi.fn());
 const flatListScrollToIndexMock = vi.hoisted(() => vi.fn());
 const flatListScrollToOffsetMock = vi.hoisted(() => vi.fn());
 const rowRenderSpy = vi.hoisted(() => vi.fn());
@@ -126,7 +127,7 @@ vi.mock('react-native', async (original) => ({
       scrollToIndex: flatListScrollToIndexMock,
       scrollToOffset: flatListScrollToOffsetMock,
     }));
-    return React.createElement(
+    const list = React.createElement(
       'FlatList',
       null,
       typeof ListHeaderComponent === 'function' ? React.createElement(ListHeaderComponent) : ListHeaderComponent,
@@ -134,6 +135,7 @@ vi.mock('react-native', async (original) => ({
         ? data.map((item: unknown, index: number) => renderItem?.({ item, index }))
         : (typeof ListEmptyComponent === 'function' ? React.createElement(ListEmptyComponent) : ListEmptyComponent),
     );
+    return <React.Profiler id="task-list" onRender={flatListCommit}>{list}</React.Profiler>;
   }),
   Modal: ({ children, visible, ...props }: any) => (visible ? React.createElement('Modal', props, children) : null),
   // The save/add paths open a performance diagnostic, which reads Platform.OS.
@@ -905,6 +907,33 @@ describe('TaskList', () => {
     act(() => {
       tree.unmount();
     });
+  });
+
+  it.each([
+    ['view', undefined],
+    ['task', undefined],
+    ['view', 'checklist'],
+  ] as const)('isolates editor open and close from FlatList for %s / %s', async (defaultTab, initialSection) => {
+    const task = makeTask('isolated', 'Edit this task');
+    storeState.tasks = storeState._allTasks = [task];
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        <TaskList statusFilter="next" title="Next" taskSource={[task]} showHeader={false} defaultEditTab={defaultTab} />,
+      );
+    });
+    const row = tree.root.findByType('SwipeableTaskItem' as unknown as React.ElementType);
+    expect(flatListCommit).toHaveBeenCalled();
+    flatListCommit.mockClear();
+    flatListPropsSpy.mockClear();
+    act(() => row.props.actions.edit(task, initialSection));
+    const editor = taskEditModalPropsSpy.mock.calls.at(-1)?.[0];
+    expect(editor).toMatchObject({ visible: true, task, defaultTab, initialSection });
+    act(() => editor.onClose());
+    expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0].visible).toBe(false);
+    expect(flatListCommit).not.toHaveBeenCalled();
+    expect(flatListPropsSpy).not.toHaveBeenCalled();
+    act(() => tree.unmount());
   });
 
   // The editor owns its draft lifecycle, so the list must return the store

@@ -79,6 +79,9 @@ const storeState: {
   _allProjects: [testProject],
   tasks: [],
   _allTasks: [],
+  get _tasksById() {
+    return new Map((this._allTasks as Task[]).map(task => [task.id, task]));
+  },
   sections: [],
   _allSections: [],
   settings: {},
@@ -520,6 +523,24 @@ describe('ProjectsScreen archived task inspection', () => {
       });
     });
     expect(storeState.updateTask).not.toHaveBeenCalled();
+  });
+
+  it('changes sessions for a new route token even if the same task is still visible', async () => {
+    routeParams.current = { projectId: testProject.id, taskId: archivedTask.id, openToken: 'first', taskTab: 'task' };
+    storeState.tasks = storeState._allTasks = [archivedTask];
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<ProjectsScreen />); });
+    const first = taskEditModal.props!;
+    expect(first).toMatchObject({ visible: true, defaultTab: 'task', task: archivedTask });
+    await act(async () => { tree.update(<ProjectsScreen />); });
+    expect(taskEditModal.props?.sessionId).toBe(first.sessionId);
+
+    routeParams.current = { ...routeParams.current, openToken: 'second', taskTab: 'view' };
+    await act(async () => { tree.update(<ProjectsScreen />); });
+    expect(taskEditModal.props?.sessionId).not.toBe(first.sessionId);
+    act(() => first.onClose());
+    expect(taskEditModal.props).toMatchObject({ visible: true, defaultTab: 'view', task: archivedTask });
+    act(() => tree.unmount());
   });
 
   it('keeps an open task inspector visible and flips it read-only when sync archives the project', async () => {

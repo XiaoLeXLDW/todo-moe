@@ -25,7 +25,7 @@ import {
   getProjectSectionsForView,
 } from '@mindwtr/core';
 
-import { TaskEditModal, type TaskEditTarget } from './task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from './task-edit-modal-host';
 import { ErrorBoundary } from './ErrorBoundary';
 import { CompactText } from './compact-text';
 import { ListEmptyState } from './list-empty-state';
@@ -321,10 +321,7 @@ function TaskListComponent({
     setHighlightTask: state.setHighlightTask,
     getFocusedCount: state.getFocusedCount,
   }), shallow);
-  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
-  const editingSessionRef = useRef(0);
-  const [editingSessionId, setEditingSessionId] = useState(0);
+  const { editorRef, openTaskEditor: handleEditTask } = useTaskEditor();
   const [sortModalVisible, setSortModalVisible] = useState(false);
   const [referenceGroupModalVisible, setReferenceGroupModalVisible] = useState(false);
   const [filtersVisible, setFiltersVisible] = useState(false);
@@ -1170,20 +1167,6 @@ function TaskListComponent({
     };
   }, [highlightTaskId, setHighlightTask]);
 
-  const handleEditTask = useCallback((task: Task, initialSection?: 'checklist') => {
-    const nextSessionId = editingSessionRef.current + 1;
-    editingSessionRef.current = nextSessionId;
-    setEditingSessionId(nextSessionId);
-    setEditTarget({ task, initialSection });
-    setIsModalVisible(true);
-  }, []);
-
-  const closeTaskEditor = useCallback((expectedSessionId: number) => {
-    if (editingSessionRef.current !== expectedSessionId) return;
-    setIsModalVisible(false);
-    setEditTarget(null);
-  }, []);
-
   const onSaveTask = useCallback((taskId: string, updates: Partial<Task>) => {
     if (projectReadOnly) return { success: false };
     const state = useTaskStore.getState();
@@ -1769,21 +1752,15 @@ function TaskListComponent({
       )}
 
       <ErrorBoundary>
-        <TaskEditModal
-          visible={isModalVisible}
-          task={editTarget?.task ?? null}
-          initialSection={editTarget?.initialSection}
+        <TaskEditModalHost
+          editorRef={editorRef}
           readOnly={projectReadOnly}
-          onClose={() => closeTaskEditor(editingSessionId)}
           onSave={onSaveTask}
           defaultTab={defaultEditTab}
           onProjectNavigate={projectId ? undefined : openProjectScreen}
           onContextNavigate={openContextsScreen}
           onTagNavigate={openContextsScreen}
-          onFocusMode={(taskId) => {
-            closeTaskEditor(editingSessionId);
-            router.push(`/check-focus?id=${taskId}`);
-          }}
+          onFocusMode={(taskId) => router.push(`/check-focus?id=${taskId}`)}
         />
       </ErrorBoundary>
     </View>

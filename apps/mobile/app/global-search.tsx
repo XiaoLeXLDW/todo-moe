@@ -27,7 +27,6 @@ import { useTaskStore,
     SearchProjectResult,
     SearchResults,
     SearchTaskResult,
-    Task,
     getStorageAdapter,
     formatI18nTemplate,
     getTaskUrgency,
@@ -55,7 +54,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { NavigationContext } from '@react-navigation/core';
 import { Search, X, Folder, CheckCircle, ChevronRight, SlidersHorizontal, XCircle } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import { ThemedAlertHost } from '@/components/themed-alert';
 import { settleStoreAction } from '@/components/store-action-result';
 import { TASK_COMPLETION_TOAST_KEY, useToast, ToastViewport } from '../contexts/toast-context';
@@ -133,7 +132,7 @@ export default function SearchScreen() {
     const [locationQuery, setLocationQuery] = useState('');
     const [duePreset, setDuePreset] = useState<DuePreset>('any');
     const [scope, setScope] = useState<GlobalSearchScope>('all');
-    const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+    const { editorRef, openTaskEditor } = useTaskEditor();
     const inputRef = useRef<TextInput>(null);
     const futureStartDayKey = useLocalDayKey(hideFutureTasks);
     const futureStartRevealTick = useFutureStartRevealTick(_allTasks, hideFutureTasks);
@@ -241,12 +240,6 @@ export default function SearchScreen() {
             futureStartDayKey,
             futureStartRevealTick,
         ]
-    );
-    const editingTask = useMemo<Task | null>(
-        () => editingTaskId
-            ? _allTasks.find((task) => task.id === editingTaskId && !task.deletedAt) ?? null
-            : null,
-        [_allTasks, editingTaskId]
     );
     // The store already maintains _tasksById over the same _allTasks array
     // (PERF-03); no need to rebuild a fresh Map on every render.
@@ -418,14 +411,14 @@ export default function SearchScreen() {
             return;
         }
 
-        const task = _allTasks.find((item) => item.id === result.item.id && !item.deletedAt);
-        if (!task) {
+        const task = taskById.get(result.item.id);
+        if (!task || task.deletedAt) {
             navigateToTaskList(result.item);
             return;
         }
 
         setHighlightTask(task.id);
-        setEditingTaskId(task.id);
+        openTaskEditor(task);
     };
 
     const statusOptions: TaskStatus[] = ['inbox', 'next', 'waiting', 'someday', 'done', 'reference', 'archived'];
@@ -860,23 +853,15 @@ export default function SearchScreen() {
                     </MoeModalPanel>
                 </View>
             </MoeModal>
-            <TaskEditModal
-                visible={Boolean(editingTask)}
-                task={editingTask}
-                onClose={() => setEditingTaskId(null)}
-                onSave={(taskId, updates) => {
-                    const result = updateTask(taskId, updates);
-                    setEditingTaskId(null);
-                    return result;
-                }}
+            <TaskEditModalHost
+                editorRef={editorRef}
+                tasksById={taskById}
+                onSave={updateTask}
                 defaultTab="view"
                 onProjectNavigate={openProjectScreen}
                 onContextNavigate={openContextsScreen}
                 onTagNavigate={openContextsScreen}
-                onFocusMode={(taskId) => {
-                    setEditingTaskId(null);
-                    router.push(`/check-focus?id=${taskId}`);
-                }}
+                onFocusMode={(taskId) => router.push(`/check-focus?id=${taskId}`)}
             />
             <MoeCelebration />
             </MoeCompletionFeedbackHost>

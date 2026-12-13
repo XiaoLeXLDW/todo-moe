@@ -26,7 +26,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDown, ChevronRight, ChevronsDown, ChevronsUp } from 'lucide-react-native';
 import { logError } from '../../lib/app-log';
 
-import { TaskEditModal, type TaskEditTarget } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
 import { TaskListBulkOrganizeModal } from '@/components/task-list/TaskListBulkOrganizeModal';
 import { TokenPickerModal } from '@/components/token-picker-modal';
@@ -48,8 +48,7 @@ export default function ReviewScreen() {
   }), shallow);
   const { isDark } = useTheme();
   const { t } = useLanguage();
-  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [reviewPickerVisible, setReviewPickerVisible] = useState(false);
   const [moveModalVisible, setMoveModalVisible] = useState(false);
@@ -243,10 +242,6 @@ export default function ReviewScreen() {
   // a fresh set of arrows (#766).
   const rowSourcesRef = useRef({ updateTask, deleteTask, toggleMultiSelect });
   rowSourcesRef.current = { updateTask, deleteTask, toggleMultiSelect };
-  const openTaskEditor = useCallback((task: Task, initialSection?: 'checklist') => {
-    setEditTarget({ task, initialSection });
-    setIsModalVisible(true);
-  }, []);
   const rowActions = useMemo<TaskRowActions>(() => ({
     edit: openTaskEditor,
     changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
@@ -682,20 +677,14 @@ export default function ReviewScreen() {
         visible={bulkOrganizeVisible}
       />
 
-      <TaskEditModal
-        visible={isModalVisible}
-        task={editTarget?.task ?? null}
-        initialSection={editTarget?.initialSection}
-        onClose={() => setIsModalVisible(false)}
+      <TaskEditModalHost
+        editorRef={editorRef}
         onSave={(taskId, updates) => updateTask(taskId, updates)}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}
         onContextNavigate={openContextsScreen}
         onTagNavigate={openContextsScreen}
-        onFocusMode={(taskId) => {
-          setIsModalVisible(false);
-          router.push(`/check-focus?id=${taskId}`);
-        }}
+        onFocusMode={(taskId) => router.push(`/check-focus?id=${taskId}`)}
       />
 
       <ReviewModal

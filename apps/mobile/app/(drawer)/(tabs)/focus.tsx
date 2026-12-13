@@ -81,7 +81,7 @@ import { useToast } from '../../../contexts/toast-context';
 import { addHardwareBackPressListener } from '@/lib/hardware-back';
 import { buildFocusTaskSections, DEFAULT_FOCUS_SORT_BY, deriveFocusTaskLists } from '@/lib/focus-sections';
 import { setFocusWidgetFilter } from '@/lib/focus-widget-filter';
-import { TaskEditModal, type TaskEditTarget } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import type { TaskEditTab } from '@/components/task-edit/use-task-edit-state';
 import { useFutureStartRevealTick, useLocalDayKey } from '@/hooks/use-local-day-key';
 import { PomodoroPanel } from '@/components/pomodoro-panel';
@@ -248,10 +248,7 @@ export default function FocusScreen() {
   const filledButton = useFilledButtonColors();
   const pullSync = useManualPullSync();
   const localDayKey = useLocalDayKey();
-  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
-  const [taskModalDefaultTab, setTaskModalDefaultTab] = useState<TaskEditTab>('view');
-  const [taskModalOpenKey, setTaskModalOpenKey] = useState('manual');
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [filtersVisible, setFiltersVisible] = useState(false);
   const [deferPickerTask, setDeferPickerTask] = useState<Task | null>(null);
   const [deferPickerDate, setDeferPickerDate] = useState<Date>(() => getStartDateOffset(1));
@@ -785,11 +782,8 @@ export default function FocusScreen() {
     if (!task) return;
     lastOpenedFromNotificationRef.current = openKey;
     setHighlightTask(task.id);
-    setTaskModalDefaultTab(nextTaskTab);
-    setTaskModalOpenKey(`route:${openKey}`);
-    setEditTarget({ task });
-    setIsModalVisible(true);
-  }, [openToken, setHighlightTask, taskId, taskTab, tasks]);
+    openTaskEditor(task, undefined, nextTaskTab);
+  }, [openTaskEditor, openToken, setHighlightTask, taskId, taskTab, tasks]);
 
   useEffect(() => {
     if (!highlightTaskId) return;
@@ -1244,20 +1238,13 @@ export default function FocusScreen() {
     return Array.from(byId.values());
   }, [focusedTasks, schedule, nextActions, reviewDue]);
 
-  const onEdit = useCallback((task: Task, initialSection?: 'checklist') => {
-    setTaskModalDefaultTab('view');
-    setTaskModalOpenKey(`manual:${task.id}`);
-    setEditTarget({ task, initialSection });
-    setIsModalVisible(true);
-  }, []);
-
   // One object for every row, so a store write does not hand each row a fresh
   // set of arrows and re-render the whole visible list (#766).
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: onEdit,
+    edit: openTaskEditor,
     changeStatus: (task, status) => updateTask(task.id, { status }, { captureUpdatedTask: true }),
     remove: (task) => deleteTask(task.id),
-  }), [deleteTask, onEdit, updateTask]);
+  }), [deleteTask, openTaskEditor, updateTask]);
 
   const onSaveTask = useCallback((taskId: string, updates: Partial<Task>) => {
     // Returned, not swallowed: the editor reports a failed save from this result.
@@ -2047,14 +2034,10 @@ export default function FocusScreen() {
           onChange={handleDeferDateChange}
         />
       ) : null}
-      <TaskEditModal
-        key={taskModalOpenKey}
-        visible={isModalVisible}
-        task={editTarget?.task ?? null}
-        initialSection={editTarget?.initialSection}
-        onClose={() => setIsModalVisible(false)}
+      <TaskEditModalHost
+        editorRef={editorRef}
         onSave={onSaveTask}
-        defaultTab={taskModalDefaultTab}
+        defaultTab="view"
         onProjectNavigate={openProjectScreen}
         onContextNavigate={openContextsScreen}
         onTagNavigate={openContextsScreen}

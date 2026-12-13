@@ -33,7 +33,7 @@ import { ToastViewport } from '../contexts/toast-context';
 import { AppPressable } from './app-pressable';
 import { CompactText } from './compact-text';
 import { SwipeableTaskItem, type TaskRowActions } from './swipeable-task-item';
-import { TaskEditModal } from './task-edit-modal';
+import { TaskEditModalHost } from './task-edit-modal-host';
 import { InboxProcessingModal } from './inbox-processing-modal';
 import { MindSweepModalContent } from './mind-sweep-modal-content';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -72,13 +72,10 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
         applyAiSuggestions,
         calendarReviewItems,
         canGoBack,
-        closeEditModal,
         closeProjectTaskPrompt,
         contextReviewGroups,
         currentStep,
-        editModalTab,
-        editingTask,
-        initialSection,
+        editorRef,
         expandedContextGroups,
         expandedExternalDays,
         expandedProject,
@@ -115,7 +112,6 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
         scheduledSomedayTasks,
         scheduledWaitingTasks,
         setProjectTaskTitle,
-        showEditModal,
         showEstimateLookBack,
         showTrackedLookBack,
         somedayTasks,
@@ -951,13 +947,10 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                     )}
                 </SafeAreaView>
 
-                <TaskEditModal
-                    visible={showEditModal}
-                    task={editingTask}
-                    initialSection={initialSection}
-                    onClose={closeEditModal}
+                <TaskEditModalHost
+                    editorRef={editorRef}
                     onSave={handleSaveTask}
-                    defaultTab={editModalTab}
+                    defaultTab="view"
                     onProjectNavigate={handleNavigateToProject}
                     onContextNavigate={handleNavigateToToken}
                     onTagNavigate={handleNavigateToToken}

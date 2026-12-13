@@ -24,7 +24,7 @@ import { MOE_VISUAL } from '@/moe/visual-system';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CompactText } from '@/components/compact-text';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModalHost } from '@/components/task-edit-modal-host';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { useAndroidKeyboardInset } from '@/lib/use-android-keyboard-inset';
@@ -331,10 +331,9 @@ export function CalendarView() {
     calendarWeekVisibleDays,
     calendarNameById,
     closeCalendarComposer,
-    closeEditingTask,
     commitTaskDrag,
     dayNames,
-    editingTask,
+    editorRef,
     externalCalendars,
     externalError,
     formatHourLabel,
@@ -813,6 +812,19 @@ export function CalendarView() {
     />
   );
 
+  // Preserve the same host if the calendar layout changes under the dialog.
+  const taskEditor = (
+    <TaskEditModalHost
+      key="calendar-editor"
+      editorRef={editorRef}
+      onSave={saveEditingTask}
+      defaultTab="view"
+      onProjectNavigate={openProjectScreen}
+      onContextNavigate={openContextsScreen}
+      onTagNavigate={openContextsScreen}
+    />
+  );
+
   if (viewMode === 'day' && selectedDate && selectedDayStart && selectedDayEnd) {
     const allDayItems = getCalendarItemsForDate(selectedDate)
       .filter((item) => (
@@ -1044,17 +1056,7 @@ export function CalendarView() {
         </View>
 
         {renderCalendarComposer()}
-
-        <TaskEditModal
-          visible={Boolean(editingTask)}
-          task={editingTask}
-          onClose={closeEditingTask}
-          onSave={saveEditingTask}
-          defaultTab="view"
-          onProjectNavigate={openProjectScreen}
-          onContextNavigate={openContextsScreen}
-          onTagNavigate={openContextsScreen}
-        />
+        {taskEditor}
       </View>
     );
   }
@@ -1419,17 +1421,7 @@ export function CalendarView() {
         </View>
 
         {renderCalendarComposer()}
-
-        <TaskEditModal
-          visible={Boolean(editingTask)}
-          task={editingTask}
-          onClose={closeEditingTask}
-          onSave={saveEditingTask}
-          defaultTab="view"
-          onProjectNavigate={openProjectScreen}
-          onContextNavigate={openContextsScreen}
-          onTagNavigate={openContextsScreen}
-        />
+        {taskEditor}
       </View>
     );
   }
@@ -1582,17 +1574,7 @@ export function CalendarView() {
         />
 
         {renderCalendarComposer()}
-
-        <TaskEditModal
-          visible={Boolean(editingTask)}
-          task={editingTask}
-          onClose={closeEditingTask}
-          onSave={saveEditingTask}
-          defaultTab="view"
-          onProjectNavigate={openProjectScreen}
-          onContextNavigate={openContextsScreen}
-          onTagNavigate={openContextsScreen}
-        />
+        {taskEditor}
       </View>
     );
   }
@@ -1968,17 +1950,7 @@ export function CalendarView() {
       )}
 
       {renderCalendarComposer()}
-
-      <TaskEditModal
-        visible={Boolean(editingTask)}
-        task={editingTask}
-        onClose={closeEditingTask}
-        onSave={saveEditingTask}
-        defaultTab="view"
-        onProjectNavigate={openProjectScreen}
-        onContextNavigate={openContextsScreen}
-        onTagNavigate={openContextsScreen}
-      />
+      {taskEditor}
     </View>
   );
 }

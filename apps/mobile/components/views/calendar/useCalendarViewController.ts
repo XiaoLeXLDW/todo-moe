@@ -72,6 +72,7 @@ import {
 } from '@mindwtr/core/calendar-day-items';
 
 import { useTheme } from '../../../contexts/theme-context';
+import type { OpenTaskEditor } from '../../task-edit-modal-host';
 import { useToast } from '../../../contexts/toast-context';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
@@ -241,7 +242,7 @@ export function useCalendarViewController() {
   const lastDayTimelineRestoreKeyRef = useRef('');
   const [pendingScrollMinutes, setPendingScrollMinutes] = useState<number | null>(null);
   const lastDefaultTimelineScrollKeyRef = useRef('');
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const editorRef = useRef<OpenTaskEditor>(null);
   const [calendarComposer, setCalendarComposer] = useState<CalendarTaskComposerState | null>(null);
 
   const logCalendarError = (error: unknown) => {
@@ -966,7 +967,7 @@ export function useCalendarViewController() {
     const buttons = [
       {
         text: t('common.edit'),
-        onPress: () => setEditingTask(task),
+        onPress: () => editorRef.current?.(task),
       },
     ] as Parameters<typeof Alert.alert>[2];
 
@@ -1165,9 +1166,6 @@ export function useCalendarViewController() {
     return sections;
   }, [currentMonthDate, getCalendarItemsForDate, selectedDate]);
 
-  const closeEditingTask = () => setEditingTask(null);
-  const saveEditingTask = (taskId: string, updates: Partial<Task>) => updateTask(taskId, updates);
-
   return {
     DAY_END_HOUR,
     DAY_START_HOUR,
@@ -1182,10 +1180,9 @@ export function useCalendarViewController() {
     calendarWeekVisibleDays,
     calendarNameById,
     closeCalendarComposer,
-    closeEditingTask,
     commitTaskDrag,
     dayNames,
-    editingTask,
+    editorRef,
     externalCalendars,
     externalError,
     formatHourLabel,
@@ -1213,7 +1210,7 @@ export function useCalendarViewController() {
     openQuickAddForDate,
     openExternalEvent,
     openTaskActions,
-    saveEditingTask,
+    saveEditingTask: updateTask,
     scheduleQuery,
     scheduleTaskOnSelectedDate,
     searchCandidates,
@@ -1242,7 +1239,6 @@ export function useCalendarViewController() {
     setCalendarWeekVisibleDays,
     showCompleted,
     toggleShowCompleted,
-    setEditingTask,
     setScheduleQuery,
     setSelectedDate,
     setTimelineScrollEnabled,

@@ -41,7 +41,7 @@ import {
 } from '@/components/projects-screen/project-list-model';
 import { useProjectAttachments } from '@/components/projects-screen/use-project-attachments';
 import { useProjectNotesEditor } from '@/components/projects-screen/use-project-notes-editor';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import type { TaskEditTab } from '@/components/task-edit/use-task-edit-state';
 import { useProjectFiltering } from '@/hooks/use-project-filtering';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
@@ -84,6 +84,7 @@ export default function ProjectsScreen() {
     allProjects,
     tasks,
     allTasks,
+    tasksById,
     sections,
     allSections,
     addProject,
@@ -103,6 +104,7 @@ export default function ProjectsScreen() {
     allProjects: state._allProjects,
     tasks: state.tasks,
     allTasks: state._allTasks,
+    tasksById: state._tasksById,
     sections: state.sections,
     allSections: state._allSections,
     addProject: state.addProject,
@@ -166,9 +168,7 @@ export default function ProjectsScreen() {
     // completion cannot win the gap before React renders the new project.
   }, [syncSelectedProject]);
   const [projectTaskSortBy, setProjectTaskSortBy] = useState<ProjectTaskSortBy>('default');
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [taskModalDefaultTab, setTaskModalDefaultTab] = useState<TaskEditTab>('view');
-  const [taskModalOpenKey, setTaskModalOpenKey] = useState('manual');
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [showAreaPicker, setShowAreaPicker] = useState(false);
   const [showAreaManager, setShowAreaManager] = useState(false);
   const [standaloneAreaManager, setStandaloneAreaManager] = useState(false);
@@ -444,14 +444,12 @@ export default function ProjectsScreen() {
     const nextTaskTab = resolveTaskRouteTab(taskTab);
     const openKey = `${taskId}:${typeof openToken === 'string' ? openToken : ''}:${nextTaskTab}`;
     if (lastOpenedTaskKeyRef.current === openKey) return;
-    const task = allTasks?.find((item) => item.id === taskId && !item.deletedAt);
-    if (!task || task.projectId !== selectedProject.id) return;
+    const task = tasksById.get(taskId);
+    if (!task || task.deletedAt || task.projectId !== selectedProject.id) return;
     lastOpenedTaskKeyRef.current = openKey;
     setHighlightTask(task.id);
-    setTaskModalDefaultTab(nextTaskTab);
-    setTaskModalOpenKey(`route:${openKey}`);
-    setEditingTask(task);
-  }, [allTasks, openToken, taskId, projectId, selectedProject, taskTab, setHighlightTask]);
+    openTaskEditor(task, undefined, nextTaskTab);
+  }, [tasksById, openTaskEditor, openToken, taskId, projectId, selectedProject, taskTab, setHighlightTask]);
 
   const sortAreasByName = () => {
     const reordered = [...sortedAreas]
@@ -811,8 +809,8 @@ export default function ProjectsScreen() {
   openProjectRef.current = openProject;
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
-  const tasksRef = useRef(allTasks ?? []);
-  tasksRef.current = allTasks ?? [];
+  const tasksByIdRef = useRef(tasksById);
+  tasksByIdRef.current = tasksById;
   const routeProjectIdRef = useRef(typeof projectId === 'string' ? projectId : undefined);
   routeProjectIdRef.current = typeof projectId === 'string' ? projectId : undefined;
 
@@ -830,16 +828,11 @@ export default function ProjectsScreen() {
       // it, so leaving the project would take an extra back tap (#1029).
       const pendingTask = consumePendingCaptureTaskOpen(pendingId ?? routeProjectIdRef.current);
       if (!pendingTask) return;
-      const task = tasksRef.current.find((item) => item.id === pendingTask.taskId && !item.deletedAt);
-      if (!task) return;
+      const task = tasksByIdRef.current.get(pendingTask.taskId);
+      if (!task || task.deletedAt) return;
       setHighlightTask(task.id);
-      setTaskModalDefaultTab(pendingTask.taskTab);
-      setTaskModalOpenKey(`capture:${pendingTask.taskId}`);
-      setEditingTask(task);
-      // setHighlightTask (zustand) and the useState setters are stable; data
-      // is read through refs so this callback never changes identity.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [])
+      openTaskEditor(task, undefined, pendingTask.taskTab);
+    }, [openTaskEditor, setHighlightTask])
   );
 
   const closeProjectDetail = (navigateBack = true) => {
@@ -1184,20 +1177,16 @@ export default function ProjectsScreen() {
         tasks={selectedProjectTasks}
       />
 
-      <TaskEditModal
-        key={taskModalOpenKey}
-        visible={editingTask !== null}
-        task={editingTask
-          ? (allTasks?.find((task) => task.id === editingTask.id) ?? editingTask)
-          : null}
-        readOnly={Boolean(
-          editingTask?.projectId
+      <TaskEditModalHost
+        editorRef={editorRef}
+        tasksById={tasksById}
+        readOnly={(editingTask) => Boolean(
+          editingTask.projectId
           && (
             allProjects?.find((project) => project.id === editingTask.projectId)?.status === 'archived'
             || (selectedProject?.id === editingTask.projectId && selectedProject.status === 'archived')
           )
         )}
-        onClose={() => setEditingTask(null)}
         onSave={(taskId, updates) => {
           const state = useTaskStore.getState();
           const liveTask = state._allTasks?.find((task) => task.id === taskId);
@@ -1208,7 +1197,7 @@ export default function ProjectsScreen() {
           }
           return state.updateTask(taskId, updates);
         }}
-        defaultTab={taskModalDefaultTab}
+        defaultTab="view"
         onProjectNavigate={(projectId) => {
           if (!selectedProject || selectedProject.id !== projectId) {
             openProjectScreen(projectId);

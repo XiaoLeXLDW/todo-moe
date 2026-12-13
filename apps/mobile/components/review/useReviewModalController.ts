@@ -1,4 +1,4 @@
-import type { TaskEditTarget } from '../task-edit-modal';
+import { useTaskEditor } from '../task-edit-modal-host';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
 import {
@@ -106,8 +106,7 @@ export function useReviewModalController({
         sessionTouchedRef.current = true;
         setReviewSession((session) => ({ ...session, step }));
     }, []);
-    const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
-    const [showEditModal, setShowEditModal] = useState(false);
+    const { editorRef, openTaskEditor: handleTaskPress } = useTaskEditor();
     const [expandedProject, setExpandedProject] = useState<string | null>(null);
     const [aiSuggestions, setAiSuggestions] = useState<ReviewSuggestion[]>([]);
     const [aiSelectedIds, setAiSelectedIds] = useState<Set<string>>(new Set());
@@ -121,7 +120,6 @@ export function useReviewModalController({
     const [expandedContextGroups, setExpandedContextGroups] = useState<Set<string>>(new Set());
     const [projectTaskPrompt, setProjectTaskPrompt] = useState<{ projectId: string; projectTitle: string } | null>(null);
     const [projectTaskTitle, setProjectTaskTitle] = useState('');
-    const [editModalTab, setEditModalTab] = useState<'task' | 'view'>('view');
 
     const labels = useMemo(() => getReviewLabels(t), [t]);
     const tc = useThemeColors();
@@ -176,16 +174,6 @@ export function useReviewModalController({
         onClose();
     }, [onClose]);
 
-    const handleTaskPress = useCallback((task: Task, initialSection?: 'checklist') => {
-        setEditModalTab('view');
-        setEditTarget({ task, initialSection });
-        setShowEditModal(true);
-    }, []);
-
-    const closeEditModal = useCallback(() => {
-        setShowEditModal(false);
-    }, []);
-
     const handleStatusChange = useCallback((taskId: string, status: string) => {
         return updateTask(taskId, { status: status as TaskStatus }, { captureUpdatedTask: true });
     }, [updateTask]);
@@ -232,11 +220,7 @@ export function useReviewModalController({
             closeProjectTaskPrompt();
             if (options?.openEditor && result?.id) {
                 const created = useTaskStore.getState().tasks.find((task) => task.id === result.id);
-                if (created) {
-                    setEditModalTab('task');
-                    setEditTarget({ task: created });
-                    setShowEditModal(true);
-                }
+                if (created) handleTaskPress(created, undefined, 'task');
             }
         } catch (error) {
             void logError(error, {
@@ -244,7 +228,7 @@ export function useReviewModalController({
                 extra: { message: 'Failed to add task from project review', projectId: targetProject.projectId },
             });
         }
-    }, [addTask, areas, closeProjectTaskPrompt, people, projects, projectTaskPrompt, projectTaskTitle, settings, tasks]);
+    }, [addTask, areas, closeProjectTaskPrompt, handleTaskPress, people, projects, projectTaskPrompt, projectTaskTitle, settings, tasks]);
 
     const toggleExternalDayExpanded = useCallback((dayKey: string) => {
         setExpandedExternalDays((prev) => {
@@ -547,13 +531,10 @@ export function useReviewModalController({
         applyAiSuggestions,
         calendarReviewItems,
         canGoBack: previousStepId !== null,
-        closeEditModal,
         closeProjectTaskPrompt,
         contextReviewGroups,
         currentStep: displayedStep,
-        editModalTab,
-        editingTask: editTarget?.task ?? null,
-        initialSection: editTarget?.initialSection,
+        editorRef,
         expandedContextGroups,
         expandedExternalDays,
         expandedProject,
@@ -589,7 +570,6 @@ export function useReviewModalController({
         scheduledSomedayTasks,
         scheduledWaitingTasks,
         setProjectTaskTitle,
-        showEditModal,
         showEstimateLookBack,
         showTrackedLookBack,
         somedayTasks,

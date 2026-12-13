@@ -1,6 +1,6 @@
 import { View, Text, StyleSheet } from 'react-native';
 import { groupTasksByViewSection, shallow, sortViewSectionDefinitions, tFallback, useTaskStore } from '@mindwtr/core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { Task, TaskStatus } from '@mindwtr/core';
 import { useTheme } from '../../contexts/theme-context';
 import { useLanguage } from '../../contexts/language-context';
@@ -12,7 +12,7 @@ import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { compareSomedayTasks } from '@/lib/list-order';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
-import { TaskEditModal, type TaskEditTarget } from '../task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { getBulkMoveStatusOptions } from '../task-list/TaskListBulkBar';
 import { useTaskListSelection } from '../use-task-list-selection';
 import { TaskListView } from '../task-list-view';
@@ -37,7 +37,7 @@ export function SomedayView() {
   }), shallow);
   const { isDark } = useTheme();
   const { t } = useLanguage();
-  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const router = useRouter();
   const restoreActionLabel = tFallback(t, 'trash.restoreToInbox', 'Restore');
 
@@ -140,7 +140,7 @@ export function SomedayView() {
         isDark={isDark}
         themeColors={tc}
         t={t}
-        onPressTask={(task, initialSection) => setEditTarget({ task, initialSection })}
+        onPressTask={openTaskEditor}
         onChangeTaskStatus={handleStatusChange}
         onDeleteTask={(task) => deleteTask(task.id)}
         highlightTaskId={highlightTaskId}
@@ -171,11 +171,8 @@ export function SomedayView() {
         ) : null}
       />
 
-      <TaskEditModal
-        visible={editTarget !== null}
-        task={editTarget?.task ?? null}
-        initialSection={editTarget?.initialSection}
-        onClose={() => setEditTarget(null)}
+      <TaskEditModalHost
+        editorRef={editorRef}
         onSave={handleSaveTask}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}

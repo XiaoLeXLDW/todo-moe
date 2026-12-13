@@ -38,7 +38,7 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { SwipeableTaskItem, type TaskRowActions } from './swipeable-task-item';
-import { TaskEditModal, type TaskEditTarget } from './task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from './task-edit-modal-host';
 import { InboxProcessingModal } from './inbox-processing-modal';
 import { ErrorBoundary } from './ErrorBoundary';
 import { SandboxWorkspaceCue } from './sandbox-workspace-cue';
@@ -97,8 +97,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
         sessionTouchedRef.current = true;
         setReviewSession((session) => ({ ...session, step }));
     }, []);
-    const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
-    const [isTaskModalVisible, setIsTaskModalVisible] = useState(false);
+    const { editorRef, openTaskEditor } = useTaskEditor();
     const [showInboxProcessing, setShowInboxProcessing] = useState(false);
     const [externalEvents, setExternalEvents] = useState<ExternalCalendarEvent[]>([]);
     const [externalLoading, setExternalLoading] = useState(false);
@@ -275,23 +274,14 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
         }
     }, [onClose]);
 
-    const openTask = useCallback((task: Task, initialSection?: 'checklist') => {
-        setEditTarget({ task, initialSection });
-        setIsTaskModalVisible(true);
-    }, []);
-
     // One object for every row across every step, so re-rendering a step does
     // not hand each row a fresh set of arrows (#766).
     const rowActions = useMemo<TaskRowActions>(() => ({
-        edit: openTask,
+        edit: openTaskEditor,
         changeStatus: (task, status) => updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
         remove: (task) => deleteTask(task.id),
-    }), [deleteTask, openTask, updateTask]);
+    }), [deleteTask, openTaskEditor, updateTask]);
 
-    const closeTask = () => {
-        setIsTaskModalVisible(false);
-        setEditTarget(null);
-    };
     const handleFollowUpToday = useCallback((task: Task) => {
         void updateTask(task.id, { reviewAt: followUpTodayReviewAt });
     }, [followUpTodayReviewAt, updateTask]);
@@ -331,12 +321,10 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
     }, [followUpTodayLabel, handleFollowUpToday, reviewDueLabel, tc, today, waitingTasks]);
 
     const handleNavigateToProject = (projectId: string) => {
-        closeTask();
         onClose();
         openProjectScreen(projectId);
     };
     const handleNavigateToToken = (token: string) => {
-        closeTask();
         onClose();
         openContextsScreen(token);
     };
@@ -629,24 +617,14 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                 </ErrorBoundary>
 
                 <ErrorBoundary>
-                    <TaskEditModal
-                        visible={isTaskModalVisible}
-                        task={editTarget?.task ?? null}
-                        initialSection={editTarget?.initialSection}
-                        onClose={closeTask}
-                        onSave={(taskId, updates) => {
-                            const result = updateTask(taskId, updates);
-                            closeTask();
-                            return result;
-                        }}
+                    <TaskEditModalHost
+                        editorRef={editorRef}
+                        onSave={updateTask}
                         defaultTab="view"
                         onProjectNavigate={handleNavigateToProject}
                         onContextNavigate={handleNavigateToToken}
                         onTagNavigate={handleNavigateToToken}
-                        onFocusMode={(taskId) => {
-                            closeTask();
-                            router.push(`/check-focus?id=${taskId}`);
-                        }}
+                        onFocusMode={(taskId) => router.push(`/check-focus?id=${taskId}`)}
                     />
                 </ErrorBoundary>
             </SafeAreaView>

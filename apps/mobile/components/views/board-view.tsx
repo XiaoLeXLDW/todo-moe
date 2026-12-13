@@ -31,7 +31,7 @@ import { useLanguage } from '../../contexts/language-context';
 import { AppPressable } from '../app-pressable';
 import { CompactText } from '../compact-text';
 import { settleStoreAction } from '../store-action-result';
-import { TaskEditModal } from '../task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { deleteTaskWithUndoToast } from '../task-trash-undo';
 import { BOARD_DUE_DATE_PRESETS, countActiveBoardFilters, resolveBoardColumnReorder, resolveBoardDropColumnIndex, resolveBoardDropColumnIndexFromY, toggleCriteriaDuePreset, toggleCriteriaToken, type BoardDuePreset } from './board-view.utils';
 
@@ -425,7 +425,7 @@ export function BoardView() {
   const tc = useThemeColors();
   const { t } = useLanguage();
   const { showToast } = useToast();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const { editorRef, openTaskEditor: handleTap } = useTaskEditor();
   const [dragSourceColumnIndex, setDragSourceColumnIndex] = useState<number | null>(null);
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -635,10 +635,6 @@ export function BoardView() {
     const newStatus = COLUMNS[newColumnIndex].id;
     updateTask(taskId, { status: newStatus });
   }, [getColumnBounds, getTaskTopInContent, reorderBoardTasks, tasks, tasksByStatus, updateTask]);
-
-  const handleTap = useCallback((task: Task) => {
-    setEditingTask(task);
-  }, []);
 
   const handleSave = useCallback((taskId: string, updates: Partial<Task>) => {
     return updateTask(taskId, updates);
@@ -977,10 +973,8 @@ export function BoardView() {
       </Animated.ScrollView>
 
       {/* Task Edit Modal */}
-      <TaskEditModal
-        visible={!!editingTask}
-        task={editingTask}
-        onClose={() => setEditingTask(null)}
+      <TaskEditModalHost
+        editorRef={editorRef}
         onSave={handleSave}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}

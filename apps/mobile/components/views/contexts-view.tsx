@@ -35,7 +35,7 @@ import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { openProjectScreen } from '@/lib/task-meta-navigation';
 import { useToast } from '@/contexts/toast-context';
-import { TaskEditModal, type TaskEditTarget } from '../task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { TokenPickerModal } from '../token-picker-modal';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SwipeableTaskItem, type TaskRowActions } from '../swipeable-task-item';
@@ -79,7 +79,7 @@ export function ContextsView() {
   const { token } = useLocalSearchParams<{ token?: string | string[] }>();
   const [selectedContexts, setSelectedContexts] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [editTarget, setEditTarget] = useState<TaskEditTarget | null>(null);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [bulkTokenPicker, setBulkTokenPicker] = useState<BulkTokenPickerState>(null);
 
   const tc = useThemeColors();
@@ -198,11 +198,11 @@ export function ContextsView() {
   const rowSourcesRef = useRef({ handleStatusChange, handleDelete, toggleMultiSelect });
   rowSourcesRef.current = { handleStatusChange, handleDelete, toggleMultiSelect };
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: (task, initialSection) => setEditTarget({ task, initialSection }),
+    edit: openTaskEditor,
     changeStatus: (task, status) => rowSourcesRef.current.handleStatusChange(task.id, status),
     remove: (task) => rowSourcesRef.current.handleDelete(task.id),
     toggleSelect: (task) => rowSourcesRef.current.toggleMultiSelect(task.id),
-  }), []);
+  }), [openTaskEditor]);
   const focusToken = useCallback((token: string) => setSelectedContexts([token]), []);
 
   useEffect(() => {
@@ -608,11 +608,8 @@ export function ContextsView() {
         />
 
         {/* Task Edit Modal */}
-        <TaskEditModal
-          visible={editTarget !== null}
-          task={editTarget?.task ?? null}
-          initialSection={editTarget?.initialSection}
-          onClose={() => setEditTarget(null)}
+        <TaskEditModalHost
+          editorRef={editorRef}
           onSave={handleSaveTask}
           defaultTab="view"
           onProjectNavigate={openProjectScreen}

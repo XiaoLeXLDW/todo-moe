@@ -43,6 +43,9 @@ const mocks = vi.hoisted(() => {
     },
     storeState: {
       _allTasks: [] as any[],
+      get _tasksById() {
+        return new Map(this._allTasks.map(task => [task.id, task]));
+      },
       projects: [] as any[],
       areas: [] as any[],
       settings: {} as any,
@@ -274,13 +277,38 @@ describe('ArchivedScreen', () => {
       description: 'Full archived details',
     });
 
+    // The real editor checks the store result before it requests dismissal.
+    // A failed write must keep the archived draft available for retry.
+    const failure = { success: false, error: 'Write failed' };
+    mocks.updateTask.mockReturnValueOnce(failure).mockReturnValueOnce({ success: true });
     renderer.act(() => {
-      modal.props.onSave('task-1', { description: 'Updated archived details' });
+      expect(modal.props.onSave('task-1', { description: 'Updated archived details' })).toBe(failure);
+    });
+    expect(tree.root.findByType(taskEditModalType).props.visible).toBe(true);
+    renderer.act(() => {
+      expect(modal.props.onSave('task-1', { description: 'Updated archived details' })).toEqual({ success: true });
+      modal.props.onClose();
     });
 
     expect(mocks.updateTask).toHaveBeenCalledWith('task-1', { description: 'Updated archived details' });
     modal = tree.root.findByType(taskEditModalType);
     expect(modal.props.visible).toBe(false);
+  });
+
+  it('closes a removed task and does not revive the old draft when it returns', () => {
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<ArchivedScreen />); });
+    const task = mocks.storeState._allTasks[0];
+    const row = tree.root.findByProps({ accessibilityLabel: 'Open archived task details: Archived task' });
+    renderer.act(() => row.props.onPress());
+    expect(tree.root.findByType(taskEditModalType).props.visible).toBe(true);
+    mocks.storeState._allTasks = [];
+    renderer.act(() => tree.update(<ArchivedScreen />));
+    expect(tree.root.findByType(taskEditModalType).props.visible).toBe(false);
+    mocks.storeState._allTasks = [task];
+    renderer.act(() => tree.update(<ArchivedScreen />));
+    expect(tree.root.findByType(taskEditModalType).props.visible).toBe(false);
+    renderer.act(() => tree.unmount());
   });
 
   it('keeps cancelled task and project titles unstruck', () => {
