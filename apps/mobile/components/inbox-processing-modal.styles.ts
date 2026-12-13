@@ -66,15 +66,18 @@ export const styles = StyleSheet.create({
     minHeight: 60,
   },
   headerActionButton: {
-    minWidth: 72,
+    minWidth: 44,
     minHeight: 44,
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   headerActionButtonLeft: {
-    alignItems: 'flex-start',
+    marginLeft: -10,
   },
   headerActionButtonRight: {
-    alignItems: 'flex-end',
+    marginRight: -10,
+    paddingHorizontal: 10,
   },
   taskTitle: {
     fontSize: 22,
@@ -413,6 +416,9 @@ export const styles = StyleSheet.create({
     flex: 1,
   },
   extraActionRemove: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 8,
     paddingVertical: 8,
   },
@@ -420,6 +426,9 @@ export const styles = StyleSheet.create({
     fontSize: 16,
   },
   addActionButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    paddingHorizontal: 10,
+    marginLeft: -10,
     alignSelf: 'flex-start',
     paddingVertical: 4,
   },
@@ -523,6 +532,9 @@ export const styles = StyleSheet.create({
     marginTop: 8,
   },
   anchorActionButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    paddingHorizontal: 10,
+    justifyContent: 'center',
     minHeight: 32,
     flexDirection: 'row',
     alignItems: 'center',
@@ -579,6 +591,7 @@ export const styles = StyleSheet.create({
     flexShrink: 1,
   },
   stepTertiaryButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
     marginTop: 16,
     minHeight: 44,
     alignSelf: 'center',
@@ -597,7 +610,10 @@ export const styles = StyleSheet.create({
     minHeight: 44,
     alignSelf: 'flex-start',
     justifyContent: 'center',
-    paddingRight: 12,
+    paddingHorizontal: 12,
+    marginLeft: -12,
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
   },
   modeSwitch: {
     alignSelf: 'center',

@@ -11,7 +11,6 @@ import { CollapsibleSection } from './CollapsibleSection';
 vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 
 const mockScrollTo = vi.hoisted(() => vi.fn());
-const mockContentView = vi.hoisted(() => ({}));
 const mockFindNodeHandle = vi.hoisted(() => vi.fn(() => 9001));
 const mockMeasureInWindow = vi.hoisted(() => vi.fn());
 
@@ -23,7 +22,6 @@ vi.mock('react-native', async (importOriginal) => {
     findNodeHandle: mockFindNodeHandle,
     ScrollView: ReactModule.forwardRef((props: any, ref) => {
       ReactModule.useImperativeHandle(ref, () => ({ scrollTo: mockScrollTo }));
-      ReactModule.useImperativeHandle(props.innerViewRef, () => mockContentView);
       return ReactModule.createElement('ScrollView', props, props.children);
     }),
     UIManager: {
@@ -753,7 +751,7 @@ describe('TaskEditFormTab keyboard handling', () => {
     'reveals the checklist in %s once without focusing an input (reduced motion %s)',
     (section, reduced) => {
       vi.spyOn(motion, 'useReducedMotion').mockReturnValue(reduced);
-      const measureLayout = vi.fn((_content, ready) => ready(0, 620, 300, 180));
+      const measureLayout = vi.fn();
       const focus = vi.fn();
       let tree!: ReturnType<typeof create>;
       act(() => {
@@ -771,14 +769,41 @@ describe('TaskEditFormTab keyboard handling', () => {
       }
       expect(tree.root.findByProps({ accessibilityLabel: 'Step' }).props.autoFocus).toBeFalsy();
       const anchor = tree.root.findByProps({ testID: 'task-edit-checklist-anchor' });
-      act(() => anchor.props.onLayout());
-      act(() => anchor.props.onLayout());
-      expect(measureLayout.mock.calls[0][0]).toBe(mockContentView);
+      const layout = (y: number) => ({ nativeEvent: { layout: { y } } });
+      const field = () => anchor.props.onLayout(layout(section === 'basic' ? 620 : 72));
+      if (section === 'basic') {
+        act(field);
+      } else {
+        const containers = tree.root.findByType(CollapsibleSection).findAllByType(View)
+          .filter(node => node.props.onLayout && node.props.testID !== 'task-edit-checklist-anchor');
+        expect(containers).toHaveLength(2);
+        const outer = () => containers[0].props.onLayout(layout(500));
+        const inner = () => containers[1].props.onLayout(layout(48));
+        act(section === 'details' ? outer : field);
+        act(inner);
+        expect(mockScrollTo).not.toHaveBeenCalled();
+        act(section === 'details' ? field : outer);
+      }
+      act(field);
+      expect(measureLayout).not.toHaveBeenCalled();
       expect(mockScrollTo).toHaveBeenCalledExactlyOnceWith({ y: 608, animated: false });
       expect(focus).not.toHaveBeenCalled();
       act(() => tree.unmount());
     }
   );
+
+  it('does not reposition the checklist after a manual drag starts', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<TaskEditFormTab {...baseProps} initialSection="checklist" basicFields={['checklist']} />);
+    });
+    act(() => {
+      findScrollContainer(tree).props.onScrollBeginDrag();
+      tree.root.findByProps({ testID: 'task-edit-checklist-anchor' }).props.onLayout({ nativeEvent: { layout: { y: 400 } } });
+    });
+    expect(mockScrollTo).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
 
   it('keeps empty detail fields collapsed by default', () => {
     const renderField = vi.fn((fieldId) => (

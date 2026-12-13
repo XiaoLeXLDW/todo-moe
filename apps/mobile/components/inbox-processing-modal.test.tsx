@@ -336,6 +336,16 @@ vi.mock('@react-native-community/datetimepicker', () => ({
 }));
 
 describe('InboxProcessingModal', () => {
+  const processors: ReturnType<typeof create>[] = [];
+  const openFlow = async (onClose: () => void = vi.fn()) => {
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<InboxProcessingModal visible onClose={onClose} />);
+    });
+    processors.push(tree);
+    return tree.root;
+  };
+
   beforeEach(() => {
     mockSettings.features = undefined;
     mockSettings.gtd = { inboxProcessing: {}, taskEditor: undefined };
@@ -377,6 +387,7 @@ describe('InboxProcessingModal', () => {
   });
 
   afterEach(() => {
+    act(() => { processors.splice(0).forEach(tree => tree.unmount()); });
     setPlatform(originalPlatformOs);
   });
 
@@ -495,12 +506,51 @@ describe('InboxProcessingModal', () => {
     expandMoreOptions(root);
   };
 
-  it('keeps the hidden processor and its native window unmounted until opened', () => {
+  it('preloads only the local mode while hidden and opens directly on Quick without re-reading', async () => {
+    asyncStorageMock.getItem.mockResolvedValue('quick');
     let tree!: ReturnType<typeof create>;
-    act(() => { tree = create(<InboxProcessingModal visible={false} onClose={vi.fn()} />); });
+    await act(async () => { tree = create(<InboxProcessingModal visible={false} onClose={vi.fn()} />); });
     expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+    expect(asyncStorageMock.getItem).toHaveBeenCalledWith('mindwtr:view:inboxProcessingMode:v1');
+    asyncStorageMock.getItem.mockClear();
+    act(() => tree.update(<InboxProcessingModal visible onClose={vi.fn()} />));
     expect(asyncStorageMock.getItem).not.toHaveBeenCalledWith('mindwtr:view:inboxProcessingMode:v1');
+    expect(tree.root.findByProps({ accessibilityLabel: 'Quick' }).props.accessibilityState.selected).toBe(true);
+    expect(findNodesWithText(tree.root, 'inbox.isActionable')).toHaveLength(0);
+    expect(findNodesWithText(tree.root, 'Move to Next')).not.toHaveLength(0);
     act(() => tree.unmount());
+  });
+
+  it('shows no guessed mode during a slow read and keeps the fallback if a stale read arrives', async () => {
+    vi.useFakeTimers();
+    let resolve!: (mode: string) => void;
+    asyncStorageMock.getItem.mockReturnValue(new Promise<string>(done => { resolve = done; }));
+    try {
+      const root = await openFlow();
+      expect(root.findAllByProps({ accessibilityLabel: 'Guided' })).toHaveLength(0);
+      expect(findNodesWithText(root, 'inbox.isActionable')).toHaveLength(0);
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(root.findByProps({ accessibilityLabel: 'Guided' }).props.accessibilityState.selected).toBe(true);
+      await act(async () => resolve('quick'));
+      expect(root.findByProps({ accessibilityLabel: 'Guided' }).props.accessibilityState.selected).toBe(true);
+      expect(asyncStorageMock.setItem).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a hidden review host in sync even when its own storage read finishes late', async () => {
+    let resolve!: (mode: string) => void;
+    asyncStorageMock.getItem.mockReturnValueOnce(new Promise<string>(done => { resolve = done; }));
+    let review!: ReturnType<typeof create>;
+    act(() => { review = create(<InboxProcessingModal visible={false} onClose={vi.fn()} />); });
+    processors.push(review);
+    const inbox = await openFlow();
+    act(() => inbox.findByProps({ accessibilityLabel: 'Quick' }).props.onPress());
+    await act(async () => resolve('guided'));
+    act(() => review.update(<InboxProcessingModal visible onClose={vi.fn()} />));
+    expect(review.root.findByProps({ accessibilityLabel: 'Quick' }).props.accessibilityState.selected).toBe(true);
+    expect(findNodesWithText(review.root, 'inbox.isActionable')).toHaveLength(0);
   });
 
   it('reveals a quick decision once without animated scrolling when motion is reduced', async () => {
@@ -524,10 +574,10 @@ describe('InboxProcessingModal', () => {
     }
   });
 
-  it('starts each question at the correct pose and routes hardware Back through the steps before closing', () => {
+  it('starts each question at the correct pose and routes hardware Back through the steps before closing', async () => {
     const onClose = vi.fn();
     let tree!: ReturnType<typeof create>;
-    act(() => { tree = create(<InboxProcessingModal visible onClose={onClose} />); });
+    await act(async () => { tree = create(<InboxProcessingModal visible onClose={onClose} />); });
     const initial = vi.spyOn(Reanimated, 'useSharedValue');
     try {
       pressStep(tree.root, 'inbox.yes');
@@ -553,7 +603,7 @@ describe('InboxProcessingModal', () => {
       finish = () => resolve({ success: true });
     }));
     let tree!: ReturnType<typeof create>;
-    act(() => { tree = create(<InboxProcessingModal visible onClose={onClose} />); });
+    await act(async () => { tree = create(<InboxProcessingModal visible onClose={onClose} />); });
     pressStep(tree.root, 'inbox.someday');
     pressStep(tree.root, 'File it');
     expect(hapticsMock.selectionAsync).toHaveBeenCalledOnce();
@@ -574,16 +624,10 @@ describe('InboxProcessingModal', () => {
     act(() => tree.unmount());
   });
 
-  it('asks one question per screen and only commits at the terminal step', () => {
+  it('asks one question per screen and only commits at the terminal step', async () => {
     storeState.tasks = [{ ...baseInboxTask, contexts: [], tags: [] }];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     // Step 1 is the only question on screen, and nothing can be filed yet.
     expect(findNodesWithText(root, 'inbox.isActionable').length).toBeGreaterThan(0);
@@ -616,15 +660,9 @@ describe('InboxProcessingModal', () => {
     expect(updateTask).not.toHaveBeenCalled();
   });
 
-  it('keeps the item anchored above every step', () => {
+  it('keeps the item anchored above every step', async () => {
     storeState.tasks = [{ ...baseInboxTask, title: 'Anchored capture', description: '# Heading\n**bold** note' }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     const title = () => root.findByProps({
       placeholder: 'taskEdit.titleLabel',
       accessibilityLabel: 'taskEdit.titleLabel',
@@ -639,15 +677,9 @@ describe('InboxProcessingModal', () => {
     expect(title()).toBe('Anchored capture');
   });
 
-  it('edits the capture title in place and opens the note on an explicit tap', () => {
+  it('edits the capture title in place and opens the note on an explicit tap', async () => {
     storeState.tasks = [{ ...baseInboxTask }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     const titleInput = root.findByProps({
       placeholder: 'taskEdit.titleLabel',
       accessibilityLabel: 'taskEdit.titleLabel',
@@ -678,14 +710,7 @@ describe('InboxProcessingModal', () => {
 
   it('keeps the title editable on every step of both modes', async () => {
     storeState.tasks = [{ ...baseInboxTask }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-    await flushAsyncActions();
-
-    const root = tree!.root;
+    const root = await openFlow();
     const titleInput = () => root.findByProps({
       placeholder: 'taskEdit.titleLabel',
       accessibilityLabel: 'taskEdit.titleLabel',
@@ -703,27 +728,16 @@ describe('InboxProcessingModal', () => {
     // ...and in quick mode.
     asyncStorageMock.getItem.mockResolvedValue('quick');
     storeState.tasks = [{ ...baseInboxTask }];
-    let quickTree: ReturnType<typeof create>;
-    act(() => {
-      quickTree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-    await flushAsyncActions();
-
-    expect(quickTree!.root.findByProps({
+    const quick = await openFlow();
+    expect(quick.findByProps({
       placeholder: 'taskEdit.titleLabel',
       accessibilityLabel: 'taskEdit.titleLabel',
     }).props.value).toBe('Inbox task');
   });
 
-  it('steps back to the previous question and clears the answer it derived', () => {
+  it('steps back to the previous question and clears the answer it derived', async () => {
     storeState.tasks = [{ ...baseInboxTask, contexts: [], tags: [] }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     chooseActionableLonger(root);
     expect(findNodesWithText(root, 'inbox.whoShouldDoIt').length).toBeGreaterThan(0);
 
@@ -739,16 +753,10 @@ describe('InboxProcessingModal', () => {
     expect(findNodesWithText(root, '‹ Back')).toHaveLength(0);
   });
 
-  it('keeps optional scheduling available for delegated tasks without showing project metadata', () => {
+  it('keeps optional scheduling available for delegated tasks without showing project metadata', async () => {
     mockSettings.gtd.inboxProcessing = { scheduleEnabled: true };
     storeState.tasks = [{ ...baseInboxTask, contexts: [], tags: [] }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     chooseActionableLonger(root);
 
     act(() => {
@@ -763,35 +771,28 @@ describe('InboxProcessingModal', () => {
     expect(root.findAllByProps({ placeholder: 'inbox.addContextPlaceholder' })).toHaveLength(0);
   });
 
-  it('keeps the processing form keyboard-aware on iOS', () => {
+  it('keeps the processing form keyboard-aware on iOS', async () => {
     setPlatform('ios');
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
+    const root = await openFlow(onClose);
 
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const keyboardAvoidingView = tree!.root.findByType(KeyboardAvoidingView);
+    const keyboardAvoidingView = root.findByType(KeyboardAvoidingView);
     expect(keyboardAvoidingView.props.behavior).toBe('padding');
     expect(keyboardAvoidingView.props.keyboardVerticalOffset).toBe(48);
 
-    const processingScroll = tree!.root.findByType(ScrollView);
+    const processingScroll = root.findByType(ScrollView);
 
     expect(processingScroll.props.automaticallyAdjustKeyboardInsets).toBe(true);
     expect(processingScroll.props.keyboardDismissMode).toBe('interactive');
     expect(processingScroll.props.keyboardShouldPersistTaps).toBe('handled');
   });
 
-  it('renders as a transparent self-backed window on Android (OnePlus letterbox fix)', () => {
+  it('renders as a transparent self-backed window on Android (OnePlus letterbox fix)', async () => {
     setPlatform('android');
     const onClose = vi.fn();
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
+    const root = await openFlow(onClose);
 
-    const modal = tree.root.findByType(Modal);
+    const modal = root.findByType(Modal);
     // A non-transparent full-screen Modal window is letterboxed instead of
     // resized by some OEM Android 15 builds when the keyboard opens, leaving a
     // black band under the note input. Transparent + own opaque background
@@ -802,7 +803,7 @@ describe('InboxProcessingModal', () => {
     expect(modal.props.presentationStyle).toBeUndefined();
   });
 
-  it('lifts the Android processing form by the measured keyboard inset instead of resizing', () => {
+  it('lifts the Android processing form by the measured keyboard inset instead of resizing', async () => {
     setPlatform('android');
     const listeners = new Map<string, (event?: any) => void>();
     const addListener = vi.spyOn(Keyboard, 'addListener').mockImplementation((event: string, callback: any) => {
@@ -810,11 +811,7 @@ describe('InboxProcessingModal', () => {
       return { remove: vi.fn() } as any;
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
+    const root = await openFlow(onClose);
 
     expect(addListener).toHaveBeenCalledWith('keyboardDidShow', expect.any(Function));
     expect(addListener).toHaveBeenCalledWith('keyboardDidChangeFrame', expect.any(Function));
@@ -824,7 +821,7 @@ describe('InboxProcessingModal', () => {
       listeners.get('keyboardDidShow')?.({ endCoordinates: { height: 280 } });
     });
 
-    const keyboardAvoidingView = tree!.root.findByType(KeyboardAvoidingView);
+    const keyboardAvoidingView = root.findByType(KeyboardAvoidingView);
     expect(keyboardAvoidingView.props.behavior).toBeUndefined();
     expect(flattenStyle(keyboardAvoidingView.props.style).paddingBottom).toBe(280);
 
@@ -832,7 +829,7 @@ describe('InboxProcessingModal', () => {
       listeners.get('keyboardDidHide')?.();
     });
 
-    expect(flattenStyle(tree!.root.findByType(KeyboardAvoidingView).props.style).paddingBottom).toBeUndefined();
+    expect(flattenStyle(root.findByType(KeyboardAvoidingView).props.style).paddingBottom).toBeUndefined();
   });
 
   it('replaces the header next action with skip and saves edits before advancing', async () => {
@@ -845,13 +842,7 @@ describe('InboxProcessingModal', () => {
     addProject.mockClear();
     addTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     openAnchorEditor(root);
     const titleInput = root.findByProps({ placeholder: 'taskEdit.titleLabel', accessibilityLabel: 'taskEdit.titleLabel' });
     const descriptionInput = root.findByProps({ placeholder: 'taskEdit.descriptionPlaceholder' });
@@ -891,13 +882,7 @@ describe('InboxProcessingModal', () => {
     storeState.tasks = [{ ...baseInboxTask, contexts: [], tags: [] }];
     storeState.projects = [workProject];
     storeState.areas = [workArea, homeArea];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     const titleInput = root.findByProps({ placeholder: 'taskEdit.titleLabel', accessibilityLabel: 'taskEdit.titleLabel' });
     act(() => {
       titleInput.props.onChangeText('Call Alice @phone #urgent !Home /due:2026-09-01');
@@ -924,13 +909,7 @@ describe('InboxProcessingModal', () => {
   // back to this pass on a date. Someday + a review date, which Daily and
   // Weekly Review already read as "due to reconsider".
   it('incubates a capture as Someday with the return date', async () => {
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     act(() => {
       findPressableWithText(root, 'Incubate').props.onPress();
     });
@@ -954,7 +933,7 @@ describe('InboxProcessingModal', () => {
     );
   });
 
-  it('brings a due incubated item back into the pass and says where it came from', () => {
+  it('brings a due incubated item back into the pass and says where it came from', async () => {
     storeState.tasks = [{
       ...baseInboxTask,
       id: 'incubated-1',
@@ -962,64 +941,40 @@ describe('InboxProcessingModal', () => {
       status: 'someday',
       reviewAt: '2026-01-01',
     }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     expect(findNodesWithText(root, 'Back to clarify').length).toBeGreaterThan(0);
   });
 
-  it('hides the two-minute section when that shortcut is disabled', () => {
+  it('hides the two-minute section when that shortcut is disabled', async () => {
     mockSettings.features = undefined;
     mockSettings.gtd.inboxProcessing = { twoMinuteEnabled: false };
     storeState.projects = [];
     storeState.areas = [];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     expect(root.findAllByProps({ children: '✅ inbox.doneIt' })).toHaveLength(0);
   });
 
-  it('hides the contexts and tags section when disabled', () => {
+  it('hides the contexts and tags section when disabled', async () => {
     mockSettings.features = undefined;
     mockSettings.gtd.inboxProcessing = { contextStepEnabled: false };
     storeState.projects = [];
     storeState.areas = [];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     revealDeferredOptions(root);
 
     expect(root.findAllByProps({ placeholder: 'inbox.addContextPlaceholder' })).toHaveLength(0);
   });
 
-  it('preselects the task area and filters project choices by it', () => {
+  it('preselects the task area and filters project choices by it', async () => {
     storeState.tasks = [{ ...baseInboxTask, areaId: workArea.id }];
     storeState.areas = [workArea, homeArea];
     storeState.projects = [workProject, homeProject];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     revealDeferredOptions(root);
 
@@ -1037,17 +992,11 @@ describe('InboxProcessingModal', () => {
     expect(findNodesWithText(root, 'Home Project').length).toBeGreaterThan(0);
   });
 
-  it('searches projects outside the selected area while the browse list stays scoped (#987)', () => {
+  it('searches projects outside the selected area while the browse list stays scoped (#987)', async () => {
     storeState.tasks = [{ ...baseInboxTask, areaId: workArea.id }];
     storeState.areas = [workArea, homeArea];
     storeState.projects = [workProject, homeProject];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
 
     revealDeferredOptions(root);
 
@@ -1097,13 +1046,7 @@ describe('InboxProcessingModal', () => {
       },
     ];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     openAnchorEditor(root);
     expect(root.findByProps({ placeholder: 'taskEdit.titleLabel', accessibilityLabel: 'taskEdit.titleLabel' }).props.value).toBe('Work inbox');
@@ -1144,13 +1087,7 @@ describe('InboxProcessingModal', () => {
       updatedAt: '2025-01-01T00:00:00.000Z',
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const projectInput = root.findByProps({ placeholder: 'projects.addPlaceholder' });
 
@@ -1185,13 +1122,7 @@ describe('InboxProcessingModal', () => {
       updatedAt: '2025-01-01T00:00:00.000Z',
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     walkToProjectConversion(root);
 
@@ -1291,13 +1222,7 @@ describe('InboxProcessingModal', () => {
       status: 'active',
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     walkToProjectConversion(root);
     act(() => {
       findTextInputByAccessibilityLabel(root, 'projects.projectName').props.onChangeText('Plan Launch');
@@ -1326,15 +1251,9 @@ describe('InboxProcessingModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('chains a fresh action input from keyboard submit instead of converting (#827)', () => {
+  it('chains a fresh action input from keyboard submit instead of converting (#827)', async () => {
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     walkToProjectConversion(root);
 
@@ -1383,13 +1302,7 @@ describe('InboxProcessingModal', () => {
       updatedAt: '2025-01-01T00:00:00.000Z',
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     walkToProjectConversion(root);
     act(() => {
@@ -1454,13 +1367,7 @@ describe('InboxProcessingModal', () => {
       .mockResolvedValueOnce({ success: false, error: 'Offline' })
       .mockResolvedValueOnce({ success: true });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     walkToProjectConversion(root);
     act(() => {
       findTextInputByAccessibilityLabel(root, 'projects.projectName').props.onChangeText('Plan Launch');
@@ -1517,7 +1424,7 @@ describe('InboxProcessingModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('suggests existing contexts and tags while typing without a prefix', () => {
+  it('suggests existing contexts and tags while typing without a prefix', async () => {
     mockSettings.gtd.taskEditor = { hidden: [] };
     storeState.tasks = [
       { ...baseInboxTask },
@@ -1532,13 +1439,7 @@ describe('InboxProcessingModal', () => {
       },
     ];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const tokenInput = root.findByProps({ placeholder: '@home' });
 
@@ -1558,7 +1459,7 @@ describe('InboxProcessingModal', () => {
     expect(findNodeWithText(root, '#urgent')).toBeTruthy();
   });
 
-  it('suggests existing assignees in the assigned-to field', () => {
+  it('suggests existing assignees in the assigned-to field', async () => {
     mockSettings.gtd.taskEditor = { hidden: [] };
     storeState.tasks = [
       { ...baseInboxTask },
@@ -1574,13 +1475,7 @@ describe('InboxProcessingModal', () => {
       },
     ];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const assignedToInput = root.findByProps({ placeholder: 'taskEdit.assignedToPlaceholder' });
 
@@ -1598,30 +1493,18 @@ describe('InboxProcessingModal', () => {
     expect(root.findByProps({ placeholder: 'taskEdit.assignedToPlaceholder' }).props.value).toBe('Alexandra');
   });
 
-  it('still shows reference during inbox processing when the old setting is disabled', () => {
+  it('still shows reference during inbox processing when the old setting is disabled', async () => {
     mockSettings.features = undefined;
     mockSettings.gtd.inboxProcessing = { referenceEnabled: false };
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     expect(findNodeWithText(root, 'nav.reference')).toBeTruthy();
   });
 
-  it('opens on the first question with the item anchored and the editor closed', () => {
+  it('opens on the first question with the item anchored and the editor closed', async () => {
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     expect(findNodesWithText(root, 'inbox.isActionable').length).toBeGreaterThan(0);
     // The title is editable in place from the first step; the note is one tap away.
@@ -1631,19 +1514,13 @@ describe('InboxProcessingModal', () => {
     expect(root.findAllByProps({ placeholder: 'taskEdit.descriptionPlaceholder' })).toHaveLength(0);
   });
 
-  it('includes future-start inbox tasks in processing', () => {
+  it('includes future-start inbox tasks in processing', async () => {
     storeState.tasks = [{
       ...baseInboxTask,
       startTime: '2999-01-01',
     }];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     expect(root.findByProps({ placeholder: 'taskEdit.titleLabel', accessibilityLabel: 'taskEdit.titleLabel' }).props.value)
       .toBe('Inbox task');
@@ -1652,13 +1529,7 @@ describe('InboxProcessingModal', () => {
 
   it('moves Later items to next with a date-only start date', async () => {
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1708,16 +1579,10 @@ describe('InboxProcessingModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('moves Later items with the configured default schedule time', () => {
+  it('moves Later items with the configured default schedule time', async () => {
     mockSettings.gtd.defaultScheduleTime = '09:00';
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1763,16 +1628,10 @@ describe('InboxProcessingModal', () => {
     );
   });
 
-  it('allows Later items to stay date-only when a default schedule time is configured', () => {
+  it('allows Later items to stay date-only when a default schedule time is configured', async () => {
     mockSettings.gtd.defaultScheduleTime = '09:00';
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1831,13 +1690,7 @@ describe('InboxProcessingModal', () => {
 
   it('requires a start date before filing a Later item', async () => {
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1879,13 +1732,7 @@ describe('InboxProcessingModal', () => {
       },
     ];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1917,13 +1764,7 @@ describe('InboxProcessingModal', () => {
   it('saves the selected priority when the priority field is shown', async () => {
     mockSettings.gtd.taskEditor = { hidden: [] };
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const priorityLabel = root.findByProps({ children: 'priority.high' });
     const priorityButton = priorityLabel.parent;
@@ -1964,13 +1805,7 @@ describe('InboxProcessingModal', () => {
   it('saves energy level and time estimate during inbox processing', async () => {
     mockSettings.gtd.taskEditor = { hidden: [] };
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const energyLabel = root.findByProps({ children: 'energyLevel.high' });
     const energyButton = energyLabel.parent;
@@ -2003,7 +1838,7 @@ describe('InboxProcessingModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('hides organization fields when the task editor layout disables them', () => {
+  it('hides organization fields when the task editor layout disables them', async () => {
     mockSettings.gtd = {
       inboxProcessing: {},
       taskEditor: {
@@ -2011,13 +1846,7 @@ describe('InboxProcessingModal', () => {
       },
     };
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     revealDeferredOptions(root);
 
@@ -2034,13 +1863,7 @@ describe('InboxProcessingModal', () => {
     storeState.areas = [];
     updateTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     chooseActionableLonger(root);
     const delegateButton = findPressableWithText(root, 'inbox.delegate');
 
@@ -2089,13 +1912,7 @@ describe('InboxProcessingModal', () => {
     storeState.areas = [];
     updateTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     chooseActionableLonger(root);
     pressStep(root, 'inbox.delegate');
     expandMoreOptions(root);
@@ -2147,13 +1964,7 @@ describe('InboxProcessingModal', () => {
     storeState.areas = [];
     updateTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     chooseActionableLonger(root);
     pressStep(root, 'inbox.delegate');
     expandMoreOptions(root);
@@ -2204,13 +2015,7 @@ describe('InboxProcessingModal', () => {
     storeState.areas = [];
     updateTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     chooseActionableLonger(root);
     const delegateButton = findPressableWithText(root, 'inbox.delegate');
 
@@ -2253,13 +2058,7 @@ describe('InboxProcessingModal', () => {
     clarifyTask.mockReset();
     clarifyTask.mockImplementation(() => new Promise(() => {}));
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     openAnchorEditor(root);
     const aiClarifyLabel = root.findByProps({ children: 'taskEdit.aiClarify' });
     const aiClarifyButton = aiClarifyLabel.parent;
@@ -2278,15 +2077,6 @@ describe('InboxProcessingModal', () => {
   });
 
   describe('terminal decisions', () => {
-    const openFlow = async () => {
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      return tree!.root;
-    };
-
     const pressAsync = async (root: ReturnType<typeof create>['root'], text: string) => {
       await act(async () => {
         findPressableWithText(root, text).props.onPress();
@@ -2819,15 +2609,6 @@ describe('InboxProcessingModal', () => {
     });
   });
   describe('guided and quick modes', () => {
-    const openFlow = async () => {
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      return tree!.root;
-    };
-
     const pressAsync = async (root: ReturnType<typeof create>['root'], text: string) => {
       await act(async () => {
         findPressableWithText(root, text).props.onPress();
@@ -3064,12 +2845,7 @@ describe('InboxProcessingModal', () => {
   describe('capability parity with the old flow', () => {
     const openMode = async (mode: 'guided' | 'quick') => {
       asyncStorageMock.getItem.mockResolvedValue(mode);
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      return tree!.root;
+      return openFlow();
     };
 
     const pressAsync = async (root: ReturnType<typeof create>['root'], text: string) => {
@@ -3278,12 +3054,7 @@ describe('InboxProcessingModal', () => {
   describe('progress and undo wording', () => {
     it('names the refined title in the Undo toast, not the raw capture', async () => {
       storeState.tasks = [{ ...baseInboxTask, title: 'Reply to Sam' }];
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      const root = tree!.root;
+      const root = await openFlow();
 
       act(() => {
         root.findByProps({
@@ -3314,12 +3085,7 @@ describe('InboxProcessingModal', () => {
         { ...baseInboxTask, id: 'b', title: 'B' },
         { ...baseInboxTask, id: 'c', title: 'C' },
       ];
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      const root = tree!.root;
+      const root = await openFlow();
       const progressText = () => root.findAll((node) => (
         typeof node.props?.children === 'string' && node.props.children.endsWith('common.tasks')
       ))[0].props.children;

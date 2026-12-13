@@ -12,6 +12,7 @@ import {
     Dimensions,
     UIManager,
     findNodeHandle,
+    type LayoutChangeEvent,
     type ScrollViewProps,
 } from 'react-native';
 import { AppPressable } from '../app-pressable';
@@ -77,6 +78,7 @@ type TaskEditFormTabProps = {
 const TASK_FORM_BASE_BOTTOM_PADDING = 32;
 // Fraction of the space above the keyboard to reveal from a focused input's top edge.
 const DESCRIPTION_REVEAL_FRACTION = 0.4;
+type ChecklistLayout = { section?: number; content?: number; field?: number };
 
 function TaskEditFormTabComponent({
     t,
@@ -127,8 +129,7 @@ function TaskEditFormTabComponent({
     const [titleFocused, setTitleFocused] = React.useState(false);
     const formScrollRef = React.useRef<ScrollView | null>(null);
     const formScrollOffsetRef = React.useRef(0);
-    const contentRef = React.useRef<View>(null!);
-    const checklistRef = React.useRef<View>(null);
+    const checklistLayout = React.useRef<ChecklistLayout>({});
     const locatedChecklist = React.useRef(false);
     const focusChecklist = initialSection === 'checklist';
     const keyboardTopRef = React.useRef(Dimensions.get('window').height);
@@ -154,32 +155,29 @@ function TaskEditFormTabComponent({
     }, [taskEditorLayoutHelpLabel, taskEditorLayoutHelpText]);
 
     React.useLayoutEffect(() => {
+        const previousOffset = formScrollOffsetRef.current;
         formScrollOffsetRef.current = 0;
         locatedChecklist.current = false;
-        if (focusChecklist) return;
-        const resetScroll = () => {
-            formScrollRef.current?.scrollTo({ y: 0, animated: false });
-        };
-        if (typeof requestAnimationFrame === 'function') {
-            const frame = requestAnimationFrame(resetScroll);
-            return () => cancelAnimationFrame(frame);
-        }
-        const timer = setTimeout(resetScroll, 0);
-        return () => clearTimeout(timer);
+        checklistLayout.current = {};
+        if (!focusChecklist && previousOffset !== 0) formScrollRef.current?.scrollTo({ y: 0, animated: false });
     }, [focusChecklist, formResetKey]);
 
-    const revealChecklist = React.useCallback(() => {
-        const anchor = checklistRef.current;
-        const content = contentRef.current;
-        if (!anchor || !content || locatedChecklist.current || accessibilityHidden) return;
-        // The field can live in any user-defined section. Measure relative
-        // to the scroll content, independent of nested headers or page motion.
-        anchor.measureLayout(content, (_x, y) => {
-            if (!Number.isFinite(y) || locatedChecklist.current || anchor !== checklistRef.current) return;
-            locatedChecklist.current = true;
-            formScrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: false });
-        });
-    }, [accessibilityHidden]);
+    // Layout events can arrive in any order. Basic fields are direct children
+    // of the scroller; other fields also need the section and its header offset.
+    const revealChecklist = (part: keyof ChecklistLayout) => (event: LayoutChangeEvent) => {
+        const y = event.nativeEvent.layout.y;
+        if (locatedChecklist.current || accessibilityHidden || !Number.isFinite(y)) return;
+        checklistLayout.current[part] = y;
+        const { section, content, field } = checklistLayout.current;
+        if (field === undefined) return;
+        let top = field;
+        if (!basicFields.includes('checklist')) {
+            if (section === undefined || content === undefined) return;
+            top += section + content;
+        }
+        locatedChecklist.current = true;
+        formScrollRef.current?.scrollTo({ y: Math.max(0, top - 12), animated: false });
+    };
 
     const scrollHandleIntoView = React.useCallback((targetHandle: number) => {
         const scrollView = formScrollRef.current;
@@ -367,9 +365,13 @@ function TaskEditFormTabComponent({
     const organizationFilledCount = countFilledFields(organizationFields);
     const detailsFilledCount = countFilledFields(detailsFields);
     const containsTarget = (fields: TaskEditorFieldId[]) => focusChecklist && fields.includes('checklist');
+    const checklistSectionLayout = (fields: TaskEditorFieldId[]) => containsTarget(fields) ? {
+        onLayout: revealChecklist('section'),
+        onContentLayout: revealChecklist('content'),
+    } : undefined;
     const renderFormField = (fieldId: TaskEditorFieldId) => (
         focusChecklist && fieldId === 'checklist' ? (
-            <View key={fieldId} ref={checklistRef} collapsable={false} onLayout={revealChecklist} testID="task-edit-checklist-anchor">
+            <View key={fieldId} onLayout={revealChecklist('field')} testID="task-edit-checklist-anchor">
                 {renderField(fieldId)}
             </View>
         ) : <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
@@ -388,7 +390,6 @@ function TaskEditFormTabComponent({
             >
                 <ScrollView
                     ref={formScrollRef}
-                    innerViewRef={focusChecklist ? contentRef : undefined}
                     onScrollBeginDrag={() => { locatedChecklist.current = true; }}
                     style={styles.content}
                     contentContainerStyle={[
@@ -553,6 +554,7 @@ function TaskEditFormTabComponent({
 
                     {schedulingFields.length > 0 && (
                         <CollapsibleSection
+                            {...checklistSectionLayout(schedulingFields)}
                             resetKey={`${formResetKey ?? 'task'}:scheduling`}
                             title={t('taskEdit.scheduling')}
                             badge={schedulingFilledCount}
@@ -565,6 +567,7 @@ function TaskEditFormTabComponent({
 
                     {organizationFields.length > 0 && (
                         <CollapsibleSection
+                            {...checklistSectionLayout(organizationFields)}
                             resetKey={`${formResetKey ?? 'task'}:organization`}
                             title={t('taskEdit.organization')}
                             badge={organizationFilledCount}
@@ -576,6 +579,7 @@ function TaskEditFormTabComponent({
 
                     {detailsFields.length > 0 && (
                         <CollapsibleSection
+                            {...checklistSectionLayout(detailsFields)}
                             resetKey={`${formResetKey ?? 'task'}:details`}
                             title={t('taskEdit.details')}
                             badge={detailsFilledCount}

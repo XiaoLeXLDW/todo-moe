@@ -28,15 +28,20 @@ const IOS_KEYBOARD_FOOTER_OFFSET = 48;
  * The decisions themselves live in InboxStepFlow, one question per screen.
  */
 export function InboxProcessingModal(props: InboxProcessingModalProps) {
+  // Read the preference while idle, before mounting the processor. Never
+  // display a guessed decision tree when opening during the initial read.
+  const preference = useInboxProcessingMode(props.visible);
   return (
     <MoeModalPresence visible={props.visible}>
-      <InboxProcessingSession {...props} />
+      <InboxProcessingSession {...props} preference={preference} />
     </MoeModalPresence>
   );
 }
 
-function InboxProcessingSession({ visible, onClose }: InboxProcessingModalProps) {
-  const [processingMode, setProcessingMode] = useInboxProcessingMode();
+function InboxProcessingSession({ visible, onClose, preference }: InboxProcessingModalProps & {
+  preference: ReturnType<typeof useInboxProcessingMode>;
+}) {
+  const [processingMode, setProcessingMode] = preference;
   const controller = useInboxProcessingController({ visible, onClose });
   const {
     aiModal,
@@ -128,6 +133,7 @@ function InboxProcessingSession({ visible, onClose }: InboxProcessingModalProps)
               </Text>
             </AppPressable>,
           )}
+          {processingMode && <>
           <View style={[styles.modeSwitch, { backgroundColor: tc.inputBg, borderColor: tc.border }]}>
             {(['quick', 'guided'] as const).map((mode) => {
               const selected = mode === processingMode;
@@ -137,7 +143,7 @@ function InboxProcessingSession({ visible, onClose }: InboxProcessingModalProps)
                 : tFallback(t, 'process.modeGuided', 'Guided');
               const color = selected ? tc.onTint : tc.secondaryText;
               return (
-                <AppPressable key={mode} accessibilityRole="button" accessibilityLabel={label}
+                <AppPressable key={mode} scaleOnPress={false} accessibilityRole="button" accessibilityLabel={label}
                   accessibilityState={{ selected }} onPress={() => { moeHaptic('selectionTick'); setProcessingMode(mode); }}
                   style={styles.modeOption}>
                   <MoeChoiceHighlight selected={selected} color={tc.tint} radius={styles.modeOption.borderRadius} />
@@ -155,6 +161,7 @@ function InboxProcessingSession({ visible, onClose }: InboxProcessingModalProps)
           >
             <InboxStepFlow controller={controller} mode={processingMode} backAction={backAction} keyboardInset={androidKeyboardInset} />
           </KeyboardAvoidingView>
+          </>}
           </>}
           </MoeModalContent>
         </View>

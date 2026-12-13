@@ -38,21 +38,27 @@ export function useTaskEditPager({
 }: TaskEditPagerParams) {
     const [containerWidth, setContainerWidth] = useState(getInitialWindowWidth);
     const reducedMotion = useReducedMotion();
-    // Native ScrollView consumes contentOffset on mount. A retained editor
-    // may open on a different tab next time, but taps must not reset a swipe.
+    // The editor can outlive its ScrollView. Keep the mount offset stable
+    // through a swipe, and isolate native events from previous openings.
     const [firstTab] = useState(editTab);
-    const initialContentOffset = useMemo(() => ({
-        x: getTaskEditTabOffset(openingTab ?? firstTab, getInitialWindowWidth()), y: 0,
-    }), [firstTab, openingTab]);
-    const [scrollX] = useState(() => new Animated.Value(initialContentOffset.x));
-    const handleScroll = useMemo(() => Animated.event(
+    const initialTab = openingTab ?? firstTab;
+    const session = useMemo(() => {
+        const x = getTaskEditTabOffset(initialTab, getInitialWindowWidth());
+        return { taskId, sessionId, visible, initialContentOffset: { x, y: 0 }, scrollX: new Animated.Value(x) };
+    }, [initialTab, sessionId, taskId, visible]);
+    const { initialContentOffset, scrollX } = session;
+    // Connect the event and indicator together on the first gesture. Keep the
+    // native graph intact between gestures: detaching its last interpolation
+    // drops the value node that the ScrollView event still points at.
+    const [pagingSession, setPagingSession] = useState<typeof session>();
+    const isUserPaging = pagingSession === session && !reducedMotion && !isMarkdownOverlayOpen;
+    const handleScroll = useMemo(() => isUserPaging ? Animated.event(
         [{ nativeEvent: { contentOffset: { x: scrollX } } }],
         { useNativeDriver: true }
-    ), [scrollX]);
+    ) : undefined, [isUserPaging, scrollX]);
     const scrollRef = useRef<ScrollView | null>(null);
     // A route can replace the task inside a window that has already entered.
     // Never let a queued transition warm a different opening of the same task.
-    const session = useMemo(() => ({ taskId, sessionId, visible }), [taskId, sessionId, visible]);
     const [prepared, setPrepared] = useState<{ session: typeof session; entered: boolean }>();
     const windowEntered = useRef(false);
     const preloadFrame = useRef<number | null>(null);
@@ -75,7 +81,7 @@ export function useTaskEditPager({
             preloadFrame.current = null;
         };
     }, [handleDidEnter, visible]);
-    const pendingPress = useRef<TaskEditTab | null>(null);
+    const pendingMotion = useRef<TaskEditTab | 'drag' | null>(null);
     const position = useRef<{ tab: TaskEditTab; session: typeof session; containerWidth: number; reducedMotion: boolean } | null>(null);
     const scrollTaskFormToEnd = useRef<((targetInput?: number | string) => void) | null>(null);
     const lastFocusedInputRef = useRef<number | string | undefined>(undefined);
@@ -110,7 +116,7 @@ export function useTaskEditPager({
     useLayoutEffect(() => {
         if (!visible || !containerWidth || isMarkdownOverlayOpen) {
             position.current = null;
-            pendingPress.current = null;
+            pendingMotion.current = null;
             return;
         }
         // A press or swipe already positioned the native pager. Calibrate only
@@ -118,7 +124,7 @@ export function useTaskEditPager({
         const previous = position.current;
         if (previous?.tab === editTab && previous.session === session
             && previous.containerWidth === containerWidth && previous.reducedMotion === reducedMotion) return;
-        pendingPress.current = null;
+        pendingMotion.current = null;
         rememberPosition(editTab);
         scrollToTab(editTab, false);
     }, [containerWidth, editTab, isMarkdownOverlayOpen, reducedMotion, rememberPosition, scrollToTab, session, visible]);
@@ -182,15 +188,18 @@ export function useTaskEditPager({
     }, []);
 
     const handleTabPress = useCallback((mode: TaskEditTab) => {
-        if (!visible || isMarkdownOverlayOpen || position.current?.tab === mode) return;
+        if (!visible || isMarkdownOverlayOpen || position.current?.session !== session || position.current.tab === mode) return;
         preparePages();
-        if (!reducedMotion) requestMotionFrames(360);
+        if (!reducedMotion) {
+            requestMotionFrames(360);
+            pendingMotion.current = mode;
+            setPagingSession(session);
+        }
         if (mode === 'view') Keyboard.dismiss();
-        pendingPress.current = reducedMotion ? null : mode;
         rememberPosition(mode);
         setEditTab(mode);
         scrollToTab(mode, !reducedMotion);
-    }, [isMarkdownOverlayOpen, preparePages, reducedMotion, rememberPosition, scrollToTab, setEditTab, visible]);
+    }, [isMarkdownOverlayOpen, preparePages, reducedMotion, rememberPosition, scrollToTab, session, setEditTab, visible]);
 
     const handleContainerLayout = useCallback((event: LayoutChangeEvent) => {
         const nextWidth = Math.round(event.nativeEvent.layout.width);
@@ -200,20 +209,24 @@ export function useTaskEditPager({
     }, [containerWidth]);
 
     const handleScrollBeginDrag = useCallback(() => {
-        pendingPress.current = null;
+        if (!visible || isMarkdownOverlayOpen || reducedMotion || position.current?.session !== session) return;
+        pendingMotion.current = 'drag';
+        setPagingSession(session);
         preparePages();
-        if (!reducedMotion) requestMotionFrames(480);
-    }, [preparePages, reducedMotion]);
+        requestMotionFrames(480);
+    }, [isMarkdownOverlayOpen, preparePages, reducedMotion, session, visible]);
     const handleMomentumScrollEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
         if (!containerWidth || !visible || isMarkdownOverlayOpen || reducedMotion) return;
+        const motion = pendingMotion.current;
+        if (!motion || position.current?.session !== session) return;
         const offsetX = event.nativeEvent.contentOffset.x;
         // A superseded smooth scroll can finish after the opposite tab was tapped.
-        if (pendingPress.current && Math.abs(offsetX - getTaskEditTabOffset(pendingPress.current, containerWidth)) > 1) return;
-        pendingPress.current = null;
+        if (motion !== 'drag' && Math.abs(offsetX - getTaskEditTabOffset(motion, containerWidth)) > 1) return;
+        pendingMotion.current = null;
         const target = offsetX >= containerWidth * 0.5 ? 'view' : 'task';
         rememberPosition(target);
         setEditTab(target);
-    }, [containerWidth, isMarkdownOverlayOpen, reducedMotion, rememberPosition, setEditTab, visible]);
+    }, [containerWidth, isMarkdownOverlayOpen, reducedMotion, rememberPosition, session, setEditTab, visible]);
 
     return {
         containerWidth,
@@ -225,6 +238,7 @@ export function useTaskEditPager({
         handleDidEnter,
         handleTabPress,
         initialContentOffset,
+        isUserPaging,
         modalEntered: prepared?.session === session && prepared.entered,
         pagesPrepared: prepared?.session === session,
         reducedMotion,

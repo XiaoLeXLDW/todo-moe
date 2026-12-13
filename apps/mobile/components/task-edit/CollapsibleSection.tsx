@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, type ViewProps } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import { AppPressable } from '../app-pressable';
 import { useThemeColors } from '@/hooks/use-theme-colors';
@@ -7,6 +7,7 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
 import { cubicRelease, MOE_LIST_REFLOW_MS } from '@/moe/completion-motion';
 import { requestMotionFrames } from '@/moe/frame-rate';
+import { MOE_VISUAL } from '@/moe/visual-system';
 
 const resize = LinearTransition.duration(MOE_LIST_REFLOW_MS).easing(cubicRelease);
 const reveal = FadeIn.duration(150).easing(cubicRelease);
@@ -17,6 +18,8 @@ type CollapsibleSectionProps = {
     badge?: number;
     defaultExpanded?: boolean;
     resetKey?: string | number;
+    onLayout?: ViewProps['onLayout'];
+    onContentLayout?: ViewProps['onLayout'];
     children: React.ReactNode;
 };
 
@@ -25,6 +28,8 @@ export function CollapsibleSection({
     badge = 0,
     defaultExpanded = false,
     resetKey,
+    onLayout,
+    onContentLayout,
     children,
 }: CollapsibleSectionProps) {
     const [state, setState] = useState({ resetKey, expanded: defaultExpanded, toggled: false });
@@ -40,7 +45,7 @@ export function CollapsibleSection({
     };
 
     return (
-        <Animated.View layout={animate ? resize : undefined} style={[styles.container, { borderColor: tc.border }]}>
+        <Animated.View onLayout={onLayout} layout={animate ? resize : undefined} style={[styles.container, { borderColor: tc.border }]}>
             <AppPressable
                 unstable_pressDelay={0}
                 style={styles.header}
@@ -59,6 +64,7 @@ export function CollapsibleSection({
             </AppPressable>
             {expanded && (
                 <Animated.View
+                    onLayout={onContentLayout}
                     entering={animate ? reveal : undefined}
                     exiting={animate ? conceal : undefined}
                     style={styles.content}
@@ -79,6 +85,8 @@ const styles = StyleSheet.create({
     header: {
         flexDirection: 'row',
         alignItems: 'center',
+        borderRadius: MOE_VISUAL.controlRadius,
+        paddingHorizontal: 8,
         paddingVertical: 12,
         gap: 8,
     },

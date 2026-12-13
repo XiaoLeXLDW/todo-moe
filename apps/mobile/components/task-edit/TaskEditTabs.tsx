@@ -11,6 +11,7 @@ type TaskEditTabsProps = {
   editTab: 'task' | 'view';
   onTabPress: (tab: 'task' | 'view') => void;
   scrollX: Animated.Value;
+  isUserPaging: boolean;
   containerWidth: number;
   reducedMotion: boolean;
 };
@@ -18,18 +19,20 @@ type TaskEditTabsProps = {
 const TRACK_BORDER = 1;
 const TAB_PADDING = 16;
 
-export function TaskEditTabs({ editTab, onTabPress, scrollX, containerWidth, reducedMotion }: TaskEditTabsProps) {
+export function TaskEditTabs({ editTab, onTabPress, scrollX, isUserPaging, containerWidth, reducedMotion }: TaskEditTabsProps) {
   const { t } = useLanguage();
   const tc = useThemeColors();
   const slotWidth = containerWidth / 2 - TAB_PADDING - TRACK_BORDER;
   const translateX = React.useMemo(() => {
-    if (reducedMotion || slotWidth <= 0 || containerWidth <= 0) return null;
+    // Native layout/restore scroll events must never move the highlighted
+    // slot. Only a tab press or a drag connects it to the native driver.
+    if (!isUserPaging || reducedMotion || slotWidth <= 0 || containerWidth <= 0) return null;
     return scrollX.interpolate({
       inputRange: [0, containerWidth],
       outputRange: [0, slotWidth],
       extrapolate: 'clamp',
     });
-  }, [containerWidth, reducedMotion, scrollX, slotWidth]);
+  }, [containerWidth, isUserPaging, reducedMotion, scrollX, slotWidth]);
   const editColor = editTab === 'task' ? tc.onTint : tc.text;
   const previewColor = editTab === 'view' ? tc.onTint : tc.text;
 
@@ -51,6 +54,7 @@ export function TaskEditTabs({ editTab, onTabPress, scrollX, containerWidth, red
         />
         <AppPressable
           unstable_pressDelay={0}
+          scaleOnPress={false}
           accessibilityRole="tab"
           accessibilityState={{ selected: editTab === 'task' }}
           style={styles.modeTab}
@@ -65,6 +69,7 @@ export function TaskEditTabs({ editTab, onTabPress, scrollX, containerWidth, red
         </AppPressable>
         <AppPressable
           unstable_pressDelay={0}
+          scaleOnPress={false}
           accessibilityRole="tab"
           accessibilityState={{ selected: editTab === 'view' }}
           style={styles.modeTab}
@@ -101,6 +106,7 @@ const styles = StyleSheet.create({
   modeTab: {
     flex: 1,
     minHeight: 48,
+    borderRadius: MOE_VISUAL.pillRadius,
     zIndex: 1,
     justifyContent: 'center',
     alignItems: 'center',

@@ -245,6 +245,7 @@ function TaskEditModalInner({
         handleDidEnter,
         handleTabPress,
         initialContentOffset,
+        isUserPaging,
         modalEntered,
         pagesPrepared,
         reducedMotion,
@@ -1099,6 +1100,7 @@ function TaskEditModalInner({
                     <>
                     <TaskEditTabs
                         editTab={editTab}
+                        isUserPaging={isUserPaging}
                         onTabPress={handleTabPress}
                         scrollX={scrollX}
                         containerWidth={containerWidth}
