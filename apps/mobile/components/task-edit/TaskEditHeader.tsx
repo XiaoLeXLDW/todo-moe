@@ -57,6 +57,7 @@ export function TaskEditHeader({
           {!readOnly ? (
             <View style={styles.headerLeftActions}>
               <AppPressable
+                scaleOnPress={false}
                 style={[styles.headerActionTouchable, styles.closeAction]}
                 onPress={onClose}
                 accessibilityRole="button"
@@ -65,6 +66,7 @@ export function TaskEditHeader({
                 <X size={22} strokeWidth={2.25} color={tc.tint} accessible={false} />
               </AppPressable>
               <AppPressable
+                scaleOnPress={false}
                 style={styles.headerActionTouchable}
                 onPress={() => setMenuVisible(true)}
                 accessibilityRole="button"
@@ -78,6 +80,7 @@ export function TaskEditHeader({
         </View>
         <View style={[styles.headerSide, styles.headerRight]}>
           <AppPressable
+            scaleOnPress={false}
             style={[styles.headerActionTouchable, styles.headerActionRight]}
             onPress={onDone}
             accessibilityRole="button"

@@ -1,20 +1,27 @@
 import React, { Profiler } from 'react';
-import { Modal, Pressable } from 'react-native';
+import { Modal, Pressable, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useTaskStore, type Task } from '@mindwtr/core';
 import { NavigationContext } from '@react-navigation/core';
 import { ToastProvider } from '@/contexts/toast-context';
+import * as motion from '@/hooks/use-reduced-motion';
 import { MoeChecklistItem } from '@/moe/MoeChecklistItem';
 import { MoePageSheetHost } from '@/moe/MoePageSheetHost';
+import { AppPressable } from './app-pressable';
 import { TaskEditModalHost, type OpenTaskEditor } from './task-edit-modal-host';
 import { TaskEditModal } from './task-edit-modal';
 import { TaskEditOpeningCheck } from './task-edit/TaskEditOpeningCheck';
+import { TaskEditTabs } from './task-edit/TaskEditTabs';
+import { TaskEditHeader } from './task-edit/TaskEditHeader';
 import { TaskEditOverlayStack } from './task-edit/TaskEditOverlayStack';
 import { TaskEditProjectPicker } from './task-edit/TaskEditProjectPicker';
 import * as metadata from './task-metadata-suggestions';
 
-const animation = vi.hoisted(() => ({ finish: undefined as undefined | ((finished: boolean) => void) }));
+const animation = vi.hoisted(() => ({
+  finish: undefined as undefined | ((finished: boolean) => void),
+  timing: undefined as undefined | { duration: number; easing: (t: number) => number },
+}));
 vi.mock('react-native', async (original) => ({
   ...await original<typeof import('react-native')>(),
   Platform: { OS: 'android', Version: 36, select: (options: any) => options.android ?? options.default },
@@ -22,8 +29,11 @@ vi.mock('react-native', async (original) => ({
 }));
 vi.mock('react-native-reanimated', async (original) => ({
   ...await original() as object,
-  withTiming: (value: number, _: unknown, finish?: (finished: boolean) => void) => {
-    if (value === 1 && finish) animation.finish = finish;
+  withTiming: (value: number, timing: typeof animation.timing, finish?: (finished: boolean) => void) => {
+    if (value === 1 && finish) {
+      animation.finish = finish;
+      animation.timing = timing;
+    }
     return value;
   },
 }));
@@ -57,6 +67,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv('NODE_ENV', 'production');
   animation.finish = undefined;
+  animation.timing = undefined;
 });
 afterEach(() => {
   act(() => tree?.unmount());
@@ -64,6 +75,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
 });
+
+const surface = () => tree.root.findByProps({ testID: 'moe-page-surface' });
+const layoutSurface = () => act(() => surface().props.onLayout());
 
 it('starts sliding in one window commit without an idle editor or background render', async () => {
   const editorRef = React.createRef<OpenTaskEditor>();
@@ -87,7 +101,29 @@ it('starts sliding in one window commit without an idle editor or background ren
   act(() => editorRef.current!(task, undefined, 'view'));
   expect(subscribers()).toHaveLength(1);
   expect(commits).toHaveBeenCalledOnce();
-  expect(tree.root.findByProps({ testID: 'moe-page-surface' }).props.style.at(-1)).toEqual({ transform: [{ translateY: 844 }] });
+  const first = 844 - surface().props.style.at(-1).transform[0].translateY;
+  expect(first).toBeGreaterThan(80);
+  expect(first).toBeLessThan(105);
+  const title = tree.root.findByProps({ testID: 'task-edit-opening-title' });
+  expect(title.findAllByType(Text).some(node => node.props.children === task.title)).toBe(true);
+  const header = tree.root.findByType(TaskEditHeader);
+  const tabs = tree.root.findByType(TaskEditTabs);
+  const controls = [...header.findAllByType(AppPressable), ...tabs.findAllByType(AppPressable)];
+  expect(controls).toHaveLength(5);
+  expect(controls.every(node => node.props.scaleOnPress === false)).toBe(true);
+  expect(tree.root.findAllByType(TaskEditOpeningCheck)).toHaveLength(0);
+  expect(animation.finish).toBeUndefined();
+  layoutSurface();
+  expect(tree.root.findByType(TaskEditHeader)).toBe(header);
+  expect(tree.root.findByType(TaskEditTabs)).toBe(tabs);
+  expect(tree.root.findAllByType(TaskEditOpeningCheck)).toHaveLength(3);
+  const timing = animation.timing!;
+  expect(timing.duration + 1000 / 120).toBeCloseTo(250);
+  expect(timing.easing(0)).toBeCloseTo(0);
+  expect(timing.easing(1)).toBeCloseTo(1);
+  const second = first + (844 - first) * timing.easing(1000 / 120 / timing.duration);
+  expect(second - first).toBeGreaterThan(80);
+  expect(second - first).toBeLessThan(first);
   expect(animation.finish).toBeTypeOf('function');
   expect(tree.root.findAllByType(Modal).filter(node => node.props.visible)).toHaveLength(0);
   expect(tree.root.findAll(node => typeof node.props.renderField === 'function')).toHaveLength(0);
@@ -101,6 +137,73 @@ it('starts sliding in one window commit without an idle editor or background ren
   act(() => { vi.advanceTimersByTime(330); });
   expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).toHaveLength(0);
   expect(subscribers()).toHaveLength(0);
+});
+
+it('keeps Back and tab presses live even before the checklist gets its first layout', () => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  const nativeBack = React.createRef<() => boolean>();
+  const save = vi.fn();
+  act(() => {
+    tree = create(<ToastProvider><MoePageSheetHost nativeBack={nativeBack}>
+      <TaskEditModalHost editorRef={editorRef} onSave={save} />
+    </MoePageSheetHost></ToastProvider>);
+  });
+  act(() => editorRef.current!(task, 'checklist'));
+  const title = tree.root.findByProps({ testID: 'task-edit-opening-title' });
+  expect(title.findAllByType(Text).map(node => node.props.children)).toEqual(['taskEdit.checklist', task.title]);
+  const forms = () => tree.root.findAll(node => typeof node.props.renderField === 'function');
+  expect(forms()).toHaveLength(0);
+  const tabs = tree.root.findByType(TaskEditTabs);
+  expect(tabs.props.editTab).toBe('task');
+  act(() => tabs.props.onTabPress('view'));
+  expect(tabs.props.editTab).toBe('view');
+  expect(forms()).toHaveLength(1);
+  act(() => { expect(nativeBack.current?.()).toBe(true); });
+  act(() => { vi.advanceTimersByTime(400); });
+  expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).toHaveLength(0);
+  expect(animation.finish).toBeUndefined();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it('hydrates a page if layout is delayed without inheriting a stale launch after dismissal', () => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  act(() => {
+    tree = create(<ToastProvider><MoePageSheetHost>
+      <TaskEditModalHost editorRef={editorRef} onSave={vi.fn()} />
+    </MoePageSheetHost></ToastProvider>);
+  });
+  act(() => editorRef.current!(task, 'checklist'));
+  const stale = surface().props.onLayout;
+  act(() => tree.root.findByType(TaskEditHeader).props.onClose());
+  act(() => editorRef.current!(task, undefined, 'view'));
+  act(() => stale());
+  expect(animation.finish).toBeUndefined();
+  act(() => { vi.advanceTimersByTime(90); });
+  expect(animation.finish).toBeTypeOf('function');
+  expect(tree.root.findAllByType(TaskEditOpeningCheck)).toHaveLength(3);
+});
+
+it('bypasses the opening pose with reduced motion and localizes weekdays only on demand', () => {
+  vi.spyOn(motion, 'useReducedMotion').mockReturnValue(true);
+  const format = vi.spyOn(Intl, 'DateTimeFormat');
+  const weekdayCalls = () => format.mock.calls.filter(([, options]) => options?.weekday);
+  const editorRef = React.createRef<OpenTaskEditor>();
+  act(() => {
+    tree = create(<ToastProvider><MoePageSheetHost>
+      <TaskEditModalHost editorRef={editorRef} onSave={vi.fn()} />
+    </MoePageSheetHost></ToastProvider>);
+  });
+  act(() => editorRef.current!(task, 'checklist'));
+  expect(surface().props.style.at(-1)).toEqual({ transform: [{ translateY: 0 }] });
+  expect(tree.root.findAllByProps({ testID: 'task-edit-opening-title' })).toHaveLength(0);
+  expect(animation.finish).toBeUndefined();
+  const field = () => tree.root.find(node => typeof node.props.renderField === 'function').props.renderField('recurrence');
+  expect(weekdayCalls()).toHaveLength(0);
+  act(() => field().props.openCustomRecurrence());
+  const overlay = tree.root.findByType(TaskEditOverlayStack);
+  expect(overlay.props.recurrenceWeekdayButtons).toHaveLength(7);
+  expect(overlay.props.recurrenceWeekdayLabels.MO).toBe('Monday');
+  expect(weekdayCalls().length).toBeGreaterThan(0);
 });
 
 function mockRoute() {
@@ -137,6 +240,7 @@ it('keeps the current draft on route blur, stale close and exit reversal, then r
   );
   act(() => { tree = create(render(new Map([[task.id, task]]))); });
   act(() => editorRef.current!(task));
+  layoutSurface();
   const active = () => tree.root.find(node => typeof node.type === 'function' && node.type.name === 'TaskEditModalInner');
   const staleClose = active().props.onClose;
   act(() => setFocused(false));
@@ -164,6 +268,7 @@ it('suspends an open native picker on blur and restores its query and the page d
     </MoePageSheetHost></ToastProvider>);
   });
   act(() => editorRef.current!(task, undefined, 'task'));
+  layoutSurface();
   act(() => animation.finish!(true));
   await act(async () => { await vi.advanceTimersByTimeAsync(32); });
   const form = () => tree.root.find(node => typeof node.props.renderField === 'function');
@@ -200,6 +305,7 @@ it.each(['view', 'task'] as const)('keeps a %s checkbox pressed across hydration
     </MoePageSheetHost></ToastProvider>);
   });
   act(() => editorRef.current!(task, tab === 'task' ? 'checklist' : undefined, tab));
+  layoutSurface();
   const held = tree.root.findAllByType(TaskEditOpeningCheck)[0].findByType(Pressable);
   act(() => held.props.onPressIn());
   act(() => animation.finish!(true));
@@ -228,6 +334,7 @@ it.each(['view', 'task'] as const)('bounds opening rows on %s and hydrates overl
     </MoePageSheetHost></ToastProvider>);
   });
   act(() => editorRef.current!({ ...task, checklist }, tab === 'task' ? 'checklist' : undefined, tab));
+  layoutSurface();
   const rows = tree.root.findAllByType(TaskEditOpeningCheck);
   expect(rows.length).toBeGreaterThan(0);
   expect(rows.length).toBeLessThan(checklist.length);

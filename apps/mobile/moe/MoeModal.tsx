@@ -22,6 +22,10 @@ const Presence = createContext<{ visible: boolean; retain: Retain } | null>(null
 const WindowActive = createContext(true);
 export const useMoeWindowActive = () => useContext(WindowActive);
 const Progress = createContext<SharedValue<number> | null>(null);
+// Only direct Android pages have a lightweight first layout. The rest of
+// their viewport can mount concurrently while the native surface moves.
+const PageReady = createContext(true);
+export const useMoePageReady = () => useContext(PageReady);
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const SHOW_TIMEOUT_MS = 360;
 type ShowSignal = RefObject<(() => void) | null>;
@@ -34,7 +38,17 @@ function pageEase(t: number) {
   return 1 - remaining * remaining * remaining * (1 - 0.5 * t);
 }
 
-function PageSurface({ progress, settled, children }: { progress: SharedValue<number>; settled: boolean; children: ReactNode }) {
+const PAGE_MS = 250;
+const FIRST_TICK = 1000 / 120 / PAGE_MS;
+const FIRST_POSITION = pageEase(FIRST_TICK);
+function pageContinuation(t: number) {
+  'worklet';
+  return (pageEase(FIRST_TICK + (1 - FIRST_TICK) * t) - FIRST_POSITION) / (1 - FIRST_POSITION);
+}
+
+function PageSurface({ progress, settled, show, children }: {
+  progress: SharedValue<number>; settled: boolean; show?: ShowSignal; children: ReactNode;
+}) {
   const { height } = useWindowDimensions();
   const { bg } = useThemeColors();
   const scrim = useAnimatedStyle(() => ({ opacity: progress.value }));
@@ -43,7 +57,7 @@ function PageSurface({ progress, settled, children }: { progress: SharedValue<nu
     <>
       <Animated.View testID="moe-page-scrim" pointerEvents="none"
         style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,0,0,0.48)' }, scrim]} />
-      <Animated.View testID="moe-page-surface" style={[{
+      <Animated.View testID="moe-page-surface" onLayout={show ? () => show.current?.() : undefined} style={[{
         flex: 1, overflow: 'hidden', backgroundColor: bg,
         borderTopLeftRadius: settled ? 0 : 24, borderTopRightRadius: settled ? 0 : 24,
       }, slide]}>
@@ -51,6 +65,11 @@ function PageSurface({ progress, settled, children }: { progress: SharedValue<nu
       </Animated.View>
     </>
   );
+}
+
+function DialogSurface({ opacity, children }: { opacity: SharedValue<number>; children: ReactNode }) {
+  const layerStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  return <Animated.View style={[{ flex: 1 }, layerStyle]}>{children}</Animated.View>;
 }
 
 // Closing can clear the draft/title in the same commit. Only retain the last
@@ -75,13 +94,14 @@ export function MoeModalPresence({ children, visible: controlled }: { children: 
   );
 }
 
-function MotionLayer({ children, visible, retain, retainOwner, page, live, show, onDidEnter, inWindow }: {
+function MotionLayer({ children, visible, retain, retainOwner, page, live, show, onDidEnter, inWindow, directPage }: {
   children: ReactNode;
   visible: boolean;
   retain: Retain;
   retainOwner?: Retain;
   page: boolean;
   inWindow: boolean;
+  directPage: boolean;
   live: boolean;
   show: ShowSignal;
   onDidEnter?: () => void;
@@ -92,9 +112,9 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
   useLayoutEffect(() => { didEnter.current = onDidEnter; }, [onDidEnter]);
   const [settled, setSettled] = useState(false);
   if (!visible && settled) setSettled(false);
-  const progress = useSharedValue(reduced ? 1 : 0);
+  const [ready, setReady] = useState(!directPage || reduced);
+  const progress = useSharedValue(reduced ? 1 : directPage ? FIRST_POSITION : 0);
   const opacity = useSharedValue(reduced ? 1 : 0);
-  const layerStyle = useAnimatedStyle(() => ({ opacity: opacity.value }));
 
   useLayoutEffect(() => () => retainOwner?.(false), [retainOwner]);
   useLayoutEffect(() => {
@@ -112,6 +132,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
       current = false;
       clearPending();
       if (visible) {
+        if (directPage) setReady(true);
         setSettled(true);
         didEnter.current?.();
         return;
@@ -135,19 +156,24 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
     }
     if (visible) {
       retainOwner?.(true);
+      const firstLayout = directPage && !entered.current;
       let started = false;
       const enter = () => {
         if (!current || started) return;
         started = true;
         clearPending();
         entered.current = true;
-        requestMotionFrames(400);
+        if (!firstLayout) requestMotionFrames(400);
         if (process.env.NODE_ENV === 'test') {
           settle();
         } else if (page) {
-          progress.value = withTiming(1, { duration: 250, easing: pageEase }, (finished) => {
+          const timing = firstLayout
+            ? { duration: PAGE_MS * (1 - FIRST_TICK), easing: pageContinuation }
+            : { duration: PAGE_MS, easing: pageEase };
+          progress.value = withTiming(1, timing, (finished) => {
             if (finished) runOnJS(finish)();
           });
+          if (firstLayout) React.startTransition(() => setReady(true));
         } else {
           // A panel may still be moving when the backdrop finishes fading.
           let remaining = 2;
@@ -161,7 +187,14 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
         }
       };
       // A held window reversing its exit does not receive a second onShow.
-      if (!inWindow && Platform.OS === 'android' && process.env.NODE_ENV !== 'test' && !entered.current) {
+      if (firstLayout && process.env.NODE_ENV !== 'test') {
+        // The initial Fabric tree is already one tick on screen. Continue
+        // from exactly that pose once it has layout, so the clock cannot
+        // run ahead while the page is still mounting. No JS frame hold.
+        requestMotionFrames(400);
+        show.current = enter;
+        fallback = setTimeout(enter, 80);
+      } else if (!inWindow && Platform.OS === 'android' && process.env.NODE_ENV !== 'test' && !entered.current) {
         // Only a new native Dialog needs to wait for its window. An in-window
         // page already has a surface and can start during this layout pass.
         show.current = () => {
@@ -192,7 +225,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
       cancelAnimation(opacity);
       cancelAnimation(progress);
     };
-  }, [inWindow, opacity, page, progress, reduced, retain, retainOwner, settled, show, visible]);
+  }, [directPage, inWindow, opacity, page, progress, reduced, retain, retainOwner, settled, show, visible]);
 
   const content = (
     <Presence.Provider value={null}>
@@ -212,8 +245,10 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
-      {page ? <PageSurface progress={progress} settled={settled}>{content}</PageSurface>
-        : <Animated.View style={[{ flex: 1 }, layerStyle]}>{content}</Animated.View>}
+      {page ? <PageSurface progress={progress} settled={settled} show={directPage ? show : undefined}>
+        <PageReady.Provider value={ready || reduced}>{content}</PageReady.Provider>
+      </PageSurface>
+        : <DialogSurface opacity={opacity}>{content}</DialogSurface>}
     </View>
   );
 }
@@ -252,7 +287,7 @@ export function MoeModal(options: MoeModalProps) {
     return () => { pageEntry.back.current = undefined; };
   }, [closePage, pageEntry, presented]);
   const layer = presented && (
-    <MotionLayer visible={active} retain={retain} retainOwner={owner?.retain} page={page} live={live}
+    <MotionLayer visible={active} retain={retain} retainOwner={owner?.retain} page={page} live={live} directPage={inWindow && !!pageEntry}
       show={show} onDidEnter={onDidEnter} inWindow={inWindow}>
       {children}
     </MotionLayer>

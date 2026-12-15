@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { View, Text, Animated, Platform } from 'react-native';
-import { MoeModal, MoeModalContent, MoeModalPresence } from '@/moe/MoeModal';
+import { MoeModal, MoeModalContent, MoeModalPresence, useMoePageReady } from '@/moe/MoeModal';
 import type { PageSheetEntry } from '@/moe/MoePageSheetHost';
 import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -16,6 +16,7 @@ import { Task,
     parseRRuleString,
     resolveAutoTextDirection,
     DEFAULT_PROJECT_COLOR,
+    WEEKDAY_FULL_LABELS,
     getLocalizedWeekdayButtons,
     getLocalizedWeekdayLabels,
     getProjectSectionsForView,
@@ -76,6 +77,38 @@ const EMPTY_COPILOT_TAGS: string[] = [];
 const EMPTY_COPILOT_PARTS: CopilotPart[] = [];
 
 export type TaskEditTarget = { task: Task; initialSection?: 'checklist' };
+
+// Keep the real header, tab controls and native pager in the first layout.
+// Only their expensive contents wait for the surface. An explicit tab
+// press/drag bypasses the wait and keeps the same pager and responders.
+function TaskEditViewport({ children, title, checklist, formWidth, requested }: {
+    children: React.ReactNode;
+    title: string;
+    checklist?: boolean;
+    formWidth?: number;
+    requested?: boolean;
+}) {
+    const ready = useMoePageReady();
+    if (ready || requested) return <>{children}</>;
+    const summary = <TaskEditOpeningTitle title={title} checklist={checklist} />;
+    return formWidth === undefined ? summary
+        : <View style={[styles.tabPage, { width: formWidth || '100%' }]}>{summary}</View>;
+}
+
+function TaskEditOpeningTitle({ title, checklist }: { title: string; checklist?: boolean }) {
+    const { t } = useLanguage();
+    const tc = useThemeColors();
+    return (
+        <View testID="task-edit-opening-title" style={styles.content}>
+            <View style={[styles.viewRow, { backgroundColor: tc.inputBg, borderColor: tc.border }]}>
+                <Text style={[styles.viewLabel, { color: tc.secondaryText }]}>
+                    {t(checklist ? 'taskEdit.checklist' : 'taskEdit.titleLabel')}
+                </Text>
+                <Text style={[styles.viewTitleValue, { color: tc.text }]}>{title}</Text>
+            </View>
+        </View>
+    );
+}
 
 interface TaskEditModalProps extends Pick<TaskEditTarget, 'initialSection'> {
     pageEntry?: PageSheetEntry;
@@ -267,8 +300,6 @@ function TaskEditModalInner({
 
     const opening = Platform.OS === 'android' && !reducedMotion && !modalEntered;
     const { pickerRef, setShowAreaPicker, setShowProjectPicker, setShowSectionPicker } = useOrganizationPickers(sessionId, task?.id);
-    const recurrenceWeekdayButtons = useMemo(() => getLocalizedWeekdayButtons(language, 'narrow'), [language]);
-    const recurrenceWeekdayLabels = useMemo(() => getLocalizedWeekdayLabels(language, 'long'), [language]);
     const formReady = visible && !readOnly && Boolean(taskEditDraft) && (editTab === 'task' || pagesPrepared);
     const suggestionsReady = formReady && modalEntered;
     const aiEnabled = suggestionsReady && settings.ai?.enabled === true;
@@ -558,6 +589,13 @@ function TaskEditModalInner({
     }, [task, taskEditDraft]);
 
     const [customRecurrenceVisible, setCustomRecurrenceVisible] = useState(false);
+    // Each weekday label constructs an Intl.DateTimeFormat. The editor
+    // only displays those 14 labels for weekly or custom recurrence.
+    const needsWeekdays = customRecurrenceVisible || (formReady && recurrenceRuleValue === 'weekly');
+    const recurrenceWeekdayButtons = useMemo(() => needsWeekdays
+        ? getLocalizedWeekdayButtons(language, 'narrow') : [], [language, needsWeekdays]);
+    const recurrenceWeekdayLabels = useMemo(() => customRecurrenceVisible
+        ? getLocalizedWeekdayLabels(language, 'long') : WEEKDAY_FULL_LABELS, [customRecurrenceVisible, language]);
     const [customInterval, setCustomInterval] = useState(1);
     const [customMode, setCustomMode] = useState<'date' | 'nth' | 'lastDay'>('date');
     const [customOrdinal, setCustomOrdinal] = useState<'1' | '2' | '3' | '4' | '-1'>('1');
@@ -1075,6 +1113,7 @@ function TaskEditModalInner({
                                     {tFallback(t, 'projects.archivedReadOnlyHint', 'Archived project. Reactivate it to edit this task.')}
                                 </Text>
                             </View>
+                            <TaskEditViewport title={task.title}>
                             <TaskEditViewTab
                                 opening={opening}
                                 t={t}
@@ -1104,6 +1143,7 @@ function TaskEditModalInner({
                                 showStatusField={showStatusField}
                                 readOnly
                             />
+                            </TaskEditViewport>
                         </View>
                     ) : (
                     <>
@@ -1133,7 +1173,9 @@ function TaskEditModalInner({
                             onScrollBeginDrag={handleScrollBeginDrag}
                             onMomentumScrollEnd={handleMomentumScrollEnd}
                         >
-                            {formReady ? <TaskEditFormTab
+                            {formReady ? <TaskEditViewport title={titleDraft} checklist={initialSection === 'checklist'}
+                                formWidth={containerWidth} requested={pagesPrepared}>
+                            <TaskEditFormTab
                                 key={task.id}
                                 opening={opening}
                                 initialSection={initialSection}
@@ -1180,14 +1222,16 @@ function TaskEditModalInner({
                                 registerScrollToEnd={registerScrollTaskFormToEnd}
                                 formResetKey={`${task.id}:${visible ? 'open' : 'closed'}`}
                                 suspendKeyboardHandling={isMarkdownOverlayOpen}
-                            /> : <View style={[styles.tabPage, { width: containerWidth || '100%' }]} />}
+                            />
+                            </TaskEditViewport> : <View style={[styles.tabPage, { width: containerWidth || '100%' }]} />}
                             <View
                                 accessibilityElementsHidden={editTab !== 'view'}
                                 importantForAccessibility={editTab !== 'view' ? 'no-hide-descendants' : 'auto'}
                                 style={[styles.tabPage, { width: containerWidth || '100%' }]}
                                 testID="task-edit-preview-page"
                             >
-                                {(editTab === 'view' || pagesPrepared) && <TaskEditViewTab
+                                {(editTab === 'view' || pagesPrepared) && <TaskEditViewport title={titleDraft} requested={pagesPrepared}>
+                                <TaskEditViewTab
                                     opening={opening}
                                     t={t}
                                     tc={tc}
@@ -1216,7 +1260,8 @@ function TaskEditModalInner({
                                     onBackdatedComplete={requestBackdatedCompletion}
                                     onStatusUpdate={handleViewStatusUpdate}
                                     showStatusField={showStatusField}
-                                />}
+                                />
+                                </TaskEditViewport>}
                             </View>
                         </Animated.ScrollView>
                     </View>
