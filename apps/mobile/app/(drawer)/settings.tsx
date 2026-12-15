@@ -1,4 +1,3 @@
-import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useState } from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import {
@@ -10,12 +9,11 @@ import {
     ListChecks,
     Monitor,
     RefreshCw,
-    Search,
     Settings2,
     Sparkles,
     type LucideIcon,
 } from 'lucide-react-native';
-import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { isSandboxMode } from '@mindwtr/core';
 
@@ -33,14 +31,16 @@ import { ManageSettingsScreen } from '@/components/settings/manage-settings-scre
 import { NotificationsSettingsScreen } from '@/components/settings/notifications-settings-screen';
 import { useSystemNotificationPermission } from '@/components/settings/use-system-notification-permission';
 import { isExactAlarmPermissionRelevant } from '@/lib/exact-alarm-permission';
+import { isAppSearchSupported } from '@/lib/app-search-preference';
 import { isPersistentCaptureSupported } from '@/lib/persistent-capture-notification';
 import { MenuItem, SettingsTopBar, useSettingsNavigation } from '@/components/settings/settings.shell';
+import { SettingsSearchField } from '@/components/settings/settings-search-field';
 import { styles } from '@/components/settings/settings.styles';
 import {
-    buildSettingsMenuSearchText,
     findSettingsMenuMatch,
     SETTINGS_SCREEN_SET,
     settingsMenuMatchesQuery,
+    settingsSubpageTitle,
     type SettingsMenuRowId,
     type SettingsScreen,
 } from '@/components/settings/settings.constants';
@@ -97,7 +97,20 @@ function PersonalSettingsPage() {
 
     if (currentScreen === 'appearance') return <MoeAppearanceSettings />;
     if (currentScreen === 'motion') return <MoeMotionSettings />;
-    if (currentScreen === 'tasks') return <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}><SettingsTopBar title={label('任务与提醒', 'Tasks & reminders')} /><ScrollView contentContainerStyle={scrollContentStyle}><View style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}><MenuItem title={label('任务行为', 'Task behavior')} description={menuDescriptions.gtd} icon={ListChecks} onPress={() => pushSettingsScreen('gtd')} /><MenuItem title={label('文件夹、标签与情境', 'Folders, tags & contexts')} icon={Layers} onPress={() => pushSettingsScreen('manage')} /><MenuItem title={label('提醒与通知', 'Reminders & notifications')} icon={Bell} onPress={() => pushSettingsScreen('notifications')} isLast /></View></ScrollView></SafeAreaView>;
+    if (currentScreen === 'tasks') {
+        return (
+            <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
+                <SettingsTopBar title={label('任务与提醒', 'Tasks & reminders')} />
+                <ScrollView contentContainerStyle={scrollContentStyle}>
+                    <View style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+                        <MenuItem title={settingsSubpageTitle('gtd', language)} description={menuDescriptions.gtd} icon={ListChecks} onPress={() => pushSettingsScreen('gtd')} />
+                        <MenuItem title={settingsSubpageTitle('manage', language)} icon={Layers} onPress={() => pushSettingsScreen('manage')} />
+                        <MenuItem title={settingsSubpageTitle('notifications', language)} icon={Bell} onPress={() => pushSettingsScreen('notifications')} isLast />
+                    </View>
+                </ScrollView>
+            </SafeAreaView>
+        );
+    }
 
     if (currentScreen === 'notifications') {
         return <NotificationsSettingsScreen />;
@@ -147,7 +160,7 @@ function PersonalSettingsPage() {
     if (currentScreen === 'advanced') {
         return (
             <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
-                <SettingsTopBar title={t('settings.advanced')} />
+                <SettingsTopBar title={settingsSubpageTitle('advanced', language)} />
                 <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                     <View style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         <MenuItem
@@ -205,44 +218,28 @@ function PersonalSettingsPage() {
         notificationPermission: permission,
         exactAlarms: isExactAlarmPermissionRelevant(),
         persistentCapture: isPersistentCaptureSupported(),
+        appSearch: isAppSearchSupported(),
     };
     const filteredGroups = !search.trim() ? menuGroups : menuGroups
-        .map((group) =>
-            group
-                .filter((row) =>
-                    settingsMenuMatchesQuery(
-                        buildSettingsMenuSearchText(row.id, row.title, row.description, t, language, availability),
-                        search,
-                    ),
-                )
-                // While searching, the row's second line says which setting
-                // matched and where it lives, instead of the generic blurb.
-                .map((row) => {
-                    const match = findSettingsMenuMatch(row.id, row.title, t, search, language, availability);
-                    return match ? { ...row, description: `${match.title} · ${match.path}` } : row;
-                }),
-        )
+        .map((group) => group.flatMap((row): MenuRow[] => {
+            const match = findSettingsMenuMatch(row.id, row.title, t, search, language, availability);
+            if (!match) {
+                return settingsMenuMatchesQuery(`${row.title} ${row.description ?? ''}`.toLowerCase(), search) ? [row] : [];
+            }
+            // Push once so Back restores this search, including the original query.
+            return [{
+                ...row,
+                description: `${match.title} · ${match.path}`,
+                onPress: () => pushSettingsScreen(match.target ?? row.id),
+            }];
+        }))
         .filter((group) => group.length > 0);
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle} keyboardShouldPersistTaps="handled">
-                <View style={[searchStyles.searchBar, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
-                    <Search color={tc.secondaryText} size={18} strokeWidth={2} />
-                    <TextInput
-                        value={search}
-                        onChangeText={setSearch}
-                        placeholder={t('common.search')}
-                        placeholderTextColor={tc.secondaryText}
-                        style={[searchStyles.searchInput, { color: tc.text }]}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        returnKeyType="search"
-                        clearButtonMode="while-editing"
-                        accessibilityLabel={t('common.search')}
-                    />
-                </View>
+                <SettingsSearchField value={search} onChangeText={setSearch} placeholder={t('common.search')} />
                 <View style={styles.menuGroupStack}>
                     {filteredGroups.map((group) => (
                         <View key={group[0].id} style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
@@ -273,21 +270,6 @@ function PersonalSettingsPage() {
 }
 
 const searchStyles = StyleSheet.create({
-    searchBar: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginTop: 16,
-        paddingHorizontal: 12,
-        height: 44,
-        borderWidth: 1,
-        borderRadius: MOE_VISUAL.fieldRadius,
-    },
-    searchInput: {
-        flex: 1,
-        fontSize: 15,
-        paddingVertical: 0,
-    },
     noResults: {
         textAlign: 'center',
         fontSize: 14,

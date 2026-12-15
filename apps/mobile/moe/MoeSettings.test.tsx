@@ -74,6 +74,9 @@ describe('single appearance and motion pages', () => {
   });
   it('keeps preview on the dedicated motion page and persists reduced motion', async () => {
     await act(async () => { tree = create(<MoeMotionSettings />); });
+    expect(textOf(tree.root)).toContain('高刷由系统和设备决定');
+    expect(textOf(tree.root)).toContain('选择增强或夸张动画可显示礼花');
+    expect(findSettingsMenuMatch('motion', '动画与触感', key => key, '礼花', 'zh')?.title).toBe('清单完成庆祝');
     expect(tree.root.findAll((node) => String(node.type) === 'Preview')).toHaveLength(1);
     await act(async () => { buttons().find((node) => textOf(node) === '简洁')!.props.onPress(); });
     expect(getMoePreferences().motion).toBe('simple');

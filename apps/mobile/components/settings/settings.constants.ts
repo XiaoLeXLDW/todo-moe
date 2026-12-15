@@ -54,16 +54,35 @@ export const SETTINGS_SCREEN_SET: Record<SettingsScreen, true> = {
 export type SettingsMenuRowId = 'sync' | 'data' | 'appearance' | 'motion' | 'tasks' | 'general' | 'about';
 
 type SearchLabel = string | readonly [chinese: string, english: string];
-type SearchSection = { parent?: SearchLabel; section?: SearchLabel; labels: SearchLabel[]; aliases?: readonly [string, string] };
+type SearchSection = {
+    target?: SettingsScreen;
+    parent?: SearchLabel;
+    section?: SearchLabel;
+    labels: SearchLabel[];
+    aliases?: readonly [string, string];
+};
 
 export type SettingsSearchAvailability = {
     systemLocale?: string;
     notificationPermission?: { granted: boolean | null } | null;
     exactAlarms?: boolean;
     persistentCapture?: boolean;
+    appSearch?: boolean;
 };
 
-const taskBehaviorTitle = ['任务行为', 'Task behavior'] as const;
+// Share these mobile-specific headings between the menu, search breadcrumbs and page headers.
+const subpageTitles = {
+    gtd: ['任务行为', 'Task behavior'],
+    manage: ['文件夹、标签与情境', 'Folders, tags & contexts'],
+    notifications: ['提醒与通知', 'Reminders & notifications'],
+    advanced: ['工具与集成', 'Tools & integrations'],
+} as const;
+
+export function settingsSubpageTitle(id: keyof typeof subpageTitles, language = 'en') {
+    return subpageTitles[id][language.startsWith('zh') ? 0 : 1];
+}
+
+const { gtd: taskBehaviorTitle, advanced: integrationsTitle } = subpageTitles;
 
 const mobileSettings: Record<SettingsMenuRowId, SearchSection[]> = {
     sync: [
@@ -71,14 +90,14 @@ const mobileSettings: Record<SettingsMenuRowId, SearchSection[]> = {
             'settings.syncBackendWebdav', 'settings.syncFolderLocation', 'settings.webdavUrl', 'settings.webdavUsername',
             'settings.webdavPassword', 'settings.cloudUrl', 'settings.cloudToken', 'settings.syncEncryption',
         ] },
-        { labels: ['settings.syncNow', 'settings.syncHistory', 'settings.syncMobile.backgroundSync', 'settings.recoverySnapshots', 'settings.syncPreferences'] },
+        { labels: ['settings.syncNow', 'settings.syncHistory', 'settings.syncMobile.backgroundSync', 'settings.syncPreferences'] },
     ],
     data: [
         { section: 'settings.backup', labels: ['settings.exportBackup', 'settings.exportCsv', 'settings.exportTaskNotes',
             'settings.syncMobile.restoreBackup', 'settings.mergeBackup'] },
         { section: 'settings.importData', labels: ['settings.syncMobile.importFromTodoist', 'settings.syncMobile.importFromTicktick',
             'settings.syncMobile.importFromDgtGtd', 'settings.syncMobile.importFromOmnifocus', 'settings.syncMobile.importFromMindwtrCsv'] },
-        { labels: ['settings.gettingStartedContentAction', 'sandbox.open'] },
+        { labels: ['settings.recoverySnapshots', 'settings.gettingStartedContentAction', 'sandbox.open'] },
         { section: 'settings.diagnostics', labels: ['settings.debugLogging', 'settings.logFile'] },
     ],
     appearance: [
@@ -87,44 +106,50 @@ const mobileSettings: Record<SettingsMenuRowId, SearchSection[]> = {
             aliases: ['莫奈 壁纸', 'Monet wallpaper'] },
         { section: ['自定义颜色', 'Custom color'], labels: [['选择主色', 'Choose an accent'], ['主色 HEX', 'Accent HEX'],
             ['色相', 'Hue'], ['色阶', 'Tone'], ['配色预览', 'Color preview'], ['应用颜色', 'Apply color']] },
-        { section: ['玻璃效果', 'Glass'], labels: [['关闭', 'Off'], ['柔和', 'Soft'], ['晶体', 'Crystal']] },
+        { section: ['玻璃效果', 'Glass'], labels: [['关闭', 'Off'], ['柔和', 'Soft'], ['晶体', 'Crystal']],
+            aliases: ['液态玻璃', 'Liquid glass'] },
     ],
     motion: [
         { section: ['动画强度', 'Motion'], labels: [['简洁', 'Reduced'], ['标准', 'Standard'], ['增强', 'Enhanced'], ['夸张', 'Maximal']],
-            aliases: ['减少动态', 'animation'] },
+            aliases: ['减少动态 高刷 刷新率 120Hz 120 Hz', 'animation high refresh rate 120Hz 120 Hz'] },
         { section: ['触感反馈', 'Haptics'], labels: [['关闭', 'Off'], ['跟随系统', 'System'], ['清脆', 'Crisp'], ['清脆·强', 'Crisp strong']] },
-        { labels: [['触感试听', 'Haptic audition'], ['清单完成庆祝', 'Celebrate completed lists'],
+        { section: ['清单完成庆祝', 'Celebrate completed lists'], labels: [], aliases: ['礼花 彩带 撒花', 'confetti'] },
+        { labels: [['触感试听', 'Haptic audition'],
             ['清单下一步提示', 'Suggest the next action'], ['动画演示', 'Motion preview']] },
     ],
     tasks: [
-        { section: taskBehaviorTitle, labels: ['settings.features', 'settings.focusTaskLimit', 'settings.defaultProjectFlowMode',
-            'settings.defaultScheduleTime', 'settings.timeEstimatePresets', 'settings.autoArchive', 'settings.taskEditorLayout'] },
-        { section: 'settings.gtdMobile.pomodoroSettings', labels: ['settings.featurePomodoro', 'settings.pomodoroCustomPreset',
+        { target: 'gtd', section: taskBehaviorTitle, labels: ['settings.features', 'settings.focusTaskLimit', 'settings.defaultProjectFlowMode',
+            'settings.defaultScheduleTime'], aliases: ['GTD', 'GTD'] },
+        { target: 'gtd-time-estimates', parent: taskBehaviorTitle, labels: ['settings.timeEstimatePresets'] },
+        { target: 'gtd-archive', parent: taskBehaviorTitle, labels: ['settings.autoArchive'] },
+        { target: 'gtd-task-editor', parent: taskBehaviorTitle, section: 'settings.taskEditorLayout', labels: ['taskEdit.checklist'] },
+        { target: 'gtd-pomodoro', parent: taskBehaviorTitle, section: 'settings.gtdMobile.pomodoroSettings', labels: ['settings.featurePomodoro', 'settings.pomodoroCustomPreset',
             'settings.pomodoroLinkTask', 'settings.pomodoroAutoStartBreaks', 'settings.pomodoroAutoStartFocus', 'settings.pomodoroCompletionAlert'] },
-        { parent: taskBehaviorTitle, section: 'settings.captureSettings', labels: ['settings.captureDefault', 'settings.defaultArea', 'settings.captureSaveAudio', 'settings.quickAddAutoClean',
+        { target: 'gtd-capture', parent: taskBehaviorTitle, section: 'settings.captureSettings', labels: ['settings.captureDefault', 'settings.defaultArea', 'settings.captureSaveAudio', 'settings.quickAddAutoClean',
             'settings.naturalLanguageDates', 'settings.markdownEditorAssist', 'settings.automationCapture'] },
-        { section: 'settings.inboxProcessing', labels: ['settings.inboxTwoMinuteEnabled',
+        { target: 'gtd-inbox', parent: taskBehaviorTitle, section: 'settings.inboxProcessing', labels: ['settings.inboxTwoMinuteEnabled',
             'settings.inboxProjectFirst', 'settings.inboxContextStepEnabled', 'settings.inboxScheduleEnabled'] },
-        { labels: ['settings.weeklyReviewConfig', 'settings.weeklyReviewIncludeContextsStep', 'settings.dailyReviewConfig',
+        { target: 'gtd-review', parent: taskBehaviorTitle, section: 'settings.reviewSettings', labels: ['settings.weeklyReviewConfig', 'settings.weeklyReviewIncludeContextsStep', 'settings.dailyReviewConfig',
             'settings.dailyReviewIncludeFocusStep'] },
-        { section: ['文件夹、标签与情境', 'Folders, tags & contexts'], labels: ['areas.manage', 'contexts.title', 'tags.title',
+        { target: 'manage', section: subpageTitles.manage, labels: ['areas.manage', 'contexts.title', 'tags.title',
             'people.title', 'viewSections.somedaySections', 'settings.unassignedAreaColor'] },
-        { section: ['提醒与通知', 'Reminders & notifications'], labels: ['settings.notificationsEnable', 'settings.startDateNotifications',
+        { target: 'notifications', section: subpageTitles.notifications, labels: ['settings.notificationsEnable', 'settings.startDateNotifications',
             'settings.dueDateNotifications', 'settings.systemNotificationPermission', 'settings.openSystemNotificationSettings',
             'settings.exactAlarmPermission', 'settings.sendTestNotification', 'settings.persistentCaptureLabel', 'settings.weeklyReview',
             'settings.weeklyReviewDay', 'settings.weeklyReviewTime', 'settings.dailyDigest', 'settings.dailyDigestMorning', 'settings.dailyDigestEvening'] },
     ],
     general: [
-        { labels: ['settings.theme', 'settings.language', 'settings.weekStart', 'settings.dateFormat', 'settings.timeFormat',
+        { target: 'appearance', labels: ['settings.theme'] },
+        { labels: ['settings.language', 'settings.weekStart', 'settings.dateFormat', 'settings.timeFormat',
             'settings.calendarSystem', 'settings.mobile.showTaskAge', 'settings.mobile.appLock', 'settings.appSearchLabel', 'settings.privacy'] },
-        { section: 'settings.ai', labels: ['settings.aiEnable', 'settings.aiProvider', 'settings.aiMobile.localCustomOpenaiCompatible',
+        { target: 'ai', parent: integrationsTitle, section: 'settings.ai', labels: ['settings.aiEnable', 'settings.aiProvider', 'settings.aiMobile.localCustomOpenaiCompatible',
             'settings.aiModel', 'settings.aiApiKey', 'settings.aiBaseUrl', 'settings.aiCopilotModel', 'settings.aiReasoning',
             'settings.aiExtraBodyParams', 'settings.aiAdvanced', 'settings.aiRequestTimeout',
             'settings.speechTitle', 'settings.speechEnable', 'settings.speechProvider', 'settings.aiMobile.localWhisper', 'settings.speechModel',
             'settings.speechOfflineModel', 'settings.speechLanguage', 'settings.speechMode', 'settings.speechFieldStrategy'] },
-        { section: 'settings.calendar', labels: ['settings.calendarMobile.icsSubscriptions', 'settings.externalCalendars', 'settings.deviceCalendars',
+        { target: 'calendar', parent: integrationsTitle, section: 'settings.calendar', labels: ['settings.calendarMobile.icsSubscriptions', 'settings.externalCalendars', 'settings.deviceCalendars',
             'settings.calendarMobile.pushTasksToCalendar', 'settings.calendarMobile.syncTarget'] },
-        { labels: [['工具与集成', 'Tools & integrations']] },
+        { target: 'advanced', labels: [integrationsTitle] },
     ],
     about: [
         { labels: [['下载与更新', 'Download & updates'], ['使用帮助', 'Help'], ['反馈问题', 'Report a problem'],
@@ -133,7 +158,7 @@ const mobileSettings: Record<SettingsMenuRowId, SearchSection[]> = {
     ],
 };
 
-export type SettingsMenuMatch = { title: string; path: string };
+export type SettingsMenuMatch = { title: string; path: string; target?: SettingsScreen };
 
 function rowEntries(id: SettingsMenuRowId, rowTitle: string, t: (key: string) => string, language: string, availability: SettingsSearchAvailability) {
     const isVisible = (label: SearchLabel) => {
@@ -150,6 +175,8 @@ function rowEntries(id: SettingsMenuRowId, rowTitle: string, t: (key: string) =>
                 return availability.exactAlarms === true;
             case 'settings.persistentCaptureLabel':
                 return availability.persistentCapture === true;
+            case 'settings.appSearchLabel':
+                return availability.appSearch !== false;
             default:
                 return true;
         }
@@ -159,12 +186,12 @@ function rowEntries(id: SettingsMenuRowId, rowTitle: string, t: (key: string) =>
         const value = t(label);
         return value !== label ? value : '';
     };
-    return mobileSettings[id].flatMap(({ parent, section, labels, aliases }) => {
+    return mobileSettings[id].flatMap(({ target, parent, section, labels, aliases }) => {
         const heading = section && translate(section);
         const parentPath = parent ? `${rowTitle} → ${translate(parent)}` : rowTitle;
         const path = heading ? `${parentPath} → ${heading}` : parentPath;
-        const entries = labels.filter(isVisible).map(translate).filter(Boolean).map(title => ({ title, path, aliases: '' }));
-        return heading ? [{ title: heading, path: parentPath, aliases: aliases ? translate(aliases) : '' }, ...entries] : entries;
+        const entries = labels.filter(isVisible).map(translate).filter(Boolean).map(title => ({ title, path, target, aliases: '' }));
+        return heading ? [{ title: heading, path: parentPath, target, aliases: aliases ? translate(aliases) : '' }, ...entries] : entries;
     });
 }
 
@@ -183,8 +210,9 @@ export function findSettingsMenuMatch(
     if (!q) return null;
     const matches = rowEntries(id, rowTitle, t, language, availability).filter(({ title, aliases }) =>
         title !== rowTitle && (title.toLowerCase().includes(q) || aliases.toLowerCase().includes(q)));
-    const match = matches.find(({ title }) => title.toLowerCase().startsWith(q)) ?? matches[0];
-    return match ? { title: match.title, path: match.path } : null;
+    const match = matches.find(({ title }) => title.toLowerCase() === q)
+        ?? matches.find(({ title }) => title.toLowerCase().startsWith(q)) ?? matches[0];
+    return match ? { title: match.title, path: match.path, target: match.target } : null;
 }
 
 export function settingsMenuMatchesQuery(searchText: string, query: string): boolean {

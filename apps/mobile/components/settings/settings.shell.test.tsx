@@ -1,5 +1,6 @@
 import React from 'react';
 import renderer from 'react-test-renderer';
+import { Alert } from 'react-native';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MenuItem, SettingsGuideLink, SettingsTopBar, useSettingsNavigation } from './settings.shell';
@@ -51,6 +52,7 @@ vi.mock('@/hooks/use-theme-colors', () => ({
 vi.mock('@/contexts/language-context', () => ({
     useLanguage: () => ({
         t: (key: string) => key,
+        language: 'zh',
     }),
 }));
 
@@ -59,6 +61,20 @@ vi.mock('react-native-safe-area-context', () => ({
 }));
 
 describe('SettingsGuideLink', () => {
+    it('localizes the browser hint and shows the guide address if no browser can open it', async () => {
+        const alert = vi.spyOn(Alert, 'alert');
+        openURL.mockRejectedValueOnce(new Error('No browser'));
+        const url = 'https://example.test/guide';
+        let tree!: renderer.ReactTestRenderer;
+        renderer.act(() => { tree = renderer.create(<SettingsGuideLink title="日历设置指南" url={url} />); });
+        const link = tree.root.findByProps({ accessibilityRole: 'link' });
+        expect(link.props.accessibilityHint).toContain('浏览器');
+        await renderer.act(async () => link.props.onPress());
+        expect(alert).toHaveBeenCalledWith('无法打开指南', url);
+        alert.mockRestore();
+        renderer.act(() => tree.unmount());
+    });
+
     it('opens the configured external guide URL', () => {
         let tree!: renderer.ReactTestRenderer;
 

@@ -122,12 +122,15 @@ export function useSyncSettingsBackupActions({
     }, [tr]);
     const formatRecoverySnapshotLabel = useCallback((fileName: string): string => {
         const match = fileName.match(
-            /^data\.(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})(?:\.(\d{3})(?:\.\d+)?)?\.snapshot\.json$/i,
+            /^data\.(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})(?:\.(\d{3})(?:\.(\d+))?)?\.snapshot\.json$/i,
         );
         if (!match) return fileName;
-        const [, datePart, hour, minute, second, milliseconds = '000'] = match;
+        const [, datePart, hour, minute, second, milliseconds = '000', collision] = match;
         const localDate = new Date(`${datePart}T${hour}:${minute}:${second}.${milliseconds}Z`);
-        return `${localDate.toLocaleDateString()} ${localDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+        if (!Number.isFinite(localDate.getTime())) return fileName;
+        const clock = [localDate.getHours(), localDate.getMinutes(), localDate.getSeconds()]
+            .map((value) => String(value).padStart(2, '0')).join(':');
+        return `${localDate.toLocaleDateString()} ${clock}.${milliseconds}${collision ? ` #${collision}` : ''}`;
     }, []);
 
     // Restore and merge preview the same file identically; only the sentence about what the
@@ -171,7 +174,7 @@ export function useSyncSettingsBackupActions({
             preview.checklistItemCount > 0
                 ? tr('settings.backupMobile.subtasksWillBecomeChecklistItems', { subtaskCount: preview.checklistItemCount })
                 : null,
-            tr('settings.backupMobile.importedTasksStayInInboxSoYouCanProcessThem'),
+            tr('mobile.import.todoistPlacement'),
             ...(projectLines.length > 0 ? ['', ...projectLines] : []),
             ...(preview.warnings.length > 0 ? ['', ...formatImportMessages(preview.warnings)] : []),
         ].filter(Boolean);
@@ -199,7 +202,7 @@ export function useSyncSettingsBackupActions({
             preview.recurringCount > 0
                 ? tr('settings.backupMobile.recurringTasksWillKeepSupportedRepeatRules', { taskCount: preview.recurringCount })
                 : null,
-            tr('settings.backupMobile.importedTasksStayInInboxSoYouCanProcessThem'),
+            tr('mobile.import.tickTickPlacement'),
             ...(projectLines.length > 0 ? ['', ...projectLines] : []),
             ...(preview.warnings.length > 0 ? ['', ...formatImportMessages(preview.warnings)] : []),
         ].filter(Boolean);
@@ -336,7 +339,11 @@ export function useSyncSettingsBackupActions({
                 : tr('settings.backupMobile.restoreRecoverySnapshot'),
             undo
                 ? tr('settings.undoImportConfirm', { snapshotName: formatRecoverySnapshotLabel(snapshotName) })
-                : tr('settings.backupMobile.restoreSnapshotReplaceLocalData', { snapshotName: formatRecoverySnapshotLabel(snapshotName) }),
+                : [
+                    tr('settings.backupMobile.restoreSnapshotReplaceLocalData', { snapshotName: formatRecoverySnapshotLabel(snapshotName) }),
+                    tr('mobile.backup.before'),
+                    tr('mobile.backup.noUndo'),
+                ].join('\n'),
             [
                 { text: tr('common.cancel'), style: 'cancel' },
                 {
@@ -372,7 +379,7 @@ export function useSyncSettingsBackupActions({
             await refreshRecoverySnapshots();
             showToast({
                 title: tr('settings.backupMobile.restoreComplete'),
-                message: tr('settings.backupMobile.backupRestoredWithSnapshot', { snapshotName }),
+                message: tr('settings.backupMobile.backupRestoredWithSnapshot', { snapshotName: formatRecoverySnapshotLabel(snapshotName) }),
                 tone: 'success',
                 durationMs: 5000,
                 actionLabel: tr('settings.undoImport'),
@@ -384,7 +391,7 @@ export function useSyncSettingsBackupActions({
         } finally {
             setBackupAction(null);
         }
-    }, [handleRestoreRecoverySnapshot, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast, showToast]);
+    }, [formatRecoverySnapshotLabel, handleRestoreRecoverySnapshot, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast, showToast]);
 
     const handleRestoreBackup = useCallback(async () => {
         setBackupAction('restore');
@@ -437,7 +444,7 @@ export function useSyncSettingsBackupActions({
             const merged = summarizeBackupMerge(result);
             const details = [
                 tr('settings.mergeBackupSummary', { addedCount: merged.added, updatedCount: merged.updated }),
-                tr('settings.backupMobile.recoverySnapshotSaved', { snapshotName }),
+                tr('settings.backupMobile.recoverySnapshotSaved', { snapshotName: formatRecoverySnapshotLabel(snapshotName) }),
             ];
             showToast({
                 title: tr('settings.mergeBackup'),
@@ -453,7 +460,7 @@ export function useSyncSettingsBackupActions({
         } finally {
             setBackupAction(null);
         }
-    }, [handleRestoreRecoverySnapshot, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast, showToast]);
+    }, [formatRecoverySnapshotLabel, handleRestoreRecoverySnapshot, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast, showToast]);
 
     const handleMergeBackup = useCallback(async () => {
         setBackupAction('merge');
@@ -492,99 +499,116 @@ export function useSyncSettingsBackupActions({
         }
     }, [buildBackupSummary, confirmMergeBackup, formatImportError, formatThrownBackupError, tr, setBackupAction, showSettingsErrorToast, showSettingsWarning]);
 
-    const confirmTodoistImport = useCallback(async (parsedProjects: ParsedTodoistProject[]) => {
+    const showImportResult = useCallback((
+        taskCount: number,
+        result: { importedTaskCount: number; warnings: string[] },
+        snapshotName: string,
+        details: (string | null)[],
+        todoist = false,
+    ) => {
+        // Core reports legacy CSV container moves only as warnings. Those rows
+        // changed in place and must not be counted as duplicate-ID skips.
+        let moved = 0;
+        let deleted = 0;
+        const warnings = result.warnings.filter((message) => {
+            const migration = /^(\d+) previously imported tasks? (?:was|were) moved to match /u.exec(message);
+            if (migration) moved += Number(migration[1]);
+            const duplicate = /^(\d+) tasks? (?:was|were) skipped because (?:it was|they were) (?:already )?imported earlier( and then deleted here)?/u.exec(message);
+            if (duplicate?.[2]) deleted += Number(duplicate[1]);
+            return !migration && !duplicate;
+        });
+        const added = result.importedTaskCount;
+        const skipped = Math.max(0, taskCount - added - moved);
+        const undo = () => handleRestoreRecoverySnapshot(snapshotName, true);
+        const title = tr('settings.backupMobile.importComplete');
+        const message = [
+            skipped || moved ? tr('mobile.import.counts', { added, skipped }) : null,
+            skipped ? tr(todoist ? 'mobile.import.existingLists' : 'mobile.import.existing') : null,
+            deleted ? tr('mobile.import.deleted', { count: deleted }) : null,
+            skipped ? tr('mobile.import.restore') : null,
+            moved ? tr('mobile.import.moved', { count: moved }) : null,
+            ...details,
+            ...formatImportMessages(warnings),
+            tr('settings.backupMobile.recoverySnapshotSaved', { snapshotName: formatRecoverySnapshotLabel(snapshotName) }),
+        ].filter(Boolean).join('\n');
+        // The action toast is capped at four lines. Keep exceptions readable
+        // until dismissed and keep Undo behind its usual second confirmation.
+        if (skipped || moved) {
+            Alert.alert(title, message, [
+                { text: tr('settings.undoImport'), onPress: undo },
+                { text: tr('common.ok') },
+            ]);
+            return;
+        }
+        showToast({
+            title, message, tone: 'success', durationMs: todoist ? 5600 : 6200,
+            actionLabel: tr('settings.undoImport'), onAction: undo,
+        });
+    }, [formatImportMessages, formatRecoverySnapshotLabel, handleRestoreRecoverySnapshot, showToast, tr]);
+
+    const confirmTodoistImport = useCallback(async (parsedProjects: ParsedTodoistProject[], taskCount: number) => {
         setBackupAction('import:todoist');
         try {
             const { snapshotName, result } = await importTodoistData(parsedProjects);
             await refreshRecoverySnapshots();
-            const details = [
+            showImportResult(taskCount, result, snapshotName, [
                 tr('settings.backupMobile.importedTodoistTasksIntoProjects', { taskCount: result.importedTaskCount, projectCount: result.importedProjectCount }),
                 result.importedChecklistItemCount > 0
                     ? tr('settings.backupMobile.subtasksBecameChecklistItems', { subtaskCount: result.importedChecklistItemCount })
                     : null,
-                tr('settings.backupMobile.recoverySnapshotSaved', { snapshotName }),
-                ...(result.warnings.length > 0 ? ['', ...formatImportMessages(result.warnings)] : []),
-            ].filter(Boolean);
-            showToast({
-                title: tr('settings.backupMobile.importComplete'),
-                message: details.join('\n'),
-                tone: 'success',
-                durationMs: 5600,
-                actionLabel: tr('settings.undoImport'),
-                onAction: () => handleRestoreRecoverySnapshot(snapshotName, true),
-            });
+            ], true);
         } catch (error) {
             logSettingsError(error);
             showSettingsErrorToast(tr('settings.backupMobile.importFailed'), formatThrownImportError(error), 5200);
         } finally {
             setBackupAction(null);
         }
-    }, [handleRestoreRecoverySnapshot, formatImportMessages, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast, showToast]);
+    }, [showImportResult, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast]);
 
-    const confirmTickTickImport = useCallback(async (parsedData: ParsedTickTickImportData) => {
+    const confirmTickTickImport = useCallback(async (parsedData: ParsedTickTickImportData, taskCount: number) => {
         setBackupAction('import:ticktick');
         try {
             const { snapshotName, result } = await importTickTickData(parsedData);
             await refreshRecoverySnapshots();
-            const details = [
+            showImportResult(taskCount, result, snapshotName, [
                 tr('settings.backupMobile.importedTaskProjectAreaCounts', { taskCount: result.importedTaskCount, projectCount: result.importedProjectCount, areaCount: result.importedAreaCount }),
                 result.importedChecklistItemCount > 0
                     ? tr('settings.backupMobile.checklistItemsPreserved', { checklistItemCount: result.importedChecklistItemCount })
                     : null,
-                tr('settings.backupMobile.recoverySnapshotSaved', { snapshotName }),
-                ...(result.warnings.length > 0 ? ['', ...formatImportMessages(result.warnings)] : []),
-            ].filter(Boolean);
-            showToast({
-                title: tr('settings.backupMobile.importComplete'),
-                message: details.join('\n'),
-                tone: 'success',
-                durationMs: 6200,
-                actionLabel: tr('settings.undoImport'),
-                onAction: () => handleRestoreRecoverySnapshot(snapshotName, true),
-            });
+            ]);
         } catch (error) {
             logSettingsError(error);
             showSettingsErrorToast(tr('settings.backupMobile.importFailed'), formatThrownImportError(error), 5200);
         } finally {
             setBackupAction(null);
         }
-    }, [handleRestoreRecoverySnapshot, formatImportMessages, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast, showToast]);
+    }, [showImportResult, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast]);
 
-    const confirmDgtImport = useCallback(async (parsedData: ParsedDgtImportData) => {
+    const confirmDgtImport = useCallback(async (parsedData: ParsedDgtImportData, taskCount: number) => {
         setBackupAction('import:dgt');
         try {
             const { snapshotName, result } = await importDgtData(parsedData);
             await refreshRecoverySnapshots();
-            const details = [
+            showImportResult(taskCount, result, snapshotName, [
                 tr('settings.backupMobile.importedTaskProjectAreaCounts', { taskCount: result.importedTaskCount, projectCount: result.importedProjectCount, areaCount: result.importedAreaCount }),
                 result.importedChecklistItemCount > 0
                     ? tr('settings.backupMobile.checklistItemsPreserved', { checklistItemCount: result.importedChecklistItemCount })
                     : null,
-                tr('settings.backupMobile.recoverySnapshotSaved', { snapshotName }),
-                ...(result.warnings.length > 0 ? ['', ...formatImportMessages(result.warnings)] : []),
-            ].filter(Boolean);
-            showToast({
-                title: tr('settings.backupMobile.importComplete'),
-                message: details.join('\n'),
-                tone: 'success',
-                durationMs: 6200,
-                actionLabel: tr('settings.undoImport'),
-                onAction: () => handleRestoreRecoverySnapshot(snapshotName, true),
-            });
+            ]);
         } catch (error) {
             logSettingsError(error);
             showSettingsErrorToast(tr('settings.backupMobile.importFailed'), formatThrownImportError(error), 5200);
         } finally {
             setBackupAction(null);
         }
-    }, [handleRestoreRecoverySnapshot, formatImportMessages, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast, showToast]);
+    }, [showImportResult, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast]);
 
-    const confirmOmniFocusImport = useCallback(async (parsedData: ParsedOmniFocusImportData) => {
+    const confirmOmniFocusImport = useCallback(async (parsedData: ParsedOmniFocusImportData, taskCount: number) => {
         setBackupAction('import:omnifocus');
         try {
             const { snapshotName, result } = await importOmniFocusData(parsedData);
             await refreshRecoverySnapshots();
-            const details = [
+            showImportResult(taskCount, result, snapshotName, [
                 tr('settings.backupMobile.importedTaskProjectCounts', { taskCount: result.importedTaskCount, projectCount: result.importedProjectCount }),
                 result.importedAreaCount > 0
                     ? tr('settings.backupMobile.omnifocusAreasCreated', { areaCount: result.importedAreaCount })
@@ -595,31 +619,21 @@ export function useSyncSettingsBackupActions({
                 result.importedStandaloneTaskCount > 0
                     ? tr('settings.backupMobile.tasksStayedOutsideProjects', { taskCount: result.importedStandaloneTaskCount })
                     : null,
-                tr('settings.backupMobile.recoverySnapshotSaved', { snapshotName }),
-                ...(result.warnings.length > 0 ? ['', ...formatImportMessages(result.warnings)] : []),
-            ].filter(Boolean);
-            showToast({
-                title: tr('settings.backupMobile.importComplete'),
-                message: details.join('\n'),
-                tone: 'success',
-                durationMs: 6200,
-                actionLabel: tr('settings.undoImport'),
-                onAction: () => handleRestoreRecoverySnapshot(snapshotName, true),
-            });
+            ]);
         } catch (error) {
             logSettingsError(error);
             showSettingsErrorToast(tr('settings.backupMobile.importFailed'), formatThrownImportError(error), 5200);
         } finally {
             setBackupAction(null);
         }
-    }, [handleRestoreRecoverySnapshot, formatImportMessages, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast, showToast]);
+    }, [showImportResult, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast]);
 
-    const confirmMindwtrCsvImport = useCallback(async (parsedData: ParsedMindwtrCsvImportData) => {
+    const confirmMindwtrCsvImport = useCallback(async (parsedData: ParsedMindwtrCsvImportData, taskCount: number) => {
         setBackupAction('import:mindwtr-csv');
         try {
             const { snapshotName, result } = await importMindwtrCsvData(parsedData);
             await refreshRecoverySnapshots();
-            const details = [
+            showImportResult(taskCount, result, snapshotName, [
                 tr('settings.backupMobile.importedTaskProjectSectionAreaCounts', {
                     taskCount: result.importedTaskCount,
                     projectCount: result.importedProjectCount,
@@ -629,24 +643,14 @@ export function useSyncSettingsBackupActions({
                 result.importedChecklistItemCount > 0
                     ? tr('settings.backupMobile.checklistItemsPreserved', { checklistItemCount: result.importedChecklistItemCount })
                     : null,
-                tr('settings.backupMobile.recoverySnapshotSaved', { snapshotName }),
-                ...(result.warnings.length > 0 ? ['', ...formatImportMessages(result.warnings)] : []),
-            ].filter(Boolean);
-            showToast({
-                title: tr('settings.backupMobile.importComplete'),
-                message: details.join('\n'),
-                tone: 'success',
-                durationMs: 6200,
-                actionLabel: tr('settings.undoImport'),
-                onAction: () => handleRestoreRecoverySnapshot(snapshotName, true),
-            });
+            ]);
         } catch (error) {
             logSettingsError(error);
             showSettingsErrorToast(tr('settings.backupMobile.importFailed'), formatThrownImportError(error), 5200);
         } finally {
             setBackupAction(null);
         }
-    }, [handleRestoreRecoverySnapshot, formatImportMessages, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast, showToast]);
+    }, [showImportResult, formatThrownImportError, tr, refreshRecoverySnapshots, setBackupAction, showSettingsErrorToast]);
 
     const handleImportTodoist = useCallback(async () => {
         setBackupAction('import:todoist');
@@ -661,6 +665,7 @@ export function useSyncSettingsBackupActions({
                 );
                 return;
             }
+            const { taskCount } = parseResult.preview;
             Alert.alert(
                 tr('settings.backupMobile.importTodoistData'),
                 buildTodoistSummary(parseResult.preview),
@@ -668,7 +673,7 @@ export function useSyncSettingsBackupActions({
                     { text: tr('common.cancel'), style: 'cancel' },
                     {
                         text: tr('settings.backupMobile.import'),
-                        onPress: () => void confirmTodoistImport(parseResult.parsedProjects),
+                        onPress: () => void confirmTodoistImport(parseResult.parsedProjects, taskCount),
                     },
                 ]
             );
@@ -694,6 +699,7 @@ export function useSyncSettingsBackupActions({
                 return;
             }
             const parsedData = parseResult.parsedData;
+            const { taskCount } = parseResult.preview;
             Alert.alert(
                 tr('settings.backupMobile.importTicktickData'),
                 buildTickTickSummary(parseResult.preview),
@@ -701,7 +707,7 @@ export function useSyncSettingsBackupActions({
                     { text: tr('common.cancel'), style: 'cancel' },
                     {
                         text: tr('settings.backupMobile.import'),
-                        onPress: () => void confirmTickTickImport(parsedData),
+                        onPress: () => void confirmTickTickImport(parsedData, taskCount),
                     },
                 ]
             );
@@ -727,6 +733,7 @@ export function useSyncSettingsBackupActions({
                 return;
             }
             const parsedData = parseResult.parsedData;
+            const { taskCount } = parseResult.preview;
             Alert.alert(
                 tr('settings.backupMobile.importDgtGtdData'),
                 buildDgtSummary(parseResult.preview),
@@ -734,7 +741,7 @@ export function useSyncSettingsBackupActions({
                     { text: tr('common.cancel'), style: 'cancel' },
                     {
                         text: tr('settings.backupMobile.import'),
-                        onPress: () => void confirmDgtImport(parsedData),
+                        onPress: () => void confirmDgtImport(parsedData, taskCount),
                     },
                 ]
             );
@@ -760,6 +767,7 @@ export function useSyncSettingsBackupActions({
                 return;
             }
             const parsedData = parseResult.parsedData;
+            const { taskCount } = parseResult.preview;
             Alert.alert(
                 tr('settings.backupMobile.importOmnifocusData'),
                 buildOmniFocusSummary(parseResult.preview),
@@ -767,7 +775,7 @@ export function useSyncSettingsBackupActions({
                     { text: tr('common.cancel'), style: 'cancel' },
                     {
                         text: tr('settings.backupMobile.import'),
-                        onPress: () => void confirmOmniFocusImport(parsedData),
+                        onPress: () => void confirmOmniFocusImport(parsedData, taskCount),
                     },
                 ]
             );
@@ -793,6 +801,7 @@ export function useSyncSettingsBackupActions({
                 return;
             }
             const parsedData = parseResult.parsedData;
+            const { taskCount } = parseResult.preview;
             Alert.alert(
                 tr('settings.backupMobile.importMindwtrCsvData'),
                 buildMindwtrCsvSummary(parseResult.preview),
@@ -800,7 +809,7 @@ export function useSyncSettingsBackupActions({
                     { text: tr('common.cancel'), style: 'cancel' },
                     {
                         text: tr('settings.backupMobile.import'),
-                        onPress: () => void confirmMindwtrCsvImport(parsedData),
+                        onPress: () => void confirmMindwtrCsvImport(parsedData, taskCount),
                     },
                 ]
             );

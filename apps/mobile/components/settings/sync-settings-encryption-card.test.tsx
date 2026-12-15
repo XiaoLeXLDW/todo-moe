@@ -37,6 +37,7 @@ vi.mock('@/lib/sync-crypto-native', () => ({
   },
 }));
 vi.mock('@/lib/settings-utils', () => ({ logSettingsError: vi.fn() }));
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 // settings.shell (SettingsGuideLink) pulls in router/icon/inset modules the
 // card itself never needs; mock them the way settings.shell.test does.
 vi.mock('expo-router', () => ({

@@ -1,6 +1,6 @@
 import React from 'react';
 import renderer from 'react-test-renderer';
-import { Modal, Switch, Text, TextInput, TouchableOpacity } from 'react-native';
+import { Modal, ScrollView, Switch, Text, TextInput } from 'react-native';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { AppData } from '@mindwtr/core';
 
@@ -336,6 +336,7 @@ describe('GtdSettingsScreen task editor layout', () => {
     await renderer.act(async () => {
       tree = renderer.create(<GtdSettingsScreen onNavigate={vi.fn()} screen="gtd-pomodoro" />);
     });
+    expect(tree.root.findByType(ScrollView).props.keyboardShouldPersistTaps).toBe('handled');
     const notices = tree.root.findAllByType(ExactAlarmNoticeRow);
     expect(notices).toHaveLength(notice ? 1 : 0);
     if (notice) {
@@ -412,6 +413,7 @@ describe('GtdSettingsScreen task editor layout', () => {
       tree = renderer.create(<GtdSettingsScreen onNavigate={vi.fn()} screen="gtd" />);
     });
 
+    expect(tree.root.findByType(ScrollView).props.keyboardShouldPersistTaps).toBe('handled');
     await renderer.act(async () => {
       const scheduleTimeInput = tree.root.findAllByType(TextInput)[0];
       scheduleTimeInput.props.onChangeText('9:30');
@@ -619,7 +621,7 @@ describe('GtdSettingsScreen task editor layout', () => {
     });
     const menu = tree.root.findByProps({ testID: 'gtd-nav-capture' });
     const heading = menu.findAllByType(Text)[0].props.children;
-    expect(match).toEqual({ title: query, path: `Tasks & reminders → Task behavior → ${heading}` });
+    expect(match).toEqual({ title: query, path: `Tasks & reminders → Task behavior → ${heading}`, target: 'gtd-capture' });
     renderer.act(() => menu.props.onPress());
     expect(onNavigate).toHaveBeenCalledWith('gtd-capture');
     renderer.act(() => {

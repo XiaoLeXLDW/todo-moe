@@ -31,9 +31,9 @@ const mobile = {
   'mobile.empty.clear': ['Clear filters', '清除筛选', '清除篩選'],
   'mobile.backup.title': ['Backup & restore', '备份与恢复', '備份與還原'],
   'mobile.backup.before': [
-    'Snapshots save the data before an import or restore. A pre-import snapshot may be empty.',
-    '快照保存的是导入或恢复前的数据。导入前的快照可能为空。',
-    '快照儲存的是匯入或還原前的資料。匯入前的快照可能為空。',
+    'Snapshots save the data before an operation such as an import, restore or bulk capture. A pre-import snapshot may be empty.',
+    '快照保存的是导入、恢复或批量添加等操作前的数据。导入前的快照可能为空。',
+    '快照儲存的是匯入、還原或批次新增等操作前的資料。匯入前的快照可能為空。',
   ],
   'mobile.backup.replaces': [
     'Restoring replaces local data and rolls back later changes.',

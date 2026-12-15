@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { translateWithFallback } from '@mindwtr/core';
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
+import { AppPressable } from '@/components/app-pressable';
 import { CompactText } from '@/components/compact-text';
 import { MOBILE_BACKGROUND_SYNC_INTERVAL_OPTIONS, type BackgroundSyncInterval } from '@/lib/sync-constants';
 import {
@@ -264,13 +265,13 @@ export function SyncBackupSection({
             disabled={isSyncing || isBackupBusy}
             accessibilityRole="button"
             accessibilityLabel={t('settings.exportBackup')}
-            accessibilityHint={t('settings.saveToSyncFolder')}
+            accessibilityHint={t('settings.exportBackupDesc')}
             accessibilityState={{ busy: backupAction === 'export', disabled: isSyncing || isBackupBusy }}
             testID="data-transfer-export"
           >
             <View style={styles.settingInfo}>
               <Text style={[styles.settingLabel, { color: '#3B82F6' }]}>{t('settings.exportBackup')}</Text>
-              <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.saveToSyncFolder')}</Text>
+              <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.exportBackupDesc')}</Text>
             </View>
             {backupAction === 'export' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
@@ -499,6 +500,7 @@ type RecoverySnapshotsCardProps = {
   handleRestoreRecoverySnapshot: (snapshotName: string) => void;
   isBackupBusy: boolean;
   isLoadingRecoverySnapshots: boolean;
+  snapshotLoadFailed?: boolean;
   isSyncing: boolean;
   tr: SettingsTranslator;
   recoverySnapshots: string[];
@@ -514,6 +516,7 @@ export function RecoverySnapshotsCard({
   handleRestoreRecoverySnapshot,
   isBackupBusy,
   isLoadingRecoverySnapshots,
+  snapshotLoadFailed,
   isSyncing,
   tr,
   recoverySnapshots,
@@ -524,7 +527,7 @@ export function RecoverySnapshotsCard({
 }: RecoverySnapshotsCardProps) {
   return (
     <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
-      <TouchableOpacity delayPressIn={0}
+      <AppPressable scaleOnPress={false}
         style={styles.settingRow}
         onPress={() => setRecoverySnapshotsOpen(!recoverySnapshotsOpen)}
         accessibilityRole="button"
@@ -534,7 +537,7 @@ export function RecoverySnapshotsCard({
         <View style={styles.settingInfo}>
           <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.recoverySnapshots')}</Text>
           <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>
-            {tr('settings.syncMobile.savedAutomaticallyBeforeRestoreAndImportOperations')}
+            {tr('mobile.backup.before')}
           </Text>
         </View>
         <Text
@@ -546,7 +549,7 @@ export function RecoverySnapshotsCard({
         >
           {recoverySnapshotsOpen ? '▾' : '▸'}
         </Text>
-      </TouchableOpacity>
+      </AppPressable>
       {recoverySnapshotsOpen && (
         <>
           {isLoadingRecoverySnapshots && (
@@ -556,21 +559,21 @@ export function RecoverySnapshotsCard({
               </Text>
             </View>
           )}
-          {!isLoadingRecoverySnapshots && recoverySnapshots.length === 0 && (
+          {!isLoadingRecoverySnapshots && (snapshotLoadFailed || recoverySnapshots.length === 0) && (
             <View style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}>
               <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>
-                {t('settings.recoverySnapshotsEmpty')}
+                {snapshotLoadFailed ? tr('mobile.backup.loadFailed') : t('settings.recoverySnapshotsEmpty')}
               </Text>
             </View>
           )}
-          {!isLoadingRecoverySnapshots &&
+          {!isLoadingRecoverySnapshots && !snapshotLoadFailed &&
             recoverySnapshots.map((snapshot) => {
               const displayLabel = formatRecoverySnapshotLabel(snapshot);
               const accessibilityName = displayLabel === snapshot
                 ? snapshot
                 : `${displayLabel} (${snapshot})`;
               return (
-              <TouchableOpacity delayPressIn={0}
+              <AppPressable scaleOnPress={false}
                 key={snapshot}
                 style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                 onPress={() => handleRestoreRecoverySnapshot(snapshot)}
@@ -579,7 +582,7 @@ export function RecoverySnapshotsCard({
                 accessibilityLabel={tr('settings.recoverySnapshotsRestoreNamed', {
                   snapshotName: accessibilityName,
                 })}
-                accessibilityHint={tr('settings.recoverySnapshotsConfirm', { snapshot })}
+                accessibilityHint={tr('mobile.backup.replaces')}
                 accessibilityState={{
                   busy: backupAction === `snapshot:${snapshot}`,
                   disabled: isSyncing || isBackupBusy,
@@ -587,11 +590,11 @@ export function RecoverySnapshotsCard({
                 testID={`recovery-snapshot-${snapshot}`}
               >
                 <View style={styles.settingInfo}>
-                  <Text style={[styles.settingLabel, { color: tc.text }]} numberOfLines={1}>
+                  <Text style={[styles.settingLabel, { color: tc.text }]}>
                     {displayLabel}
                   </Text>
-                  <Text style={[styles.settingDescription, { color: tc.secondaryText }]} numberOfLines={1}>
-                    {snapshot}
+                  <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>
+                    {tr('mobile.backup.replaces')}
                   </Text>
                 </View>
                 {backupAction === `snapshot:${snapshot}` ? (
@@ -599,7 +602,7 @@ export function RecoverySnapshotsCard({
                 ) : (
                   <Text style={[styles.settingLabel, { color: tc.tint }]}>{t('settings.recoverySnapshotsRestore')}</Text>
                 )}
-              </TouchableOpacity>
+              </AppPressable>
               );
             })}
         </>

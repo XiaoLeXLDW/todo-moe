@@ -50,7 +50,7 @@ import { ExactAlarmNoticeRow, useExactAlarmPermission } from './exact-alarm-noti
 import { AndroidCaptureIntentSection } from './android-capture-intent-section';
 import { ContextBroadcastSetting } from '@/moe/ContextBroadcastSetting';
 import { SettingRow, SettingToggleRow } from './setting-row';
-import type { SettingsScreen } from './settings.constants';
+import { settingsSubpageTitle, type SettingsScreen } from './settings.constants';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
@@ -81,7 +81,7 @@ export function GtdSettingsScreen({
     const tc = useThemeColors();
     const filledButton = useFilledButtonColors();
     const insets = useSafeAreaInsets();
-    const { tr, t } = useSettingsLocalization();
+    const { language, tr, t } = useSettingsLocalization();
     const { showToast } = useToast();
     const { settings, updateSettings, areas } = useTaskStore((state) => ({
         areas: state.areas,
@@ -450,8 +450,8 @@ export function GtdSettingsScreen({
     if (screen === 'gtd') {
         return (
             <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
-                <SettingsTopBar title={t('settings.gtd')} />
-                <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
+                <SettingsTopBar title={settingsSubpageTitle('gtd', language)} />
+                <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle} keyboardShouldPersistTaps="handled">
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.gtdDesc')}</Text>
                     <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginBottom: 12 }]}>
                         <SettingRow
@@ -587,7 +587,7 @@ export function GtdSettingsScreen({
         return (
             <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
                 <SettingsTopBar title={pomodoroSettingsLabel} />
-                <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
+                <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle} keyboardShouldPersistTaps="handled">
                     <Text style={[styles.description, { color: tc.secondaryText }]}>{featurePomodoroDesc}</Text>
                     {!pomodoroEnabled ? (
                         <TouchableOpacity delayPressIn={0}

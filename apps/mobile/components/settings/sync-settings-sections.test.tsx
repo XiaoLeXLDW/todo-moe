@@ -13,6 +13,8 @@ import {
   SyncPreferencesCard,
 } from './sync-settings-sections';
 
+vi.mock('@/components/app-pressable', () => ({ AppPressable: 'AppPressable' }));
+
 const tc = {
   bg: '#0f172a',
   cardBg: '#111827',
@@ -55,7 +57,7 @@ const renderedText = (tree: renderer.ReactTestRenderer): string[] =>
 
 describe('SyncBackupSection', () => {
   const actionRows = [
-    ['data-transfer-export', 'settings.exportBackup', 'settings.saveToSyncFolder'],
+    ['data-transfer-export', 'settings.exportBackup', 'settings.exportBackupDesc'],
     ['data-transfer-restore', 'settings.syncMobile.restoreBackup', 'settings.syncMobile.replaceLocalDataFromABackupJsonFile'],
     ['data-transfer-merge', 'settings.mergeBackup', 'settings.mergeBackupDesc'],
     ['add-getting-started-content', 'settings.gettingStartedContentAction', 'settings.gettingStartedContentDesc'],
@@ -243,6 +245,19 @@ describe('SyncBackupSection', () => {
 });
 
 describe('sync settings disclosure accessibility', () => {
+  it('distinguishes failed reads from an empty directory and never offers stale snapshots', () => {
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(<RecoverySnapshotsCard {...baseProps}
+        formatRecoverySnapshotLabel={(name) => name} handleRestoreRecoverySnapshot={noop}
+        isLoadingRecoverySnapshots={false} snapshotLoadFailed recoverySnapshots={['stale']}
+        recoverySnapshotsOpen setRecoverySnapshotsOpen={noop} />);
+    });
+    expect(renderedText(tree)).toContain('mobile.backup.loadFailed');
+    expect(renderedText(tree)).not.toContain('settings.recoverySnapshotsEmpty');
+    expect(tree.root.findAllByProps({ testID: 'recovery-snapshot-stale' })).toHaveLength(0);
+  });
+
   it('shows activity only on the exact recovery snapshot', () => {
     let tree!: renderer.ReactTestRenderer;
     act(() => {
@@ -304,7 +319,7 @@ describe('sync settings disclosure accessibility', () => {
       expect(row.props.accessibilityLabel).toBe(
         `settings.recoverySnapshotsRestoreNamed:${visualMinuteLabel} (${snapshot})`,
       );
-      expect(row.props.accessibilityHint).toBe('settings.recoverySnapshotsConfirm');
+      expect(row.props.accessibilityHint).toBe('mobile.backup.replaces');
       expect(row.props.accessibilityState).toEqual({
         busy: snapshot === secondSnapshot,
         disabled: true,
@@ -340,6 +355,7 @@ describe('sync settings disclosure accessibility', () => {
     });
 
     const disclosure = tree.root.findByProps({ testID: 'recovery-snapshots-disclosure' });
+    expect(renderedText(tree)).toContain('mobile.backup.before');
     expect(disclosure.props.accessibilityRole).toBe('button');
     expect(disclosure.props.accessibilityState).toEqual({ expanded: false });
     const chevron = tree.root.findByProps({ testID: 'recovery-snapshots-chevron' });

@@ -1,17 +1,29 @@
 import React from 'react';
+import { FlatList, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AboutSettingsScreen } from './about-settings-screen';
 import { findSettingsMenuMatch } from './settings.constants';
+import { MoePageSheetHost } from '@/moe/MoePageSheetHost';
 
-const controls = vi.hoisted(() => ({ language: 'en', openURL: vi.fn().mockResolvedValue(undefined) }));
+const controls = vi.hoisted(() => ({
+    language: 'en', openURL: vi.fn().mockResolvedValue(undefined), backs: new Set<() => boolean>(),
+}));
 
 vi.mock('react-native', async (original) => ({
     ...await original<typeof import('react-native')>(),
     Linking: { openURL: controls.openURL },
+    Platform: { OS: 'android', Version: 35 },
+    BackHandler: {
+        addEventListener: (_: string, listener: () => boolean) => {
+            controls.backs.add(listener);
+            return { remove: () => controls.backs.delete(listener) };
+        },
+    },
 }));
-vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ language: controls.language }) }));
+vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ language: controls.language, t: (key: string) => key }) }));
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 vi.mock('@/contexts/toast-context', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => true }));
 vi.mock('@/hooks/use-theme-colors', () => ({ useThemeColors: () => ({
@@ -46,6 +58,34 @@ const pressRow = (title: string) => {
 };
 
 describe('Todo Moe about localization', () => {
+    it('consumes Android Back one document at a time, retaining search until the reader closes', () => {
+        controls.language = 'zh-Hans';
+        act(() => { tree = create(<MoePageSheetHost><AboutSettingsScreen onUpdateBadgeChange={vi.fn()} /></MoePageSheetHost>); });
+        const back = () => act(() => { expect([...controls.backs].at(-1)?.()).toBe(true); });
+        act(() => pressRow('使用帮助'));
+        expect(rendered()).toContain('快速开始');
+        back();
+        expect(rendered()).not.toContain('快速开始');
+        expect(controls.backs.size).toBe(0);
+
+        act(() => pressRow('开源许可与致谢'));
+        const list = () => tree!.root.findByType(FlatList);
+        const input = () => tree!.root.findByType(TextInput);
+        act(() => input().props.onChangeText('  AGPL-3.0-only '));
+        expect(list().props.keyboardShouldPersistTaps).toBe('handled');
+        const item = list().props.data[0];
+        expect(item.title).toContain('AGPL-3.0-only');
+        act(() => list().props.renderItem({ item }).props.onPress());
+        expect(rendered()).toContain('GNU AFFERO GENERAL PUBLIC LICENSE');
+        back();
+        expect(input().props.value).toBe('  AGPL-3.0-only ');
+        expect(controls.backs.size).toBe(1);
+        back();
+        expect(controls.backs.size).toBe(0);
+        act(() => pressRow('开源许可与致谢'));
+        expect(input().props.value).toBe('');
+    });
+
     it('follows the selected English language instead of leaving the product UI in Chinese', () => {
         controls.language = 'en';
         act(() => { tree = create(<AboutSettingsScreen onUpdateBadgeChange={vi.fn()} />); });

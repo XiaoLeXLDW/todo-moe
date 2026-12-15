@@ -114,7 +114,7 @@ export function MoeMotionSettings() {
     <Choices title={label('动画强度', 'Motion')} selected={preferences.motion} choices={[
       ['simple', label('简洁', 'Reduced')], ['standard', label('标准', 'Standard')], ['lively', label('增强', 'Enhanced')], ['maximal', label('夸张', 'Maximal')],
     ]} onSelect={(value) => save({ motion: value as MoePreferences['motion'] })}
-      description={label('系统减少动画始终优先；任务保存和撤销立即执行。', 'System Reduce Motion is always respected. Saving and Undo are immediate.')} />
+      description={label('高刷由系统和设备决定。系统减少动画始终优先，保存与撤销立即执行。', 'The device and system determine the refresh rate. Reduce Motion takes priority. Saving and Undo are immediate.')} />
     <Choices title={label('触感反馈', 'Haptics')} selected={preferences.haptics} choices={[
       ['off', label('关闭', 'Off')], ['system', label('跟随系统', 'System')], ['crisp', label('清脆', 'Crisp')], ['strong', label('清脆·强', 'Crisp strong')],
     ]} onSelect={(value) => save({ haptics: value as MoePreferences['haptics'] })} />
@@ -127,7 +127,7 @@ export function MoeMotionSettings() {
         style={[settingsStyles.pickerOption, moeChoiceStyles.choice, { backgroundColor: tc.cardBg, borderColor: tc.border }]}><Text style={[settingsStyles.pickerOptionText, moeChoiceStyles.text, { color: tc.text }]}>{name}</Text></AppPressable>)}</View>
     </Section>
     <Section title={label('清单完成', 'List completion')}>
-      <SettingToggleRow label={label('清单完成庆祝', 'Celebrate completed lists')} value={preferences.celebration} onChange={(celebration) => save({ celebration })} trackColor={{ false: tc.secondaryText, true: tc.tint }} />
+      <SettingToggleRow label={label('清单完成庆祝', 'Celebrate completed lists')} description={label('完成整张清单时庆祝。选择增强或夸张动画可显示礼花。', 'Celebrate finishing a list. Enhanced and Maximal motion include confetti.')} value={preferences.celebration} onChange={(celebration) => save({ celebration })} trackColor={{ false: tc.secondaryText, true: tc.tint }} />
       <SettingToggleRow divider label={label('清单下一步提示', 'Suggest the next action')} value={preferences.nextActionPrompt} onChange={(nextActionPrompt) => save({ nextActionPrompt })} trackColor={{ false: tc.secondaryText, true: tc.tint }} />
     </Section>
     <View style={styles.section}>

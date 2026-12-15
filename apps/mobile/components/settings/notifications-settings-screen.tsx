@@ -25,6 +25,7 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 
 import { ExactAlarmNoticeRow, useExactAlarmPermission } from './exact-alarm-notice';
 import { SettingRow, SettingToggleRow } from './setting-row';
+import { settingsSubpageTitle } from './settings.constants';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
@@ -229,7 +230,7 @@ export function NotificationsSettingsScreen() {
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
-            <SettingsTopBar title={t('settings.notifications')} />
+            <SettingsTopBar title={settingsSubpageTitle('notifications', language)} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                 <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     {showSystemPermissions && permission && (

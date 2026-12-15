@@ -21,6 +21,7 @@ import {
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { CompactText } from '@/components/compact-text';
 
+import { settingsSubpageTitle } from './settings.constants';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
@@ -108,7 +109,7 @@ function CollapsibleSection({
 
 export function ManageSettingsScreen() {
     const tc = useThemeColors();
-    const { t } = useSettingsLocalization();
+    const { language, t } = useSettingsLocalization();
     const scrollContentStyle = useSettingsScrollContent();
     const areas = useTaskStore((state) => state.areas);
     const people = useTaskStore((state) => state.people);
@@ -529,7 +530,7 @@ export function ManageSettingsScreen() {
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
-            <SettingsTopBar title={t('settings.manage')} />
+            <SettingsTopBar title={settingsSubpageTitle('manage', language)} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                 <CollapsibleSection
                     testID="manage-section-toggle-areas"
@@ -786,6 +787,8 @@ export function ManageSettingsScreen() {
                                 {AREA_PRESET_COLORS.map((color) => (
                                     <AppPressable
                                         key={color}
+                                        hitSlop={4}
+                                        accessibilityState={{ selected: editorColor === color }}
                                         onPress={() => setEditorColor(color)}
                                         style={[
                                             styles.manageColorOption,

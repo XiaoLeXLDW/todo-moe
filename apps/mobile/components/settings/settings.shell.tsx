@@ -1,6 +1,6 @@
 import { AppPressable } from '@/components/app-pressable';
 import React from 'react';
-import { Linking, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Alert, Linking, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ChevronRight, ExternalLink as ExternalLinkIcon, type LucideIcon } from 'lucide-react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -53,11 +53,10 @@ export function MenuItem({
     ].filter(Boolean).join('. ');
 
     return (
-        <TouchableOpacity delayPressIn={0}
+        <AppPressable scaleOnPress={false} pressShape="bleed"
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
             accessibilityState={{ disabled }}
-            activeOpacity={0.72}
             disabled={disabled}
             style={[
                 styles.menuItem,
@@ -97,12 +96,12 @@ export function MenuItem({
                 )}
                 <ChevronRight color={tc.secondaryText} size={20} strokeWidth={2.2} />
             </View>
-        </TouchableOpacity>
+        </AppPressable>
     );
 }
 
 export function SettingsGuideLink({
-    description = 'Opens the guide in your browser.',
+    description,
     style,
     testID,
     title,
@@ -115,15 +114,18 @@ export function SettingsGuideLink({
     url: string;
 }) {
     const tc = useThemeColors();
+    const { language } = useLanguage();
+    const zh = language?.startsWith('zh');
 
     return (
-        <TouchableOpacity delayPressIn={0}
-            accessibilityHint="Opens an external guide in your browser."
-            accessibilityLabel={`${title}. ${description}`}
+        <AppPressable scaleOnPress={false}
+            accessibilityHint={zh ? '在浏览器中打开外部指南。' : 'Opens an external guide in your browser.'}
+            accessibilityLabel={description ? `${title}. ${description}` : title}
             accessibilityRole="link"
-            activeOpacity={0.72}
             onPress={() => {
-                void Linking.openURL(url);
+                void Linking.openURL(url).catch(() => {
+                    Alert.alert(zh ? '无法打开指南' : 'Could not open guide', url);
+                });
             }}
             style={[
                 styles.guideLinkInline,
@@ -133,7 +135,7 @@ export function SettingsGuideLink({
         >
             <Text style={[styles.guideLinkLabel, { color: tc.tint }]}>{title}</Text>
             <ExternalLinkIcon color={tc.tint} size={15} strokeWidth={2.2} />
-        </TouchableOpacity>
+        </AppPressable>
     );
 }
 

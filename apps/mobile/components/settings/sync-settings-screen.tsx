@@ -16,6 +16,7 @@ import {
 import { useMobileSyncBadge } from '@/hooks/use-mobile-sync-badge';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useToast } from '@/contexts/toast-context';
+import { AppPressable } from '@/components/app-pressable';
 import { CompactText } from '@/components/compact-text';
 import { isCloudKitAvailable } from '@/lib/cloudkit-sync';
 import {
@@ -123,6 +124,7 @@ function SyncSettingsView({
     const [gettingStartedBusy, setGettingStartedBusy] = useState(false);
     const [recoverySnapshots, setRecoverySnapshots] = useState<string[]>([]);
     const [recoverySnapshotsOpen, setRecoverySnapshotsOpen] = useState(false);
+    const [snapshotLoadFailed, setSnapshotLoadFailed] = useState(false);
     const [isLoadingRecoverySnapshots, setIsLoadingRecoverySnapshots] = useState(false);
     const [sandboxBusy, setSandboxBusy] = useState(false);
     const [sandboxFailed, setSandboxFailed] = useState(false);
@@ -354,10 +356,12 @@ function SyncSettingsView({
     ]);
 
     const refreshRecoverySnapshots = useCallback(async () => {
+        setSnapshotLoadFailed(false);
         setIsLoadingRecoverySnapshots(true);
         try {
             setRecoverySnapshots(await listLocalDataSnapshots());
         } catch (error) {
+            setSnapshotLoadFailed(true);
             logSettingsError(error);
         } finally {
             setIsLoadingRecoverySnapshots(false);
@@ -365,8 +369,8 @@ function SyncSettingsView({
     }, []);
 
     useEffect(() => {
-        void refreshRecoverySnapshots();
-    }, [refreshRecoverySnapshots]);
+        if (mode === 'data' && recoverySnapshotsOpen) void refreshRecoverySnapshots();
+    }, [mode, recoverySnapshotsOpen, refreshRecoverySnapshots]);
 
     const renderSyncHistory = () => {
         if (syncHistoryEntries.length === 0) return null;
@@ -664,7 +668,7 @@ function SyncSettingsView({
                 handleSelectSyncBackend(option);
         }
     }, [handleSelectCloudProvider, handleSelectSyncBackend]);
-    const dataLabel = t('settings.data');
+    const dataLabel = tr('mobile.backup.title');
 
     useEffect(() => {
         void refreshSyncBadgeConfig();
@@ -705,7 +709,7 @@ function SyncSettingsView({
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar title={mode === 'sync' ? t('settings.sync') : dataLabel} />
-            <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
+            <ScrollView keyboardShouldPersistTaps="handled" style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                 {onboardingHandoffCard}
                 {mode === 'sync' ? (
                     <>
@@ -892,20 +896,23 @@ function SyncSettingsView({
                             tc={tc}
                         />
 
-                        <RecoverySnapshotsCard
-                            backupAction={backupAction}
-                            formatRecoverySnapshotLabel={formatRecoverySnapshotLabel}
-                            handleRestoreRecoverySnapshot={(snapshot) => void handleRestoreRecoverySnapshot(snapshot)}
-                            isBackupBusy={isBackupBusy}
-                            isLoadingRecoverySnapshots={isLoadingRecoverySnapshots}
-                            isSyncing={isSyncing}
-                            tr={tr}
-                            recoverySnapshots={recoverySnapshots}
-                            recoverySnapshotsOpen={recoverySnapshotsOpen}
-                            setRecoverySnapshotsOpen={setRecoverySnapshotsOpen}
-                            t={t}
-                            tc={tc}
-                        />
+                        {pendingRemoteDeleteCount > 0 && (
+                            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
+                                <SettingRow
+                                    label={tr('settings.syncMobile.pendingRemoteDeletes')}
+                                    description={String(pendingRemoteDeleteCount)}
+                                >
+                                    <AppPressable scaleOnPress={false} accessibilityRole="button"
+                                        onPress={handleClearPendingRemoteDeletes}
+                                        style={{ minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' }}
+                                    >
+                                        <CompactText style={[styles.linkText, { color: tc.tint }]} numberOfLines={2}>
+                                            {tr('filters.clear')}
+                                        </CompactText>
+                                    </AppPressable>
+                                </SettingRow>
+                            </View>
+                        )}
                     </>
                 ) : (
                     <>
@@ -940,6 +947,22 @@ function SyncSettingsView({
                             tc={tc}
                         />
 
+                        <RecoverySnapshotsCard
+                            backupAction={backupAction}
+                            formatRecoverySnapshotLabel={formatRecoverySnapshotLabel}
+                            handleRestoreRecoverySnapshot={(snapshot) => void handleRestoreRecoverySnapshot(snapshot)}
+                            isBackupBusy={isBackupBusy}
+                            snapshotLoadFailed={snapshotLoadFailed}
+                            isLoadingRecoverySnapshots={isLoadingRecoverySnapshots}
+                            isSyncing={isSyncing}
+                            tr={tr}
+                            recoverySnapshots={recoverySnapshots}
+                            recoverySnapshotsOpen={recoverySnapshotsOpen}
+                            setRecoverySnapshotsOpen={setRecoverySnapshotsOpen}
+                            t={t}
+                            tc={tc}
+                        />
+
                         <AppleRemindersImportSection
                             addTask={addTask}
                             disabled={isBackupBusy || isSyncing}
@@ -948,26 +971,6 @@ function SyncSettingsView({
                             tr={tr}
                             tc={tc}
                         />
-
-                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
-                            <SettingRow
-                                label={tr('settings.syncMobile.pendingRemoteDeletes')}
-                                description={String(pendingRemoteDeleteCount)}
-                            >
-                                <TouchableOpacity delayPressIn={0}
-                                    disabled={pendingRemoteDeleteCount === 0}
-                                    onPress={handleClearPendingRemoteDeletes}
-                                    style={{ opacity: pendingRemoteDeleteCount === 0 ? 0.45 : 1 }}
-                                >
-                                    <CompactText
-                                        style={[styles.linkText, { color: pendingRemoteDeleteCount === 0 ? tc.secondaryText : tc.tint }]}
-                                        numberOfLines={2}
-                                    >
-                                        {tr('filters.clear')}
-                                    </CompactText>
-                                </TouchableOpacity>
-                            </SettingRow>
-                        </View>
 
                         <View style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
                             <MenuItem

@@ -51,6 +51,7 @@ import { maskCalendarUrl } from '@/lib/settings-utils';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { CompactText } from '@/components/compact-text';
+import { AppPressable } from '@/components/app-pressable';
 
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsGuideLink, SettingsTopBar } from './settings.shell';
@@ -497,16 +498,33 @@ export function CalendarSettingsScreen() {
         await updateSettings({ externalCalendars: next });
     };
 
-    const handleTestFetch = async () => {
+    const confirmRemoveCalendar = (calendar: ExternalCalendarSubscription) => {
+        const remove = t('settings.externalCalendarRemove');
+        Alert.alert(
+            isChineseLanguage ? `移除订阅“${calendar.name}”？` : `Remove subscription “${calendar.name}”?`,
+            isChineseLanguage ? '只移除订阅，来源日历中的日程会保留。' : 'Events in the original calendar will be kept.',
+            [
+                { text: t('common.cancel'), style: 'cancel' },
+                { text: remove, style: 'destructive', onPress: () => void handleRemoveCalendar(calendar.id) },
+            ],
+        );
+    };
+
+    // This fetch merges saved subscriptions and device calendars. It neither
+    // probes an unsaved URL nor guarantees that every source was reachable.
+    const countLabel = isChineseLanguage ? '统计本月日程' : 'Count this month’s events';
+    const handleCountEvents = async () => {
         try {
             const now = new Date();
             const rangeStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
             const rangeEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
             const { events } = await fetchExternalCalendarEvents(rangeStart, rangeEnd);
             showToast({
-                title: tr('common.success'),
-                message: isChineseLanguage ? `已加载 ${events.length} 个日程` : `Loaded ${events.length} events`,
-                tone: 'success',
+                title: countLabel,
+                message: isChineseLanguage
+                    ? `从已启用的日历加载了 ${events.length} 个日程，不含尚未添加的地址。`
+                    : `Loaded ${events.length} events from enabled calendars. Unsaved URLs are excluded.`,
+                tone: 'info',
             });
         } catch (error) {
             console.error(error);
@@ -549,12 +567,12 @@ export function CalendarSettingsScreen() {
         description: tr('settings.calendarMobile.dedicatedLocalCalendar'),
         color: calendarPushColor,
     };
-    const calendarPushTargetOptions: Array<{
+    const calendarPushTargetOptions: {
         id: string | null;
         name: string;
         description: string;
         color?: string;
-    }> = [
+    }[] = [
         ...(!hasDedicatedAccountCalendarForPush || calendarPushTargetCalendarId === null
             ? [defaultLocalTargetOption]
             : []),
@@ -582,7 +600,7 @@ export function CalendarSettingsScreen() {
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar title={t('settings.calendar')} />
-            <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
+            <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle} keyboardShouldPersistTaps="handled">
                 {/* Push tasks to calendar */}
                 <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginBottom: 16 }]}>
                     <CollapsibleSettingHeader
@@ -687,7 +705,7 @@ export function CalendarSettingsScreen() {
                                         {CALENDAR_PUSH_COLOR_OPTIONS.map((color) => {
                                             const selected = color.toUpperCase() === calendarPushColor.toUpperCase();
                                             return (
-                                                <TouchableOpacity delayPressIn={0}
+                                                <AppPressable scaleOnPress={false} hitSlop={4}
                                                     key={color}
                                                     accessibilityRole="button"
                                                     accessibilityLabel={`${tFallback(t, 'settings.calendarMobile.mindwtrCalendarColor', 'Mindwtr calendar color')} ${color}`}
@@ -841,8 +859,8 @@ export function CalendarSettingsScreen() {
                 <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.calendarDesc')}</Text>
 
                 <SettingsGuideLink
-                    title="Calendar setup guide"
-                    description="Setup notes for device calendars, push-to-calendar, and ICS subscriptions."
+                    title={isChineseLanguage ? '日历设置指南' : 'Calendar setup guide'}
+                    description={isChineseLanguage ? '了解设备日历、日程写入和 ICS 订阅。' : 'Setup notes for device calendars, push-to-calendar, and ICS subscriptions.'}
                     url={CALENDAR_INTEGRATION_GUIDE_URL}
                     testID="calendar-guide-link"
                 />
@@ -851,6 +869,7 @@ export function CalendarSettingsScreen() {
                     <View style={styles.inputGroup}>
                         <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.externalCalendarName')}</Text>
                         <TextInput
+                            accessibilityLabel={t('settings.externalCalendarName')}
                             style={[styles.textInput, { borderColor: tc.border, color: tc.text }]}
                             placeholder={tr('settings.calendarMobile.optional')}
                             placeholderTextColor={tc.secondaryText}
@@ -860,6 +879,8 @@ export function CalendarSettingsScreen() {
 
                         <Text style={[styles.settingLabel, { color: tc.text, marginTop: 12 }]}>{t('settings.externalCalendarUrl')}</Text>
                         <TextInput
+                            accessibilityLabel={t('settings.externalCalendarUrl')}
+                            keyboardType="url"
                             style={[styles.textInput, { borderColor: tc.border, color: tc.text }]}
                             placeholder={t('settings.externalCalendarUrlPlaceholder')}
                             placeholderTextColor={tc.secondaryText}
@@ -886,17 +907,17 @@ export function CalendarSettingsScreen() {
                                 </CompactText>
                             </TouchableOpacity>
 
-                            <TouchableOpacity delayPressIn={0}
+                            <AppPressable scaleOnPress={false} accessibilityRole="button" accessibilityLabel={countLabel}
                                 style={[styles.backendOption, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
-                                onPress={() => void handleTestFetch()}
+                                onPress={() => void handleCountEvents()}
                             >
                                 <CompactText
                                     style={[styles.backendOptionText, { color: tc.text }]}
                                     numberOfLines={2}
                                 >
-                                    {tr('settings.calendarMobile.test')}
+                                    {countLabel}
                                 </CompactText>
-                            </TouchableOpacity>
+                            </AppPressable>
                         </View>
 
                         <TouchableOpacity delayPressIn={0}
@@ -933,15 +954,15 @@ export function CalendarSettingsScreen() {
                                             {maskCalendarUrl(calendar.url)}
                                         </Text>
                                         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
-                                            <TouchableOpacity delayPressIn={0}
+                                            <AppPressable scaleOnPress={false} hitSlop={4}
                                                 accessibilityRole="button"
                                                 accessibilityState={{ selected: !hasExplicitExternalCalendarColor(calendar.id, calendar.color) }}
                                                 accessibilityLabel={`${calendar.name} ${t('taskEdit.textDirection.auto')}`}
                                                 onPress={() => void handleCalendarColorChange(calendar.id, undefined)}
                                                 style={{
-                                                    width: 22,
-                                                    height: 22,
-                                                    borderRadius: 11,
+                                                    width: 32,
+                                                    height: 32,
+                                                    borderRadius: 16,
                                                     backgroundColor: tc.cardBg,
                                                     alignItems: 'center',
                                                     justifyContent: 'center',
@@ -950,20 +971,20 @@ export function CalendarSettingsScreen() {
                                                 }}
                                             >
                                                 <Ionicons name="ban-outline" size={12} color={tc.secondaryText} />
-                                            </TouchableOpacity>
+                                            </AppPressable>
                                             {EXTERNAL_CALENDAR_COLORS.map((color) => {
                                                 const selected = hasExplicitExternalCalendarColor(calendar.id, calendar.color) && calendar.color === color;
                                                 return (
-                                                    <TouchableOpacity delayPressIn={0}
+                                                    <AppPressable scaleOnPress={false} hitSlop={4}
                                                         key={color}
                                                         accessibilityRole="button"
                                                         accessibilityState={{ selected }}
                                                         accessibilityLabel={`${calendar.name} ${color}`}
                                                         onPress={() => void handleCalendarColorChange(calendar.id, color)}
                                                         style={{
-                                                            width: 22,
-                                                            height: 22,
-                                                            borderRadius: 11,
+                                                            width: 32,
+                                                            height: 32,
+                                                            borderRadius: 16,
                                                             // Fill only — the stored pick stays canonical (#974).
                                                             backgroundColor: themeExternalCalendarDisplayColor(color, themePreset),
                                                             borderWidth: selected ? 3 : 1,
@@ -976,15 +997,19 @@ export function CalendarSettingsScreen() {
                                     </View>
                                     <View style={{ alignItems: 'flex-end', gap: 10 }}>
                                         <Switch
+                                            accessibilityLabel={calendar.name}
                                             value={calendar.enabled}
                                             onValueChange={(value) => void handleToggleCalendar(calendar.id, value)}
                                             trackColor={{ false: '#767577', true: '#3B82F6' }}
                                         />
-                                        <TouchableOpacity delayPressIn={0} onPress={() => void handleRemoveCalendar(calendar.id)}>
-                                            <Text style={{ color: '#EF4444', fontSize: 13, fontWeight: '600' }}>
+                                        <AppPressable scaleOnPress={false} accessibilityRole="button"
+                                            accessibilityLabel={`${t('settings.externalCalendarRemove')} ${calendar.name}`}
+                                            style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
+                                            onPress={() => confirmRemoveCalendar(calendar)}>
+                                            <Text style={{ color: tc.danger, fontSize: 13, fontWeight: '600' }}>
                                                 {t('settings.externalCalendarRemove')}
                                             </Text>
-                                        </TouchableOpacity>
+                                        </AppPressable>
                                     </View>
                                 </View>
                             ))}

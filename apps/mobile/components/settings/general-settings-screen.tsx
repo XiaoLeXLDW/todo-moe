@@ -23,7 +23,7 @@ import { enableAppSearchIndexing, wipeAppSearchIndex } from '@/lib/app-search-se
 import { authenticateWithDeviceLock, getMobileAppLockErrorKey } from '@/lib/mobile-app-lock';
 
 import { SettingRow, SettingToggleRow } from './setting-row';
-import { LANGUAGES, type SettingsScreen } from './settings.constants';
+import { LANGUAGES, settingsSubpageTitle, type SettingsScreen } from './settings.constants';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
@@ -158,7 +158,7 @@ export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: Set
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar title={language.startsWith('zh') ? '通用与隐私' : 'General & privacy'} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}><SettingRow label={language.startsWith('zh') ? '工具与集成' : 'Tools & integrations'} description={language.startsWith('zh') ? '可选 AI 与日历功能' : 'Optional AI and calendar features'} onPress={() => onNavigate('advanced')} /></View>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}><SettingRow label={settingsSubpageTitle('advanced', language)} description={language.startsWith('zh') ? '可选 AI 与日历功能' : 'Optional AI and calendar features'} onPress={() => onNavigate('advanced')} /></View>
                 <Text style={[styles.sectionTitle, { color: tc.secondaryText }]}>{t('settings.appearance')}</Text>
                 <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <SettingRow
