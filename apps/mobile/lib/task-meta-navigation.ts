@@ -22,26 +22,35 @@ export function consumePendingCaptureTaskOpen(projectId: string | undefined): Pe
     return pending;
 }
 
-const navigateToTaskMetaScreen = (
-    pathname: '/projects-screen' | '/contexts',
-    params: { projectId?: string; token?: string; openToken?: string }
-) => {
-    // Use public NAVIGATE semantics so repeated same-screen taps update params
-    // without building an unbounded back stack.
-    router.navigate({ pathname, params });
-};
+// These handlers also run outside screen components (markdown, sheets).
+// Read the focused leaf at press time, never a route captured by a covered row.
+let currentRouteName: (() => string | undefined) | undefined;
+
+export function bindTaskMetaRoute(readName: () => string | undefined) {
+    currentRouteName = readName;
+    return () => {
+        if (currentRouteName === readName) currentRouteName = undefined;
+    };
+}
+
+function openProjectRoute(params: { projectId: string; openToken: string; taskId?: string; taskTab?: TaskOpenTab }) {
+    if (currentRouteName?.() === 'projects-screen') {
+        // setParams merges. A plain project link must not reopen a previous task.
+        router.setParams({ taskId: undefined, taskTab: undefined, ...params });
+    } else {
+        router.push({ pathname: '/projects-screen', params });
+    }
+}
 
 export function openProjectScreen(projectId: string) {
     if (!projectId) return;
-    // Each explicit open mints a token: navigate() reuses the mounted screen
-    // instance, and without a fresh token the screen cannot tell "the user
-    // asked for this project again" from its own stale route param.
-    navigateToTaskMetaScreen('/projects-screen', { projectId, openToken: String(Date.now()) });
+    openProjectRoute({ projectId, openToken: String(Date.now()) });
 }
 
 export function openContextsScreen(token: string) {
     if (!token) return;
-    navigateToTaskMetaScreen('/contexts', { token });
+    if (currentRouteName?.() === 'contexts') router.setParams({ token });
+    else router.push({ pathname: '/contexts', params: { token } });
 }
 
 export function openTaskScreen(
@@ -63,6 +72,10 @@ export function openTaskScreen(
 ) {
     if (!taskId) return;
     const openToken = String(Date.now());
+    if (projectId && !options?.replace) {
+        openProjectRoute({ projectId, taskId, openToken, taskTab });
+        return;
+    }
     const target = projectId
         ? { pathname: '/projects-screen' as const, params: { projectId, taskId, openToken, taskTab } }
         : { pathname: '/focus' as const, params: { taskId, openToken, taskTab } };

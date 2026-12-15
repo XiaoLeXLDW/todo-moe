@@ -3,6 +3,7 @@ import { MOE_VISUAL } from '@/moe/visual-system';
 import { Ionicons } from '@expo/vector-icons';
 import { getHeaderTitle } from '@react-navigation/elements';
 import { Stack, useGlobalSearchParams, usePathname } from 'expo-router';
+import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 

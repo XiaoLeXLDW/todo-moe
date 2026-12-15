@@ -1,11 +1,14 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
+import type { Task } from '@mindwtr/core';
+import { ContextsView } from './contexts-view';
+import ContextsScreen from '@/app/(drawer)/contexts';
+import { openContextsScreen } from '@/lib/task-meta-navigation';
 
 vi.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 22 }),
 }));
-import type { Task } from '@mindwtr/core';
 
 const now = '2026-06-11T00:00:00.000Z';
 
@@ -40,8 +43,9 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
   };
 });
 
+const route = vi.hoisted(() => ({ token: undefined as string | undefined }));
 vi.mock('expo-router', () => ({
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => route,
 }));
 
 vi.mock('../../contexts/language-context', () => ({
@@ -93,8 +97,12 @@ vi.mock('../token-picker-modal', () => ({
   TokenPickerModal: (props: any) => React.createElement('TokenPickerModal', props),
 }));
 
+const renderedTask = vi.hoisted(() => vi.fn());
 vi.mock('../swipeable-task-item', () => ({
-  SwipeableTaskItem: (props: any) => React.createElement('SwipeableTaskItem', props),
+  SwipeableTaskItem: (props: any) => {
+    renderedTask(props.task.id);
+    return React.createElement('SwipeableTaskItem', props);
+  },
 }));
 
 vi.mock('react-native-gesture-handler', () => ({
@@ -124,9 +132,28 @@ vi.mock('react-native', async (importOriginal) => {
   };
 });
 
-import { ContextsView } from './contexts-view';
-
 describe('ContextsView', () => {
+  it('filters the opening frame and routes repeated row chips through the current stack screen', () => {
+    route.token = '@work';
+    storeState.tasks = [makeTask('work', 'First'), { ...makeTask('home', 'Second'), contexts: ['@home'] }];
+    renderedTask.mockClear();
+    let tree!: ReactTestRenderer;
+    try {
+      act(() => { tree = create(<ContextsScreen />); });
+      expect(renderedTask).toHaveBeenCalledWith('work');
+      expect(renderedTask).not.toHaveBeenCalledWith('home');
+      const row = () => tree.root.find(node => String(node.type) === 'SwipeableTaskItem');
+      act(() => row().props.onContextPress('@home'));
+      expect(openContextsScreen).toHaveBeenCalledWith('@home');
+      expect(row().props.task.id).toBe('home');
+      act(() => row().props.onTagPress('#focus'));
+      expect(openContextsScreen).toHaveBeenCalledWith('#focus');
+    } finally {
+      route.token = undefined;
+      act(() => tree?.unmount());
+    }
+  });
+
   // Rows carry the #766 memo boundary, which only holds while the screen hands
   // untouched rows the same references back.
   it('hands rows stable prop references across a re-render', async () => {

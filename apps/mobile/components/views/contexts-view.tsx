@@ -54,7 +54,7 @@ type BulkTokenPickerState = {
   action: 'add' | 'remove';
 } | null;
 
-export function ContextsView() {
+export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) => void }) {
   const {
     tasks,
     updateTask,
@@ -77,7 +77,6 @@ export function ContextsView() {
   const { isDark } = useTheme();
   const { t } = useLanguage();
   const { token } = useLocalSearchParams<{ token?: string | string[] }>();
-  const [selectedContexts, setSelectedContexts] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const { editorRef, openTaskEditor } = useTaskEditor();
   const [bulkTokenPicker, setBulkTokenPicker] = useState<BulkTokenPickerState>(null);
@@ -91,12 +90,14 @@ export function ContextsView() {
     if (typeof token === 'string' && token.trim()) return [token];
     return [];
   }, [token]);
+  const [selectedContexts, setSelectedContexts] = useState(requestedTokens);
 
   const NO_CONTEXT_TOKEN = '__no_context__';
 
   useEffect(() => {
     if (requestedTokens.length === 0) return;
-    setSelectedContexts(requestedTokens);
+    setSelectedContexts(previous => previous.length === requestedTokens.length
+      && previous.every((value, index) => value === requestedTokens[index]) ? previous : requestedTokens);
   }, [requestedTokens]);
 
   const contextSourceTasks = visibleTasks.filter((task) => !isTaskFinished(task));
@@ -203,7 +204,10 @@ export function ContextsView() {
     remove: (task) => rowSourcesRef.current.handleDelete(task.id),
     toggleSelect: (task) => rowSourcesRef.current.toggleMultiSelect(task.id),
   }), [openTaskEditor]);
-  const focusToken = useCallback((token: string) => setSelectedContexts([token]), []);
+  const focusToken = useCallback((next: string) => {
+    setSelectedContexts([next]);
+    onFocusToken?.(next);
+  }, [onFocusToken]);
 
   useEffect(() => {
     setMultiSelectedIds((prev) => {
@@ -613,8 +617,8 @@ export function ContextsView() {
           onSave={handleSaveTask}
           defaultTab="view"
           onProjectNavigate={openProjectScreen}
-          onContextNavigate={(context) => setSelectedContexts([context])}
-          onTagNavigate={(tag) => setSelectedContexts([tag])}
+          onContextNavigate={focusToken}
+          onTagNavigate={focusToken}
         />
       </View>
     </GestureHandlerRootView>

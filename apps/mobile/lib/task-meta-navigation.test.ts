@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 const routerMocks = vi.hoisted(() => ({
     navigate: vi.fn(),
     push: vi.fn(),
+    setParams: vi.fn(),
     replace: vi.fn(),
     back: vi.fn(),
     canGoBack: vi.fn(() => true),
@@ -15,12 +16,14 @@ vi.mock('expo-router', () => ({
 let openContextsScreen: typeof import('./task-meta-navigation').openContextsScreen;
 let openProjectScreen: typeof import('./task-meta-navigation').openProjectScreen;
 let openTaskScreen: typeof import('./task-meta-navigation').openTaskScreen;
+let bindTaskMetaRoute: typeof import('./task-meta-navigation').bindTaskMetaRoute;
 let stashPendingCaptureTaskOpen: typeof import('./task-meta-navigation').stashPendingCaptureTaskOpen;
 let consumePendingCaptureTaskOpen: typeof import('./task-meta-navigation').consumePendingCaptureTaskOpen;
 
 describe('task-meta-navigation', () => {
     beforeAll(async () => {
         ({
+            bindTaskMetaRoute,
             openContextsScreen,
             openProjectScreen,
             openTaskScreen,
@@ -33,24 +36,56 @@ describe('task-meta-navigation', () => {
         vi.clearAllMocks();
     });
 
-    it('navigates to the project screen with a fresh open token', () => {
+    it('pushes the project screen with a fresh open token', () => {
         vi.spyOn(Date, 'now').mockReturnValueOnce(24680);
 
         openProjectScreen('project-1');
 
-        expect(routerMocks.navigate).toHaveBeenCalledWith({
+        expect(routerMocks.push).toHaveBeenCalledWith({
             pathname: '/projects-screen',
             params: { projectId: 'project-1', openToken: '24680' },
         });
     });
 
-    it('navigates to the contexts screen', () => {
+    it('pushes the contexts screen', () => {
         openContextsScreen('@health');
 
-        expect(routerMocks.navigate).toHaveBeenCalledWith({
+        expect(routerMocks.push).toHaveBeenCalledWith({
             pathname: '/contexts',
             params: { token: '@health' },
         });
+    });
+
+    it('reads the focused leaf on each tap and updates an open stack screen in place', () => {
+        let route = 'inbox';
+        const unbind = bindTaskMetaRoute(() => route);
+        try {
+            openContextsScreen('@mobile');
+            route = 'contexts';
+            openContextsScreen('#second');
+            openContextsScreen('@mobile');
+            expect(routerMocks.push).toHaveBeenCalledTimes(1);
+            expect(routerMocks.setParams.mock.calls).toEqual([[{ token: '#second' }], [{ token: '@mobile' }]]);
+            openProjectScreen('project-1');
+            route = 'projects-screen';
+            vi.spyOn(Date, 'now').mockReturnValueOnce(67890);
+            openTaskScreen('task-1', 'project-1', 'task');
+            expect(routerMocks.setParams).toHaveBeenLastCalledWith({
+                taskId: 'task-1', taskTab: 'task', projectId: 'project-1', openToken: '67890',
+            });
+            vi.spyOn(Date, 'now').mockReturnValueOnce(67900);
+            openProjectScreen('project-2');
+            expect(routerMocks.setParams.mock.lastCall?.[0]).toStrictEqual({
+                taskId: undefined, taskTab: undefined, projectId: 'project-2', openToken: '67900',
+            });
+            expect(routerMocks.push).toHaveBeenCalledTimes(2);
+            expect(routerMocks.navigate).not.toHaveBeenCalled();
+            expect(routerMocks.replace).not.toHaveBeenCalled();
+        } finally {
+            unbind();
+        }
+        openProjectScreen('project-2');
+        expect(routerMocks.push).toHaveBeenCalledTimes(3);
     });
 
     it('opens a project task on the project screen', () => {

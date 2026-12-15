@@ -7,7 +7,7 @@ import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import Index from '../app/index';
-import { unstable_settings as drawerLayoutSettings } from '../app/(drawer)/_layout';
+import DrawerLayout, { unstable_settings as drawerLayoutSettings } from '../app/(drawer)/_layout';
 import TabLayout from '../app/(drawer)/(tabs)/_layout';
 import { MoeTabBar } from '../moe/MoeTabBar';
 import { MoeModal } from '../moe/MoeModal';
@@ -83,6 +83,14 @@ vi.mock('react-native-gesture-handler', () => ({
 
 const mockRouterPush = vi.hoisted(() => vi.fn());
 const mockRouterNavigate = vi.hoisted(() => vi.fn());
+const stackRoute = vi.hoisted(() => ({
+  focused: true,
+  listeners: new Map<string, (event: { data: { closing: boolean } }) => void>(),
+  addListener(name: string, listener: (event: { data: { closing: boolean } }) => void) {
+    this.listeners.set(name, listener);
+    return () => this.listeners.delete(name);
+  },
+}));
 const motion = vi.hoisted(() => ({ reduced: false }));
 vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => motion.reduced }));
 const backHandlers = vi.hoisted(() => new Set<() => boolean>());
@@ -107,7 +115,7 @@ const mockTaskSettings = vi.hoisted(() => ({
     defaultAreaMode: undefined as 'none' | 'fixed' | 'active' | undefined,
     defaultAreaId: undefined as string | undefined,
   },
-  savedSearches: [],
+  savedSearches: [] as { id: string; name: string }[],
 }));
 const mockThemeTokens = vi.hoisted(() => ({
   value: { isMaterial: false, roles: null, shape: { large: 16 } } as {
@@ -159,6 +167,7 @@ vi.mock('expo-router', () => {
         'menu-key': { options: { title: 'Menu', tabBarAccessibilityLabel: 'Menu' } },
       },
       navigation: {
+        getParent: () => stackRoute,
         emit: vi.fn(() => ({ defaultPrevented: false })),
         dispatch: vi.fn(),
       },
@@ -168,6 +177,11 @@ vi.mock('expo-router', () => {
   );
   Tabs.Screen = TabsScreenMock;
   return {
+    Stack: Object.assign((props: any) => React.createElement('Stack', props), {
+      Screen: (props: any) => React.createElement('StackScreen', props),
+    }),
+    usePathname: () => '/contexts',
+    useGlobalSearchParams: () => ({}),
     Link: LinkMock,
     Redirect: RedirectMock,
     Tabs,
@@ -182,7 +196,7 @@ vi.mock('@/lib/session-restore', () => ({
 
 vi.mock('@react-navigation/native', () => ({
   NavigationContext: React.createContext(undefined),
-  useIsFocused: () => true,
+  useIsFocused: () => stackRoute.focused,
   CommonActions: {
     navigate: vi.fn((route) => ({ type: 'NAVIGATE', payload: route })),
   },
@@ -426,6 +440,8 @@ describe('mobile tab quick capture', () => {
     sharedRuntime.state.pending.length = 0;
     mockRouterPush.mockClear();
     mockRouterNavigate.mockClear();
+    stackRoute.focused = true;
+    stackRoute.listeners.clear();
     motion.reduced = false;
     backHandlers.clear();
     mockRouteQuickCapture.mockClear();
@@ -584,6 +600,24 @@ describe('mobile tab quick capture', () => {
     expect(drawerLayoutSettings).toEqual({ anchor: '(tabs)' });
   });
 
+  it('lets the native drawer stack reverse slide_from_right via goBack for the shared header', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<DrawerLayout />); });
+    const stack = tree.root.find(node => String(node.type) === 'Stack');
+    expect(stack.props.screenOptions.animation).toBe('slide_from_right');
+    expect(stack.findAll(node => String(node.type) === 'StackScreen').map(node => node.props.name))
+      .toEqual(['(tabs)', 'board', 'calendar', 'review', 'contexts', 'waiting', 'someday', 'reference',
+        'done', 'projects-screen', 'archived', 'trash', 'settings', 'saved-search/[id]']);
+    const navigation = { canGoBack: () => true, goBack: vi.fn() };
+    const header = stack.props.screenOptions.header({ navigation, route: { name: 'contexts' }, options: {}, back: {} });
+    act(() => tree.update(header));
+    act(() => tree.root.findByType(Pressable).props.onPress());
+    expect(navigation.goBack).toHaveBeenCalledOnce();
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    expect(mockRouterNavigate).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
   it('shrinks mobile header titles before React Navigation truncates them', () => {
     let tree!: ReturnType<typeof create>;
 
@@ -737,6 +771,40 @@ describe('mobile tab quick capture', () => {
     }
   });
 
+  it.each([true, false])('pauses both glass surfaces while covered and through native pop (native=%s)', (native) => {
+    const originalOS = Platform.OS;
+    Object.assign(Platform, { OS: 'android' });
+    nativeBarMode.enabled = native;
+    let tree!: ReturnType<typeof create>;
+    const check = (enabled: boolean) => {
+      const surfaces = tree.root.findByType(MoeTabBar).findAll(node =>
+        typeof node.type === 'string' && ['NativeLiquidTabBar', 'GlassSurface'].includes(node.type));
+      expect(surfaces.map(node => node.props.samplingEnabled)).toEqual([enabled, enabled]);
+      expect(surfaces.map(node => node.props.retainBackdrop)).toEqual([!enabled, !enabled]);
+    };
+    const transition = (name: string, closing: boolean) =>
+      act(() => stackRoute.listeners.get(name)!({ data: { closing } }));
+    try {
+      act(() => { tree = create(<TabLayout />); });
+      check(true);
+      stackRoute.focused = false;
+      act(() => tree.update(<TabLayout />));
+      check(false);
+      transition('transitionStart', true);
+      transition('transitionEnd', true);
+      stackRoute.focused = true;
+      act(() => tree.update(<TabLayout />));
+      transition('transitionStart', false);
+      check(false);
+      transition('transitionEnd', false);
+      check(true);
+    } finally {
+      act(() => tree?.unmount());
+      Object.assign(Platform, { OS: originalOS });
+    }
+    expect(stackRoute.listeners.size).toBe(0);
+  });
+
   it('hides the native tab capsule and capture controls only for the active selection route', () => {
     nativeBarMode.enabled = true;
     dockRoute.key = 'inbox-key';
@@ -872,8 +940,24 @@ describe('mobile tab quick capture', () => {
     expect(headerRight.props.children).toHaveLength(2);
     const settings = tree.root.findAllByType(Pressable).find((node) => node.props.accessibilityLabel === 'Settings')!;
     act(() => { settings.props.onPress(); });
-    expect(mockRouterNavigate).toHaveBeenCalledWith('/settings');
+    expect(mockRouterPush).toHaveBeenCalledWith('/settings');
+    expect(mockRouterNavigate).not.toHaveBeenCalled();
     expect(tree.root.findAll((node) => String(node.type) === 'MoeSettings')).toHaveLength(0);
+  });
+
+  it.each([
+    ['Waiting For', '/waiting'], ['Board View', '/board'], ['Someday', '/someday'],
+    ['Contexts', '/contexts'], ['Done', '/done'], ['Reference', '/reference'],
+    ['Archived', '/archived'], ['Trash', '/trash'], ['Settings', '/settings'], ['My search', '/saved-search/s1'],
+  ])('pushes %s above the current tab', (label, route) => {
+    mockTaskSettings.savedSearches = [{ id: 's1', name: 'My search' }];
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<TabLayout />); });
+    act(() => getMenuButton(tree).props.onPress());
+    act(() => getMoreSheetButtons(tree, label)[0].props.onPress());
+    expect(mockRouterPush.mock.calls).toEqual([[route]]);
+    expect(mockRouterNavigate).not.toHaveBeenCalled();
+    act(() => tree.unmount());
   });
 
   it('opens the restored compact More grid and navigates to Calendar', () => {

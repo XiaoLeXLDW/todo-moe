@@ -508,7 +508,7 @@ export default function TabLayout() {
                 <Search size={22} color={tc.text} />
               </AppPressable>
             </Link>
-            <AppPressable onPress={() => router.navigate('/settings')} style={styles.headerIconButton}
+            <AppPressable onPress={() => router.push('/settings')} style={styles.headerIconButton}
               accessibilityLabel={t('nav.settings')} accessibilityRole="button">
               <Settings size={22} color={tc.text} />
             </AppPressable>

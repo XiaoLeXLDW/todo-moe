@@ -59,6 +59,7 @@ import { useThemeColors } from '../hooks/use-theme-colors';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { MoePageSheetHost } from '@/moe/MoePageSheetHost';
 import { requestMotionFrames } from '@/moe/frame-rate';
+import { bindTaskMetaRoute } from '@/lib/task-meta-navigation';
 import { useRootLayoutContextAutomation } from '@/hooks/root-layout/use-root-layout-context-automation';
 import { useRootLayoutExternalCapture } from '@/hooks/root-layout/use-root-layout-external-capture';
 import { useRootLayoutPendingCaptures } from '@/hooks/root-layout/use-root-layout-pending-captures';
@@ -434,6 +435,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
   const router = useRouter();
   const pathname = usePathname();
   const navigation = useNavigationContainerRef();
+  useEffect(() => bindTaskMetaRoute(() => navigation.getCurrentRoute()?.name), [navigation]);
   useEffect(() => {
     const openDraft = () => {
       const draft = takeDraft();
