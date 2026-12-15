@@ -794,6 +794,57 @@ describe('TaskEditFormTab keyboard handling', () => {
     }
   );
 
+  it.each(['basic', 'scheduling', 'organization', 'details'] as const)(
+    'keeps a short %s checklist as the direct native anchor while prepending the rest of the form',
+    section => {
+      setPlatform('android');
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+      const renderField = vi.fn((id: string) => <TextInput accessibilityLabel={id} />);
+      const render = (opening: boolean) => (
+        <TaskEditFormTab {...baseProps} initialSection="checklist" opening={opening}
+          basicFields={['status']} {...{ [`${section}Fields`]: ['tags', 'description', 'checklist'] }}
+          renderField={renderField} />
+      );
+      let tree!: ReturnType<typeof create>;
+      act(() => { tree = create(render(true)); });
+      const scroll = () => findScrollContainer(tree);
+      const anchor = () => tree.root.findByProps({ testID: 'task-edit-checklist-anchor' });
+      const held = anchor();
+      const input = held.findByType(TextInput);
+      expect(renderField.mock.calls.map(([id]) => id)).toEqual(['checklist']);
+      expect(held.props.collapsable).toBe(false);
+      expect(scroll().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+      const layout = (height: number) => ({ nativeEvent: { layout: { height, y: 0 } } });
+      act(() => {
+        scroll().props.onLayout(layout(700));
+        held.props.onLayout(layout(180));
+        scroll().props.onScrollBeginDrag();
+      });
+      expect(scroll().findAllByType(View).some(view => view.props.style?.height === 488)).toBe(true);
+      act(() => tree.update(render(false)));
+      expect(anchor()).toBe(held);
+      expect(held.findByType(TextInput)).toBe(input);
+      expect(renderField).toHaveBeenCalledWith('tags');
+      expect(renderField).toHaveBeenCalledWith('description');
+      expect(scroll().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+      for (let node = held.parent; node && node !== scroll(); node = node.parent) {
+        expect(node.type).not.toBe(View);
+      }
+      act(() => frames.splice(0).forEach(frame => frame(16)));
+      expect(scroll().props.maintainVisibleContentPosition).toBeUndefined();
+      expect(mockScrollTo).not.toHaveBeenCalled();
+      if (section !== 'basic') {
+        const header = () => tree.root.findByProps({ accessibilityLabel: `taskEdit.${section}` });
+        act(() => header().props.onPress());
+        expect(tree.root.findAllByProps({ testID: 'task-edit-checklist-anchor' })).toHaveLength(0);
+        act(() => header().props.onPress());
+        expect(anchor()).toBeTruthy();
+      }
+      act(() => tree.unmount());
+    }
+  );
+
   it('does not reposition the checklist after a manual drag starts', () => {
     let tree!: ReturnType<typeof create>;
     act(() => {

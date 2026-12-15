@@ -370,25 +370,48 @@ function TaskEditFormTabComponent({
     const organizationFilledCount = countFilledFields(organizationFields);
     const detailsFilledCount = countFilledFields(detailsFields);
     const containsTarget = (fields: TaskEditorFieldId[]) => focusChecklist && fields.includes('checklist');
-    // Keep real measurements up to a requested checklist. Otherwise bound the
-    // first render by conservative minimum field heights, including custom
-    // layouts. The title, header and tabs consume at least 180 dp together.
+    // On Android, mount the real checklist first. Fabric can preserve its
+    // native position while the rest of the form is prepended, in the same
+    // mount transaction, before a displaced frame can reach the screen.
+    const [anchored] = React.useState(() => Platform.OS === 'android' && opening
+        && [basicFields, schedulingFields, organizationFields, detailsFields].some(containsTarget));
+    const checklistOnly = anchored && opening;
+    const [tracking, setTracking] = React.useState(anchored);
+    const [viewportHeight, setViewportHeight] = React.useState(0);
+    const [checklistHeight, setChecklistHeight] = React.useState(0);
+    React.useEffect(() => {
+        if (!tracking || opening) return;
+        // Unregister Android's UIManager listener after the prepend, even
+        // on a covered page which receives no scroll event.
+        const frame = requestAnimationFrame(() => setTracking(false));
+        return () => cancelAnimationFrame(frame);
+    }, [opening, tracking]);
+    // A short checklist must still have enough scroll range for the entire
+    // inserted prefix. Keep the extra space after all fields, not between them.
+    const footerHeight = anchored ? Math.max(100, viewportHeight - checklistHeight - TASK_FORM_BASE_BOTTOM_PADDING) : 100;
+    const anchorLayout = (event: LayoutChangeEvent) => {
+        setChecklistHeight(event.nativeEvent.layout.height);
+    };
+    // The title, header and tabs consume at least 180 dp together.
     const initialFieldBudget = opening && !focusChecklist
         ? Math.ceil((Dimensions.get('window').height - 180) / 56)
         : Infinity;
     const afterBasic = initialFieldBudget - basicFields.length;
     const afterScheduling = afterBasic - (sectionOpenDefaults.scheduling || schedulingFilledCount ? schedulingFields.length : 0);
     const afterOrganization = afterScheduling - (sectionOpenDefaults.organization || organizationFilledCount ? organizationFields.length : 0);
-    const checklistSectionLayout = (fields: TaskEditorFieldId[]) => containsTarget(fields) ? {
+    const checklistSectionLayout = (fields: TaskEditorFieldId[]) => !containsTarget(fields) ? undefined : anchored ? {
+        anchored: checklistOnly ? 'opening' as const : 'ready' as const,
+    } : {
         onLayout: revealChecklist('section'),
         onContentLayout: revealChecklist('content'),
-    } : undefined;
+    };
     const renderFormField = (fieldId: TaskEditorFieldId) => (
         focusChecklist && fieldId === 'checklist' ? (
-            <View key={fieldId} onLayout={revealChecklist('field')} testID="task-edit-checklist-anchor">
+            <View key={fieldId} collapsable={false} onLayout={anchored ? anchorLayout : revealChecklist('field')}
+                testID="task-edit-checklist-anchor">
                 {renderField(fieldId)}
             </View>
-        ) : <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
+        ) : !checklistOnly && <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
     );
 
     return (
@@ -404,6 +427,8 @@ function TaskEditFormTabComponent({
             >
                 <ScrollView
                     ref={formScrollRef}
+                    maintainVisibleContentPosition={tracking ? { minIndexForVisible: 0 } : undefined}
+                    onLayout={anchored ? event => setViewportHeight(event.nativeEvent.layout.height) : undefined}
                     onScrollBeginDrag={() => { locatedChecklist.current = 'done'; }}
                     style={styles.content}
                     contentContainerStyle={[
@@ -422,6 +447,7 @@ function TaskEditFormTabComponent({
                     scrollEventThrottle={16}
                     nestedScrollEnabled
                 >
+                    {!checklistOnly && (
                         <View style={styles.formGroup}>
                             <View style={styles.labelRow}>
                                 <FieldHeading
@@ -461,7 +487,8 @@ function TaskEditFormTabComponent({
                             }}
                             selection={titleFocused ? undefined : { start: 0, end: 0 }}
                         />
-                    </View>
+                        </View>
+                    )}
                     {aiEnabled && (
                         <View style={styles.aiRow}>
                             <AppPressable
@@ -547,7 +574,7 @@ function TaskEditFormTabComponent({
                     )}
                     {basicFields.slice(0, Math.max(1, initialFieldBudget)).map(renderFormField)}
 
-                    {draft?.status === 'someday' && onSomedaySectionChange && onCreateSomedaySection ? (
+                    {!checklistOnly && draft?.status === 'someday' && onSomedaySectionChange && onCreateSomedaySection ? (
                         <View style={styles.formGroup}>
                             <Text style={[styles.label, { color: tc.secondaryText }]}>
                                 {tFallback(t, 'viewSections.somedaySection', 'Someday section')}
@@ -566,7 +593,7 @@ function TaskEditFormTabComponent({
                         </View>
                     ) : null}
 
-                    {schedulingFields.length > 0 && afterBasic > 0 && (
+                    {(!checklistOnly || containsTarget(schedulingFields)) && schedulingFields.length > 0 && afterBasic > 0 && (
                         <CollapsibleSection
                             {...checklistSectionLayout(schedulingFields)}
                             resetKey={`${formResetKey ?? 'task'}:scheduling`}
@@ -575,13 +602,13 @@ function TaskEditFormTabComponent({
                             defaultExpanded={sectionOpenDefaults.scheduling || schedulingFilledCount > 0 || containsTarget(schedulingFields)}
                         >
                             {() => <>
-                                <ContextualHelp topic="scheduling" t={t} tc={tc} />
+                                {!checklistOnly && <ContextualHelp topic="scheduling" t={t} tc={tc} />}
                                 {schedulingFields.slice(0, afterBasic).map(renderFormField)}
                             </>}
                         </CollapsibleSection>
                     )}
 
-                    {organizationFields.length > 0 && afterScheduling > 0 && (
+                    {(!checklistOnly || containsTarget(organizationFields)) && organizationFields.length > 0 && afterScheduling > 0 && (
                         <CollapsibleSection
                             {...checklistSectionLayout(organizationFields)}
                             resetKey={`${formResetKey ?? 'task'}:organization`}
@@ -593,7 +620,7 @@ function TaskEditFormTabComponent({
                         </CollapsibleSection>
                     )}
 
-                    {detailsFields.length > 0 && afterOrganization > 0 && (
+                    {(!checklistOnly || containsTarget(detailsFields)) && detailsFields.length > 0 && afterOrganization > 0 && (
                         <CollapsibleSection
                             {...checklistSectionLayout(detailsFields)}
                             resetKey={`${formResetKey ?? 'task'}:details`}
@@ -602,13 +629,13 @@ function TaskEditFormTabComponent({
                             defaultExpanded={sectionOpenDefaults.details || detailsFilledCount > 0 || containsTarget(detailsFields)}
                         >
                             {() => <>
-                                <ContextualHelp topic="details" t={t} tc={tc} autoReveal={false} />
+                                {!checklistOnly && <ContextualHelp topic="details" t={t} tc={tc} autoReveal={false} />}
                                 {detailsFields.slice(0, afterOrganization).map(renderFormField)}
                             </>}
                         </CollapsibleSection>
                     )}
 
-                    <View style={{ height: 100 }} />
+                    <View style={{ height: footerHeight }} />
 
                     {showDatePicker && Platform.OS === 'android' && (
                         <View>

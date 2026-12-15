@@ -639,6 +639,7 @@ export function TaskEditContentField({
                         />
                         {canReorderChecklist ? (
                             <AppPressable
+                                scaleOnPress={false}
                                 accessibilityRole="button"
                                 accessibilityLabel={checklistOrderMode ? t('common.done') : t('projects.reorderTasks')}
                                 onPress={() => setChecklistOrderMode((value) => !value)}
@@ -771,6 +772,7 @@ export function TaskEditContentField({
                                                 onSubmitEditing={() => handleChecklistSubmit(index, checklistItemKey)}
                                             />
                                             <AppPressable
+                                                scaleOnPress={false}
                                                 accessibilityRole="button"
                                                 accessibilityLabel={`${t('common.delete')}: ${item.title.trim() || t('taskEdit.itemNamePlaceholder')}`}
                                                 onPress={() => {
@@ -784,6 +786,7 @@ export function TaskEditContentField({
                                     );
                                 })}
                                 {visibleItems.length === checklistItems.length && <AppPressable
+                                    scaleOnPress={false}
                                     accessibilityRole="button"
                                     accessibilityLabel={t('taskEdit.addItem')}
                                     style={[styles.addChecklistBtn, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
@@ -809,6 +812,7 @@ export function TaskEditContentField({
                                 {visibleItems.length === checklistItems.length && checklistItems.length > 0 && (
                                     <View style={styles.checklistActions}>
                                         <AppPressable
+                                            scaleOnPress={false}
                                             accessibilityRole="button"
                                             accessibilityLabel={t('taskEdit.resetChecklist')}
                                             style={[styles.checklistActionButton, { backgroundColor: tc.cardBg, borderColor: tc.border }]}

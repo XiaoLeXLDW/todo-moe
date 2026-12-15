@@ -20,6 +20,9 @@ type CollapsibleSectionProps = {
     resetKey?: string | number;
     onLayout?: ViewProps['onLayout'];
     onContentLayout?: ViewProps['onLayout'];
+    /** Keep the focused checklist a direct native ScrollView child while
+     * fields above it are inserted. The header joins those fields. */
+    anchored?: 'opening' | 'ready';
     children: React.ReactNode | (() => React.ReactNode);
 };
 
@@ -30,6 +33,7 @@ export function CollapsibleSection({
     resetKey,
     onLayout,
     onContentLayout,
+    anchored,
     children,
 }: CollapsibleSectionProps) {
     const [state, setState] = useState({ resetKey, expanded: defaultExpanded, toggled: false });
@@ -44,8 +48,7 @@ export function CollapsibleSection({
         setState(current => ({ resetKey, expanded: !current.expanded, toggled: true }));
     };
 
-    return (
-        <Animated.View onLayout={onLayout} layout={animate ? resize : undefined} style={[styles.container, { borderColor: tc.border }]}>
+    const header = (
             <AppPressable
                 unstable_pressDelay={0}
                 style={styles.header}
@@ -62,6 +65,18 @@ export function CollapsibleSection({
                     </View>
                 )}
             </AppPressable>
+    );
+    const container = [styles.container, { borderColor: tc.border }];
+    if (anchored && !state.toggled) {
+        return <>
+            {anchored === 'ready' && <View style={container}>{header}</View>}
+            {typeof children === 'function' ? children() : children}
+            {anchored === 'ready' && <View style={styles.content} />}
+        </>;
+    }
+    return (
+        <Animated.View onLayout={onLayout} layout={animate ? resize : undefined} style={container}>
+            {header}
             {expanded && (
                 <Animated.View
                     onLayout={onContentLayout}
