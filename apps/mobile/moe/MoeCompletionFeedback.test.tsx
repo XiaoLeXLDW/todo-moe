@@ -50,6 +50,16 @@ const paints = () => tree!.root.findAll((node) => typeof node.type === 'string' 
 beforeEach(() => { state.reduced = false; state.motion = 'lively'; AppState.currentState = 'active'; feedbackActive = false; vi.useFakeTimers(); vi.mocked(measure).mockReset(); });
 afterEach(() => { if (tree) act(() => tree!.unmount()); tree = undefined; state.listeners.clear(); vi.clearAllTimers(); vi.useRealTimers(); });
 
+it('keeps the particle canvas and completion paints outside the glass source, never the list', () => {
+    mount();
+    const overlay = tree!.root.findByProps({ testID: 'moe-completion-feedback-host' });
+    expect(overlay.props).toMatchObject({ nativeID: 'moe-glass-foreground-overlay', collapsable: false, pointerEvents: 'none' });
+    expect(overlay.findAllByProps({ testID: 'restore-star-state' })).toHaveLength(0);
+    geometry();
+    act(() => { transition.arm(1, appearance); });
+    expect(overlay.findAllByProps({ testID: paints()[0].props.testID }).length).toBeGreaterThan(0);
+});
+
 it('measures synchronously before business dispatch and survives the original row being filtered out', () => {
     mount(); geometry(); const write = vi.fn();
     act(() => { transition.arm(1, appearance); write(); tree!.update(layout({ row: false })); });

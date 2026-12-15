@@ -3,7 +3,6 @@ package io.github.xiaolexldw.todomoe.glass
 import android.content.Context
 import android.os.Build
 import android.view.View
-import android.view.ViewTreeObserver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -46,10 +45,6 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
     setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
     setContent { LiquidTabBarContent(this@MoeLiquidTabBarView) }
   }
-  private val preDraw = ViewTreeObserver.OnPreDrawListener {
-    if (fullEffects() && props.samplingEnabled) backdrop().updateSources()
-    true
-  }
   init {
     clipChildren = false
     clipToPadding = false
@@ -61,8 +56,8 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
     props = old.block()
     if (old == props) return
     if (!fullEffects() || !props.samplingEnabled) frameRate.release()
-    if (Build.VERSION.SDK_INT >= 33 && source != null) {
-      val backdrop = source as HardwareComposeBackdrop
+    if (Build.VERSION.SDK_INT >= 33 && (source != null || fullEffects())) {
+      val backdrop = backdrop()
       if (old.mode != props.mode) backdrop.resetFailure()
       if (!fullEffects()) {
         removeCallbacks(releaseHiddenSource)
@@ -90,11 +85,7 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
     isShown && windowVisibility == View.VISIBLE
   internal fun backdrop(): HardwareComposeBackdrop = (source as? HardwareComposeBackdrop)
     ?: HardwareComposeBackdrop(this).also { source = it }
-  internal fun roots(): List<View> {
-    val own = rootView
-    val activity = appContext.currentActivity?.window?.decorView
-    return if (activity != null && activity !== own && activity.isAttachedToWindow) listOf(activity, own) else listOf(own)
-  }
+  internal fun activityRoot(): View? = appContext.currentActivity?.window?.decorView
   internal fun select(index: Int) {
     if (index !in props.labels.indices || !isAttachedToWindow || !isShown || !props.samplingEnabled || !activeWindow) return
     onSelect(mapOf("index" to index))
@@ -105,7 +96,7 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
     (appContext.currentActivity as? LifecycleOwner)?.let { compose.setViewTreeLifecycleOwner(it) }
     (appContext.currentActivity as? SavedStateRegistryOwner)?.let { compose.setViewTreeSavedStateRegistryOwner(it) }
     if (Build.VERSION.SDK_INT >= 31) HardwareBackdropScene.markGlassAncestors(this)
-    viewTreeObserver.addOnPreDrawListener(preDraw)
+    if (fullEffects()) backdrop().updateSources()
     // Fabric measures native views before attaching them. Compose's measure
     // creates its composition and needs the window recomposer. The posted pass
     // runs after our child's attach dispatch, without relying on RN to honor a
@@ -117,7 +108,6 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
   override fun onDetachedFromWindow() {
     removeCallbacks(releaseHiddenSource)
     frameRate.dispose()
-    if (viewTreeObserver.isAlive) viewTreeObserver.removeOnPreDrawListener(preDraw)
     if (Build.VERSION.SDK_INT >= 33) (source as? HardwareComposeBackdrop)?.release()
     source = null
     super.onDetachedFromWindow()
@@ -129,10 +119,18 @@ class MoeLiquidTabBarView(context: Context, appContext: AppContext) : ExpoView(c
       removeCallbacks(releaseHiddenSource)
       frameRate.release()
     }
-    if (Build.VERSION.SDK_INT >= 33 && source != null) {
-      if (visibility != View.VISIBLE) (source as HardwareComposeBackdrop).release()
-      else (source as HardwareComposeBackdrop).updateSources()
+    if (Build.VERSION.SDK_INT >= 33) {
+      if (visibility != View.VISIBLE) (source as? HardwareComposeBackdrop)?.release()
+      else if (fullEffects()) backdrop().updateSources()
     }
+  }
+  override fun onVisibilityAggregated(isVisible: Boolean) {
+    super.onVisibilityAggregated(isVisible)
+    if (fullEffects()) backdrop().updateSources()
+  }
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    if (fullEffects()) backdrop().updateSources()
   }
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
     val width = MeasureSpec.getSize(widthMeasureSpec)

@@ -1,11 +1,9 @@
 package io.github.xiaolexldw.todomoe.glass
 
 import android.annotation.TargetApi
-import android.graphics.Matrix
-import android.graphics.RenderNode
-import android.view.View
 import android.util.Log
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
@@ -25,20 +23,27 @@ import kotlin.math.round
  * hidden tinted tab copy; this adapter never records the Compose glass host. */
 @TargetApi(33)
 internal class HardwareComposeBackdrop(private val host: MoeLiquidTabBarView) : Backdrop {
-  private data class Source(val root: View, val node: RenderNode, val version: Long, val matrix: List<Float>)
-  private val leases = mutableListOf<HardwareBackdropScene.Lease>()
-  private var sources by mutableStateOf<List<Source>>(emptyList())
+  private var generation by mutableIntStateOf(0)
+  private val sources = BackdropSources(host, ::onSourcesChanged)
   var failed by mutableStateOf(false)
     private set
   private val inverse = InverseLayerScope()
-  private val values = FloatArray(9)
+  private val onScreen = IntArray(2)
+  private val inWindow = IntArray(2)
   override val isCoordinatesDependent = true
   override var offsetResidualX = 0f
   override var offsetResidualY = 0f
 
+  private fun onSourcesChanged() {
+    if (sources.failed) fail() else generation++
+  }
+
   fun updateSources() {
     if (failed) return
-    try { updateSourcesUnchecked() }
+    try {
+      sources.update(host.maySample() && host.width > 0 && host.height > 0,
+        host.activityRoot(), 56f * host.resources.displayMetrics.density)
+    }
     catch (_: RuntimeException) { fail() }
     catch (_: OutOfMemoryError) { fail() }
   }
@@ -49,33 +54,16 @@ internal class HardwareComposeBackdrop(private val host: MoeLiquidTabBarView) : 
     Log.w("MoeGlass", "Compose backdrop source failed; keeping basic tab navigation.")
   }
   fun resetFailure() { failed = false }
-  private fun updateSourcesUnchecked() {
-    if (!host.maySample()) { leases.forEach { it.setActive(false) }; return }
-    HardwareBackdropScene.markGlassAncestors(host)
-    val roots = host.roots().filter { it.isShown }
-    if (roots.size != leases.size || roots.indices.any { !leases[it].scene.owns(roots[it]) }) {
-      leases.forEach { it.release() }; leases.clear()
-      roots.forEach { root -> leases.add(HardwareBackdropScene.acquire(root) { updateSources() }) }
-    }
-    leases.forEach { it.setActive(true) }
-    val next = roots.indices.mapNotNull { index ->
-      val frame = leases[index].scene.currentFrame() ?: return@mapNotNull null
-      val matrix = Matrix()
-      roots[index].transformMatrixToGlobal(matrix)
-      matrix.getValues(values)
-      Source(roots[index], frame.node, frame.version, values.toList())
-    }
-    if (next != sources) sources = next
-  }
-  fun invalidateSource() { leases.forEach { it.scene.invalidateSource() } }
-  fun release() { leases.forEach { it.release() }; leases.clear(); sources = emptyList() }
+  fun invalidateSource() { sources.invalidateSource() }
+  fun release() { sources.release(); generation = 0 }
 
   override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?,
     layerBlock: (GraphicsLayerScope.() -> Unit)?, downscaleFactor: Int) {
     if (coordinates == null || !coordinates.isAttached) return
-    val frames = sources // Snapshot read lets source updates invalidate this draw only.
-    if (frames.isEmpty()) return
-    val onScreen = IntArray(2); val inWindow = IntArray(2)
+    // Snapshot read invalidates this draw only. Leases keep their last node
+    // and transformation during a paused page or keyboard fade.
+    if (generation == 0) return
+    val frames = sources.leases
     host.rootView.getLocationOnScreen(onScreen); host.rootView.getLocationInWindow(inWindow)
     val offset = coordinates.positionInWindow() + Offset((onScreen[0] - inWindow[0]).toFloat(), (onScreen[1] - inWindow[1]).toFloat())
     val consumerSize = (density as? BackdropEffectScope)?.size ?: size
@@ -94,9 +82,11 @@ internal class HardwareComposeBackdrop(private val host: MoeLiquidTabBarView) : 
     }) {
       val canvas = drawContext.canvas.nativeCanvas
       if (!canvas.isHardwareAccelerated) return@withTransform
-      frames.forEach { source ->
+      for (i in frames.indices) {
+        val source = frames[i]
+        val node = source.node ?: continue
         val count = canvas.save()
-        try { canvas.concat(Matrix().apply { setValues(source.matrix.toFloatArray()) }); canvas.drawRenderNode(source.node) }
+        try { canvas.concat(source.rootToScreen); canvas.drawRenderNode(node) }
         finally { canvas.restoreToCount(count) }
       }
     }

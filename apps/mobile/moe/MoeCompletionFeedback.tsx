@@ -112,6 +112,7 @@ export function MoeCompletionFeedbackHost({ children, active = true, scopeKey = 
                     ready.current = true;
                 }}
                     testID="moe-completion-feedback-host"
+                    nativeID="moe-glass-foreground-overlay"
                     pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants"
                     accessibilityElementsHidden style={styles.layer}>
                     {entries.map((entry) => <FeedbackPaint key={`${entry.taskId}:${entry.operationId}`} entry={entry} />)}
