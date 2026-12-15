@@ -442,6 +442,7 @@ export default function TabLayout() {
         )}
         screenOptions={{
         animation: 'none',
+        freezeOnBlur: true,
         sceneStyle: { backgroundColor: tc.bg },
         tabBarActiveTintColor: iconTint,
         tabBarInactiveTintColor: inactiveTint,

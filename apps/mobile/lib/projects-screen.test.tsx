@@ -140,11 +140,14 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   default: asyncStorageMock,
 }));
 
+const observedSelectors = vi.hoisted(() => new Set<(state: typeof storeState) => unknown>());
 vi.mock('@mindwtr/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mindwtr/core')>();
-  const useTaskStore = Object.assign((selector?: (state: typeof storeState) => unknown) => (
-    typeof selector === 'function' ? selector(storeState) : storeState
-  ), {
+  const useTaskStore = Object.assign((selector?: (state: typeof storeState) => unknown) => {
+    if (!selector) return storeState;
+    observedSelectors.add(selector);
+    return selector(storeState);
+  }, {
     getState: () => storeState,
   });
   return {
@@ -644,6 +647,26 @@ describe('ProjectsScreen view state hydration', () => {
     expect(asyncStorageMock.getItem).toHaveBeenCalledWith('mindwtr:view:projects:v1');
     const hydratedList = tree.root.findByType(FlatList);
     expect(hydratedList.props.data.some((row: { type: string }) => row.type === 'project')).toBe(false);
+  });
+
+  it('does not rebuild task summaries when a frozen tab receives a store notification', async () => {
+    observedSelectors.clear();
+    const derive = vi.spyOn(storeState, 'getDerivedState');
+    let tree!: ReturnType<typeof create>;
+    try {
+      await act(async () => { tree = create(<ProjectsScreen />); });
+      expect(derive).toHaveBeenCalled();
+      expect(observedSelectors.size).toBeGreaterThan(0);
+      derive.mockClear();
+      const next = { ...storeState, tasks: [...storeState.tasks] };
+      for (const select of observedSelectors) select(next);
+      expect(derive).not.toHaveBeenCalled();
+      act(() => tree.update(<ProjectsScreen />));
+      expect(derive).toHaveBeenCalled();
+    } finally {
+      derive.mockRestore();
+      act(() => tree.unmount());
+    }
   });
 
   it('passes the store\'s live projectTaskSummaryById through to each project row', async () => {

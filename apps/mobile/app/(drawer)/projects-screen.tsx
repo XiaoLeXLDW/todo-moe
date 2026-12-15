@@ -98,7 +98,7 @@ export default function ProjectsScreen() {
     deleteArea,
     reorderAreas,
     setHighlightTask,
-    projectTaskSummaryById,
+    getDerivedState,
   } = useTaskStore((state) => ({
     projects: state.projects,
     allProjects: state._allProjects,
@@ -118,8 +118,11 @@ export default function ProjectsScreen() {
     deleteArea: state.deleteArea,
     reorderAreas: state.reorderAreas,
     setHighlightTask: state.setHighlightTask,
-    projectTaskSummaryById: state.getDerivedState().projectTaskSummaryById,
+    getDerivedState: state.getDerivedState,
   }), shallow);
+  // Frozen screens still receive store notifications. Subscribe to the input
+  // snapshots above, and only materialize the cached summaries when rendering.
+  const { projectTaskSummaryById } = getDerivedState();
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const { openQuickCapture } = useQuickCapture();
@@ -133,7 +136,7 @@ export default function ProjectsScreen() {
     [projects],
   );
   const router = useRouter();
-  const statusPalette = buildProjectStatusPalette(tc);
+  const statusPalette = useMemo(() => buildProjectStatusPalette(tc), [tc]);
   const [newProjectTitle, setNewProjectTitle] = useState('');
   const [newProjectAreaId, setNewProjectAreaId] = useState('');
   const [creatingProject, setCreatingProject] = useState(false);
@@ -498,7 +501,7 @@ export default function ProjectsScreen() {
   const handleDeleteProject = useCallback((projectIdToDelete: string) => {
     void Promise.resolve(deleteProject(projectIdToDelete))
       .then(() => {
-        if (selectedProject?.id === projectIdToDelete) {
+        if (selectedProjectIdRef.current === projectIdToDelete) {
           setSelectedProject(null);
         }
         showToast({
@@ -533,7 +536,6 @@ export default function ProjectsScreen() {
     logProjectError,
     resolveText,
     restoreProject,
-    selectedProject?.id,
     setSelectedProject,
     showToast,
   ]);

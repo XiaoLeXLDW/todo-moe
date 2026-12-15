@@ -768,12 +768,12 @@ function TaskListComponent({
   // disagreement behind the 2026-07-06 mid-list gap report.
 
   const projectReorderGroups = useMemo<ProjectTaskReorderGroup<Task>[]>(() => {
-    if (!canUseProjectReorder) return [];
+    if (!canUseProjectReorder || !projectReorderMode) return [];
     const reorderItems = shouldGroupCompletedTasks
       ? listItems.filter((item) => (item.type === 'section' ? item.id !== 'project-completed-tasks' : item.task.status !== 'done'))
       : listItems;
     return buildProjectTaskReorderGroups<Task>(reorderItems, { includeEmptySections: projectSections.length > 0 });
-  }, [canUseProjectReorder, listItems, projectSections.length, shouldGroupCompletedTasks]);
+  }, [canUseProjectReorder, projectReorderMode, listItems, projectSections.length, shouldGroupCompletedTasks]);
   const projectSectionIds = useMemo(() => projectSections.map((section) => section.id), [projectSections]);
   const hasProjectReorderItems = projectReorderGroups.some((group) => group.tasks.length > 0) || projectSections.length > 1;
   const projectReorderFlatItems = useMemo(
@@ -828,7 +828,8 @@ function TaskListComponent({
     }
   }, [listRef]);
   const projectReorderFlatItemsRef = useRef(projectReorderFlatItems);
-  projectReorderFlatItemsRef.current = projectReorderFlatItems;
+  // Keep the last displayed order long enough to restore the exit anchor.
+  if (projectReorderMode) projectReorderFlatItemsRef.current = projectReorderFlatItems;
   const lastDroppedProjectReorderItemsRef = useRef<ProjectReorderFlatItem<Task>[] | null>(null);
   const projectReorderOperationRef = useRef(0);
   useEffect(() => {
@@ -940,8 +941,9 @@ function TaskListComponent({
     projectReorderScrollOffsetRef.current = 0;
     const droppedReorderItems = lastDroppedProjectReorderItemsRef.current;
     lastDroppedProjectReorderItemsRef.current = null;
-    if (offset <= 1) return;
     const reorderItems = droppedReorderItems ?? projectReorderFlatItemsRef.current;
+    projectReorderFlatItemsRef.current = [];
+    if (offset <= 1) return;
     if (reorderItems.length === 0) return;
     const approxIndex = Math.min(
       reorderItems.length - 1,

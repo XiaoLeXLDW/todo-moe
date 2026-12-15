@@ -570,6 +570,7 @@ describe('mobile tab quick capture', () => {
 
     const tabs = tree.root.find((node) => String(node.type) === 'Tabs');
     expect(tabs.props.screenOptions.animation).toBe('none');
+    expect(tabs.props.screenOptions.freezeOnBlur).toBe(true);
     expect(tabs.props.screenOptions.sceneStyle.backgroundColor).toBe('#0f172a');
     expect(tabs.props.screenOptions.headerTitleContainerStyle.width).toBe(80);
     expect(tree.root.find(node => String(node.type) === 'MobileAreaSwitcher').props.maxWidth).toBeLessThan(100);

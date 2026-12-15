@@ -52,7 +52,7 @@ function getStatusLabel(project: Project, t: (key: string) => string) {
         : tFallback(t, 'list.done', 'Completed');
 }
 
-export function ProjectRow({
+export const ProjectRow = React.memo(function ProjectRow({
     project,
     taskSummary,
     tc,
@@ -222,4 +222,4 @@ export function ProjectRow({
             {rowContent}
         </Swipeable>
     );
-}
+});

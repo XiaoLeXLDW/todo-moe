@@ -557,7 +557,43 @@ function ProjectOptionRow({
     );
 }
 
-export function ProjectDetailModal({
+export function ProjectDetailModal(props: ProjectDetailModalProps) {
+    // Persisted device-locally so the choice survives app restarts, matching
+    // desktop's localStorage-backed toggle (#1030). Global, like desktop —
+    // per-project memory stays a possible follow-up.
+    const [showCompletedTasks, setShowCompletedTasksState] = React.useState(false);
+    const showCompletedTouchedRef = React.useRef(false);
+    React.useEffect(() => {
+        let active = true;
+        void AsyncStorage.getItem(PROJECT_SHOW_COMPLETED_STORAGE_KEY).then((raw) => {
+            if (active && !showCompletedTouchedRef.current && raw === 'true') {
+                setShowCompletedTasksState(true);
+            }
+        }).catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, []);
+    const setShowCompletedTasks = React.useCallback((value: React.SetStateAction<boolean>) => {
+        showCompletedTouchedRef.current = true;
+        setShowCompletedTasksState((current) => {
+            const next = typeof value === 'function' ? value(current) : value;
+            void AsyncStorage.setItem(PROJECT_SHOW_COMPLETED_STORAGE_KEY, String(next)).catch(() => undefined);
+            return next;
+        });
+    }, []);
+
+    const detail = <ProjectDetailSession {...props} showCompletedTasks={showCompletedTasks} setShowCompletedTasks={setShowCompletedTasks} />;
+    // iOS owns onDismiss. Android only needs a workspace while the sheet is
+    // present (including its exit), without reloading preferences on each open.
+    return Platform.OS === 'android'
+        ? <MoeModalPresence visible={props.project !== null}>{detail}</MoeModalPresence>
+        : detail;
+}
+
+function ProjectDetailSession({
+    showCompletedTasks,
+    setShowCompletedTasks,
     onGettingStartedAction,
     onDismiss,
     areaName,
@@ -576,7 +612,10 @@ export function ProjectDetailModal({
     sections: selectedProjectSections = [],
     taskSortBy: storedProjectTaskSortBy,
     tasks: selectedProjectTasks,
-}: ProjectDetailModalProps) {
+}: ProjectDetailModalProps & {
+    showCompletedTasks: boolean;
+    setShowCompletedTasks: React.Dispatch<React.SetStateAction<boolean>>;
+}) {
     const { t } = useLanguage();
     const tc = useThemeColors();
     const insets = useSafeAreaInsets();
@@ -728,30 +767,6 @@ export function ProjectDetailModal({
     const [showStartDatePicker, setShowStartDatePicker] = React.useState(false);
     const [showDueDatePicker, setShowDueDatePicker] = React.useState(false);
     const [showReviewPicker, setShowReviewPicker] = React.useState(false);
-    // Persisted device-locally so the choice survives app restarts, matching
-    // desktop's localStorage-backed toggle (#1030). Global, like desktop —
-    // per-project memory stays a possible follow-up.
-    const [showCompletedTasks, setShowCompletedTasksState] = React.useState(false);
-    const showCompletedTouchedRef = React.useRef(false);
-    React.useEffect(() => {
-        let active = true;
-        void AsyncStorage.getItem(PROJECT_SHOW_COMPLETED_STORAGE_KEY).then((raw) => {
-            if (active && !showCompletedTouchedRef.current && raw === 'true') {
-                setShowCompletedTasksState(true);
-            }
-        }).catch(() => undefined);
-        return () => {
-            active = false;
-        };
-    }, []);
-    const setShowCompletedTasks = React.useCallback((value: React.SetStateAction<boolean>) => {
-        showCompletedTouchedRef.current = true;
-        setShowCompletedTasksState((current) => {
-            const next = typeof value === 'function' ? value(current) : value;
-            void AsyncStorage.setItem(PROJECT_SHOW_COMPLETED_STORAGE_KEY, String(next)).catch(() => undefined);
-            return next;
-        });
-    }, []);
     const [projectTaskReorderMode, setProjectTaskReorderMode] = React.useState(false);
     const [projectTaskFilterOpenSignal, setProjectTaskFilterOpenSignal] = React.useState(0);
     const [projectTaskFilterActiveCount, setProjectTaskFilterActiveCount] = React.useState(0);
@@ -1994,11 +2009,11 @@ export function ProjectDetailModal({
                     </SafeAreaView>
                 </KeyboardAccessoryHost>
                 </MoeModalContent>
-                <MoeCelebration active={Boolean(celebrationActive)} projectId={selectedProject?.id} />
+                {celebrationActive && <MoeCelebration active projectId={selectedProject?.id} />}
                 </MoeCompletionFeedbackHost>
                 <ToastViewport />
                 {/* Last child so the alert covers the header and the toasts (#940). */}
-                <ThemedAlertHost />
+                {Platform.OS !== 'android' && <ThemedAlertHost />}
             </GestureHandlerRootView>
         </MoeModal>
     );

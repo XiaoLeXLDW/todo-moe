@@ -3,6 +3,7 @@ import { Alert, Dimensions, Keyboard, KeyboardAvoidingView, Modal, Platform, Tex
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project, Section, Task } from '@mindwtr/core';
+import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 
 const mockScrollTo = vi.hoisted(() => vi.fn());
 const mockScrollToOffset = vi.hoisted(() => vi.fn());
@@ -379,6 +380,19 @@ describe('ProjectDetailModal safe area handling', () => {
 });
 
 describe('ProjectDetailModal progressive disclosure', () => {
+    it('does not subscribe to keyboard changes or mount a workspace while closed on Android', () => {
+        Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+        const listen = vi.spyOn(Keyboard, 'addListener');
+        let tree!: ReturnType<typeof create>;
+        act(() => { tree = create(<ProjectDetailModal {...createProjectDetailModalProps({ project: null })} />); });
+        expect(listen).not.toHaveBeenCalled();
+        expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+        act(() => tree.update(<ProjectDetailModal {...createProjectDetailModalProps()} />));
+        expect(listen).toHaveBeenCalledWith('keyboardDidShow', expect.any(Function));
+        expect(tree.root.findByProps({ testID: 'project-details-summary' })).toBeTruthy();
+        act(() => tree.unmount());
+    });
+
     it('keeps tasks near the top with a compact collapsed project summary', () => {
         let tree!: ReturnType<typeof create>;
 
@@ -1608,33 +1622,35 @@ describe('project reward native-window placement', () => {
         vi.unstubAllEnvs();
         vi.useRealTimers();
     });
-    it('waits past native onShow for entry, scopes by project, and leaves Toast/alerts above the reward', () => {
+    it('mounts rewards only after entry, below Toast, with Android alerts left to the root', () => {
         setPlatform('android');
         vi.stubEnv('NODE_ENV', 'production');
         vi.useFakeTimers();
         const props = createProjectDetailModalProps(); let tree!: ReturnType<typeof create>;
         act(() => { tree = create(<ProjectDetailModal {...props} />); });
-        const reward = () => tree.root.findByType(MoeCelebration);
+        const reward = () => tree.root.findAllByType(MoeCelebration);
         const modal = () => tree.root.findAllByType(Modal)[0];
-        expect(reward().props).toMatchObject({ active: false, projectId: 'project-1' });
+        expect(reward()).toHaveLength(0);
         const originalShow = modal().props.onShow;
         act(() => originalShow());
-        expect(reward().props.active).toBe(false);
+        expect(reward()).toHaveLength(0);
         act(() => { vi.advanceTimersByTime(20); });
-        expect(reward().props.active).toBe(true);
+        expect(reward()[0].props).toMatchObject({ active: true, projectId: 'project-1' });
         const children = React.Children.toArray(tree.root.findByType(GestureHandlerRootView).props.children) as React.ReactElement[];
-        expect(children.findIndex(child => child.type === MoeCelebration)).toBeLessThan(children.findIndex(child => child.type === ToastViewport));
-        expect(children.findIndex(child => child.type === ToastViewport)).toBeLessThan(children.findIndex(child => child.type === ThemedAlertHost));
+        const host = children.findIndex(child => child.type === MoeCompletionFeedbackHost);
+        expect(host).toBeGreaterThanOrEqual(0);
+        expect(host).toBeLessThan(children.findIndex(child => child.type === ToastViewport));
+        expect(children.some(child => child.type === ThemedAlertHost)).toBe(false);
         act(() => tree.update(<ProjectDetailModal {...props} project={null} />));
         act(() => originalShow());
-        expect(modal().props.visible).toBe(false);
+        expect(tree.root.findAllByType(Modal)).toHaveLength(0);
         expect(tree.root.findAllByType(MoeCelebration)).toHaveLength(0);
         act(() => tree.update(<ProjectDetailModal {...props} project={{ ...props.project!, id: 'project-2' }} />));
-        expect(reward().props).toMatchObject({ active: false, projectId: 'project-2' });
+        expect(reward()).toHaveLength(0);
         act(() => modal().props.onShow());
-        expect(reward().props.active).toBe(false);
+        expect(reward()).toHaveLength(0);
         act(() => { vi.advanceTimersByTime(20); });
-        expect(reward().props.active).toBe(true);
+        expect(reward()[0].props).toMatchObject({ active: true, projectId: 'project-2' });
         act(() => tree.unmount());
     });
     it('retains the project reward across temporary child windows', () => {
