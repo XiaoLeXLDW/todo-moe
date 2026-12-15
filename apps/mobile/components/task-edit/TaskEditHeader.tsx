@@ -56,8 +56,9 @@ export function TaskEditHeader({
         <View style={[styles.headerSide, styles.headerLeft]}>
           {!readOnly ? (
             <View style={styles.headerLeftActions}>
+              {/* Exit controls release on the UI thread. A short tap can deliver
+                  Pressability's onPressOut in the middle of the page slide. */}
               <AppPressable
-                scaleOnPress={false}
                 style={[styles.headerActionTouchable, styles.closeAction]}
                 onPress={onClose}
                 accessibilityRole="button"
@@ -80,7 +81,6 @@ export function TaskEditHeader({
         </View>
         <View style={[styles.headerSide, styles.headerRight]}>
           <AppPressable
-            scaleOnPress={false}
             style={[styles.headerActionTouchable, styles.headerActionRight]}
             onPress={onDone}
             accessibilityRole="button"
