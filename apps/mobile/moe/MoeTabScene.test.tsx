@@ -1,11 +1,47 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { useTaskStore } from '@mindwtr/core';
+import { useTabTaskStore } from './use-tab-task-store';
 import { MoeTabScene } from './MoeTabScene';
 import { MoeSelectionRouteContext } from './MoeSelectionChrome';
 import { tabHeaderLayout } from './navigation';
 import { MOE_TAB_BOTTOM_PADDING, MOE_TAB_OCCUPIED } from './tab-insets';
 import { MOE_VISUAL } from './visual-system';
+
+const tab = vi.hoisted(() => ({ active: true }));
+vi.mock('@react-navigation/native', () => ({ useIsFocused: () => tab.active }));
+
+it('skips task projection on blurred writes and renders the latest snapshot on the first focused commit', () => {
+  const original = useTaskStore.getState().highlightTaskId;
+  const select = vi.fn((state: ReturnType<typeof useTaskStore.getState>) => state.highlightTaskId);
+  const renders: (typeof original)[] = [];
+  function Screen() {
+    renders.push(useTabTaskStore(select));
+    return null;
+  }
+  const page = () => <MoeTabScene route={{ key: 'focus' }}><Screen /></MoeTabScene>;
+  let tree!: ReactTestRenderer;
+  try {
+    act(() => { tree = create(page()); });
+    act(() => useTaskStore.setState({ highlightTaskId: 'old' }));
+    expect(renders.at(-1)).toBe('old');
+    tab.active = false;
+    act(() => tree.update(page()));
+    select.mockClear();
+    renders.length = 0;
+    act(() => useTaskStore.setState({ highlightTaskId: 'new' }));
+    expect(select).not.toHaveBeenCalled();
+    expect(renders).toEqual([]);
+    tab.active = true;
+    act(() => tree.update(page()));
+    expect(renders[0]).toBe('new');
+  } finally {
+    tab.active = true;
+    act(() => tree.unmount());
+    useTaskStore.setState({ highlightTaskId: original });
+  }
+});
 
 it('retains the selection owner without a native scene wrapper or post-focus transform', () => {
   function Screen() {

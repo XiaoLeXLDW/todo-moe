@@ -1,6 +1,5 @@
 import {
   isTaskVisibleInArea,
-  useTaskStore,
   type Area,
   type AreaFilterSelection,
   type AreaVisibilityContext,
@@ -9,6 +8,7 @@ import {
 } from '@mindwtr/core';
 
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
+import { useTabTaskStore } from '@/moe/use-tab-task-store';
 
 export type VisibleTaskContext = {
   areaById: Map<string, Area>;
@@ -102,9 +102,9 @@ const deriveVisibleTaskContext = createVisibleTaskContextDeriver();
  * not repeat the same O(tasks + projects) work.
  */
 export function useVisibleTaskContext(): VisibleTaskContext {
-  const tasks = useTaskStore((state) => state.tasks);
-  const projects = useTaskStore((state) => state.projects);
-  const areas = useTaskStore((state) => state.areas ?? []);
+  const tasks = useTabTaskStore((state) => state.tasks);
+  const projects = useTabTaskStore((state) => state.projects);
+  const areas = useTabTaskStore((state) => state.areas ?? []);
   const { resolvedAreaFilter } = useMobileAreaFilter();
 
   return deriveVisibleTaskContext({ areas, projects, resolvedAreaFilter, tasks });

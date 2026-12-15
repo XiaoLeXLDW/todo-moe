@@ -1,4 +1,5 @@
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { useTabTaskStore } from '@/moe/use-tab-task-store';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useStartupScreenReady } from '@/hooks/use-startup-screen-ready';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
@@ -99,7 +100,7 @@ export default function ProjectsScreen() {
     reorderAreas,
     setHighlightTask,
     getDerivedState,
-  } = useTaskStore((state) => ({
+  } = useTabTaskStore((state) => ({
     projects: state.projects,
     allProjects: state._allProjects,
     tasks: state.tasks,
@@ -120,7 +121,7 @@ export default function ProjectsScreen() {
     setHighlightTask: state.setHighlightTask,
     getDerivedState: state.getDerivedState,
   }), shallow);
-  // Frozen screens still receive store notifications. Subscribe to the input
+  // Inactive screens still receive store notifications. Subscribe to the input
   // snapshots above, and only materialize the cached summaries when rendering.
   const { projectTaskSummaryById } = getDerivedState();
   const { t, language } = useLanguage();

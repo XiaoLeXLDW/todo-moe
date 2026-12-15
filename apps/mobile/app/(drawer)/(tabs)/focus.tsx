@@ -1,5 +1,6 @@
 import { AppPressable } from '@/components/app-pressable';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { useTabTaskStore } from '@/moe/use-tab-task-store';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useStartupScreenReady } from '@/hooks/use-startup-screen-ready';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
@@ -45,7 +46,6 @@ import {
   splitTodayTasksByStartTime,
   sortTasksBySavedPreference,
   translateWithFallback,
-  useTaskStore,
   getAdvancedReviewDate,
   isTaskActionable,
   isDueForReview,
@@ -231,7 +231,7 @@ export default function FocusScreen() {
   const {
     tasks, projects, sections: projectSections, areas, settings, updateTask, deleteTask, reorderFocusedTasks,
     updateSettings, highlightTaskId, setHighlightTask, sectionById, getFocusedCount, addTask, restoreTask,
-  } = useTaskStore((state) => ({
+  } = useTabTaskStore((state) => ({
     tasks: state.tasks,
     projects: state.projects,
     sections: state.sections,

@@ -442,7 +442,9 @@ export default function TabLayout() {
         )}
         screenOptions={{
         animation: 'none',
-        freezeOnBlur: true,
+        // Two suspended sibling tabs can keep React 19 retrying at idle.
+        // Override the root enableFreeze default and gate list projections.
+        freezeOnBlur: false,
         sceneStyle: { backgroundColor: tc.bg },
         tabBarActiveTintColor: iconTint,
         tabBarInactiveTintColor: inactiveTint,

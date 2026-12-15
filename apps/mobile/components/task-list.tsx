@@ -1,5 +1,6 @@
 import { AppPressable } from '@/components/app-pressable';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { useTabTaskStore } from '@/moe/use-tab-task-store';
 import React, { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { View, FlatList, Text, RefreshControl, Pressable, TouchableOpacity, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { MoeModal, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
@@ -296,7 +297,7 @@ function TaskListComponent({
     highlightTaskId,
     setHighlightTask,
     getFocusedCount,
-  } = useTaskStore((state) => ({
+  } = useTabTaskStore((state) => ({
     tasks: taskSource ?? (includeArchived ? state._allTasks : state.tasks),
     // References tag-matched to the project can live in other projects, so the
     // reference pile reads the full visible pool even when taskSource narrows
