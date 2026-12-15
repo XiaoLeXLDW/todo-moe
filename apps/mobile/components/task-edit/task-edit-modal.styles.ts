@@ -44,6 +44,8 @@ export const styles = StyleSheet.create({
         borderWidth: 1,
     },
     clearDateBtn: {
+        minWidth: 40,
+        minHeight: 40,
         paddingHorizontal: 10,
         paddingVertical: 8,
         alignItems: 'center',
@@ -781,6 +783,8 @@ export const styles = StyleSheet.create({
         maxHeight: 260,
     },
     pickerItem: {
+        minHeight: 44,
+        justifyContent: 'center',
         borderRadius: MOE_VISUAL.controlRadius,
         paddingVertical: 10,
         paddingHorizontal: 10,

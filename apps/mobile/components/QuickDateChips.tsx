@@ -65,6 +65,7 @@ export function QuickDateChips({
         return (
           <AppPressable
             unstable_pressDelay={0}
+            hitSlop={3}
             key={preset}
             accessibilityRole="button"
             accessibilityState={{ selected: active }}

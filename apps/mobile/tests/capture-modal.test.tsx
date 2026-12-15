@@ -7,7 +7,6 @@ import {
   ScrollView,
   Text,
   TextInput,
-  TouchableOpacity,
 } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { Freeze } from 'react-freeze';
@@ -83,6 +82,7 @@ vi.mock('@mindwtr/core', async () => {
   prepareCaptureTask: actual.prepareCaptureTask,
   buildQuickAddParseOptions: actual.buildQuickAddParseOptions,
   buildQuickAddPreviewEntries: actual.buildQuickAddPreviewEntries,
+  formatQuickAddHelp: actual.formatQuickAddHelp,
   getPersonOptionNames: actual.getPersonOptionNames,
   createAIProvider: vi.fn(),
   DEFAULT_PROJECT_COLOR: '#94a3b8',
@@ -200,7 +200,7 @@ vi.mock('@/lib/attachment-sync-utils', () => ({
 
 const findTouchableByText = (tree: ReturnType<typeof create>, label: string, root = tree.root) => {
   const button = root.findAll((node) => (
-    (node.type === TouchableOpacity || node.type === AppPressable)
+    node.type === AppPressable
     && node.findAllByType(Text).some((child) => child.props.children === label)
   ))[0];
   if (!button) throw new Error(`Button not found for ${label}`);
@@ -649,7 +649,7 @@ describe('CaptureScreen', () => {
       tree = create(<CaptureScreen />);
     });
 
-    const cancelButton = tree.root.findAllByType(TouchableOpacity)[1];
+    const cancelButton = findTouchableByText(tree, 'Cancel');
 
     act(() => {
       cancelButton.props.onPress();
@@ -671,7 +671,7 @@ describe('CaptureScreen', () => {
       tree = create(<CaptureScreen />);
     });
 
-    const cancelButton = tree.root.findAllByType(TouchableOpacity)[1];
+    const cancelButton = findTouchableByText(tree, 'Cancel');
 
     act(() => {
       cancelButton.props.onPress();
@@ -690,7 +690,7 @@ describe('CaptureScreen', () => {
       tree = create(<CaptureScreen />);
     });
 
-    const cancelButton = tree.root.findAllByType(TouchableOpacity)[1];
+    const cancelButton = findTouchableByText(tree, 'Cancel');
 
     act(() => {
       cancelButton.props.onPress();
@@ -727,8 +727,15 @@ describe('CaptureScreen', () => {
     });
 
     const dismissButton = tree.root.find(
-      (node) => node.type === TouchableOpacity && node.props.accessibilityLabel === 'Hide keyboard'
+      (node) => node.type === AppPressable && node.props.accessibilityLabel === 'Hide keyboard'
     );
+    const help = tree.root.findByProps({ accessibilityLabel: 'quickAdd.syntaxHelp' });
+    expect(help.props.style[0]).toMatchObject({ width: 40, height: 40 });
+    expect(dismissButton.props.style[0]).toMatchObject({ width: 40, height: 40 });
+    expect(help.props.accessibilityState.expanded).toBe(false);
+    act(() => help.props.onPress());
+    expect(help.props.accessibilityState.expanded).toBe(true);
+    expect(findTouchableByText(tree, 'Save').props.style[0].minHeight).toBeGreaterThanOrEqual(44);
 
     act(() => {
       dismissButton.props.onPress();
@@ -909,7 +916,7 @@ describe('CaptureScreen', () => {
     expect(routerMocks.replace).not.toHaveBeenCalled();
     expect(storeState.addTasks).not.toHaveBeenCalled();
     expect(tree.root.findAll((node) => (
-      (node.type === TouchableOpacity || node.type === AppPressable)
+      node.type === AppPressable
       && node.findAllByType(Text).some((child) => child.props.children === 'Create tasks')
     ))).toHaveLength(0);
     expect(tree.root.findByType(ScrollView).props.accessibilityElementsHidden).toBe(false);

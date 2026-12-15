@@ -57,6 +57,7 @@ interface QuickCaptureSheetPickersProps {
   startPickerMode: 'date' | 'time' | null;
   startTime: Date | null;
   dueDate: Date | null;
+  dueDateHasTime?: boolean;
   onDueDateChange: (event: { type: string }, selectedDate?: Date) => void;
   onDueTimeChange: (event: { type: string }, selectedDate?: Date) => void;
   onStartTimeChange: (event: { type: string }, selectedDate?: Date) => void;
@@ -72,6 +73,7 @@ export function QuickCaptureSheetPickers({
   contextQuery,
   contextTags,
   dueDate,
+  dueDateHasTime,
   filteredContexts,
   filteredProjects,
   projectAreas = [],
@@ -135,6 +137,7 @@ export function QuickCaptureSheetPickers({
         <DateTimePicker
           value={dueDate ?? new Date()}
           mode="date"
+          neutralButton={Platform.OS === 'android' && dueDate ? { label: t('common.clear') } : undefined}
           display={Platform.OS === 'ios' ? 'inline' : 'default'}
           onChange={onDueDateChange}
         />
@@ -144,6 +147,7 @@ export function QuickCaptureSheetPickers({
         <DateTimePicker
           value={dueDate ?? new Date()}
           mode="time"
+          neutralButton={Platform.OS === 'android' && dueDateHasTime ? { label: t('common.clear') } : undefined}
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
           onChange={onDueTimeChange}
         />

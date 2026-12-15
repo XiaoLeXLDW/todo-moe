@@ -1,3 +1,4 @@
+import { mobileLabel } from '@/moe/ui-text';
 import { AppPressable } from '@/components/app-pressable';
 import React from 'react';
 import {
@@ -178,6 +179,12 @@ function ProjectSectionManagerModal({
         setSaveError('');
     }, []);
 
+    const handleBack = () => {
+        if (savePendingRef.current) return;
+        if (showEditor) closeEditor();
+        else onClose();
+    };
+
     const saveSection = React.useCallback(async () => {
         if (!canMutateProject() || savePendingRef.current) return;
         const title = draft.trim();
@@ -222,15 +229,21 @@ function ProjectSectionManagerModal({
                 {
                     text: deleteLabel,
                     style: 'destructive',
-                    onPress: () => {
+                    onPress: async () => {
                         if (!canMutateProject()) return;
-                        void Promise.resolve(deleteSection(section.id));
-                        if (editingSectionId === section.id) closeEditor();
+                        const session = saveSessionRef.current;
+                        const outcome = await settleStoreAction(() => deleteSection(section.id));
+                        if (session !== saveSessionRef.current) return;
+                        if (!outcome.ok) {
+                            Alert.alert(sectionTitle, mobileLabel(t, 'mobile.section.deleteFailed'));
+                        } else {
+                            setEditingSectionId(current => current === section.id ? null : current);
+                        }
                     },
                 },
             ],
         );
-    }, [canMutateProject, cancelLabel, closeEditor, deleteConfirm, deleteLabel, deleteSection, editingSectionId, sectionTitle]);
+    }, [canMutateProject, cancelLabel, deleteConfirm, deleteLabel, deleteSection, sectionTitle, t]);
 
     const moveSection = React.useCallback((sectionId: string, offset: -1 | 1) => {
         if (!canMutateProject()) return;
@@ -252,7 +265,7 @@ function ProjectSectionManagerModal({
         <MoeModal
             visible={visible}
             transparent
-            onRequestClose={onClose}
+            onRequestClose={handleBack}
             accessibilityViewIsModal
         >
             <View style={styles.overlay}>
@@ -265,7 +278,8 @@ function ProjectSectionManagerModal({
                         <AppPressable unstable_pressDelay={0}
                             accessibilityRole="button"
                             accessibilityLabel={cancelLabel}
-                            onPress={onClose}
+                            onPress={handleBack}
+                            disabled={saving}
                             style={styles.sectionManagerCloseButton}
                         >
                             <Ionicons name="close" size={20} color={tc.secondaryText} />
@@ -277,6 +291,7 @@ function ProjectSectionManagerModal({
                             accessibilityRole="button"
                             accessibilityLabel={addSectionLabel}
                             onPress={openCreate}
+                            disabled={saving}
                             style={[styles.sectionManagerAddButton, { backgroundColor: filledButton.backgroundColor, borderColor: filledButton.backgroundColor }]}
                             testID="project-section-add-button"
                         >
@@ -294,6 +309,7 @@ function ProjectSectionManagerModal({
                             </Text>
                             <TextInput
                                 value={draft}
+                                editable={!saving}
                                 onChangeText={setDraft}
                                 placeholder={sectionPlaceholder}
                                 placeholderTextColor={tc.secondaryText}
@@ -313,6 +329,8 @@ function ProjectSectionManagerModal({
                                     accessibilityRole="button"
                                     accessibilityLabel={cancelLabel}
                                     onPress={closeEditor}
+                                    disabled={saving}
+                                    hitSlop={6}
                                     style={[styles.smallButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                 >
                                     <Text style={[styles.smallButtonText, { color: tc.secondaryText }]}>{cancelLabel}</Text>
@@ -341,6 +359,7 @@ function ProjectSectionManagerModal({
                         </View>
                     ) : (
                         <ScrollView
+                            keyboardShouldPersistTaps="handled"
                             style={[styles.sectionManagerList, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
                             contentContainerStyle={styles.sectionManagerListContent}
                         >
@@ -364,8 +383,8 @@ function ProjectSectionManagerModal({
                                                     <AppPressable unstable_pressDelay={0}
                                                         accessibilityRole="button"
                                                         accessibilityLabel={`${moveUpLabel}: ${section.title}`}
-                                                        accessibilityState={{ disabled: !canMoveUp }}
-                                                        disabled={!canMoveUp}
+                                                        accessibilityState={{ disabled: saving || !canMoveUp }}
+                                                        disabled={saving || !canMoveUp}
                                                         onPress={() => moveSection(section.id, -1)}
                                                         style={[
                                                             styles.sectionManagerIconButton,
@@ -379,8 +398,8 @@ function ProjectSectionManagerModal({
                                                     <AppPressable unstable_pressDelay={0}
                                                         accessibilityRole="button"
                                                         accessibilityLabel={`${moveDownLabel}: ${section.title}`}
-                                                        accessibilityState={{ disabled: !canMoveDown }}
-                                                        disabled={!canMoveDown}
+                                                        accessibilityState={{ disabled: saving || !canMoveDown }}
+                                                        disabled={saving || !canMoveDown}
                                                         onPress={() => moveSection(section.id, 1)}
                                                         style={[
                                                             styles.sectionManagerIconButton,
@@ -396,6 +415,8 @@ function ProjectSectionManagerModal({
                                                     accessibilityRole="button"
                                                     accessibilityLabel={`${editLabel}: ${section.title}`}
                                                     onPress={() => openEdit(section)}
+                                                    disabled={saving}
+                                                    hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
                                                     style={[styles.smallButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                                     testID={`project-section-edit-${section.id}`}
                                                 >
@@ -405,6 +426,8 @@ function ProjectSectionManagerModal({
                                                     accessibilityRole="button"
                                                     accessibilityLabel={`${deleteLabel}: ${section.title}`}
                                                     onPress={() => confirmDeleteSection(section)}
+                                                    disabled={saving}
+                                                    hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
                                                     style={[styles.smallButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                                     testID={`project-section-delete-${section.id}`}
                                                 >
@@ -1611,9 +1634,9 @@ function ProjectDetailSession({
                                                     value={safeParseDate(selectedProject.startDate) ?? new Date()}
                                                     mode="date"
                                                     display="default"
-                                                    onChange={(_, date) => {
+                                                    onChange={(event, date) => {
                                                         setShowStartDatePicker(false);
-                                                        if (date) {
+                                                        if (event.type === 'set' && date) {
                                                             updateMutableSelectedProject({ startDate: safeFormatDate(date, 'yyyy-MM-dd') });
                                                         }
                                                     }}
@@ -1657,9 +1680,9 @@ function ProjectDetailSession({
                                                     value={safeParseDate(selectedProject.dueDate) ?? new Date()}
                                                     mode="date"
                                                     display="default"
-                                                    onChange={(_, date) => {
+                                                    onChange={(event, date) => {
                                                         setShowDueDatePicker(false);
-                                                        if (date) {
+                                                        if (event.type === 'set' && date) {
                                                             updateMutableSelectedProject({ dueDate: safeFormatDate(date, 'yyyy-MM-dd') });
                                                         }
                                                     }}
@@ -1703,9 +1726,9 @@ function ProjectDetailSession({
                                                     value={new Date(selectedProject.reviewAt || Date.now())}
                                                     mode="date"
                                                     display="default"
-                                                    onChange={(_, date) => {
+                                                    onChange={(event, date) => {
                                                         setShowReviewPicker(false);
-                                                        if (date) {
+                                                        if (event.type === 'set' && date) {
                                                             const iso = date.toISOString();
                                                             updateMutableSelectedProject({ reviewAt: iso });
                                                         }

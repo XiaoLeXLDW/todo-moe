@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, Text, View } from 'react-native';
+import { TaskEditPickerSearch } from './TaskEditPickerSearch';
 import { AppPressable } from '../app-pressable';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { getProjectChoiceState, tFallback, type Project } from '@mindwtr/core';
@@ -191,23 +192,17 @@ export function TaskEditProjectPicker({
                     <Text style={[styles.modalTitle, { color: tc.text }]} accessibilityRole="header">
                         {t('taskEdit.projectLabel')}
                     </Text>
-                    <TextInput
-                        value={projectQuery}
-                        onChangeText={(value) => {
+                    <TaskEditPickerSearch
+                        tc={tc}
+                        t={t}
+                        label={t('taskEdit.projectLabel')}
+                        query={projectQuery}
+                        onChange={(value) => {
                             setProjectQuery(value);
                             setCreateError(null);
                         }}
-                        placeholder={t('common.search')}
-                        placeholderTextColor={tc.secondaryText}
-                        style={[styles.modalInput, { backgroundColor: tc.inputBg, borderColor: tc.border, color: tc.text }]}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        returnKeyType="done"
-                        blurOnSubmit
-                        onSubmitEditing={handleCreateProject}
-                        editable={!isCreating}
-                        accessibilityLabel={t('taskEdit.projectLabel')}
-                        accessibilityHint={t('common.search')}
+                        onSubmit={handleCreateProject}
+                        disabled={isCreating}
                     />
                     {allowCreate && canCreate && (
                         <AppPressable

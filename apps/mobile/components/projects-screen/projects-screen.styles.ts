@@ -708,6 +708,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     sectionManagerRow: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 10,
@@ -717,7 +718,7 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     sectionManagerRowTitleWrap: {
         flex: 1,
-        minWidth: 0,
+        minWidth: 72,
     },
     sectionManagerRowTitle: {
         fontSize: 14,
@@ -788,6 +789,8 @@ export const projectsScreenStyles = StyleSheet.create({
     },
     sectionManagerRowActions: {
         flexDirection: 'row',
+        flexWrap: 'wrap',
+        maxWidth: '100%',
         alignItems: 'center',
         gap: 6,
         flexShrink: 0,
@@ -798,8 +801,8 @@ export const projectsScreenStyles = StyleSheet.create({
         gap: 4,
     },
     sectionManagerIconButton: {
-        width: 30,
-        height: 30,
+        width: 40,
+        height: 40,
         borderRadius: MOE_VISUAL.pillRadius,
         borderWidth: 1,
         alignItems: 'center',
@@ -1021,7 +1024,7 @@ export const projectsScreenStyles = StyleSheet.create({
         gap: 4,
     },
     projectMetadataValueButton: {
-        minHeight: 34,
+        minHeight: 40,
         maxWidth: '68%',
         borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
@@ -1034,8 +1037,8 @@ export const projectsScreenStyles = StyleSheet.create({
         fontWeight: '600',
     },
     projectMetadataClearButton: {
-        width: 32,
-        height: 32,
+        width: 40,
+        height: 40,
         borderRadius: MOE_VISUAL.pillRadius,
         alignItems: 'center',
         justifyContent: 'center',

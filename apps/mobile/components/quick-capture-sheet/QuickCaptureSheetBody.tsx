@@ -482,6 +482,7 @@ export function QuickCaptureSheetBody({
                   trailing={
                     <AppPressable
                       style={[styles.customDateButton, { borderColor: tc.border }]}
+                      hitSlop={3}
                       onPress={onOpenDueDatePicker}
                       onLongPress={onResetDueDate}
                       accessibilityRole="button"
@@ -578,6 +579,7 @@ export function QuickCaptureSheetBody({
 
                 <AppPressable
                   style={styles.syntaxHelpToggle}
+                  hitSlop={8}
                   onPress={() => setSyntaxHelpVisible((visible) => !visible)}
                   accessibilityRole="button"
                   accessibilityLabel={t('quickAdd.syntaxHelp')}

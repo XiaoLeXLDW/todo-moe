@@ -150,7 +150,7 @@ vi.mock('@mindwtr/core', async () => {
       String(date.getDate()).padStart(2, '0'),
     ].join('-');
   },
-  safeParseDate: () => null,
+  safeParseDate: actual.safeParseDate,
   shallow: (left: unknown, right: unknown) => left === right,
   tFallback: (t: (key: string) => string, key: string, fallback: string) => {
     const value = t(key);
@@ -942,6 +942,24 @@ describe('QuickCaptureSheet save handling', () => {
     ]);
   });
 
+  it.each(['return', 'throw'])('reports a failed bulk write (%s) without discarding the draft', async (kind) => {
+    if (kind === 'throw') addTasks.mockRejectedValueOnce(new Error('write failed'));
+    else addTasks.mockResolvedValueOnce({ success: false });
+    const onClose = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<QuickCaptureSheet visible openRequestId={1} initialValue={'one\ntwo'} onClose={onClose} />);
+    });
+    const body = () => tree.root.find(node => String(node.type) === 'QuickCaptureSheetBody');
+    act(() => body().props.handleSave());
+    await act(async () => { findBulkConfirm(tree).props.onConfirm(); });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Could not create all tasks.', tone: 'warning' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(body().props.saving).toBe(false);
+    expect(body().props.value).toBe('one\ntwo');
+    act(() => tree.unmount());
+  });
+
   it('dismisses bulk confirmation on modal request close without closing the sheet', async () => {
     const onClose = vi.fn();
     const draft = 'Email Bob\n\nCall Alice /next';
@@ -1260,6 +1278,72 @@ describe('QuickCaptureSheet save handling', () => {
 
     const savedProps = addTask.mock.calls[0]?.[1] as { areaId?: string } | undefined;
     expect(savedProps?.areaId).toBeUndefined();
+  });
+
+  it.each(['dismissed', 'clear-date', 'clear-time'])('honors Android %s instead of restoring the original preset', async (action) => {
+    await withPlatform('android', async () => {
+      addTask.mockResolvedValueOnce({ success: true, id: 'created' });
+      const initialProps = { dueDate: '2026-08-19T09:45:00.000Z' };
+      let tree!: ReturnType<typeof create>;
+      await act(async () => {
+        tree = create(<QuickCaptureSheet visible openRequestId={1} initialProps={initialProps} initialValue="Check" onClose={vi.fn()} />);
+      });
+      const body = () => tree.root.find(node => String(node.type) === 'QuickCaptureSheetBody');
+      const time = action === 'clear-time';
+      act(() => time ? body().props.onOpenDueTimePicker() : body().props.onOpenDueDatePicker());
+      const picker = tree.root.find(node => String(node.type) === 'QuickCaptureSheetPickers');
+      const change = time ? picker.props.onDueTimeChange : picker.props.onDueDateChange;
+      act(() => change({ type: action === 'dismissed' ? 'dismissed' : 'neutralButtonPressed' }, new Date(initialProps.dueDate)));
+      expect(tree.root.findAll(node => String(node.type) === 'QuickCaptureSheetPickers')).toHaveLength(0);
+      await act(async () => { body().props.handleSave(); });
+      expect(addTask).toHaveBeenCalledOnce();
+      expect(addTask.mock.calls[0][1].dueDate).toBe(action === 'dismissed' ? initialProps.dueDate
+        : time ? '2026-08-19' : undefined);
+      expect(initialProps.dueDate).toBe('2026-08-19T09:45:00.000Z');
+      act(() => tree.unmount());
+    });
+  });
+
+  it('honors cleared presets without losing unrelated defaults or typed commands', async () => {
+    selectStore.getState().projects = [{ id: 'p', title: 'Work', status: 'active' }];
+    addTask.mockResolvedValueOnce({ success: true, id: 'created' });
+    parseQuickAdd.mockReturnValue({ title: 'Check', props: { contexts: ['@home'] }, invalidDateCommands: [] });
+    const initialProps = { projectId: 'p', sectionId: 's', status: 'next' as const, contexts: ['@work'],
+      priority: 'high' as const, isFocusedToday: true };
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<QuickCaptureSheet visible openRequestId={1} initialProps={initialProps} initialValue="Check @home" onClose={vi.fn()} />);
+    });
+    const body = () => tree.root.find(node => String(node.type) === 'QuickCaptureSheetBody');
+    act(() => {
+      body().props.onResetProject();
+      body().props.onResetContexts();
+      body().props.onResetPriority();
+      body().props.onToggleFocusNewTask();
+    });
+    await act(async () => { body().props.handleSave(); });
+    const props = addTask.mock.calls[0][1];
+    expect(props.status).toBe('next');
+    expect(props.contexts).toEqual(['@home']);
+    expect(props.projectId).toBeUndefined();
+    expect(props.sectionId).toBeUndefined();
+    expect(props.priority).toBeUndefined();
+    expect(props.isFocusedToday).toBeUndefined();
+    expect(initialProps.projectId).toBe('p');
+    act(() => tree.unmount());
+  });
+
+  it('does not reapply a folder preset after choosing no folder', async () => {
+    addTask.mockResolvedValueOnce({ success: true, id: 'created' });
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<QuickCaptureSheet visible openRequestId={1} initialProps={{ areaId: 'work' }} initialValue="Check" onClose={vi.fn()} />);
+    });
+    const body = () => tree.root.find(node => String(node.type) === 'QuickCaptureSheetBody');
+    act(() => body().props.onResetArea());
+    await act(async () => { body().props.handleSave(); });
+    expect(addTask.mock.calls[0][1].areaId).toBeUndefined();
+    act(() => tree.unmount());
   });
 
   it('saves picker due dates as date-only values', async () => {
@@ -1612,6 +1696,7 @@ describe('QuickCaptureSheet save handling', () => {
     const body = () => tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
     await act(async () => { body().props.handleSave(); });
     expect(body().props.value).toBe('Keep this'); expect(onClose).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Could not save task.', tone: 'warning' }));
     act(() => body().props.handleClose());
     expect(findBulkConfirm(tree)).toBeTruthy();
     act(() => findBulkConfirm(tree)?.props.onCancel());

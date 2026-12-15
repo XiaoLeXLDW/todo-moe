@@ -1,4 +1,5 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
+import { AppPressable } from '@/components/app-pressable';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -9,7 +10,6 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -801,21 +801,24 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
             <Text style={[styles.title, { color: tc.text }]}>{t('nav.addTask')}</Text>
             <View style={styles.headerActions}>
               {keyboardVisible && (
-                <TouchableOpacity delayPressIn={0}
+                <AppPressable
                   onPress={Keyboard.dismiss}
                   style={[styles.dismissKeyboardButton, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
                   accessibilityRole="button"
                   accessibilityLabel={tFallback(t, 'common.hideKeyboard', 'Hide keyboard')}
                 >
                   <Ionicons name="chevron-down" size={16} color={tc.text} />
-                </TouchableOpacity>
+                </AppPressable>
               )}
-              <TouchableOpacity delayPressIn={0}
+              <AppPressable
+                accessibilityRole="button"
+                accessibilityLabel={t('quickAdd.syntaxHelp')}
+                accessibilityState={{ expanded: showHelp }}
                 onPress={() => setShowHelp((prev) => !prev)}
                 style={[styles.helpToggle, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
               >
                 <Text style={[styles.helpToggleText, { color: tc.secondaryText }]}>?</Text>
-              </TouchableOpacity>
+              </AppPressable>
             </View>
           </View>
           <TextInput
@@ -864,7 +867,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
                 <Text style={[styles.copilotText, { color: tc.text }]}>✨</Text>
                 <Text style={[styles.copilotText, { color: tc.text }]}>{t('copilot.suggested')}</Text>
                 {pendingCopilotParts.map((part) => (
-                  <TouchableOpacity delayPressIn={0}
+                  <AppPressable
                     key={`${part.kind}:${part.value}`}
                     disabled={saving}
                     accessibilityRole="button"
@@ -873,10 +876,10 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
                     onPress={() => applyCopilotParts([part])}
                   >
                     <Text style={[styles.copilotText, { color: tc.text }]}>{part.value}</Text>
-                  </TouchableOpacity>
+                  </AppPressable>
                 ))}
                 {pendingCopilotParts.length > 1 && (
-                  <TouchableOpacity delayPressIn={0}
+                  <AppPressable
                     accessibilityRole="button"
                     accessibilityLabel={t('copilot.applyAll')}
                     disabled={saving}
@@ -884,7 +887,7 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
                     onPress={() => applyCopilotParts(pendingCopilotParts)}
                   >
                     <Text style={[styles.copilotText, { color: tc.tint }]}>{t('copilot.applyAll')}</Text>
-                  </TouchableOpacity>
+                  </AppPressable>
                 )}
               </View>
               <Text style={[styles.copilotHint, { color: tc.secondaryText }]}>
@@ -909,23 +912,23 @@ function CaptureForm({ params }: { params: CaptureSearchParams }) {
             <Text style={[styles.help, { color: tc.secondaryText }]}>{formatQuickAddHelp(t('quickAdd.help'), { priorities: prioritiesEnabled })}</Text>
           )}
           <View style={styles.actions}>
-            <TouchableOpacity delayPressIn={0} disabled={savePhase === 'writing'} onPress={handleCancel} style={[styles.button, styles.cancel, { backgroundColor: tc.inputBg }]}>
+            <AppPressable accessibilityRole="button" disabled={savePhase === 'writing'} onPress={handleCancel} style={[styles.button, styles.cancel, { backgroundColor: tc.inputBg }]}>
               <Text style={{ color: tc.text }}>{t('common.cancel')}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity delayPressIn={0}
+            </AppPressable>
+            <AppPressable accessibilityRole="button"
               disabled={saving}
               onPress={() => handleSave({ openAfterSave: true })}
               style={[styles.button, styles.editAfterSave, { borderColor: tc.border }]}
             >
               <Text style={{ color: tc.text }}>{t('quickAdd.saveAndEdit')}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity delayPressIn={0}
+            </AppPressable>
+            <AppPressable accessibilityRole="button"
               disabled={saving}
               onPress={() => handleSave()}
               style={[styles.button, { backgroundColor: tc.tint }]}
             >
               <Text style={[styles.saveText, { color: tc.onTint }]}>{t('common.save')}</Text>
-            </TouchableOpacity>
+            </AppPressable>
           </View>
         </View>
       </ScrollView>
@@ -990,15 +993,19 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   dismissKeyboardButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
   helpToggle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 40,
+    height: 40,
+    borderRadius: MOE_VISUAL.pillRadius,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1058,12 +1065,17 @@ const styles = StyleSheet.create({
     rowGap: 6,
   },
   copilotChip: {
+    minHeight: 40,
+    justifyContent: 'center',
     borderWidth: 1,
     borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
   copilotApplyAll: {
+    minHeight: 40,
+    justifyContent: 'center',
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 4,
     paddingVertical: 4,
   },
@@ -1076,10 +1088,13 @@ const styles = StyleSheet.create({
   },
   actions: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
     gap: 8,
   },
   button: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: MOE_VISUAL.controlRadius,

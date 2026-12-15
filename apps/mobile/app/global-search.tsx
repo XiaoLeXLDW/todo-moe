@@ -1,3 +1,4 @@
+import { mobileLabel } from '@/moe/ui-text';
 import { AppPressable } from '@/components/app-pressable';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useState, useEffect, useRef } from 'react';
@@ -52,7 +53,7 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useLanguage } from '../contexts/language-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { NavigationContext } from '@react-navigation/core';
-import { Search, X, Folder, CheckCircle, ChevronRight, SlidersHorizontal, XCircle } from 'lucide-react-native';
+import { ArrowLeft, X, Folder, CheckCircle, ChevronRight, SlidersHorizontal, XCircle } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import { ThemedAlertHost } from '@/components/themed-alert';
@@ -122,6 +123,8 @@ export default function SearchScreen() {
   const [debouncedQuery, setDebouncedQuery] = useState('');
     const [showSaveModal, setShowSaveModal] = useState(false);
     const [saveName, setSaveName] = useState('');
+    const [saveFailed, setSaveFailed] = useState(false);
+    const savingSearch = useRef(false);
     const [filtersOpen, setFiltersOpen] = useState(false);
     const [includeCompleted, setIncludeCompleted] = useState(false);
     const [includeReference, setIncludeReference] = useState(true);
@@ -139,7 +142,8 @@ export default function SearchScreen() {
 
     useEffect(() => {
         // Auto-focus after mounting
-        setTimeout(() => inputRef.current?.focus(), 100);
+        const timer = setTimeout(() => inputRef.current?.focus(), 100);
+        return () => clearTimeout(timer);
     }, []);
 
     useEffect(() => {
@@ -296,12 +300,14 @@ export default function SearchScreen() {
     };
 
     const openSaveModal = () => {
+        inputRef.current?.blur();
+        setSaveFailed(false);
         setSaveName(trimmedQuery);
         setShowSaveModal(true);
     };
 
     const handleSaveSearch = async () => {
-        if (!canSave) return;
+        if (!canSave || savingSearch.current) return;
         const name = saveName.trim();
         if (!name) return;
         const existing = savedSearches.find(s => s.query === trimmedQuery);
@@ -316,7 +322,13 @@ export default function SearchScreen() {
             name,
             query: trimmedQuery,
         };
-        await updateSettings({ savedSearches: [...savedSearches, newSearch] });
+        savingSearch.current = true;
+        const outcome = await settleStoreAction(() => updateSettings({ savedSearches: [...savedSearches, newSearch] }));
+        savingSearch.current = false;
+        if (!outcome.ok) {
+            setSaveFailed(true);
+            return;
+        }
         setShowSaveModal(false);
         router.push(`/saved-search/${newSearch.id}`);
     };
@@ -522,9 +534,12 @@ export default function SearchScreen() {
         });
     }
 
-    const renderChip = (label: string, selected: boolean, onPress: () => void) => (
+    const renderChip = (label: string, selected: boolean, onPress: () => void, key = label, removable = false) => (
         <AppPressable unstable_pressDelay={0}
-            key={label}
+            key={key}
+            accessibilityRole="button"
+            accessibilityLabel={removable ? `${t('filters.remove')} ${label}` : label}
+            accessibilityState={{ selected }}
             onPress={onPress}
             style={[
                 styles.chip,
@@ -542,6 +557,7 @@ export default function SearchScreen() {
             >
                 {label}
             </Text>
+            {removable && <X size={14} color={tc.onTint} accessible={false} />}
         </AppPressable>
     );
     const filtersActive = filtersOpen || hasActiveFilters;
@@ -554,9 +570,13 @@ export default function SearchScreen() {
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top', 'left', 'right', 'bottom']}>
             <MoeCompletionFeedbackHost>
             <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                <Search size={20} color={tc.secondaryText} style={styles.searchIcon} />
+                <AppPressable style={styles.filtersIconButton} accessibilityRole="button" accessibilityLabel={t('common.back')}
+                    onPress={() => router.canGoBack() ? router.back() : router.replace('/focus')}>
+                    <ArrowLeft size={22} color={tc.text} />
+                </AppPressable>
                 <TextInput
                     ref={inputRef}
+                    accessibilityLabel={searchPlaceholder}
                     style={[styles.input, { color: tc.text }]}
                     placeholder={searchPlaceholder}
                     placeholderTextColor={placeholderColor}
@@ -585,7 +605,7 @@ export default function SearchScreen() {
                     <SlidersHorizontal size={18} color={filtersActive ? tc.tint : tc.secondaryText} />
                 </AppPressable>
                 {canSave && (
-                    <AppPressable unstable_pressDelay={0} onPress={openSaveModal} style={styles.saveButton}>
+                    <AppPressable accessibilityRole="button" onPress={openSaveModal} style={styles.saveButton}>
                         <Text style={[styles.saveButtonText, { color: tc.tint }]}>{t('search.saveSearch')}</Text>
                     </AppPressable>
                 )}
@@ -599,10 +619,12 @@ export default function SearchScreen() {
             {activeChips.length > 0 && (
                 <ScrollView
                     horizontal
+                    keyboardShouldPersistTaps="handled"
+                    style={styles.filtersScroll}
                     showsHorizontalScrollIndicator={false}
                     contentContainerStyle={styles.activeChips}
                 >
-                    {activeChips.map((chip) => renderChip(chip.label, true, chip.onPress))}
+                    {activeChips.map((chip) => renderChip(chip.label, true, chip.onPress, chip.key, true))}
                 </ScrollView>
             )}
             <MoeModal
@@ -739,7 +761,7 @@ export default function SearchScreen() {
                                     () => setSelectedArea('none')
                                 )}
                                 {areas.map((area) =>
-                                    renderChip(area.name, selectedArea === area.id, () => setSelectedArea(area.id))
+                                    renderChip(area.name, selectedArea === area.id, () => setSelectedArea(area.id), `area:${area.id}`)
                                 )}
                             </View>
                         </ScrollView>
@@ -784,6 +806,14 @@ export default function SearchScreen() {
                             <Text style={[styles.emptyText, { color: tc.secondaryText }]}>
                                 {noResultsLabel}
                             </Text>
+                            {hasActiveFilters && (
+                                <AppPressable accessibilityRole="button" onPress={clearFilters}
+                                    style={[styles.hiddenMatchesHint, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+                                    <Text style={[styles.hiddenMatchesHintText, { color: tc.tint }]}>
+                                        {mobileLabel(t, 'mobile.empty.clear')}
+                                    </Text>
+                                </AppPressable>
+                            )}
                         </View>
                     ) : null
                 }
@@ -835,20 +865,28 @@ export default function SearchScreen() {
                 <View style={styles.modalOverlay}>
                     <MoeModalPanel style={[styles.saveModal, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                         <Text style={[styles.modalTitle, { color: tc.text }]}>{t('search.saveSearch')}</Text>
+                        {hasActiveFilters && (
+                            <Text style={{ color: tc.secondaryText }}>
+                                {mobileLabel(t, 'mobile.search.queryOnly')}
+                            </Text>
+                        )}
                         <TextInput
                             style={[styles.modalInput, { color: tc.text, borderColor: tc.border }]}
                             placeholder={t('search.saveSearchPrompt')}
                             placeholderTextColor={placeholderColor}
                             value={saveName}
                             onChangeText={setSaveName}
+                            returnKeyType="done"
+                            onSubmitEditing={handleSaveSearch}
                             autoFocus
                         />
+                        {saveFailed && <Text accessibilityRole="alert" style={{ color: tc.danger }}>{t('settings.feedback.saveFailed')}</Text>}
                         <View style={styles.modalActions}>
                             <AppPressable unstable_pressDelay={0} onPress={() => setShowSaveModal(false)} style={styles.modalButton}>
                                 <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
                             </AppPressable>
-                            <AppPressable unstable_pressDelay={0} onPress={handleSaveSearch} style={styles.modalButton}>
-                                <Text style={[styles.modalButtonText, { color: tc.text }]}>{t('common.save')}</Text>
+                            <AppPressable accessibilityRole="button" disabled={!saveName.trim()} onPress={handleSaveSearch} style={styles.modalButton}>
+                                <Text style={[styles.modalButtonText, { color: saveName.trim() ? tc.tint : tc.secondaryText }]}>{t('common.save')}</Text>
                             </AppPressable>
                         </View>
                     </MoeModalPanel>
@@ -883,9 +921,10 @@ const styles = StyleSheet.create({
     header: {
         flexDirection: 'row',
         alignItems: 'center',
-        padding: 16,
+        paddingVertical: 16,
+        paddingHorizontal: 12,
         borderBottomWidth: 1,
-        gap: 12,
+        gap: 6,
     },
     checkButton: {
         width: 32,
@@ -896,21 +935,22 @@ const styles = StyleSheet.create({
     },
     saveButton: {
         paddingHorizontal: 10,
-        marginRight: -10,
-        minHeight: 36,
+        minHeight: 40,
+        maxWidth: '32%',
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: MOE_VISUAL.pillRadius,
     },
     saveButtonText: {
         fontSize: 14,
+        textAlign: 'center',
         fontWeight: '600',
     },
     filterButton: {
         borderWidth: 1,
         borderRadius: MOE_VISUAL.pillRadius,
-        width: 36,
-        height: 36,
+        width: 40,
+        height: 40,
         alignItems: 'center',
         justifyContent: 'center',
         marginLeft: 2,
@@ -944,9 +984,6 @@ const styles = StyleSheet.create({
     },
     loadingText: {
         fontSize: 12,
-    },
-    searchIcon: {
-        marginRight: 4,
     },
     input: {
         flex: 1,
@@ -991,7 +1028,7 @@ const styles = StyleSheet.create({
         fontWeight: '600',
     },
     filtersTextButton: {
-        minHeight: 36,
+        minHeight: 40,
         justifyContent: 'center',
         paddingHorizontal: 10,
         alignItems: 'center',
@@ -999,8 +1036,8 @@ const styles = StyleSheet.create({
     },
     filtersIconButton: {
         borderRadius: MOE_VISUAL.pillRadius,
-        minWidth: 36,
-        minHeight: 36,
+        minWidth: 40,
+        minHeight: 40,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -1027,12 +1064,17 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     chip: {
+        minHeight: 40,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
         borderWidth: 1,
         borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 10,
         paddingVertical: 6,
     },
     chipText: {
+        flexShrink: 1,
         fontSize: 12,
         fontWeight: '600',
     },
@@ -1072,6 +1114,7 @@ const styles = StyleSheet.create({
     },
     emptyContainer: {
         padding: 32,
+        gap: 12,
         alignItems: 'center',
     },
     emptyText: {
@@ -1108,6 +1151,7 @@ const styles = StyleSheet.create({
         gap: 12,
     },
     modalButton: {
+        minHeight: 44,
         borderRadius: MOE_VISUAL.pillRadius,
         alignItems: 'center',
         justifyContent: 'center',

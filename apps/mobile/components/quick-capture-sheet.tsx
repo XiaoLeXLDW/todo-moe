@@ -542,12 +542,27 @@ export function QuickCaptureSheet({
       ? parseQuickAdd(trimmed, currentProjects, new Date(), context?.areas ?? areas, context?.parseOptions ?? quickAddParseOptions)
       : { title: '', props: {}, projectTitle: undefined, detectedDate: undefined, invalidDateCommands: undefined };
 
+    // Picker values are seeded on open. Do not merge a cleared preset back
+    // over the visible draft. Explicit commands typed into the title still
+    // go through the core parser, and "Add another" retains its own defaults.
+    const defaults = initialProps && { ...initialProps };
+    if (defaults) {
+      if (defaults.projectId && defaults.projectId !== projectId) {
+        delete defaults.projectId;
+        delete defaults.sectionId;
+      }
+      delete defaults.areaId;
+      delete defaults.contexts;
+      if (!pickedDueDate) delete defaults.dueDate;
+      if (!priority) delete defaults.priority;
+      if (!focusNewTask) delete defaults.isFocusedToday;
+    }
     const input: CaptureAssemblyInput = {
       parsed,
       rawInput: trimmed,
       fallbackTitle,
       projects: currentProjects,
-      initialProps,
+      initialProps: defaults,
       extraProps,
       selectedAreaId: areaChoice === undefined && context
         ? getHydratedCaptureArea(context.settings, context.areas)
@@ -738,23 +753,39 @@ export function QuickCaptureSheet({
     return `${preview}${suffix}`;
   }, [t]);
 
-  const createTaskFromInput = useCallback(async (inputValue: string) => {
+  const showSaveFailure = useCallback((session: CaptureSessionId, bulk: boolean) => {
+    if (!submissionCoordinatorRef.current.isCurrent(session)) return;
+    showToast({
+      title: t('common.notice'),
+      message: bulk
+        ? tFallback(t, 'quickAdd.bulkCreateError', 'Could not create all tasks.')
+        : tFallback(t, 'calendar.saveFailed', 'Could not save task.'),
+      tone: 'warning',
+      durationMs: 4200,
+    });
+  }, [showToast, t]);
+
+  const createTaskFromInput = useCallback(async (inputValue: string, session: CaptureSessionId) => {
     const request = await buildCaptureRequestForInput(inputValue, inputValue.trim());
     const result = await executeCaptureTransaction(
       request.input,
       { addProject, addTask: addCapturedTask },
       request.options,
     );
+    if (!submissionCoordinatorRef.current.isCurrent(session)) return null;
     if (!result.success && result.reason === 'invalid-date-command') {
       showInvalidDateCommandToast(showToast, t, result.invalidDateCommands);
       return null;
     }
-    if (!result.success) return null;
+    if (!result.success) {
+      showSaveFailure(session, false);
+      return null;
+    }
     return {
       createdTaskId: result.createdTaskId ?? null,
       props: result.props,
     };
-  }, [addCapturedTask, addProject, buildCaptureRequestForInput, showToast, t]);
+  }, [addCapturedTask, addProject, buildCaptureRequestForInput, showSaveFailure, showToast, t]);
 
   const createBulkTasks = useCallback(async (lines: string[]) => {
     const session = activeSubmissionSessionRef.current;
@@ -768,12 +799,7 @@ export function QuickCaptureSheet({
         if (!isSandboxMode()) await createMobileRecoverySnapshot();
       } catch (error) {
         logCaptureError('Failed to create a recovery snapshot before bulk capture', error);
-        showToast({
-          title: t('common.notice'),
-          message: tFallback(t, 'quickAdd.bulkCreateError', 'Could not create all tasks.'),
-          tone: 'warning',
-          durationMs: 4200,
-        });
+        showSaveFailure(session, true);
         return;
       }
       if (!submissionCoordinatorRef.current.isCurrent(session)) return;
@@ -787,20 +813,28 @@ export function QuickCaptureSheet({
           showInvalidDateCommandToast(showToast, t, prepared.invalidDateCommands);
           return;
         }
-        if (!prepared.success) return;
+        if (!prepared.success) {
+          showSaveFailure(session, true);
+          return;
+        }
         taskInputs.push({ title: prepared.title, initialProps: prepared.props });
         if (prepared.createdProject) currentProjects = [...currentProjects, prepared.createdProject];
       }
       const result = await captureWithMotion(reducedMotion, () => useTaskStore.getState()._allTasks, () => addTasks(taskInputs));
       if (!submissionCoordinatorRef.current.isCurrent(session)) return;
-      if (result && typeof result === 'object' && result.success === false) return;
+      if (result && typeof result === 'object' && result.success === false) {
+        showSaveFailure(session, true);
+        return;
+      }
       finalizeClose();
+    } catch {
+      showSaveFailure(session, true);
     } finally {
       if (submissionCoordinatorRef.current.finishSubmission(session)) {
         setSaving(false);
       }
     }
-  }, [addProject, addTasks, buildCaptureRequestForInput, finalizeClose, projects, reducedMotion, showToast, t]);
+  }, [addProject, addTasks, buildCaptureRequestForInput, finalizeClose, projects, reducedMotion, showSaveFailure, showToast, t]);
 
   // Confirm inside this sheet rather than through Alert. The sheet is a native
   // Modal, and an alert raised while it is presented is a second native
@@ -834,7 +868,10 @@ export function QuickCaptureSheet({
     moeHaptic('selectionTick');
     setSaving(true);
     try {
-      const result = await createTaskFromInput(value.trim());
+      const result = await createTaskFromInput(value.trim(), session).catch(() => {
+        showSaveFailure(session, false);
+        return null;
+      });
       if (!submissionCoordinatorRef.current.isCurrent(session) || !result) return;
 
       if (openAfterSave) {
@@ -856,7 +893,7 @@ export function QuickCaptureSheet({
       // closes. Global captures with no project preset skip this, and "Add
       // another" bursts never highlight mid-typing under the open sheet — only
       // this final close does (#916).
-      if (initialProps?.projectId && result.createdTaskId) {
+      if (initialProps?.projectId && initialProps.projectId === result.props.projectId && result.createdTaskId) {
         setHighlightTask(result.createdTaskId);
       }
 
@@ -866,7 +903,7 @@ export function QuickCaptureSheet({
         setSaving(false);
       }
     }
-  }, [addAnother, confirmBulkQuickAdd, createTaskFromInput, finalizeClose, initialProps?.projectId, resetDraftState, setHighlightTask, value]);
+  }, [addAnother, confirmBulkQuickAdd, createTaskFromInput, finalizeClose, initialProps?.projectId, resetDraftState, setHighlightTask, showSaveFailure, value]);
 
   const selectedProject = projectId ? projects.find((project) => project.id === projectId) : null;
   const dueLabel = dueDate ? safeFormatDate(dueDate, dueDateHasTime ? 'Pp' : 'P') : t('taskEdit.dueDateLabel');
@@ -910,41 +947,6 @@ export function QuickCaptureSheet({
     setShowDueTimePicker(true);
   }, [dueDate]);
 
-  const handleDueDateChange = useCallback((event: { type: string }, selectedDate?: Date) => {
-    if (event.type === 'dismissed') {
-      setShowDatePicker(false);
-      return;
-    }
-    if (Platform.OS !== 'ios') {
-      setShowDatePicker(false);
-    }
-    if (selectedDate) {
-      const next = new Date(selectedDate);
-      if (dueDateHasTime && dueDate) {
-        next.setHours(dueDate.getHours(), dueDate.getMinutes(), 0, 0);
-      } else {
-        next.setHours(0, 0, 0, 0);
-      }
-      setDueDate(next);
-    }
-  }, [dueDate, dueDateHasTime]);
-
-  const handleDueTimeChange = useCallback((event: { type: string }, selectedDate?: Date) => {
-    if (event.type === 'dismissed') {
-      setShowDueTimePicker(false);
-      return;
-    }
-    if (!selectedDate) return;
-    if (Platform.OS !== 'ios') {
-      setShowDueTimePicker(false);
-    }
-    const base = dueDate ?? new Date();
-    const combined = new Date(base);
-    combined.setHours(selectedDate.getHours(), selectedDate.getMinutes(), 0, 0);
-    setDueDate(combined);
-    setDueDateHasTime(true);
-  }, [dueDate]);
-
   const resetDueDate = useCallback(() => {
     setDueDate(null);
     setDueDateHasTime(false);
@@ -962,6 +964,43 @@ export function QuickCaptureSheet({
       return next;
     });
   }, []);
+
+  const handleDueDateChange = useCallback((event: { type: string }, selectedDate?: Date) => {
+    if (event.type === 'neutralButtonPressed') return resetDueDate();
+    if (event.type === 'dismissed') {
+      setShowDatePicker(false);
+      return;
+    }
+    if (Platform.OS !== 'ios') {
+      setShowDatePicker(false);
+    }
+    if (selectedDate) {
+      const next = new Date(selectedDate);
+      if (dueDateHasTime && dueDate) {
+        next.setHours(dueDate.getHours(), dueDate.getMinutes(), 0, 0);
+      } else {
+        next.setHours(0, 0, 0, 0);
+      }
+      setDueDate(next);
+    }
+  }, [dueDate, dueDateHasTime, resetDueDate]);
+
+  const handleDueTimeChange = useCallback((event: { type: string }, selectedDate?: Date) => {
+    if (event.type === 'neutralButtonPressed') return resetDueTime();
+    if (event.type === 'dismissed') {
+      setShowDueTimePicker(false);
+      return;
+    }
+    if (!selectedDate) return;
+    if (Platform.OS !== 'ios') {
+      setShowDueTimePicker(false);
+    }
+    const base = dueDate ?? new Date();
+    const combined = new Date(base);
+    combined.setHours(selectedDate.getHours(), selectedDate.getMinutes(), 0, 0);
+    setDueDate(combined);
+    setDueDateHasTime(true);
+  }, [dueDate, resetDueTime]);
 
   const handleQuickDueDateSelect = useCallback((date: Date | null) => {
     if (!date) {
@@ -1132,6 +1171,7 @@ export function QuickCaptureSheet({
     contextQuery,
     contextTags,
     dueDate,
+    dueDateHasTime,
     filteredContexts,
     filteredProjects,
     projectAreas: areas,

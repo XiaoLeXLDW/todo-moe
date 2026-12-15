@@ -1236,6 +1236,7 @@ describe('TaskEditModal', () => {
     });
 
     expect(findPager().props.scrollEnabled).toBe(false);
+    expect(findPager().props.keyboardShouldPersistTaps).toBe('handled');
 
     await act(async () => {
       const descriptionField = formTab.props.renderField('description');

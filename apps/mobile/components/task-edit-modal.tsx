@@ -1131,6 +1131,7 @@ function TaskEditModalInner({
                             ref={scrollRef}
                             horizontal
                             pagingEnabled
+                            keyboardShouldPersistTaps="handled"
                             contentOffset={initialContentOffset}
                             scrollEnabled={!opening && !reducedMotion && !isMarkdownOverlayOpen && !isTaskFormTextInputFocused}
                             scrollEventThrottle={16}

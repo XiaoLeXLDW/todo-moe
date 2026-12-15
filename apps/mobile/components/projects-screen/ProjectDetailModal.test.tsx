@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert, Dimensions, Keyboard, KeyboardAvoidingView, Modal, Platform, Text, TextInput } from 'react-native';
+import { Alert, Dimensions, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project, Section, Task } from '@mindwtr/core';
@@ -476,6 +476,34 @@ describe('ProjectDetailModal notes editing', () => {
 });
 
 describe('ProjectDetailModal section management', () => {
+    it('reserves separate thumb targets for adjacent order arrows and date controls', () => {
+        expect(projectsScreenStyles.sectionManagerIconButton).toMatchObject({ width: 40, height: 40 });
+        expect(projectsScreenStyles.projectMetadataClearButton).toMatchObject({ width: 40, height: 40 });
+        expect(projectsScreenStyles.projectMetadataValueButton.minHeight).toBeGreaterThanOrEqual(40);
+        expect(projectsScreenStyles.sectionManagerRow.flexWrap).toBe('wrap');
+    });
+
+    it('keeps section controls tappable during typing and backs out of the editor before the manager', () => {
+        let tree!: ReturnType<typeof create>;
+        const onClose = vi.fn();
+        act(() => {
+            tree = create(<ProjectDetailModal {...createProjectDetailModalProps({
+                sections: [section('section-1', 'Planning')], onClose,
+            })} />);
+        });
+        expandProjectDetails(tree);
+        act(() => tree.root.findByProps({ testID: 'project-sections-button' }).props.onPress());
+        act(() => tree.root.findByProps({ testID: 'project-section-edit-section-1' }).props.onPress());
+        const manager = () => findContainingModal(tree.root.findByProps({ testID: 'project-section-add-button' }));
+        expect(manager().findByType(ScrollView).props.keyboardShouldPersistTaps).toBe('handled');
+        act(() => manager().props.onRequestClose());
+        expect(tree.root.findAllByProps({ testID: 'project-section-title-input' })).toHaveLength(0);
+        act(() => manager().props.onRequestClose());
+        expect(tree.root.findAllByProps({ testID: 'project-section-add-button' })).toHaveLength(0);
+        expect(onClose).not.toHaveBeenCalled();
+        act(() => tree.unmount());
+    });
+
     it('creates a section from project details', async () => {
         storeActions.addSection.mockResolvedValue(section('section-created', 'Grammar'));
         let tree!: ReturnType<typeof create>;
@@ -595,6 +623,24 @@ describe('ProjectDetailModal section management', () => {
         expect(storeActions.deleteSection).toHaveBeenCalledWith('section-1');
     });
 
+    it('keeps the section draft and reports a rejected delete', async () => {
+        const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+        storeActions.deleteSection.mockResolvedValueOnce({ success: false });
+        let tree!: ReturnType<typeof create>;
+        act(() => {
+            tree = create(<ProjectDetailModal {...createProjectDetailModalProps({ sections: [section('section-1', 'Planning')] })} />);
+        });
+        expandProjectDetails(tree);
+        act(() => tree.root.findByProps({ testID: 'project-sections-button' }).props.onPress());
+        act(() => tree.root.findByProps({ testID: 'project-section-edit-section-1' }).props.onPress());
+        act(() => tree.root.findByProps({ testID: 'project-section-title-input' }).props.onChangeText('New name'));
+        act(() => tree.root.findByProps({ testID: 'project-section-delete-section-1' }).props.onPress());
+        await act(async () => { await alert.mock.lastCall?.[2]?.[1]?.onPress?.(); });
+        expect(alert).toHaveBeenLastCalledWith('Sections', 'Could not delete section. Please try again.');
+        expect(tree.root.findByProps({ testID: 'project-section-title-input' }).props.value).toBe('New name');
+        act(() => tree.unmount());
+    });
+
     it('reorders sections from project details', async () => {
         storeActions.reorderSections.mockResolvedValue(undefined);
         let tree!: ReturnType<typeof create>;
@@ -622,6 +668,19 @@ describe('ProjectDetailModal section management', () => {
 });
 
 describe('ProjectDetailModal metadata pickers', () => {
+    it.each(['start', 'due', 'review'])('does not write a %s date when Android dismisses with the original value', (field) => {
+        setPlatform('android');
+        let tree!: ReturnType<typeof create>;
+        act(() => { tree = create(<ProjectDetailModal {...createProjectDetailModalProps()} />); });
+        expandProjectDetails(tree);
+        act(() => tree.root.findByProps({ testID: `project-${field}-date-picker` }).props.onPress());
+        const picker = tree.root.findByType(DateTimePicker);
+        act(() => picker.props.onChange({ type: 'dismissed' }, picker.props.value));
+        expect(tree.root.findAllByType(DateTimePicker)).toHaveLength(0);
+        expect(storeActions.updateProject).not.toHaveBeenCalled();
+        act(() => tree.unmount());
+    });
+
     it('commits the visible title draft instead of restoring the stale store title', async () => {
         storeActions.updateProject.mockResolvedValue({ success: true });
         const onProjectChange = vi.fn();
@@ -731,7 +790,7 @@ describe('ProjectDetailModal metadata pickers', () => {
         expect(tree.root.findAllByType(DateTimePicker)).toHaveLength(1);
 
         act(() => {
-            tree.root.findByType(DateTimePicker).props.onChange({}, new Date(2026, 7, 1, 23, 30));
+            tree.root.findByType(DateTimePicker).props.onChange({ type: 'set' }, new Date(2026, 7, 1, 23, 30));
         });
 
         expect(storeActions.updateProject).toHaveBeenCalledWith('project-1', { dueDate: '2026-08-01' });
@@ -770,7 +829,7 @@ describe('ProjectDetailModal metadata pickers', () => {
             tree.root.findByProps({ testID: 'project-start-date-picker' }).props.onPress();
         });
         act(() => {
-            tree.root.findByType(DateTimePicker).props.onChange({}, new Date(2026, 9, 5, 0, 30));
+            tree.root.findByType(DateTimePicker).props.onChange({ type: 'set' }, new Date(2026, 9, 5, 0, 30));
         });
 
         expect(storeActions.updateProject).toHaveBeenCalledWith('project-1', { startDate: '2026-10-05' });

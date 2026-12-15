@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList, Text, Pressable } from 'react-native';
+import { FlatList, ScrollView, Text, TextInput, Pressable } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildEntityMap, safeFormatDate, type Project, type Task } from '@mindwtr/core';
@@ -7,6 +7,9 @@ import { emitMoeHaptic } from '@/moe/haptics';
 import { MoeCelebrationVisual } from '@/moe/MoeCelebrationVisual';
 
 const routerPushMock = vi.hoisted(() => vi.fn());
+const routerBack = vi.hoisted(() => vi.fn());
+const routerReplace = vi.hoisted(() => vi.fn());
+const canGoBack = vi.hoisted(() => vi.fn(() => true));
 const setHighlightTaskMock = vi.hoisted(() => vi.fn());
 const taskEditModalPropsSpy = vi.hoisted(() => vi.fn());
 const updateTaskMock = vi.hoisted(() => vi.fn());
@@ -51,7 +54,7 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
 
 vi.mock('expo-router', () => ({
     useLocalSearchParams: () => routeParams,
-    useRouter: () => ({ push: routerPushMock }),
+    useRouter: () => ({ push: routerPushMock, back: routerBack, replace: routerReplace, canGoBack }),
 }));
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }));
 vi.mock('@/moe/preferences', () => ({ useMoePreferences: () => ({ motion: 'lively', celebration: true }) }));
@@ -98,11 +101,16 @@ vi.mock('../contexts/language-context', () => ({
         language: 'en',
         t: (key: string) => ({
             'common.cancel': 'Cancel',
+            'common.back': 'Back',
             'common.clear': 'Clear',
             'common.close': 'Close',
             'common.save': 'Save',
             'common.search': 'Search',
             'filters.label': 'Filters',
+            'filters.remove': 'Remove filter',
+            'mobile.empty.clear': 'Clear filters',
+            'mobile.search.queryOnly': 'Only the query is saved',
+            'settings.feedback.saveFailed': 'Could not save',
             'search.helpOperators': 'Use operators',
             'search.inProjectSuffix': 'in project',
             'search.completedDate': 'Completed {{date}}',
@@ -173,6 +181,70 @@ describe('SearchScreen task results', () => {
             mountedTrees.splice(0).forEach((tree) => tree.unmount());
         });
         vi.useRealTimers();
+    });
+
+    it('offers an explicit exit distinct from clearing the query, even without history', () => {
+        let tree!: ReturnType<typeof create>;
+        act(() => { tree = trackTree(create(<SearchScreen />)); });
+        act(() => tree.root.findByProps({ accessibilityLabel: 'Clear' }).props.onPress());
+        expect(tree.root.findByProps({ accessibilityLabel: 'Search' }).props.value).toBe('');
+        expect(routerBack).not.toHaveBeenCalled();
+        const back = tree.root.findByProps({ accessibilityLabel: 'Back' });
+        act(() => back.props.onPress());
+        expect(routerBack).toHaveBeenCalledOnce();
+        canGoBack.mockReturnValueOnce(false);
+        act(() => back.props.onPress());
+        expect(routerReplace).toHaveBeenCalledWith('/focus');
+    });
+
+    it('clears a filter from the empty result without losing the search term', () => {
+        storeState._allTasks[1].tags = ['#home'];
+        let tree!: ReturnType<typeof create>;
+        act(() => { tree = trackTree(create(<SearchScreen />)); });
+        act(() => tree.root.findByProps({ accessibilityLabel: 'Filters' }).props.onPress());
+        act(() => tree.root.findByProps({ accessibilityLabel: '#home' }).props.onPress());
+        act(() => tree.root.findAllByProps({ accessibilityLabel: 'Close' })[0].props.onPress());
+        const chips = tree.root.findAllByType(ScrollView).find(node => node.props.horizontal)!;
+        expect(chips.props.keyboardShouldPersistTaps).toBe('handled');
+        expect(chips.findByProps({ accessibilityLabel: 'Remove filter #home' })).toBeTruthy();
+        const list = () => tree.root.findByType(FlatList);
+        expect(list().props.data).toHaveLength(0);
+        let empty!: ReturnType<typeof create>;
+        act(() => { empty = trackTree(create(list().props.ListEmptyComponent)); });
+        expect(empty.root.findByProps({ children: 'Clear filters' })).toBeTruthy();
+        act(() => empty.root.findByType(Pressable).props.onPress());
+        expect(list().props.data.map((row: any) => row.item.id)).toEqual(['task-1']);
+        expect(tree.root.findByProps({ accessibilityLabel: 'Search' }).props.value).toBe('Launch');
+        expect(tree.root.findAllByType(ScrollView).some(node => node.props.horizontal)).toBe(false);
+    });
+
+    it('explains query-only saves, blocks a blank name and keeps the draft on failure', async () => {
+        let tree!: ReturnType<typeof create>;
+        act(() => { tree = trackTree(create(<SearchScreen />)); });
+        act(() => tree.root.findByProps({ accessibilityLabel: 'Filters' }).props.onPress());
+        act(() => tree.root.findByProps({ accessibilityLabel: 'Tasks only' }).props.onPress());
+        act(() => tree.root.findAllByProps({ accessibilityLabel: 'Close' })[0].props.onPress());
+        const button = (label: string) => tree.root.findAllByType(Pressable).find(node =>
+            node.findAllByType(Text).some(item => item.props.children === label))!;
+        act(() => button('Save search').props.onPress());
+        expect(tree.root.findByProps({ children: 'Only the query is saved' })).toBeTruthy();
+        const input = tree.root.findAllByType(TextInput).find(node => node.props.autoFocus)!;
+        act(() => input.props.onChangeText('   '));
+        expect(button('Save').props.disabled).toBe(true);
+        act(() => input.props.onChangeText('Launch tasks'));
+        storeState.updateSettings.mockRejectedValueOnce(new Error('write failed'));
+        await act(async () => { await input.props.onSubmitEditing(); });
+        expect(tree.root.findByProps({ accessibilityRole: 'alert' }).props.children).toBe('Could not save');
+        expect(routerPushMock).not.toHaveBeenCalled();
+        await act(async () => {
+            void input.props.onSubmitEditing();
+            await button('Save').props.onPress();
+        });
+        expect(storeState.updateSettings).toHaveBeenCalledTimes(2);
+        expect(storeState.updateSettings).toHaveBeenLastCalledWith({
+            savedSearches: [expect.objectContaining({ name: 'Launch tasks', query: 'Launch' })],
+        });
+        expect(routerPushMock).toHaveBeenCalledOnce();
     });
 
     it('opens the task editor when pressing a task search result', () => {

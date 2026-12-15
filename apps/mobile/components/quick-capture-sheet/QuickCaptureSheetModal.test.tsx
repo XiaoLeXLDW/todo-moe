@@ -769,6 +769,7 @@ describe('Quick capture modal composition', () => {
       .some((node) => node.props.children === helpText);
     expect(hasHelpText()).toBe(false);
     const toggle = tree.root.findByProps({ testID: 'quick-capture-syntax-help-toggle' });
+    expect(toggle.props.hitSlop).toBe(8);
     expect(toggle.props.accessibilityState).toEqual({ expanded: false });
     act(() => {
       toggle.props.onPress();
@@ -1134,6 +1135,7 @@ describe('Quick capture modal composition', () => {
 
     expect(labels).toContain('Project: Inbox');
     expect(labels).toContain('Due date: Tomorrow');
+    expect(tree.root.findByProps({ accessibilityLabel: 'Due date: Tomorrow' }).props.hitSlop).toBe(3);
     expect(labels).not.toContain('taskEdit.project: Inbox');
     expect(labels).not.toContain('taskEdit.dueDate: Tomorrow');
   });
@@ -1484,6 +1486,33 @@ describe('Quick capture modal composition', () => {
     expect(triggerFlag('medium').map((node) => node.props.color)).toContain('#ca8a04');
     expect(triggerFlag(null).map((node) => node.props.color)).toContain(tc.text);
     expect(triggerFlag(null).map((node) => node.props.color)).not.toContain('#ca8a04');
+  });
+
+  it('offers Android clear only for an existing date or time', () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      const picker = (date: Date | null, time: boolean, hasTime = false) => {
+        const props = {
+          showDatePicker: !time, showDueTimePicker: time, dueDate: date, dueDateHasTime: hasTime,
+          t: (key: string) => key, pickerLayer: 'date',
+        } as React.ComponentProps<typeof QuickCaptureSheetPickers>;
+        return <QuickCaptureSheetPickers {...props} />;
+      };
+      let tree!: ReactTestRenderer;
+      act(() => { tree = create(picker(null, false)); });
+      const clear = () => tree.root.find(node => String(node.type) === 'DateTimePicker').props.neutralButton;
+      expect(clear()).toBeUndefined();
+      act(() => tree.update(picker(new Date(), false)));
+      expect(clear()).toEqual({ label: 'common.clear' });
+      act(() => tree.update(picker(new Date(), true)));
+      expect(clear()).toBeUndefined();
+      act(() => tree.update(picker(new Date(), true, true)));
+      expect(clear()).toEqual({ label: 'common.clear' });
+      act(() => tree.unmount());
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOs });
+    }
   });
 
   it('distinguishes same-name projects by their folders while selecting the original project ID', () => {

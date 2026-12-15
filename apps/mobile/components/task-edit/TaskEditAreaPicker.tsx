@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { TaskEditPickerSearch } from './TaskEditPickerSearch';
 import { AppPressable } from '../app-pressable';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { tFallback, type Area } from '@mindwtr/core';
@@ -138,23 +139,17 @@ export function TaskEditAreaPicker({
                     <Text style={[styles.modalTitle, { color: tc.text }]} accessibilityRole="header">
                         {t('taskEdit.areaLabel')}
                     </Text>
-                    <TextInput
-                        value={areaQuery}
-                        onChangeText={(value) => {
+                    <TaskEditPickerSearch
+                        tc={tc}
+                        t={t}
+                        label={t('taskEdit.areaLabel')}
+                        query={areaQuery}
+                        onChange={(value) => {
                             setAreaQuery(value);
                             setCreateError(null);
                         }}
-                        placeholder={t('common.search')}
-                        placeholderTextColor={tc.secondaryText}
-                        style={[styles.modalInput, { backgroundColor: tc.inputBg, borderColor: tc.border, color: tc.text }]}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        returnKeyType="done"
-                        blurOnSubmit
-                        onSubmitEditing={handleCreateArea}
-                        editable={!isCreating}
-                        accessibilityLabel={t('taskEdit.areaLabel')}
-                        accessibilityHint={t('common.search')}
+                        onSubmit={handleCreateArea}
+                        disabled={isCreating}
                     />
                     {allowCreate && !hasExactAreaMatch && areaQuery.trim() && (
                         <AppPressable
@@ -189,6 +184,7 @@ export function TaskEditAreaPicker({
                         </View>
                     ) : null}
                     <ScrollView
+                        keyboardShouldPersistTaps="handled"
                         style={[styles.pickerList, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
                         contentContainerStyle={{ padding: 4 }}
                     >

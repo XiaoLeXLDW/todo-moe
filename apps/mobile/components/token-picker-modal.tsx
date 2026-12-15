@@ -6,9 +6,9 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { AppPressable } from './app-pressable';
 import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { useLanguage } from '../contexts/language-context';
 import { useThemeColors } from '../hooks/use-theme-colors';
@@ -117,17 +117,18 @@ export function TokenPickerModal({
             ]}
           />
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             style={[styles.tokenList, { borderColor: tc.border, backgroundColor: tc.bg }]}
             contentContainerStyle={styles.tokenListContent}
           >
             {filteredTokens.length > 0 ? filteredTokens.map((token) => {
               const isActive = selectedTokens.includes(token);
               return (
-                <TouchableOpacity delayPressIn={0}
+                <AppPressable scaleOnPress={false}
                   key={token}
                   onPress={() => toggleToken(token)}
                   accessibilityRole="button"
-                  accessibilityState={multiSelect ? { selected: isActive } : undefined}
+                  accessibilityState={{ selected: isActive }}
                   style={[
                     styles.tokenButton,
                     {
@@ -139,7 +140,7 @@ export function TokenPickerModal({
                   <Text style={[styles.tokenButtonText, { color: isActive ? tc.onTint : tc.text }]}>
                     {token}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
               );
             }) : (
               <View style={styles.emptyState}>
@@ -150,10 +151,11 @@ export function TokenPickerModal({
             )}
           </ScrollView>
           <View style={styles.buttonRow}>
-            <TouchableOpacity delayPressIn={0} onPress={onClose} style={styles.actionButton}>
+            <AppPressable accessibilityRole="button" onPress={onClose} style={styles.actionButton}>
               <Text style={[styles.actionButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity delayPressIn={0}
+            </AppPressable>
+            <AppPressable
+              accessibilityRole="button"
               onPress={() => {
                 if (canConfirm) {
                   onConfirm(confirmValues);
@@ -163,7 +165,7 @@ export function TokenPickerModal({
               style={[styles.actionButton, !canConfirm && styles.actionButtonDisabled]}
             >
               <Text style={[styles.actionButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
-            </TouchableOpacity>
+            </AppPressable>
           </View>
         </MoeModalPanel>
       </Pressable>
@@ -211,6 +213,8 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   tokenButton: {
+    minHeight: 40,
+    justifyContent: 'center',
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 12,

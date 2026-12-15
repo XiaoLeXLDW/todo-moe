@@ -146,6 +146,7 @@ describe('QuickDateChips', () => {
     const chips = tree.root.findAllByProps({ accessibilityRole: 'button' });
     const todayChip = chips.find((node) => node.props.accessibilityLabel === 'Today');
     expect(todayChip).toBeDefined();
+    expect(todayChip!.props.hitSlop).toBe(3);
     act(() => {
       todayChip!.props.onPress();
     });
