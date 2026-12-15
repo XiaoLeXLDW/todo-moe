@@ -1,4 +1,5 @@
 import React from 'react';
+import { ScrollView, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import type { Task } from '@mindwtr/core';
@@ -110,6 +111,7 @@ vi.mock('react-native-gesture-handler', () => ({
 }));
 
 vi.mock('lucide-react-native', () => ({
+  X: () => null,
   CheckCircle2: (props: any) => React.createElement('CheckCircle2', props),
   Tag: (props: any) => React.createElement('Tag', props),
 }));
@@ -122,17 +124,37 @@ vi.mock('react-native', async (importOriginal) => {
       React.createElement(
         'FlatList',
         props,
-        data.map((item: any, index: number) => (
+        data.length ? data.map((item: any, index: number) => (
           <React.Fragment key={keyExtractor?.(item, index) ?? item.id ?? index}>
             {renderItem?.({ item, index })}
           </React.Fragment>
-        )),
+        )) : ListEmptyComponent,
       )
     ),
   };
 });
 
 describe('ContextsView', () => {
+  it('lets one tap clear an unmatched token and keeps chips and results tappable with the keyboard open', () => {
+    route.token = '@missing';
+    storeState.tasks = [makeTask('work', 'First')];
+    let tree!: ReactTestRenderer;
+    try {
+      act(() => { tree = create(<ContextsView />); });
+      const input = () => tree.root.findByType(TextInput);
+      act(() => input().props.onChangeText('unknown'));
+      act(() => tree.root.findByProps({ accessibilityLabel: 'common.clear' }).props.onPress());
+      expect(input().props.value).toBe('');
+      expect(tree.root.findAllByType(ScrollView).every(node => node.props.keyboardShouldPersistTaps === 'handled')).toBe(true);
+      expect(tree.root.findByType('FlatList' as never).props.keyboardShouldPersistTaps).toBe('handled');
+      act(() => tree.root.findByProps({ accessibilityLabel: 'Clear filters' }).props.onPress());
+      expect(tree.root.findByType('SwipeableTaskItem' as never).props.task.id).toBe('work');
+    } finally {
+      route.token = undefined;
+      act(() => tree?.unmount());
+    }
+  });
+
   it('filters the opening frame and routes repeated row chips through the current stack screen', () => {
     route.token = '@work';
     storeState.tasks = [makeTask('work', 'First'), { ...makeTask('home', 'Second'), contexts: ['@home'] }];

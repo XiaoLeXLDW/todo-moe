@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   isTaskVisibleInArea,
   type Area,
@@ -101,11 +102,13 @@ const deriveVisibleTaskContext = createVisibleTaskContextDeriver();
  * The projection is shared by store snapshot so mounted-but-inactive routes do
  * not repeat the same O(tasks + projects) work.
  */
-export function useVisibleTaskContext(): VisibleTaskContext {
+export function useVisibleTaskContext() {
   const tasks = useTabTaskStore((state) => state.tasks);
   const projects = useTabTaskStore((state) => state.projects);
   const areas = useTabTaskStore((state) => state.areas ?? []);
-  const { resolvedAreaFilter } = useMobileAreaFilter();
+  const { resolvedAreaFilter, setAreaFilter } = useMobileAreaFilter();
 
-  return deriveVisibleTaskContext({ areas, projects, resolvedAreaFilter, tasks });
+  const context = deriveVisibleTaskContext({ areas, projects, resolvedAreaFilter, tasks });
+  // The projection is shared, but the setter closes over this render's settings.
+  return useMemo(() => ({ ...context, setAreaFilter }), [context, setAreaFilter]);
 }

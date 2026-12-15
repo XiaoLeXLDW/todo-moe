@@ -1,4 +1,5 @@
 import { AppPressable } from '@/components/app-pressable';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { useTabTaskStore } from '@/moe/use-tab-task-store';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
@@ -48,6 +49,8 @@ import {
   translateWithFallback,
   getAdvancedReviewDate,
   isTaskActionable,
+  isAreaFilterSelectionActive,
+  isTaskInActiveProject,
   isDueForReview,
   safeFormatDate,
   safeParseDate,
@@ -78,7 +81,7 @@ import { CompactText } from '@/components/compact-text';
 import { useTheme } from '../../../contexts/theme-context';
 import { useLanguage } from '../../../contexts/language-context';
 import { useToast } from '../../../contexts/toast-context';
-import { addHardwareBackPressListener } from '@/lib/hardware-back';
+import { useFocusedBackHandler } from '@/components/use-focused-back-handler';
 import { buildFocusTaskSections, DEFAULT_FOCUS_SORT_BY, deriveFocusTaskLists } from '@/lib/focus-sections';
 import { setFocusWidgetFilter } from '@/lib/focus-widget-filter';
 import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
@@ -294,7 +297,7 @@ export default function FocusScreen() {
   const upcomingFocusBlockedLabel = getFocusStarBlockedText(t, { blockedReason: 'deferred' }, focusTaskLimit)
     ?? undefined;
   const focusGroupBy = normalizeFocusGroupBy(settings?.gtd?.focusGroupBy);
-  const { areaById, projectById, resolvedAreaFilter, visibleTasks } = useVisibleTaskContext();
+  const { areaById, projectById, resolvedAreaFilter, setAreaFilter, visibleTasks } = useVisibleTaskContext();
   const visibleProjects = useMemo(() => (
     projects.filter((project) => !project.deletedAt && projectMatchesAreaFilterSelection(project, resolvedAreaFilter, areaById))
   ), [projects, resolvedAreaFilter, areaById]);
@@ -968,14 +971,7 @@ export default function FocusScreen() {
     void Promise.resolve(reorderFocusedTasks(data.map((task) => task.id))).catch(() => {});
   }, [reorderFocusedTasks]);
 
-  useEffect(() => {
-    if (!focusReorderMode) return undefined;
-    const subscription = addHardwareBackPressListener(() => {
-      exitFocusReorder();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [exitFocusReorder, focusReorderMode]);
+  useFocusedBackHandler(focusReorderMode, exitFocusReorder);
 
   // Reorder mode owns the whole screen; if the section empties or a non-default
   // sort takes over while it is open, drop back to the normal list.
@@ -1214,6 +1210,45 @@ export default function FocusScreen() {
     };
   }, [focusItemLayouts]);
   const hasTasks = focusedTasks.length > 0 || schedule.length > 0 || nextActions.length > 0 || upcoming.length > 0 || reviewDue.length > 0 || reviewDueProjects.length > 0;
+  // Only probe an empty, filtered screen. Inbox items, distant starts and
+  // blocked sequential tasks are not evidence that clearing a filter will help.
+  const emptyReset = useMemo(() => {
+    const areaFiltered = isAreaFilterSelectionActive(resolvedAreaFilter);
+    if (hasTasks || completionFeedbackActive || (!areaFiltered && !hasFilters)) return null;
+    void localDayKey;
+    void futureStartTick;
+    const now = new Date();
+    if (hasFilters && tasks.some(task => task.isFocusedToday && isTaskActionable(task))) return 'local';
+    const hasFocusRows = (pool: Task[], scopedProjects: typeof projects) => {
+      if (!pool.length) return false;
+      const sequential = scopedProjects.filter(project => project.isSequential && !project.deletedAt);
+      const lists = deriveFocusTaskLists({
+        now,
+        focusedPool: [],
+        baseActiveTasks: pool,
+        filteredActiveTasks: pool.filter(task => shouldShowTaskForStart(task, { now, granularity: 'time' })),
+        scheduleCandidates: pool.filter(task => shouldShowTaskForStart(task, { now })),
+        upcomingCandidates: getUpcomingDeferredTasks(pool, { now }).map(entry => entry.task),
+        projects,
+        sections: projectSections,
+        sequentialProjectIds: new Set(sequential.map(project => project.id)),
+        sequentialWithinSectionProjectIds: new Set(sequential.filter(project => project.sequentialScope === 'section').map(project => project.id)),
+        // Existence only. Skip the default sort and deadline boost calculation.
+        sortBy: 'title',
+        sortBySavedPerspective: items => items,
+        prioritiesEnabled,
+      });
+      return Boolean(lists.nextActions.length || lists.schedule.length || lists.upcoming.length || lists.reviewDue.length);
+    };
+    if (hasFilters && hasFocusRows(baseActiveTasks, visibleProjects)) return 'local';
+    if (!areaFiltered) return null;
+    if (projects.some(project => !project.deletedAt && project.status !== 'archived' && isDueForReview(project.reviewAt, now))) {
+      return 'area';
+    }
+    const allActive = tasks.filter(task => !task.deletedAt && isTaskActionable(task) && isTaskInActiveProject(task, projectById));
+    return hasFocusRows(allActive, projects) ? 'area' : null;
+  }, [baseActiveTasks, completionFeedbackActive, futureStartTick, hasFilters, hasTasks, localDayKey, prioritiesEnabled,
+    projectById, projectSections, projects, resolvedAreaFilter, tasks, visibleProjects]);
   const activeFilterCount = selections.activeCount;
   // Criteria an applied saved filter carries that no picker can express; they
   // are removed from the saved filter itself rather than from the selections.
@@ -1842,7 +1877,13 @@ export default function FocusScreen() {
           ) : null
         )}
         renderItem={renderItem}
-        ListEmptyComponent={!hasTasks && !completionFeedbackActive ? (
+        ListEmptyComponent={emptyReset ? (
+          <FilteredEmptyState
+            setAreaFilter={emptyReset === 'area' ? setAreaFilter : undefined}
+            clearFilters={hasFilters ? clearFilters : undefined}
+            detail={activeFilterChips.slice(0, 3).map(chip => chip.label).join(', ')}
+          />
+        ) : !hasTasks && !completionFeedbackActive ? (
           <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(MOE_VISUAL.motion.settleMs)} style={styles.emptyState}>
             <CompactText
               style={[styles.emptyTitle, { color: tc.text }]}

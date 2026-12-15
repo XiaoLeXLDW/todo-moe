@@ -116,6 +116,8 @@ const flush = async () => {
 
 describe('useCalendarViewController recurrence range projection', () => {
   beforeEach(() => {
+    mocks.areaFilterSelection = { included: [], excluded: [] };
+    mocks.storeState.settings = { calendar: {}, weekStart: 'sunday' };
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-04-03T14:48:00.000Z'));
     mocks.storeState.tasks = [];
@@ -128,6 +130,60 @@ describe('useCalendarViewController recurrence range projection', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('deduplicates scheduled deadlines and opens a visible historical completion without mutation actions', async () => {
+    const scheduled = makeTask({ id: 'scheduled', dueDate: '2026-04-03', startTime: '2026-04-03T12:00:00' });
+    const historical = makeTask({ id: 'archived', status: 'archived', completedAt: '2026-04-03T11:00:00Z' });
+    mocks.storeState.settings = { calendar: { showCompleted: true } };
+    mocks.storeState.tasks = [scheduled];
+    mocks.storeState._allTasks = [scheduled, historical];
+    let controller!: ReturnType<typeof useCalendarViewController>;
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<ControllerHost onResult={value => { controller = value; }} />); });
+    act(() => controller.setSelectedDate(new Date(2026, 3, 3)));
+    expect(controller.selectedDateScheduled).toEqual([scheduled]);
+    expect(controller.selectedDateDeadlines).toEqual([]);
+    expect(controller.selectedDateCompleted).toEqual([historical]);
+    const open = vi.fn();
+    controller.editorRef.current = open;
+    act(() => controller.openTaskActions(historical.id));
+    expect(open).toHaveBeenCalledExactlyOnceWith(historical, undefined, 'view');
+    expect(mocks.alert).not.toHaveBeenCalled();
+    expect(mocks.storeState.updateTask).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
+  it('scopes a month-grid reset to the actual visible month before a day is selected', async () => {
+    mocks.storeState.settings = { calendar: { viewMode: 'month' } };
+    mocks.areaFilterSelection = { included: ['work'], excluded: [] };
+    mocks.storeState.tasks = [makeTask({ dueDate: '2026-04-30' })];
+    let controller!: ReturnType<typeof useCalendarViewController>;
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<ControllerHost onResult={value => { controller = value; }} />); });
+    expect(controller.selectedDate).toBeNull();
+    expect(controller.areaHidesAll).toBe(true);
+    act(() => controller.handleNextMonth());
+    expect(controller.areaHidesAll).toBe(false);
+    act(() => tree.unmount());
+  });
+
+  it.each(['month', 'day', 'week', 'schedule'])('only offers a folder reset for matching %s dates', async viewMode => {
+    mocks.storeState.settings = { calendar: { viewMode } };
+    mocks.areaFilterSelection = { included: ['work'], excluded: [] };
+    mocks.storeState.tasks = [makeTask({ startTime: '2026-04-03T12:00:00' })];
+    let controller!: ReturnType<typeof useCalendarViewController>;
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<ControllerHost onResult={value => { controller = value; }} />); });
+    act(() => controller.setSelectedDate(new Date(2026, 3, 3)));
+    expect(controller.areaHidesAll).toBe(true);
+    const expansions = mocks.expandTaskSet.mock.calls.length;
+    act(() => { vi.advanceTimersByTime(60_000); });
+    expect(mocks.expandTaskSet).toHaveBeenCalledTimes(expansions);
+    act(() => controller.setSelectedDate(new Date(2026, 3, 12)));
+    expect(controller.areaHidesAll).toBe(false);
+    if (viewMode === 'month') expect(mocks.expandTaskSet).toHaveBeenCalledTimes(expansions);
+    act(() => tree.unmount());
   });
 
   it('paints a daily recurring task into every visible day of the month, read-only', async () => {

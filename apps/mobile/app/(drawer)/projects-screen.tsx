@@ -54,7 +54,8 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { ListSectionHeader, defaultListContentStyle } from '@/components/list-layout';
 import { logError, logWarn } from '../../lib/app-log';
-import { AREA_FILTER_ALL, AREA_FILTER_NONE, areaFilterSelectionToValue } from '@mindwtr/core';
+import { AREA_FILTER_ALL, AREA_FILTER_NONE, areaFilterSelectionToValue, isAreaFilterSelectionActive, projectMatchesAreaFilterSelection } from '@mindwtr/core';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import { consumePendingCaptureTaskOpen, openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { CompactText, CompactTextInput } from '@/components/compact-text';
 import { useMoeTabInset } from '@/moe/tab-insets';
@@ -210,6 +211,7 @@ export default function ProjectsScreen() {
   const {
     areaById,
     resolvedAreaFilter: selectedAreaFilter,
+    setAreaFilter,
     sortedAreas,
   } = useMobileAreaFilter();
 
@@ -364,6 +366,14 @@ export default function ProjectsScreen() {
   const projectListEmptyLabel = projectListViewStateHydrated
     ? t('projects.empty')
     : resolveText('common.loading', 'Loading...');
+  // A selected empty folder still has a header and a create row. A FlatList
+  // empty component alone would never appear in that case.
+  const noGroups = !groupedActiveProjects.length && !groupedDeferredProjects.length && !groupedArchivedProjects.length;
+  const tagFiltered = selectedTagFilter !== ALL_TAGS;
+  const showReset = projectListViewStateHydrated && noGroups && (tagFiltered || isAreaFilterSelectionActive(selectedAreaFilter))
+    && projects.some(project => !project.deletedAt);
+  const areaHidesAll = showReset && !projects.some(project => !project.deletedAt
+    && projectMatchesAreaFilterSelection(project, selectedAreaFilter, areaById));
 
   // Memos key off the id so a project object refresh with the same id reuses results.
   const selectedProjectIdForLists = selectedProject?.id ?? null;
@@ -1135,6 +1145,7 @@ export default function ProjectsScreen() {
       </View>
 
       <Animated.FlatList
+        keyboardShouldPersistTaps="handled"
         onScrollBeginDrag={closeOpenSwipe}
         itemLayoutAnimation={listLayout}
         ref={projectListRef}
@@ -1144,7 +1155,14 @@ export default function ProjectsScreen() {
         keyExtractor={(item) => item.key}
         contentContainerStyle={[defaultListContentStyle, { paddingHorizontal: MOE_VISUAL.pageGutter }, moeTabInset > 0 && { paddingBottom: moeTabInset }]}
         style={{ flex: 1 }}
-        ListEmptyComponent={
+        ListHeaderComponent={showReset ? (
+          <FilteredEmptyState
+            setAreaFilter={areaHidesAll ? setAreaFilter : undefined}
+            clearFilters={tagFiltered ? () => setSelectedTagFilter(ALL_TAGS) : undefined}
+            detail={tagFiltered ? (selectedTagFilter === NO_TAGS ? t('projects.noTags') : selectedTagFilter) : undefined}
+          />
+        ) : null}
+        ListEmptyComponent={showReset ? null :
           <View style={styles.emptyContainer}>
             <Text style={[styles.emptyText, { color: tc.secondaryText }]}>{projectListEmptyLabel}</Text>
             {projectListViewStateHydrated ? (

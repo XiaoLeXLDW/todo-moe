@@ -1,3 +1,4 @@
+import { mobileLabel } from '@/moe/ui-text';
 import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
 import { AppPressable } from '@/components/app-pressable';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
@@ -12,6 +13,7 @@ import {
     getUsedTaskTokens,
     DONE_TASK_LIST_SORT_OPTIONS,
     isTaskCancelled,
+    isAreaFilterSelectionActive,
     projectMatchesAreaFilterSelection,
     resolveFeatureFlags,
     resolveTaskSortByForFeatures,
@@ -44,6 +46,7 @@ import { MarkdownInlineText } from '@/components/markdown-text';
 import { useLanguage } from '../../contexts/language-context';
 
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
@@ -68,6 +71,7 @@ function ArchivedTaskItem({
     cancelledLabel,
     editCompletedAtLabel,
     selectLabel,
+    openLabel,
     restoreLabel,
     deleteLabel,
     selectionMode,
@@ -85,6 +89,7 @@ function ArchivedTaskItem({
     cancelledLabel: string;
     editCompletedAtLabel: string;
     selectLabel: string;
+    openLabel: string;
     restoreLabel: string;
     deleteLabel: string;
     selectionMode: boolean;
@@ -109,7 +114,7 @@ function ArchivedTaskItem({
         >
             <AppPressable unstable_pressDelay={0}
                 accessibilityRole="button"
-                accessibilityLabel={selectionMode ? `${selectLabel} ${task.title}` : `Open archived task details: ${task.title}`}
+                accessibilityLabel={selectionMode ? `${selectLabel} ${task.title}` : `${openLabel}: ${task.title}`}
                 accessibilityState={selectionMode ? { selected: isSelected } : undefined}
                 onPress={selectionMode ? onToggleSelect : onOpen}
                 style={[
@@ -178,6 +183,7 @@ function ArchivedProjectItem({
     project,
     tc,
     areaName,
+    openLabel,
     onOpen,
     onRestore,
     onDelete,
@@ -189,6 +195,7 @@ function ArchivedProjectItem({
     project: Project;
     tc: ThemeColors;
     areaName?: string;
+    openLabel: string;
     onOpen: () => void;
     onRestore: () => void;
     onDelete: () => void;
@@ -211,7 +218,7 @@ function ArchivedProjectItem({
         >
             <AppPressable unstable_pressDelay={0}
                 accessibilityRole="button"
-                accessibilityLabel={`Open archived project: ${project.title}`}
+                accessibilityLabel={`${openLabel}: ${project.title}`}
                 onPress={onOpen}
                 style={[
                     styles.taskItem,
@@ -278,7 +285,7 @@ export default function ArchivedScreen() {
 
     const tc = useThemeColors();
     const insets = useSafeAreaInsets();
-    const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
+    const { areaById, resolvedAreaFilter, setAreaFilter } = useMobileAreaFilter();
     const projectById = useMemo(
         () => new Map(projects.map((project) => [project.id, project])),
         [projects],
@@ -541,6 +548,7 @@ export default function ArchivedScreen() {
     const renderArchivedProject = useCallback(({ item }: { item: Project }) => (
         <ArchivedProjectItem
             project={item}
+            openLabel={mobileLabel(t, 'mobile.history.openProject')}
             tc={tc}
             areaName={item.areaId ? areaById.get(item.areaId)?.name : undefined}
             onOpen={() => openProjectScreen(item.id)}
@@ -556,6 +564,7 @@ export default function ArchivedScreen() {
     const renderArchivedTask = useCallback(({ item }: { item: Task }) => (
         <ArchivedTaskItem
             task={item}
+            openLabel={mobileLabel(t, 'mobile.history.openTask')}
             tc={tc}
             onOpen={() => openTaskEditor(item)}
             onRestore={() => handleRestore(item.id)}
@@ -682,6 +691,7 @@ export default function ArchivedScreen() {
                         <Text style={[styles.summaryText, { color: tc.secondaryText }]}>
                             {archivedTasks.length} {tFallback(t, 'common.tasks', 'tasks')}
                         </Text>
+                        {!selectionMode && <Text style={[styles.summaryText, { color: tc.secondaryText }]}>{mobileLabel(t, 'mobile.history.swipeRestore')}</Text>}
                         <AppPressable unstable_pressDelay={0}
                             onPress={selectionMode ? exitSelectionMode : () => setSelectionMode(true)}
                             accessibilityRole="button"
@@ -699,6 +709,7 @@ export default function ArchivedScreen() {
                         <Text style={[styles.summaryText, { color: tc.secondaryText }]}>
                             {archivedProjects.length} {tFallback(t, 'projects.title', 'projects')}
                         </Text>
+                        <Text style={[styles.summaryText, { color: tc.secondaryText }]}>{mobileLabel(t, 'mobile.history.swipeRestore')}</Text>
                     </View>
                 )}
                 {segment === 'tasks' && selectionMode && (
@@ -748,6 +759,7 @@ export default function ArchivedScreen() {
                 )}
                 {segment === 'projects' ? (
                     <FlatList
+                        keyboardShouldPersistTaps="handled"
                         onScrollBeginDrag={closeOpenSwipe}
                         data={archivedProjects}
                         renderItem={renderArchivedProject}
@@ -760,7 +772,9 @@ export default function ArchivedScreen() {
                         ]}
                         {...TASK_LIST_WINDOWING_PROPS}
                         showsVerticalScrollIndicator={false}
-                        ListEmptyComponent={
+                        ListEmptyComponent={archivedProjects.length === 0 && isAreaFilterSelectionActive(resolvedAreaFilter)
+                            && projects.some(project => project.status === 'archived' && !project.deletedAt)
+                            ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> :
                             <View style={styles.emptyState}>
                                 <Archive size={48} color={tc.secondaryText} strokeWidth={1.5} style={styles.emptyIcon} />
                                 <Text style={[styles.emptyTitle, { color: tc.text }]}>
@@ -774,6 +788,7 @@ export default function ArchivedScreen() {
                     />
                 ) : (
                 <FlatList
+                    keyboardShouldPersistTaps="handled"
                     onScrollBeginDrag={closeOpenSwipe}
                     data={listItems}
                     renderItem={renderGroupedItem}
@@ -787,7 +802,13 @@ export default function ArchivedScreen() {
                     ]}
                     {...TASK_LIST_WINDOWING_PROPS}
                     showsVerticalScrollIndicator={false}
-                    ListEmptyComponent={
+                    ListEmptyComponent={sortedArchivedTasks.length > 0 && allArchivedTasks.length === 0 ? (
+                        <FilteredEmptyState
+                            setAreaFilter={setAreaFilter}
+                            clearFilters={selections.hasActive ? selections.clear : undefined}
+                            detail={selections.chips.slice(0, 3).map(chip => chip.label).join(', ')}
+                        />
+                    ) :
                         <View style={styles.emptyState}>
                             <Archive size={48} color={tc.secondaryText} strokeWidth={1.5} style={styles.emptyIcon} />
                             <Text style={[styles.emptyTitle, { color: tc.text }]}>
@@ -804,11 +825,11 @@ export default function ArchivedScreen() {
                                 <AppPressable unstable_pressDelay={0}
                                     onPress={selections.clear}
                                     accessibilityRole="button"
-                                    accessibilityLabel={tFallback(t, 'filters.clear', 'Clear')}
+                                    accessibilityLabel={mobileLabel(t, 'mobile.empty.clear')}
                                     style={[styles.selectButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                 >
                                     <Text style={[styles.selectButtonText, { color: tc.text }]}>
-                                        {tFallback(t, 'filters.clear', 'Clear')}
+                                        {mobileLabel(t, 'mobile.empty.clear')}
                                     </Text>
                                 </AppPressable>
                             ) : null}
@@ -906,6 +927,7 @@ const styles = StyleSheet.create({
         fontSize: 15,
     },
     filtersButton: {
+        minHeight: 44,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
@@ -957,6 +979,8 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     segmentChip: {
+        minHeight: 40,
+        justifyContent: 'center',
         borderWidth: 1,
         borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 12,
@@ -976,10 +1000,13 @@ const styles = StyleSheet.create({
         gap: 12,
     },
     summaryText: {
+        flexShrink: 1,
         fontSize: 13,
         fontWeight: '500',
     },
     selectButton: {
+        minHeight: 44,
+        justifyContent: 'center',
         borderWidth: 1,
         borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 12,
@@ -1007,6 +1034,8 @@ const styles = StyleSheet.create({
         gap: 8,
     },
     bulkButton: {
+        minHeight: 44,
+        justifyContent: 'center',
         borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 10,
         paddingVertical: 7,

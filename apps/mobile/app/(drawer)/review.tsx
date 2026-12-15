@@ -9,6 +9,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import {
   DEFAULT_AREA_COLOR,
   getReviewOverviewGroups,
+  isAreaFilterSelectionActive,
   useTaskStore,
   shallow,
   tFallback,
@@ -18,6 +19,7 @@ import {
 import { useTheme } from '../../contexts/theme-context';
 import { useLanguage } from '../../contexts/language-context';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
@@ -30,7 +32,7 @@ import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-h
 import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
 import { TaskListBulkOrganizeModal } from '@/components/task-list/TaskListBulkOrganizeModal';
 import { TokenPickerModal } from '@/components/token-picker-modal';
-import { useTaskListSelection } from '@/components/use-task-list-selection';
+import { usePruneSelectionToVisible, useTaskListSelection } from '@/components/use-task-list-selection';
 import { resolveNonDoneTaskSortBy } from '@mindwtr/core';
 
 export default function ReviewScreen() {
@@ -59,7 +61,7 @@ export default function ReviewScreen() {
   const tc = useThemeColors();
   const filledButton = useFilledButtonColors();
   const insets = useSafeAreaInsets();
-  const { areaById, resolvedAreaFilter, sortedAreas } = useMobileAreaFilter();
+  const { areaById, resolvedAreaFilter, setAreaFilter, sortedAreas } = useMobileAreaFilter();
 
   const tasksById = useMemo(() => {
     return tasks.reduce((acc, task) => {
@@ -83,6 +85,7 @@ export default function ReviewScreen() {
     removeTagPickerVisible,
     selectedIdsArray,
     selectionMode,
+    setMultiSelectedIds,
     setRemoveTagPickerVisible,
     setTagInput,
     setTagModalVisible,
@@ -149,6 +152,11 @@ export default function ReviewScreen() {
     areaFilter: resolvedAreaFilter,
     sortBy,
   }), [projects, resolvedAreaFilter, sortBy, sortedAreas, tasks]);
+  const areaHidesAll = useMemo(() => reviewOverviewGroups.length === 0
+    && isAreaFilterSelectionActive(resolvedAreaFilter)
+    && getReviewOverviewGroups({
+      tasks, projects, orderedAreas: sortedAreas, areaFilter: { included: [], excluded: [] }, sortBy,
+    }).length > 0, [projects, resolvedAreaFilter, reviewOverviewGroups, sortBy, sortedAreas, tasks]);
   const noAreaLabel = t('review.noArea');
   const singleActionsLabel = t('review.singleActions');
   const translateOr = useCallback((key: string, fallback: string) => {
@@ -189,6 +197,20 @@ export default function ReviewScreen() {
       };
     });
   }, [areaById, noAreaLabel, reviewOverviewGroups, singleActionsLabel, tc.tint, unassignedAreaColor, unassignedLabel]);
+
+  const visibleTaskIds = useMemo(() => {
+    if (!selectionMode) return [];
+    const ids: string[] = [];
+    for (const area of reviewTaskGroups) {
+      if (!expandedAreaIds.has(area.id)) continue;
+      for (const project of area.projectGroups) {
+        if (!expandedReviewProjectIds.has(project.id)) continue;
+        for (const task of project.tasks) ids.push(task.id);
+      }
+    }
+    return ids;
+  }, [expandedAreaIds, expandedReviewProjectIds, reviewTaskGroups, selectionMode]);
+  usePruneSelectionToVisible(setMultiSelectedIds, visibleTaskIds);
 
   const areaGroupIds = useMemo(() => reviewTaskGroups.map((group) => group.id), [reviewTaskGroups]);
   const projectGroupIds = useMemo(
@@ -514,7 +536,7 @@ export default function ReviewScreen() {
         updateCellsBatchingPeriod={50}
         removeClippedSubviews={false}
         showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
+        ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> :
           <View style={styles.emptyState}>
             <Text style={[styles.emptyText, { color: tc.secondaryText }]}>{t('review.noTasks')}</Text>
           </View>

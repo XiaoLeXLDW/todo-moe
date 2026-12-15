@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, Text, TextInput, TouchableOpacity } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, TouchableOpacity } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Area, Project } from '@mindwtr/core';
@@ -188,6 +188,9 @@ describe('TaskListBulkOrganizeModal', () => {
     let tree!: ReturnType<typeof create>;
     try {
       act(() => { tree = create(<LiveModal />); });
+      const scrolls = tree.root.findAllByType(ScrollView);
+      expect(scrolls.length).toBeGreaterThanOrEqual(2);
+      expect(scrolls.every(node => node.props.keyboardShouldPersistTaps === 'handled')).toBe(true);
       const openPicker = () => tree.root.findByProps({ testID: `bulk-organize-${kind}-picker-row` }).props.onPress();
       const search = () => tree.root.findAllByType(TextInput).find((node) => (
         node.props.accessibilityLabel === (kind === 'project' ? 'Project' : 'taskEdit.areaLabel')

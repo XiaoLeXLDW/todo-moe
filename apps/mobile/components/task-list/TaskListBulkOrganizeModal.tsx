@@ -323,7 +323,7 @@ export function TaskListBulkOrganizeModal({
               <Text style={[styles.bulkOrganizeLabel, { color: themeColors.secondaryText }]}>
                 {tFallback(t, 'bulk.organizeStatus', 'Status')}
               </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkOrganizeChipRow}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkOrganizeChipRow}>
                 {renderChip(
                   tFallback(t, 'bulk.keepStatus', 'Keep status'),
                   status === KEEP_VALUE,

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '@mindwtr/core';
 
 import { SomedayView } from './someday-view';
+import { WaitingView } from './waiting-view';
 
 const mocked = vi.hoisted(() => ({
   state: null as any,
@@ -36,8 +37,10 @@ vi.mock('@/hooks/use-theme-colors', () => ({
 vi.mock('@/hooks/use-visible-tasks', () => ({
   useVisibleTaskContext: () => ({
     areaById: new Map(),
-    resolvedAreaFilter: { included: [], excluded: [] },
-    visibleTasks: mocked.state.tasks,
+    resolvedAreaFilter: { included: mocked.state.filtered ? ['work'] : [], excluded: [] },
+    setAreaFilter: mocked.state.setAreaFilter,
+    projectById: new Map(),
+    visibleTasks: mocked.state.filtered ? [] : mocked.state.tasks,
   }),
 }));
 
@@ -56,6 +59,7 @@ vi.mock('react-native-safe-area-context', () => ({
 
 vi.mock('lucide-react-native', () => ({
   Lightbulb: () => null,
+  PauseCircle: () => null,
 }));
 
 vi.mock('../task-edit-modal', () => ({
@@ -63,9 +67,9 @@ vi.mock('../task-edit-modal', () => ({
 }));
 
 vi.mock('../task-list-view', () => ({
-  TaskListView: (props: unknown) => {
+  TaskListView: (props: { tasks: Task[]; ListEmptyComponent: React.ReactNode }) => {
     mocked.taskListProps = props;
-    return null;
+    return props.tasks.length ? null : props.ListEmptyComponent;
   },
 }));
 
@@ -96,6 +100,7 @@ const makeTask = (id: string, overrides: Partial<Task> = {}): Task => ({
 const setState = (tasks: Task[], somedaySections: { id: string; title: string; order: number }[]) => {
   mocked.state = {
     tasks,
+    setAreaFilter: vi.fn(),
     projects: [],
     settings: { gtd: { viewSections: { someday: somedaySections } } },
     updateTask: vi.fn(),
@@ -130,6 +135,22 @@ describe('SomedayView section grouping', () => {
     }
     renderer = null;
     vi.unstubAllGlobals();
+  });
+
+  it.each(['someday', 'waiting'] as const)('shows hidden %s tasks or deferred projects without mislabeling other statuses', status => {
+    const View = status === 'someday' ? SomedayView : WaitingView;
+    setState([makeTask('hidden', { status })], []);
+    mocked.state.filtered = true;
+    act(() => { renderer = create(<View />); });
+    const action = () => renderer!.root.findByProps({ accessibilityLabel: 'Show all areas' });
+    act(() => action().props.onPress());
+    expect(mocked.state.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+    mocked.state.tasks = [makeTask('other', { status: 'next' })];
+    act(() => renderer!.update(<View />));
+    expect(renderer!.root.findAllByProps({ accessibilityLabel: 'Show all areas' })).toHaveLength(0);
+    mocked.state.projects = [{ id: 'project', status }];
+    act(() => renderer!.update(<View />));
+    expect(action()).toBeTruthy();
   });
 
   it('keeps the list flat while no Someday sections are defined', () => {

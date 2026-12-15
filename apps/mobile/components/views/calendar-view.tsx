@@ -1,5 +1,7 @@
 import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
 import { AppPressable } from '@/components/app-pressable';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
+import { useFocusedBackHandler } from '@/components/use-focused-back-handler';
 import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   type AccessibilityActionEvent,
@@ -328,6 +330,8 @@ export function CalendarView() {
     calendarComposerError,
     calendarComposerSelectedTask,
     calendarSystem,
+    areaHidesAll,
+    setAreaFilter,
     calendarWeekVisibleDays,
     calendarNameById,
     closeCalendarComposer,
@@ -367,6 +371,7 @@ export function CalendarView() {
     searchCandidates,
     selectCalendarComposerTask,
     selectedDate,
+    selectedDateCompleted,
     selectedDateDeadlines,
     selectedDateExternalEvents,
     selectedDateLongLabel,
@@ -477,9 +482,11 @@ export function CalendarView() {
     return buildTimedCalendarLayouts(layoutItems);
   }, [selectedDateTimedEvents, selectedDayEnd, selectedDayScheduledTasks, selectedDayStart, timeEstimateToMinutes]);
 
-  const closeMonthDetailsPane = () => {
+  const closeMonthDetailsPane = useCallback(() => {
     setSelectedDate(null);
-  };
+  }, [setSelectedDate]);
+  useFocusedBackHandler(viewMode === 'month' && Boolean(selectedDate) && !calendarComposer, closeMonthDetailsPane);
+  const areaReset = areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> : null;
 
   const handleScheduleToday = useCallback(() => {
     handleToday();
@@ -817,6 +824,7 @@ export function CalendarView() {
   const taskEditor = (
     <TaskEditModalHost
       key="calendar-editor"
+      readOnly={isTaskFinished}
       editorRef={editorRef}
       onSave={saveEditingTask}
       defaultTab="view"
@@ -863,6 +871,7 @@ export function CalendarView() {
 
         <View style={styles.daySwipeArea} {...dayNavigationResponder.panHandlers}>
           <Animated.View style={[styles.calendarNavigationContent, calendarNavigationSwipeStyle]}>
+            {areaReset}
             {/* Pinned above the timeline, like the week view's all-day row. Inside
                 the timeline ScrollView it scrolled out of sight the moment the
                 view auto-scrolled to the current time, so all-day items looked
@@ -870,7 +879,7 @@ export function CalendarView() {
             {allDayItems.length > 0 && (
               <View style={[styles.allDayCard, styles.allDayPinned, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                 <Text style={[styles.sectionLabel, { color: tc.secondaryText }]}>{t('calendar.allDay')}</Text>
-                <ScrollView style={styles.allDayList}>
+                <ScrollView keyboardShouldPersistTaps="handled" style={styles.allDayList}>
                 {allDayItems.map((item) => {
                   const task = item.kind === 'event' ? null : item.task;
                   const projected = task ? isProjectedRecurringTask(task) : false;
@@ -886,7 +895,11 @@ export function CalendarView() {
                       }}
                       style={styles.allDayPressable}
                     >
-                      <Text style={[styles.allDayItem, { color: projected ? tc.tint : tc.text }]} numberOfLines={1}>
+                      <Text style={[
+                        styles.allDayItem,
+                        { color: projected ? tc.tint : tc.text },
+                        item.kind === 'completed' && { color: tc.secondaryText, textDecorationLine: 'line-through' },
+                      ]} numberOfLines={1}>
                         {projected ? `${item.title} · ${projectedDisplayLabel}` : item.title}
                       </Text>
                     </Pressable>
@@ -898,6 +911,7 @@ export function CalendarView() {
 
             <ScrollView
               ref={timelineScrollRef}
+              keyboardShouldPersistTaps="handled"
               style={styles.dayScroll}
               contentContainerStyle={[styles.dayScrollContent, { paddingBottom: styles.dayScrollContent.paddingBottom + insets.bottom }]}
               onScroll={handleTimelineScroll}
@@ -1080,6 +1094,7 @@ export function CalendarView() {
           {renderShowCompletedToggle()}
         </View>
 
+        {areaReset}
         <AnimatedWeekScrollView
           ref={weekHorizontalScrollRef}
           horizontal
@@ -1153,14 +1168,17 @@ export function CalendarView() {
                               backgroundColor: isEvent ? toRgba(tc.secondaryText, isDark ? 0.28 : 0.14) : tc.inputBg,
                               borderLeftColor: isEvent
                                 ? sourceColorForId(item.event.sourceId)
-                                : projected
-                                  ? tc.tint
-                                  : tc.danger,
+                                : item.kind === 'completed' ? tc.secondaryText : projected ? tc.tint : tc.danger,
                               borderStyle: projected ? 'dashed' : 'solid',
                             },
                           ]}
                         >
-                          <Text style={[styles.weekAllDayText, compactWeekColumns && styles.weekAllDayTextCompact, { color: tc.text }]} numberOfLines={1}>
+                          <Text style={[
+                            styles.weekAllDayText,
+                            compactWeekColumns && styles.weekAllDayTextCompact,
+                            { color: tc.text },
+                            item.kind === 'completed' && { color: tc.secondaryText, textDecorationLine: 'line-through' },
+                          ]} numberOfLines={1}>
                             {projected ? `${item.title} · ${projectedDisplayLabel}` : item.title}
                           </Text>
                         </Pressable>
@@ -1568,7 +1586,7 @@ export function CalendarView() {
               </View>
             </View>
           )}
-          ListEmptyComponent={planningTasks.length > 0 ? null : (
+          ListEmptyComponent={planningTasks.length > 0 ? null : areaReset ?? (
             <Text style={[styles.noTasks, { color: tc.secondaryText }]}>{t('calendar.noTasks')}</Text>
           )}
           removeClippedSubviews={false}
@@ -1732,6 +1750,12 @@ export function CalendarView() {
           </View>
         </Animated.View>
       </View>
+
+      {!selectedDate && areaReset && (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom }}>
+          {areaReset}
+        </ScrollView>
+      )}
 
       {selectedDate && (
         <Animated.View style={[styles.monthDetailsPane, bottomSheetStyle, { backgroundColor: tc.cardBg, borderTopColor: tc.border }]}>
@@ -1941,11 +1965,26 @@ export function CalendarView() {
                 );
               })}
 
-              {selectedDateDeadlines.length === 0
+              {selectedDateCompleted.map(task => (
+                <AppPressable
+                  key={task.id}
+                  accessibilityRole="button"
+                  onPress={() => openTaskActions(task.id)}
+                  style={[styles.taskItem, { backgroundColor: tc.inputBg, borderLeftColor: tc.secondaryText }]}
+                >
+                  <View style={styles.taskItemMain}>
+                    <Text style={[styles.taskItemTitle, { color: tc.secondaryText, textDecorationLine: 'line-through' }]} numberOfLines={1}>
+                      {task.title}
+                    </Text>
+                    <Text style={[styles.taskItemTime, { color: tc.secondaryText }]}>{t('status.done')}</Text>
+                  </View>
+                </AppPressable>
+              ))}
+              {selectedDateDeadlines.length === 0 && selectedDateCompleted.length === 0
                 && selectedDateScheduled.length === 0
-                && selectedDateExternalEvents.length === 0 && (
+                && selectedDateExternalEvents.length === 0 && (areaReset ?? (
                 <Text style={[styles.noTasks, { color: tc.secondaryText }]}>{t('calendar.noTasks')}</Text>
-              )}
+              ))}
             </View>
           </ScrollView>
         </Animated.View>

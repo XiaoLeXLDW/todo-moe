@@ -1,6 +1,7 @@
 import React from 'react';
 import { GestureDetector, Swipeable } from 'react-native-gesture-handler';
-import { Pressable } from 'react-native';
+import { Pressable, ScrollView, TextInput } from 'react-native';
+import { NavigationContext } from '@react-navigation/core';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPendingSave, setStorageAdapter, useTaskStore, type Task } from '@mindwtr/core';
@@ -23,6 +24,8 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
   return { ...actual, useTaskStore: Object.assign(useStore, store) };
 });
 vi.mock('@/contexts/language-context', () => ({ useLanguage: () => ({ t: (key: string) => key }) }));
+const back = vi.hoisted(() => vi.fn((_handler: () => boolean) => ({ remove: vi.fn() })));
+vi.mock('@/lib/hardware-back', () => ({ addHardwareBackPressListener: back }));
 vi.mock('@/contexts/toast-context', () => ({ TASK_UNDO_TOAST_KEY: 'task-undo', useToast: () => ({ showToast }) }));
 vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => false }));
 vi.mock('@/hooks/use-theme-colors', () => ({ useThemeColors: () => ({}) }));
@@ -105,6 +108,29 @@ describe('board card actions', () => {
     act(() => board?.unmount());
     await flushPendingSave();
     vi.unstubAllGlobals();
+  });
+
+  it('offers exactly one recovery action when a search hides every card', () => {
+    act(() => board.root.findByType(TextInput).props.onChangeText('no match'));
+    expect(board.root.findAllByType(Swipeable)).toHaveLength(0);
+    expect(board.root.findAllByType(Pressable).filter(node => node.props.accessibilityLabel === 'Clear filters')).toHaveLength(1);
+    act(() => button('Clear filters')());
+    expect(board.root.findAllByType(Swipeable)).toHaveLength(1);
+    expect(board.root.findByType(TextInput).props.value).toBe('');
+  });
+
+  it('bounds the chip panel in a scroll view and closes it on focused Android Back', () => {
+    const focused = vi.fn(() => false);
+    act(() => board.update(<NavigationContext.Provider value={{ isFocused: focused } as never}><BoardView /></NavigationContext.Provider>));
+    const toggle = () => board.root.findAllByType(Pressable).find(node => typeof node.props.accessibilityState?.expanded === 'boolean')!;
+    act(() => toggle().props.onPress());
+    expect(board.root.findAllByType(ScrollView).some(node => node.props.keyboardShouldPersistTaps === 'handled')).toBe(true);
+    const handler = back.mock.lastCall![0];
+    act(() => { expect(handler()).toBe(false); });
+    expect(toggle().props.accessibilityState.expanded).toBe(true);
+    focused.mockReturnValue(true);
+    act(() => { expect(handler()).toBe(true); });
+    expect(toggle().props.accessibilityState.expanded).toBe(false);
   });
 
   it.each(['right', 'left'] as const)('a finger swipe to the %s never changes tasks or opens a copy', async (direction) => {

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
   subscribeBack: vi.fn(),
   areaFilter: {
+    setAreaFilter: vi.fn(),
     areaById: new Map<string, any>(),
     resolvedAreaFilter: { included: [] as string[], excluded: [] as string[] },
   },
@@ -213,6 +214,12 @@ describe('TrashScreen', () => {
 
     // The project has no area, so including "Work" leaves only the task.
     expect(timelineIds(tree)).toEqual(['recent-task']);
+    expect(tree.root.findAllByProps({ children: 'Clear Trash' })).toHaveLength(0);
+    const button = tree.root.findByProps({ children: 'Show all areas' }).parent!;
+    renderer.act(() => button.props.onPress());
+    expect(mocks.areaFilter.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+    expect(mocks.storeState.purgeDeletedTasks).not.toHaveBeenCalled();
+    expect(mocks.storeState.purgeDeletedProjects).not.toHaveBeenCalled();
   });
 
   it('drops trashed items whose area the filter excludes', () => {
@@ -227,6 +234,24 @@ describe('TrashScreen', () => {
     });
 
     expect(timelineIds(tree)).toEqual([]);
+    renderer.act(() => findPressableByLabel(tree, 'Show all areas').props.onPress());
+    expect(mocks.areaFilter.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+  });
+
+  it('does not offer a folder reset for purged records or expose global purge during selection', () => {
+    mocks.areaFilter.resolvedAreaFilter = { included: ['work'], excluded: [] };
+    mocks.storeState._allTasks[0].purgedAt = mocks.storeState._allTasks[0].deletedAt;
+    mocks.storeState._allProjects = [];
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    expect(findPressableByLabel(tree, 'Show all areas')).toBeUndefined();
+    mocks.areaFilter.resolvedAreaFilter = { included: [], excluded: [] };
+    mocks.storeState._allTasks = [{ ...mocks.storeState._allTasks[0], purgedAt: undefined }];
+    renderer.act(() => tree.update(<TrashScreen />));
+    expect(tree.root.findAllByProps({ children: 'Clear Trash' }).length).toBeGreaterThan(0);
+    renderer.act(() => findPressableByLabel(tree, 'Select').props.onPress());
+    expect(tree.root.findAllByProps({ children: 'Clear Trash' })).toHaveLength(0);
+    renderer.act(() => tree.unmount());
   });
 
   const findPressableByLabel = (tree: renderer.ReactTestRenderer, label: string) => tree.root.findAll((node) => (
@@ -249,6 +274,19 @@ describe('TrashScreen', () => {
     expect(mocks.storeState.restoreTasks).not.toHaveBeenCalled();
     expect(mocks.storeState.purgeTasks).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledOnce();
+    renderer.act(() => tree.unmount());
+  });
+
+  it('opens restore controls on a single row tap without modifying any record', async () => {
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    expect(tree.root.findAllByProps({ children: 'Swipe left to restore' }).length).toBeGreaterThan(0);
+    renderer.act(() => findPressableByLabel(tree, 'Select Recently deleted task').props.onPress());
+    expect(mocks.storeState.restoreTasks).not.toHaveBeenCalled();
+    expect(mocks.storeState.purgeTask).not.toHaveBeenCalled();
+    await renderer.act(async () => { findPressableByLabel(tree, 'trash.restore').props.onPress(); });
+    expect(mocks.storeState.restoreTasks).toHaveBeenCalledExactlyOnceWith(['recent-task']);
+    expect(mocks.storeState.restoreProject).not.toHaveBeenCalled();
     renderer.act(() => tree.unmount());
   });
 

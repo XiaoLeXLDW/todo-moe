@@ -19,6 +19,7 @@ const asyncStorageMock = vi.hoisted(() => ({
 }));
 
 const routeParams = vi.hoisted(() => ({ current: {} as Record<string, string> }));
+const area = vi.hoisted(() => ({ restricted: false, setAreaFilter: vi.fn() }));
 const detailModal = vi.hoisted(() => ({ props: null as Record<string, any> | null }));
 const taskEditModal = vi.hoisted(() => ({ props: null as Record<string, any> | null }));
 const focusEffect = vi.hoisted(() => ({ callback: null as null | (() => void | (() => void)) }));
@@ -113,6 +114,7 @@ const storeState: {
 };
 
 beforeEach(() => {
+  area.restricted = false;
   storeState.addProject.mockReset().mockResolvedValue(testProject);
   showToastMock.mockClear();
   routeParams.current = {};
@@ -227,9 +229,10 @@ vi.mock('@/hooks/use-theme-colors', () => ({
 
 vi.mock('@/hooks/use-mobile-area-filter', () => ({
   useMobileAreaFilter: () => ({
-    areaById: new Map<string, Area>(),
-    resolvedAreaFilter: { included: [], excluded: [] },
-    sortedAreas: [],
+    areaById: area.restricted ? new Map([[testArea.id, testArea]]) : new Map<string, Area>(),
+    resolvedAreaFilter: { included: area.restricted ? [testArea.id] : [], excluded: [] },
+    sortedAreas: area.restricted ? [testArea] : [],
+    setAreaFilter: area.setAreaFilter,
   }),
 }));
 
@@ -237,7 +240,7 @@ vi.mock('@/hooks/use-project-filtering', () => ({
   useProjectFiltering: () => ({
     areaUsage: new Map(),
     focusedCount: 0,
-    groupedActiveProjects: [
+    groupedActiveProjects: area.restricted ? [] : [
       {
         areaId: testArea.id,
         projects: [testProject],
@@ -647,6 +650,21 @@ describe('ProjectsScreen view state hydration', () => {
     expect(asyncStorageMock.getItem).toHaveBeenCalledWith('mindwtr:view:projects:v1');
     const hydratedList = tree.root.findByType(FlatList);
     expect(hydratedList.props.data.some((row: { type: string }) => row.type === 'project')).toBe(false);
+  });
+
+  it('still offers a reset above a real, empty folder with a create row', async () => {
+    area.restricted = true;
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<ProjectsScreen />); });
+    const list = tree.root.findByType(FlatList);
+    expect(list.props.data.some((row: { type: string }) => row.type === 'empty-area')).toBe(true);
+    expect(list.props.keyboardShouldPersistTaps).toBe('handled');
+    let header!: ReturnType<typeof create>;
+    act(() => { header = create(list.props.ListHeaderComponent); });
+    act(() => header.root.findByProps({ accessibilityLabel: 'Show all areas' }).props.onPress());
+    expect(area.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+    act(() => header.unmount());
+    act(() => tree.unmount());
   });
 
   it('does not rebuild task summaries when a frozen tab receives a store notification', async () => {

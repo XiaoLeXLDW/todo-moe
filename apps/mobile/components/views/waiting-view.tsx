@@ -1,6 +1,6 @@
 import { MOE_VISUAL } from '@/moe/visual-system';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
-import { getWaitingPerson, shallow, tFallback, useTaskStore,
+import { getWaitingPerson, isAreaFilterSelectionActive, isTaskInActiveProject, shallow, tFallback, useTaskStore,
     baseTextCollator,
 } from '@mindwtr/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -19,6 +19,7 @@ import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { getBulkMoveStatusOptions } from '../task-list/TaskListBulkBar';
 import { useTaskListSelection } from '../use-task-list-selection';
 import { TaskListView } from '../task-list-view';
+import { FilteredEmptyState } from '../filtered-empty-state';
 import { DeferredProjectsSection, selectDeferredProjects } from './deferred-projects-section';
 
 export function WaitingView() {
@@ -45,7 +46,7 @@ export function WaitingView() {
   const tc = useThemeColors();
   const insets = useSafeAreaInsets();
   const navBarInset = Math.max(0, insets.bottom);
-  const { areaById, resolvedAreaFilter, visibleTasks } = useVisibleTaskContext();
+  const { areaById, resolvedAreaFilter, visibleTasks, projectById, setAreaFilter } = useVisibleTaskContext();
   const tasksById = useMemo(() => {
     return tasks.reduce((acc, task) => {
       acc[task.id] = task;
@@ -87,6 +88,9 @@ export function WaitingView() {
     () => selectDeferredProjects(projects, 'waiting', resolvedAreaFilter, areaById),
     [projects, resolvedAreaFilter, areaById],
   );
+  const areaHidesAll = !deferredProjects.length && !waitingTasks.length && isAreaFilterSelectionActive(resolvedAreaFilter)
+    && (projects.some(project => project.status === 'waiting' && !project.deletedAt)
+      || tasks.some(task => task.status === 'waiting' && !task.deletedAt && isTaskInActiveProject(task, projectById)));
 
   useEffect(() => {
     if (!selectedWaitingPerson) return;
@@ -219,7 +223,7 @@ export function WaitingView() {
             onOpenProject={handleOpenProject}
           />
         )}
-        ListEmptyComponent={deferredProjects.length === 0 ? (
+        ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> : deferredProjects.length === 0 ? (
           <View style={styles.emptyState}>
             <PauseCircle size={48} color={tc.secondaryText} strokeWidth={1.5} style={styles.emptyIcon} />
             <Text style={[styles.emptyTitle, { color: tc.text }]}>{t('waiting.empty')}</Text>
@@ -270,6 +274,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   filterChip: {
+    minHeight: 40,
+    justifyContent: 'center',
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 12,
@@ -281,6 +287,8 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   clearFilterButton: {
+    minHeight: 40,
+    justifyContent: 'center',
     alignSelf: 'flex-start',
     borderWidth: 1,
     borderRadius: MOE_VISUAL.pillRadius,

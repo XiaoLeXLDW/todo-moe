@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet } from 'react-native';
-import { groupTasksByViewSection, shallow, sortViewSectionDefinitions, tFallback, useTaskStore } from '@mindwtr/core';
+import { groupTasksByViewSection, isAreaFilterSelectionActive, isTaskInActiveProject, shallow, sortViewSectionDefinitions, tFallback, useTaskStore } from '@mindwtr/core';
 import { useEffect, useMemo, useRef } from 'react';
 import type { Task, TaskStatus } from '@mindwtr/core';
 import { useTheme } from '../../contexts/theme-context';
@@ -16,6 +16,7 @@ import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { getBulkMoveStatusOptions } from '../task-list/TaskListBulkBar';
 import { useTaskListSelection } from '../use-task-list-selection';
 import { TaskListView } from '../task-list-view';
+import { FilteredEmptyState } from '../filtered-empty-state';
 import { DeferredProjectsSection, selectDeferredProjects } from './deferred-projects-section';
 
 
@@ -43,7 +44,7 @@ export function SomedayView() {
 
   const tc = useThemeColors();
   const insets = useSafeAreaInsets();
-  const { areaById, resolvedAreaFilter, visibleTasks } = useVisibleTaskContext();
+  const { areaById, resolvedAreaFilter, visibleTasks, projectById, setAreaFilter } = useVisibleTaskContext();
   const navBarInset = Math.max(0, insets.bottom);
   const tasksById = useMemo(() => {
     return tasks.reduce((acc, task) => {
@@ -63,6 +64,9 @@ export function SomedayView() {
     () => selectDeferredProjects(projects, 'someday', resolvedAreaFilter, areaById),
     [projects, resolvedAreaFilter, areaById],
   );
+  const areaHidesAll = !deferredProjects.length && !somedayTasks.length && isAreaFilterSelectionActive(resolvedAreaFilter)
+    && (projects.some(project => project.status === 'someday' && !project.deletedAt)
+      || tasks.some(task => task.status === 'someday' && !task.deletedAt && isTaskInActiveProject(task, projectById)));
   const somedaySections = useMemo(
     () => sortViewSectionDefinitions(settings?.gtd?.viewSections?.someday ?? []),
     [settings?.gtd?.viewSections?.someday],
@@ -160,7 +164,7 @@ export function SomedayView() {
             />
           </View>
         )}
-        ListEmptyComponent={deferredProjects.length === 0 ? (
+        ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> : deferredProjects.length === 0 ? (
           <View style={styles.emptyState}>
             <Lightbulb size={48} color={tc.secondaryText} strokeWidth={1.5} style={styles.emptyIcon} />
             <Text style={[styles.emptyTitle, { color: tc.text }]}>{t('someday.empty')}</Text>

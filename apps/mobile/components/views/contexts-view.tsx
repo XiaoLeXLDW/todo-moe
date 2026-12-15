@@ -22,6 +22,8 @@ import {
   buildBulkTaskTokenUpdates,
   collectBulkTaskTokens,
   isTaskFinished,
+  isTaskInActiveProject,
+  isAreaFilterSelectionActive,
   tFallback,
   type Task,
   type TaskStatus,
@@ -39,7 +41,8 @@ import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { TokenPickerModal } from '../token-picker-modal';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SwipeableTaskItem, type TaskRowActions } from '../swipeable-task-item';
-import { Tag, CheckCircle2 } from 'lucide-react-native';
+import { Tag, CheckCircle2, X } from 'lucide-react-native';
+import { FilteredEmptyState } from '../filtered-empty-state';
 import {
   buildContextsViewFilterSections,
   taskHasContextOrTag,
@@ -84,7 +87,7 @@ export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) 
   const tc = useThemeColors();
   const insets = useSafeAreaInsets();
   const { showToast } = useToast();
-  const { visibleTasks } = useVisibleTaskContext();
+  const { visibleTasks, resolvedAreaFilter, setAreaFilter, projectById } = useVisibleTaskContext();
   const requestedTokens = useMemo(() => {
     if (Array.isArray(token)) return token.filter(Boolean);
     if (typeof token === 'string' && token.trim()) return [token];
@@ -149,6 +152,8 @@ export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) 
 
   const sortBy = resolveNonDoneTaskSortBy(settings?.taskSortBy, settings);
   const sortedTasks = sortTasksBy(filteredTasks, sortBy);
+  const areaHidesAll = activeTasks.length === 0 && isAreaFilterSelectionActive(resolvedAreaFilter)
+    && tasks.some(task => !task.deletedAt && !isTaskFinished(task) && isTaskInActiveProject(task, projectById));
   const restoreActionLabel = tFallback(t, 'trash.restoreToInbox', 'Restore');
   const {
     bulkActionLabel,
@@ -273,15 +278,27 @@ export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) 
         <View style={[styles.searchContainer, { backgroundColor: tc.cardBg, borderBottomColor: tc.border }]}>
           <TextInput
             style={[styles.searchInput, { backgroundColor: tc.inputBg, color: tc.text }]}
+            accessibilityLabel={t('contexts.search')}
             placeholder={t('contexts.search')}
             placeholderTextColor={tc.secondaryText}
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
+          {searchQuery.length > 0 && (
+            <AppPressable
+              accessibilityRole="button"
+              accessibilityLabel={t('common.clear')}
+              style={styles.searchClear}
+              onPress={() => setSearchQuery('')}
+            >
+              <X size={18} color={tc.secondaryText} />
+            </AppPressable>
+          )}
         </View>
 
         <View style={[styles.contextFiltersPanel, { backgroundColor: tc.cardBg, borderBottomColor: tc.border }]}>
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             style={styles.contextsBar}
@@ -369,6 +386,7 @@ export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) 
                 {section.kind === 'contexts' ? t('contexts.title') : t('tags.title')}
               </Text>
               <ScrollView
+                keyboardShouldPersistTaps="handled"
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 style={styles.contextsBar}
@@ -456,7 +474,7 @@ export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) 
                   </TouchableOpacity>
                 </View>
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkRow}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkRow}>
                 {(['inbox', 'next', 'waiting', 'someday', 'done', 'reference'] as TaskStatus[]).map((status) => (
                   <TouchableOpacity delayPressIn={0}
                     key={status}
@@ -475,7 +493,7 @@ export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) 
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkRow}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkRow}>
                 <TouchableOpacity delayPressIn={0}
                   onPress={() => setBulkTokenPicker({ field: 'tags', action: 'add' })}
                   disabled={!hasSelection || bulkActionLoading}
@@ -551,6 +569,7 @@ export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) 
           ) : null}
 
           <FlatList
+            keyboardShouldPersistTaps="handled"
             onScrollBeginDrag={closeOpenSwipe}
             data={sortedTasks}
             renderItem={({ item: task }) => (
@@ -571,7 +590,13 @@ export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) 
             contentContainerStyle={[styles.taskListContent, { paddingBottom: 16 + insets.bottom }]}
             {...TASK_LIST_WINDOWING_PROPS}
             showsVerticalScrollIndicator={false}
-            ListEmptyComponent={(
+            ListEmptyComponent={areaHidesAll || (activeTasks.length > 0 && selectedContexts.length > 0) ? (
+              <FilteredEmptyState
+                setAreaFilter={areaHidesAll ? setAreaFilter : undefined}
+                clearFilters={selectedContexts.length ? () => { setSelectedContexts([]); setSearchQuery(''); } : undefined}
+                detail={noContextSelected ? t('contexts.none') : selectedContexts.join(', ')}
+              />
+            ) : (
               <View style={styles.emptyState}>
                 {allFilterTokens.length === 0 ? (
                   <>
@@ -638,9 +663,20 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     height: 40,
+    paddingRight: 44,
     borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     fontSize: 16,
+  },
+  searchClear: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 40,
+    height: 40,
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   contextFiltersPanel: {
     borderBottomWidth: 1,
@@ -663,11 +699,12 @@ const styles = StyleSheet.create({
   },
   contextsBarContent: {
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 4,
     gap: 6,
     alignItems: 'center',
   },
   contextButton: {
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,

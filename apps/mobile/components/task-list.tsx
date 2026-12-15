@@ -30,6 +30,7 @@ import { TaskEditModalHost, useTaskEditor } from './task-edit-modal-host';
 import { ErrorBoundary } from './ErrorBoundary';
 import { CompactText } from './compact-text';
 import { ListEmptyState } from './list-empty-state';
+import { FilteredEmptyState } from './filtered-empty-state';
 import {
   SwipeableTaskItem,
   readTaskRowRenderCount,
@@ -451,7 +452,7 @@ function TaskListComponent({
   const canBulkOrganizeProject = enableProjectBulkOrganize && Boolean(projectId);
   const canBulkOrganizeSelection = canBulkOrganizeInbox || canBulkOrganizeProject;
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
-  const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
+  const { areaById, resolvedAreaFilter, setAreaFilter } = useMobileAreaFilter();
 
   // Track the last-seen signal so a remount (e.g. toggling reorder mode swaps the
   // scroll container component type) doesn't re-open the sheet from a stale value.
@@ -500,17 +501,19 @@ function TaskListComponent({
   }, [exitSelectionMode, projectReadOnly, projectReorderMode, selectionMode, setProjectReorderMode]);
 
   const taskListDeriveStartedAt = Date.now();
-  const filterableTasks = useMemo(() => {
-    return tasks.filter((task) => {
+  const { filterableTasks, areaHidesAll } = useMemo(() => {
+    let hasCandidates = false;
+    const filterableTasks = tasks.filter((task) => {
       if (task.deletedAt) return false;
       if (statusFilter === 'all' && task.status === 'reference') return false;
       if (statusFilter === 'all' && !includeDone && task.status === 'done') return false;
-      const matchesStatus = statusFilter === 'all' ? true : task.status === statusFilter;
-      const matchesProject = projectId ? task.projectId === projectId : true;
+      if (statusFilter !== 'all' && task.status !== statusFilter) return false;
+      if (projectId && task.projectId !== projectId) return false;
       if (!projectId && !isTaskInActiveProject(task, projectById)) return false;
-      if (!taskMatchesAreaFilterSelection(task, resolvedAreaFilter, projectById, areaById)) return false;
-      return matchesStatus && matchesProject;
+      hasCandidates = true;
+      return taskMatchesAreaFilterSelection(task, resolvedAreaFilter, projectById, areaById);
     });
+    return { filterableTasks, areaHidesAll: hasCandidates && filterableTasks.length === 0 };
   }, [areaById, includeDone, projectById, projectId, resolvedAreaFilter, statusFilter, tasks]);
   const metadataFilterVisibility = useMemo(() => getTaskMetadataFilterVisibility(filterableTasks, {
     prioritiesEnabled,
@@ -1632,7 +1635,13 @@ function TaskListComponent({
               progressBackgroundColor="transparent"
             />
           }
-          ListEmptyComponent={completionFeedbackActive ? null : (
+          ListEmptyComponent={completionFeedbackActive ? null : areaHidesAll || (hasActiveTaskFilters && filterableTasks.length > 0) ? (
+            <FilteredEmptyState
+              setAreaFilter={areaHidesAll ? setAreaFilter : undefined}
+              clearFilters={hasActiveTaskFilters ? clearAllFilters : undefined}
+              detail={hasActiveTaskFilters ? filteredEmptyHint : undefined}
+            />
+          ) : (
             <ListEmptyState
               message={filteredEmptyMessage}
               hint={filteredEmptyHint}

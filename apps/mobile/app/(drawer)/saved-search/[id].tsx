@@ -10,6 +10,7 @@ import { TASK_LIST_WINDOWING_PROPS } from '@/components/task-list-windowing';
 import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import { useLanguage } from '@/contexts/language-context';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import { useTheme } from '@/contexts/theme-context';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { taskMatchesAreaFilterSelection } from '@mindwtr/core';
@@ -42,7 +43,7 @@ export default function SavedSearchScreen() {
   const { isDark } = useTheme();
   const tc = useThemeColors();
   const insets = useSafeAreaInsets();
-  const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
+  const { areaById, resolvedAreaFilter, setAreaFilter } = useMobileAreaFilter();
 
   const goBackOrInbox = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -53,15 +54,17 @@ export default function SavedSearchScreen() {
   const query = savedSearch?.query || '';
   const sortBy = resolveNonDoneTaskSortBy(settings?.taskSortBy, settings);
 
-  const filteredTasks = useMemo(() => {
-    if (!query) return [];
+  const { filteredTasks, areaHidesAll } = useMemo(() => {
+    if (!query) return { filteredTasks: [], areaHidesAll: false };
     const projectMap = new Map(projects.map((project) => [project.id, project]));
-    return sortTasksBy(
-      filterTasksBySearch(tasks, projects, query).filter((task) => (
+    const matches = filterTasksBySearch(tasks, projects, query);
+    const filteredTasks = sortTasksBy(
+      matches.filter((task) => (
         taskMatchesAreaFilterSelection(task, resolvedAreaFilter, projectMap, areaById)
       )),
       sortBy,
     );
+    return { filteredTasks, areaHidesAll: matches.length > 0 && filteredTasks.length === 0 };
   }, [tasks, projects, query, sortBy, resolvedAreaFilter, areaById]);
 
   const { editorRef, openTaskEditor } = useTaskEditor();
@@ -157,7 +160,7 @@ export default function SavedSearchScreen() {
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
-        ListEmptyComponent={
+        ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> :
           <View style={styles.emptyContainer}>
             <Text style={[styles.emptyText, { color: tc.secondaryText }]}>
               {emptyMessage}

@@ -1,4 +1,5 @@
 import React from 'react';
+import { NavigationContext } from '@react-navigation/core';
 import { Alert, AppState, Modal, SectionList, Text, TextInput, View } from 'react-native';
 import { act, create, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,6 +23,9 @@ const hapticsMock = vi.hoisted(() => ({
 }));
 const dragMock = vi.hoisted(() => vi.fn());
 const backHandlerMock = vi.hoisted(() => vi.fn());
+const area = vi.hoisted(() => ({
+  areaById: new Map(), resolvedAreaFilter: { included: [] as string[], excluded: [] as string[] }, setAreaFilter: vi.fn(),
+}));
 
 vi.mock('@/lib/hardware-back', () => ({
   addHardwareBackPressListener: backHandlerMock,
@@ -97,6 +101,8 @@ const createImmediatePromise = <T,>(value: T): Promise<T> => ({
 }) as Promise<T>;
 
 beforeEach(() => {
+  area.resolvedAreaFilter = { included: [], excluded: [] };
+  area.setAreaFilter.mockClear();
   storeState.tasks = [
     makeTask('focus-task', { isFocusedToday: true, dueDate: '2000-01-01' }),
     makeTask('next-task'),
@@ -280,7 +286,7 @@ vi.mock('react-native-safe-area-context', () => ({
 }));
 
 vi.mock('@/hooks/use-mobile-area-filter', () => ({
-  useMobileAreaFilter: () => ({ areaById: new Map(), resolvedAreaFilter: { included: [], excluded: [] } }),
+  useMobileAreaFilter: () => area,
 }));
 
 vi.mock('@/lib/task-meta-navigation', () => ({
@@ -768,6 +774,23 @@ describe('FocusScreen', () => {
 
     expect(tree.root.findByType(SectionList).props.sections).toEqual([]);
     expect(tree.root.findByProps({ children: 'All clear' })).toBeTruthy();
+  });
+
+  it('only offers all folders if a reset will produce an actual Focus section', () => {
+    area.resolvedAreaFilter = { included: ['work'], excluded: [] };
+    storeState.tasks = [makeTask('inbox', { status: 'inbox' }), makeTask('far', { startTime: '2099-05-01' })];
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<FocusScreen />); });
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all areas' })).toHaveLength(0);
+    storeState.tasks = [...storeState.tasks, makeTask('next')];
+    act(() => tree.update(<FocusScreen />));
+    act(() => findButtonByLabel(tree, 'Show all areas').props.onPress());
+    expect(area.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+    storeState.tasks = [makeTask('starred', { isFocusedToday: true })];
+    act(() => tree.update(<FocusScreen />));
+    expect(tree.root.findAllByType(SwipeableTaskItem).map(node => node.props.task.id)).toEqual(['starred']);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all areas' })).toHaveLength(0);
+    act(() => tree.unmount());
   });
 
   it('renders the Upcoming section instead of the empty state when it is the only Focus content', () => {
@@ -2722,14 +2745,17 @@ describe('FocusScreen', () => {
     });
 
     let tree!: ReturnType<typeof create>;
+    const isFocused = vi.fn(() => false);
     act(() => {
-      tree = create(<FocusScreen />);
+      tree = create(<NavigationContext.Provider value={{ isFocused } as never}><FocusScreen /></NavigationContext.Provider>);
     });
     act(() => {
       tree.root.findByProps({ testID: 'focus-reorder-toggle' }).props.onPress();
     });
 
     expect(backHandler).toBeDefined();
+    expect(backHandler?.()).toBe(false);
+    isFocused.mockReturnValue(true);
     act(() => {
       expect(backHandler?.()).toBe(true);
     });

@@ -1,7 +1,7 @@
 import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import { requestMotionFrames } from '@/moe/frame-rate';
-import { AppState, View, Text, StyleSheet, TextInput } from 'react-native';
+import { AppState, ScrollView, View, Text, StyleSheet, TextInput } from 'react-native';
 import { useMemo, useState, useCallback, useRef, useEffect } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GestureDetector, Gesture, Swipeable } from 'react-native-gesture-handler';
@@ -15,7 +15,7 @@ import Animated, {
   runOnJS,
   type SharedValue,
 } from 'react-native-reanimated';
-import { shallow, sortTasksByBoardOrder, useTaskStore, createTaskFilterPredicate, hasActiveFilterCriteria, getUsedTaskTokens, resolveFeatureFlags, tFallback, projectMatchesAreaFilterSelection, SAVED_FILTER_NO_PROJECT_ID } from '@mindwtr/core';
+import { shallow, sortTasksByBoardOrder, useTaskStore, createTaskFilterPredicate, hasActiveFilterCriteria, getUsedTaskTokens, resolveFeatureFlags, tFallback, projectMatchesAreaFilterSelection, isAreaFilterSelectionActive, isTaskInActiveProject, SAVED_FILTER_NO_PROJECT_ID } from '@mindwtr/core';
 import type { Task, TaskStatus, FilterCriteria } from '@mindwtr/core';
 import { useToast } from '@/contexts/toast-context';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
@@ -29,6 +29,8 @@ import {
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useLanguage } from '../../contexts/language-context';
 import { AppPressable } from '../app-pressable';
+import { FilteredEmptyState } from '../filtered-empty-state';
+import { useFocusedBackHandler } from '../use-focused-back-handler';
 import { CompactText } from '../compact-text';
 import { settleStoreAction } from '../store-action-result';
 import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
@@ -466,7 +468,7 @@ export function BoardView() {
     [navBarInset],
   );
 
-  const { areaById, resolvedAreaFilter, visibleTasks } = useVisibleTaskContext();
+  const { areaById, resolvedAreaFilter, setAreaFilter, visibleTasks, projectById: projectsById } = useVisibleTaskContext();
   const sortedProjects = useMemo(() => (
     projects
       .filter((project) => !project.deletedAt)
@@ -518,6 +520,13 @@ export function BoardView() {
     });
     return grouped;
   }, [criteriaFilteredTasks, normalizedSearch]);
+  const areaHidesAll = areaActiveTasks.length === 0 && isAreaFilterSelectionActive(resolvedAreaFilter)
+    && tasks.some(task => !task.deletedAt && COLUMNS.some(column => column.id === task.status)
+      && isTaskInActiveProject(task, projectsById));
+  const showEmptyReset = areaHidesAll || (boardFiltersActive && areaActiveTasks.length > 0
+    && COLUMNS.every(column => tasksByStatus[column.id].length === 0));
+  const closeFilters = useCallback(() => setFiltersOpen(false), []);
+  useFocusedBackHandler(filtersOpen, closeFilters);
 
   const handleToggleToken = useCallback((token: string) => {
     setCriteria((prev) => toggleCriteriaToken(prev, token));
@@ -796,7 +805,7 @@ export function BoardView() {
           )}
         </View>
         {filtersOpen && (
-          <View style={styles.filterPanel}>
+          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filterPanel}>
             {allTokens.length > 0 && (
               <View style={styles.filterSection}>
                 <Text style={[styles.filterSectionTitle, { color: tc.secondaryText }]}>{t('filters.contexts')}</Text>
@@ -926,10 +935,11 @@ export function BoardView() {
                 })}
               </View>
             </View>
-          </View>
+          </ScrollView>
         )}
       </View>
       <Animated.ScrollView
+        keyboardShouldPersistTaps="handled"
         ref={boardScrollRef}
         onScrollBeginDrag={closeOpenSwipe}
         showsVerticalScrollIndicator={false}
@@ -942,6 +952,13 @@ export function BoardView() {
         onScroll={scrollHandler}
         scrollEventThrottle={16}
       >
+        {showEmptyReset && (
+          <FilteredEmptyState
+            setAreaFilter={areaHidesAll ? setAreaFilter : undefined}
+            clearFilters={boardFiltersActive ? clearFilters : undefined}
+            detail={searchQuery.trim()}
+          />
+        )}
         {COLUMNS.map((col, index) => (
           <Column
             key={col.id}
@@ -990,6 +1007,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   filterBar: {
+    maxHeight: '60%',
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 8,
@@ -1002,6 +1020,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   filterToggle: {
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -1068,6 +1087,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   filterChip: {
+    minHeight: 40,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 999,

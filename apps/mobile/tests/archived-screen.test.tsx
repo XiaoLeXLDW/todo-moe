@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
     setHighlightTask,
     showToast,
     areaFilter: {
+      setAreaFilter: vi.fn(),
       areaById: new Map<string, any>(),
       resolvedAreaFilter: { included: [] as string[], excluded: [] as string[] },
     },
@@ -141,6 +142,8 @@ vi.mock('../contexts/language-context', () => ({
       'common.done': 'Done',
       'common.tasks': 'tasks',
       'list.done': 'Completed',
+      'mobile.history.openTask': 'Open archived task details',
+      'mobile.history.openProject': 'Open archived project',
       'task.deleteConfirmBody': 'Move this task to Trash?',
       'trash.restoreToInbox': 'Restore to Inbox',
       'projects.title': 'Projects',
@@ -617,6 +620,10 @@ describe('ArchivedScreen', () => {
     // back is to leave the screen.
     expect(countByLabel(tree, 'Search')).toBe(1);
     expect(hasText(tree, 'No tasks match these filters.')).toBe(true);
+    expect(tree.root.findByType('FlatList' as never).props.keyboardShouldPersistTaps).toBe('handled');
+    renderer.act(() => tree.root.findByProps({ accessibilityLabel: 'Clear filters' }).props.onPress());
+    expect(hasText(tree, '1 tasks')).toBe(true);
+    expect(mocks.areaFilter.setAreaFilter).not.toHaveBeenCalled();
   });
 
   it('keeps the Filters button out of the Projects segment, which it does not apply to', () => {
@@ -641,6 +648,8 @@ describe('ArchivedScreen', () => {
     expect(hasText(tree, 'Archived project')).toBe(false);
     switchToProjects(tree);
     expect(hasText(tree, 'Archived project')).toBe(true);
+    expect(hasText(tree, 'Swipe left to restore')).toBe(true);
+    expect(countByLabel(tree, 'Open archived project: Archived project')).toBe(1);
   });
 
   it('hides an archived project whose area the filter excludes', () => {
@@ -654,6 +663,8 @@ describe('ArchivedScreen', () => {
     switchToProjects(tree);
 
     expect(hasText(tree, 'Archived project')).toBe(false);
+    renderer.act(() => tree.root.findByProps({ accessibilityLabel: 'Show all areas' }).props.onPress());
+    expect(mocks.areaFilter.setAreaFilter).toHaveBeenCalledWith({ included: [], excluded: [] });
   });
 
   it('restores an archived project through updateProject with active status', () => {

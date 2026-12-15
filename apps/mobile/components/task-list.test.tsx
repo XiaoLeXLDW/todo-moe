@@ -18,6 +18,7 @@ const flatListScrollToIndexMock = vi.hoisted(() => vi.fn());
 const flatListScrollToOffsetMock = vi.hoisted(() => vi.fn());
 const rowRenderSpy = vi.hoisted(() => vi.fn());
 const showToastMock = vi.hoisted(() => vi.fn());
+const setAreaFilter = vi.hoisted(() => vi.fn());
 const mobileAreaFilterState = vi.hoisted(() => ({
   current: {
     areaById: new Map<string, Area>(),
@@ -272,7 +273,7 @@ vi.mock('@/hooks/use-reduced-motion', () => ({
 }));
 
 vi.mock('@/hooks/use-mobile-area-filter', () => ({
-  useMobileAreaFilter: () => mobileAreaFilterState.current,
+  useMobileAreaFilter: () => ({ ...mobileAreaFilterState.current, setAreaFilter }),
 }));
 
 vi.mock('@/contexts/toast-context', () => ({
@@ -664,6 +665,19 @@ describe('TaskList', () => {
     act(() => {
       tree.unmount();
     });
+  });
+
+  it.each(['done', 'inbox', 'reference'] as const)('offers all folders only for hidden %s rows', async status => {
+    mobileAreaFilterState.current.resolvedAreaFilter = { included: ['work'], excluded: [] };
+    setAreaFilter.mockClear();
+    const render = (tasks: Task[]) => <TaskList statusFilter={status} taskSource={tasks} title="Test" />;
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(render([makeTask('one', 'Hidden', { status })])); });
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Show all areas' }).props.onPress());
+    expect(setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+    act(() => tree.update(render([makeTask('other', 'Different bucket', { status: 'someday' })])));
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all areas' })).toHaveLength(0);
+    act(() => tree.unmount());
   });
 
   it('folds a grouping heading, dropping its rows from the list data', async () => {

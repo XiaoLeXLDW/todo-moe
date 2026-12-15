@@ -1,10 +1,12 @@
+import { mobileLabel } from '@/moe/ui-text';
 import { AppPressable } from '@/components/app-pressable';
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check } from 'lucide-react-native';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import { View, Text, FlatList, StyleSheet, Alert } from 'react-native';
-import { buildTrashTimeline, getInlineMarkdownPreview, projectMatchesAreaFilterSelection, shallow, taskMatchesAreaFilterSelection, tFallback, useTaskStore } from '@mindwtr/core';
+import { buildTrashTimeline, getInlineMarkdownPreview, isAreaFilterSelectionActive, projectMatchesAreaFilterSelection, shallow, taskMatchesAreaFilterSelection, tFallback, useTaskStore } from '@mindwtr/core';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import type { Project, StoreActionResult, Task } from '@mindwtr/core';
 import { MarkdownInlineText } from '@/components/markdown-text';
 import { assertBulkActionSucceeded, useSelectionBackHandler } from '@/components/use-task-list-selection';
@@ -71,10 +73,9 @@ function TrashTaskItem({
       remove={{ label: deleteLabel, onPress: onDelete }}
     >
       <AppPressable unstable_pressDelay={0}
-        disabled={!selectionMode}
         onPress={onToggleSelect}
-        accessibilityRole={selectionMode ? 'button' : undefined}
-        accessibilityLabel={selectionMode ? `${selectLabel} ${task.title}` : undefined}
+        accessibilityRole="button"
+        accessibilityLabel={`${selectLabel} ${task.title}`}
         accessibilityState={selectionMode ? { selected: isSelected } : undefined}
         style={[
           styles.taskItem,
@@ -141,10 +142,9 @@ function TrashProjectItem({
       remove={{ label: deleteLabel, onPress: onDelete }}
     >
       <AppPressable unstable_pressDelay={0}
-        disabled={!selectionMode}
         onPress={onToggleSelect}
-        accessibilityRole={selectionMode ? 'button' : undefined}
-        accessibilityLabel={selectionMode ? `${selectLabel} ${project.title}` : undefined}
+        accessibilityRole="button"
+        accessibilityLabel={`${selectLabel} ${project.title}`}
         accessibilityState={selectionMode ? { selected: isSelected } : undefined}
         style={[
           styles.taskItem,
@@ -201,7 +201,8 @@ export default function TrashScreen() {
   useTheme();
   const tc = useThemeColors();
   const insets = useSafeAreaInsets();
-  const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
+  const { areaById, resolvedAreaFilter, setAreaFilter } = useMobileAreaFilter();
+  const areaFiltered = isAreaFilterSelectionActive(resolvedAreaFilter);
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 
   const trashedTasks = useMemo(() => _allTasks.filter((task) => (
@@ -219,6 +220,10 @@ export default function TrashScreen() {
   const trashItems = useMemo(
     () => buildTrashTimeline(trashedTasks, trashedProjects),
     [trashedProjects, trashedTasks],
+  );
+  const areaHidesAll = areaFiltered && trashItems.length === 0 && (
+    _allTasks.some(task => task.deletedAt && !task.purgedAt)
+    || _allProjects.some(project => project.deletedAt && !project.purgedAt)
   );
 
   const [selectionMode, setSelectionMode] = useState(false);
@@ -271,6 +276,7 @@ export default function TrashScreen() {
   }, [exitSelectionMode, showToast, t]);
 
   const toggleTaskSelection = useCallback((taskId: string) => {
+    setSelectionMode(true);
     setSelectedTaskIds((previous) => {
       const next = new Set(previous);
       if (next.has(taskId)) next.delete(taskId);
@@ -280,6 +286,7 @@ export default function TrashScreen() {
   }, []);
 
   const toggleProjectSelection = useCallback((projectId: string) => {
+    setSelectionMode(true);
     setSelectedProjectIds((previous) => {
       const next = new Set(previous);
       if (next.has(projectId)) next.delete(projectId);
@@ -381,7 +388,8 @@ export default function TrashScreen() {
   };
 
   const handleClearAll = () => {
-    if (trashItems.length === 0) return;
+    // Both purgeDeleted* commands operate globally, regardless of the visible selection.
+    if (areaFiltered || selectionMode || trashItems.length === 0) return;
     Alert.alert(
       tFallback(t, 'trash.clearAllConfirm', 'Clear trash?'),
       tFallback(t, 'trash.clearAllConfirmBodyWithProjects', 'This will permanently delete all trashed tasks and projects.'),
@@ -404,9 +412,12 @@ export default function TrashScreen() {
       <View style={[styles.container, { backgroundColor: tc.bg }]}>
         {trashItems.length > 0 && (
           <View style={styles.summaryRow}>
-            <Text style={[styles.summaryText, { color: tc.secondaryText }]}>
-              {trashedTasks.length} {tFallback(t, 'common.tasks', 'tasks')} · {trashedProjects.length} {tFallback(t, 'projects.title', 'projects')}
-            </Text>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={[styles.summaryText, { color: tc.secondaryText }]}>
+                {trashedTasks.length} {tFallback(t, 'common.tasks', 'tasks')} · {trashedProjects.length} {tFallback(t, 'projects.title', 'projects')}
+              </Text>
+              {!selectionMode && <Text style={[styles.summaryText, { color: tc.secondaryText }]}>{mobileLabel(t, 'mobile.history.swipeRestore')}</Text>}
+            </View>
             <View style={styles.summaryActions}>
               <AppPressable unstable_pressDelay={0}
                 onPress={selectionMode ? exitSelectionMode : () => setSelectionMode(true)}
@@ -418,14 +429,17 @@ export default function TrashScreen() {
                   {selectionMode ? tFallback(t, 'common.done', 'Done') : tFallback(t, 'bulk.select', 'Select')}
                 </Text>
               </AppPressable>
-              <AppPressable unstable_pressDelay={0}
-                onPress={handleClearAll}
-                style={[styles.clearButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
-              >
-                <Text style={[styles.clearButtonText, { color: tc.secondaryText }]}>
-                  {tFallback(t, 'trash.clearAll', 'Clear Trash')}
-                </Text>
-              </AppPressable>
+              {!selectionMode && (
+                <AppPressable unstable_pressDelay={0}
+                  accessibilityRole="button"
+                  onPress={areaFiltered ? () => setAreaFilter({ included: [], excluded: [] }) : handleClearAll}
+                  style={[styles.clearButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
+                >
+                  <Text style={[styles.clearButtonText, { color: areaFiltered ? tc.tint : tc.secondaryText }]}>
+                    {areaFiltered ? mobileLabel(t, 'mobile.empty.showAll') : tFallback(t, 'trash.clearAll', 'Clear Trash')}
+                  </Text>
+                </AppPressable>
+              )}
             </View>
           </View>
         )}
@@ -527,7 +541,7 @@ export default function TrashScreen() {
           updateCellsBatchingPeriod={50}
           removeClippedSubviews={false}
           showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
+          ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> :
             <View style={styles.emptyState}>
               <Text style={styles.emptyIcon}>🗑️</Text>
               <Text style={[styles.emptyTitle, { color: tc.text }]}>
@@ -564,6 +578,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   clearButton: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: MOE_VISUAL.pillRadius,
@@ -591,6 +607,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   bulkButton: {
+    minHeight: 44,
+    justifyContent: 'center',
     borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 10,
     paddingVertical: 7,
