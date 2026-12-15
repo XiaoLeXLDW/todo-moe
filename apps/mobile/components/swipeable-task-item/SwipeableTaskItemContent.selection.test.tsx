@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AppPressable } from '../app-pressable';
 import { MoeCheckButton, MoeSelectionIndicator } from '@/moe/MoeCheckButton';
+import { MoeChecklistItem } from '@/moe/MoeChecklistItem';
 import { customTheme, mixColor } from '@/moe/themes';
 import { SwipeableTaskItemContent } from './SwipeableTaskItemContent';
 
@@ -30,6 +31,35 @@ const base: Props = {
 };
 
 describe('task row selection geometry', () => {
+  it('registers layout at the old height before committing the first expanded or collapsed child set', () => {
+    vi.useFakeTimers();
+    const commits: [boolean, number][] = [];
+    let tree!: ReactTestRenderer;
+    function observe() {
+      const card = tree.root.findByType(AppPressable);
+      commits.push([Boolean(card.props.layout), card.findAllByType(MoeChecklistItem).length]);
+    }
+    const render = (expanded: boolean) => (
+      <React.Profiler id="row" onRender={observe}>
+        <SwipeableTaskItemContent {...base} showChecklist={expanded}
+          checklistProgress={{ completed: 0, total: 1, percent: 0 }}
+          localChecklist={[{ id: 'step', title: 'Build', isCompleted: false }]} />
+      </React.Profiler>
+    );
+    try {
+      act(() => { tree = create(render(false)); });
+      act(() => tree.update(render(true)));
+      expect(commits.slice(0, 3)).toEqual([[false, 0], [true, 0], [true, 1]]);
+      act(() => { vi.advanceTimersByTime(250); });
+      commits.length = 0;
+      act(() => tree.update(render(false)));
+      expect(commits.slice(0, 2)).toEqual([[true, 1], [true, 0]]);
+    } finally {
+      act(() => tree.unmount());
+      vi.useRealTimers();
+    }
+  });
+
   it('reveals checklist contents by changing only the card height, leaving list positioning to the cell', () => {
     const props = { ...base, checklistProgress: { completed: 0, total: 1, percent: 0 },
       localChecklist: [{ id: 'step', title: 'Build', isCompleted: false }] };

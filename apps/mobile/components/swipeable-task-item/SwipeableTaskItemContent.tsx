@@ -1,4 +1,4 @@
-import React, { type ReactNode, useEffect, useMemo, useState } from 'react';
+import React, { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, type AccessibilityState, type ViewStyle } from 'react-native';
 import { CircleDot, History, Hourglass, Pencil, Repeat } from 'lucide-react-native';
 import { useStatusColors } from '../../hooks/use-status-colors';
@@ -58,21 +58,25 @@ function checklistExit() {
         animations: { opacity: withTiming(0, config), transform: [{ translateY: withTiming(-4, config) }] } };
 }
 
-// Restoring an already expanded virtualized row isn't a transition. Register
-// the layout worklet on the same commit as a toggle, including fast reversals,
-// then detach it so unrelated list reflows cannot trigger height animations.
+// Fabric can pull the height update before Reanimated registers a new layout
+// worklet in componentDidUpdate. Arm it at the old height, then change the
+// contents before paint. Restored rows and rapid reversals need no staging.
 function useChecklistTransition(expanded: boolean, enabled: boolean) {
     const [transition, setTransition] = useState({ expanded, active: false });
-    if (expanded !== transition.expanded || (!enabled && transition.active)) {
-        setTransition({ expanded, active: enabled });
-    }
+    const changed = expanded !== transition.expanded;
+    const arming = enabled && changed && !transition.active;
+    useLayoutEffect(() => {
+        if (changed || (!enabled && transition.active)) {
+            setTransition({ expanded, active: enabled });
+        }
+    }, [changed, enabled, expanded, transition.active]);
     useEffect(() => {
         if (!transition.active) return;
         const timer = setTimeout(() => setTransition({ expanded: transition.expanded, active: false }),
             MOE_LIST_REFLOW_MS + 32);
         return () => clearTimeout(timer);
     }, [transition]);
-    return enabled && transition.active;
+    return { transitioning: enabled && (changed || transition.active), visible: arming ? transition.expanded : expanded };
 }
 
 interface SwipeableTaskItemContentProps {
@@ -536,7 +540,7 @@ export function SwipeableTaskItemContent({
 
     const reduced = useReducedMotion();
     const animateChecklist = canInspectChecklist && !reduced && !selectionMode;
-    const transitioning = useChecklistTransition(showChecklist, animateChecklist);
+    const { transitioning, visible: checklistVisible } = useChecklistTransition(showChecklist, animateChecklist);
     const highlighted = selectionMode ? isMultiSelected : isHighlighted || (showFocusHighlight && canShowFocusToggle && task.isFocusedToday);
     const canComplete = Boolean(onComplete && task.status !== 'reference' && task.status !== 'archived' && !isTaskCancelled(task));
     const cardStyle = StyleSheet.flatten<ViewStyle>([
@@ -654,7 +658,7 @@ export function SwipeableTaskItemContent({
                     </View>
                 )}
                 {footerContent}
-                {showChecklist && (localChecklist || []).length > 0 && (
+                {checklistVisible && (localChecklist || []).length > 0 && (
                     <Reanimated.View collapsable={false} entering={transitioning ? checklistEnter : undefined}
                         exiting={animateChecklist ? checklistExit : undefined} style={[styles.checklistItems, { borderColor: tc.border }]}>
                         {(localChecklist || []).map((item, index) => (
