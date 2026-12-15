@@ -277,16 +277,19 @@ export function TaskEditContentField({
     }, [descriptionInputRef]);
 
     const handleDescriptionSelectionChange = React.useCallback((selection: MarkdownSelection) => {
+        const isFocused = isDescriptionInputFocused || descriptionInputRef.current?.isFocused?.();
+        // A native initial cursor event is not an edit. Do not rerender the
+        // whole pager on the moving page's first text layout.
+        if (opening && !isFocused) return;
         setDescriptionSelection(selection);
 
-        if (Platform.OS !== 'android') return;
-        const isFocused = isDescriptionInputFocused || descriptionInputRef.current?.isFocused?.();
-        if (!isFocused) return;
+        if (Platform.OS !== 'android' || !isFocused) return;
         handleInputFocus(undefined);
     }, [
         descriptionInputRef,
         handleInputFocus,
         isDescriptionInputFocused,
+        opening,
         setDescriptionSelection,
     ]);
 
@@ -508,7 +511,9 @@ export function TaskEditContentField({
                     />
                 </View>
             );
-        case 'attachments':
+        case 'attachments': {
+            // The 36 dp action plus vertical padding bounds the initial rows.
+            const rows = opening ? visibleAttachments.slice(0, Math.ceil(Dimensions.get('window').height / 56)) : visibleAttachments;
             return (
                 <View style={styles.formGroup}>
                     <View style={styles.attachmentHeader}>
@@ -546,7 +551,7 @@ export function TaskEditContentField({
                         <Text style={[styles.helperText, { color: tc.secondaryText }]}>{t('common.none')}</Text>
                     ) : (
                         <View style={[styles.attachmentsList, { borderColor: tc.border, backgroundColor: tc.cardBg }]}>
-                            {visibleAttachments.map((attachment) => {
+                            {rows.map((attachment) => {
                                 const displayTitle = getAttachmentDisplayTitle(attachment);
                                 const isMissing = attachment.kind === 'file'
                                     && (!attachment.uri || attachment.localStatus === 'missing');
@@ -619,6 +624,7 @@ export function TaskEditContentField({
                     )}
                 </View>
             );
+        }
         case 'checklist': {
             const checklistItems = checklist || [];
             // Keep real inputs and their stable keys through hydration. A row

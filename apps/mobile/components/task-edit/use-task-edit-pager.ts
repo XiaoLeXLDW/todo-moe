@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
     Animated,
     Keyboard,
+    Platform,
     type LayoutChangeEvent,
     type NativeScrollEvent,
     type NativeSyntheticEvent,
@@ -18,6 +19,7 @@ import {
 } from './task-edit-modal.utils';
 
 type TaskEditPagerParams = {
+    directPage?: boolean;
     editTab: TaskEditTab;
     openingTab?: TaskEditTab;
     isMarkdownOverlayOpen: boolean;
@@ -28,6 +30,7 @@ type TaskEditPagerParams = {
 };
 
 export function useTaskEditPager({
+    directPage = false,
     editTab,
     openingTab,
     isMarkdownOverlayOpen,
@@ -60,23 +63,33 @@ export function useTaskEditPager({
     // A route can replace the task inside a window that has already entered.
     // Never let a queued transition warm a different opening of the same task.
     const [prepared, setPrepared] = useState<{ session: typeof session; entered: boolean }>();
-    const windowEntered = useRef(false);
+    const modalEntered = prepared?.session === session && prepared.entered;
+    const opening = Platform.OS === 'android' && !reducedMotion && !modalEntered;
+    const pendingTab = useRef<TaskEditTab | null>(null);
+    const pendingWidth = useRef<number | null>(null);
+    const enteredSession = useRef<typeof session | null>(null);
     const preloadFrame = useRef<number | null>(null);
     const preparePages = useCallback(() => {
         if (session.visible) setPrepared(current => current?.session === session ? current : { session, entered: false });
     }, [session]);
     const handleDidEnter = useCallback(() => {
-        if (!session.visible || preloadFrame.current !== null) return;
-        windowEntered.current = true;
-        preloadFrame.current = requestAnimationFrame(() => {
+        if (!session.visible || preloadFrame.current !== null || (directPage && enteredSession.current === session)) return;
+        enteredSession.current = session;
+        const prepare = () => {
             preloadFrame.current = null;
             React.startTransition(() => setPrepared({ session, entered: true }));
-        });
-    }, [session]);
+        };
+        // A direct page freezes the whole session on exit. Do not leave a
+        // warmup frame in that frozen session if Back follows entry quickly.
+        if (directPage) prepare();
+        else preloadFrame.current = requestAnimationFrame(prepare);
+    }, [directPage, session]);
     useLayoutEffect(() => {
-        if (!visible) windowEntered.current = false;
-        else if (windowEntered.current) handleDidEnter();
+        if (!visible) enteredSession.current = null;
+        else if (enteredSession.current) handleDidEnter();
         return () => {
+            pendingTab.current = null;
+            pendingWidth.current = null;
             if (preloadFrame.current !== null) cancelAnimationFrame(preloadFrame.current);
             preloadFrame.current = null;
         };
@@ -188,7 +201,12 @@ export function useTaskEditPager({
     }, []);
 
     const handleTabPress = useCallback((mode: TaskEditTab) => {
-        if (!visible || isMarkdownOverlayOpen || position.current?.session !== session || position.current.tab === mode) return;
+        if (!visible || isMarkdownOverlayOpen || position.current?.session !== session) return;
+        if (opening) {
+            pendingTab.current = mode;
+            return;
+        }
+        if (position.current.tab === mode) return;
         preparePages();
         if (!reducedMotion) {
             requestMotionFrames(360);
@@ -199,22 +217,37 @@ export function useTaskEditPager({
         rememberPosition(mode);
         setEditTab(mode);
         scrollToTab(mode, !reducedMotion);
-    }, [isMarkdownOverlayOpen, preparePages, reducedMotion, rememberPosition, scrollToTab, session, setEditTab, visible]);
+    }, [isMarkdownOverlayOpen, opening, preparePages, reducedMotion, rememberPosition, scrollToTab, session, setEditTab, visible]);
 
     const handleContainerLayout = useCallback((event: LayoutChangeEvent) => {
         const nextWidth = Math.round(event.nativeEvent.layout.width);
-        if (Number.isFinite(nextWidth) && nextWidth > 0 && nextWidth !== containerWidth) {
-            setContainerWidth(nextWidth);
+        if (!Number.isFinite(nextWidth) || nextWidth <= 0) return;
+        if (opening) pendingWidth.current = nextWidth;
+        else if (nextWidth !== containerWidth) setContainerWidth(nextWidth);
+    }, [containerWidth, opening]);
+
+    // Do not recalibrate the pager or mount its neighbour mid-slide. A tab
+    // pressed during entry is replayed once the real second page is present.
+    useLayoutEffect(() => {
+        if (opening || !visible) return;
+        const width = pendingWidth.current;
+        pendingWidth.current = null;
+        if (width !== null && width !== containerWidth) {
+            setContainerWidth(width);
+            return;
         }
-    }, [containerWidth]);
+        const tab = pendingTab.current;
+        pendingTab.current = null;
+        if (tab) handleTabPress(tab);
+    }, [containerWidth, handleTabPress, opening, visible]);
 
     const handleScrollBeginDrag = useCallback(() => {
-        if (!visible || isMarkdownOverlayOpen || reducedMotion || position.current?.session !== session) return;
+        if (!visible || opening || isMarkdownOverlayOpen || reducedMotion || position.current?.session !== session) return;
         pendingMotion.current = 'drag';
         setPagingSession(session);
         preparePages();
         requestMotionFrames(480);
-    }, [isMarkdownOverlayOpen, preparePages, reducedMotion, session, visible]);
+    }, [isMarkdownOverlayOpen, opening, preparePages, reducedMotion, session, visible]);
     const handleMomentumScrollEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
         if (!containerWidth || !visible || isMarkdownOverlayOpen || reducedMotion) return;
         const motion = pendingMotion.current;
@@ -239,7 +272,8 @@ export function useTaskEditPager({
         handleTabPress,
         initialContentOffset,
         isUserPaging,
-        modalEntered: prepared?.session === session && prepared.entered,
+        modalEntered,
+        opening,
         pagesPrepared: prepared?.session === session,
         reducedMotion,
         registerScrollTaskFormToEnd,

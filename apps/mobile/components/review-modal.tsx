@@ -1,8 +1,8 @@
 import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import { MOE_VISUAL } from '@/moe/visual-system';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { MoeModal, MoeModalContent, MoeModalPanel } from '@/moe/MoeModal';
+import { MoeModal, MoeModalContent, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
 import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 import { MoeCelebration } from '@/moe/MoeCelebration';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -54,7 +54,15 @@ interface ReviewModalProps {
 
 export const checkReviewTime = () => true;
 
-export function ReviewModal({ visible, onClose }: ReviewModalProps) {
+export function ReviewModal(props: ReviewModalProps) {
+    return (
+        <MoeModalPresence visible={props.visible} freezeOnExit>
+            <ReviewSession {...props} />
+        </MoeModalPresence>
+    );
+}
+
+function ReviewSession({ visible, onClose }: ReviewModalProps) {
     const insets = useSafeAreaInsets();
     const { t } = useLanguage();
     const filledButton = useFilledButtonColors();
@@ -142,15 +150,6 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
         changeStatus: (task, status) => rowSourcesRef.current.handleStatusChange(task.id, status),
         remove: (task) => rowSourcesRef.current.handleDelete(task.id),
     }), []);
-
-    useEffect(() => {
-        if (!visible && showInboxProcessing) {
-            setShowInboxProcessing(false);
-        }
-        if (!visible && showMindSweep) {
-            setShowMindSweep(false);
-        }
-    }, [showInboxProcessing, showMindSweep, visible]);
 
     const renderSummaryRow = (good: boolean, text: string) => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>

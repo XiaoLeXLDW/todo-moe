@@ -159,6 +159,9 @@ function TaskEditViewTabComponent({
   const checklist = mergedTask.checklist || [];
   const remainingSteps = opening ? 0 : checklist.filter(item => !item.isCompleted).length;
   const visibleChecklist = opening ? checklist.slice(0, Math.ceil(height / (readOnly ? 30 : 42))) : checklist;
+  // A short preview can fit the attachment grid on screen. Each row has
+  // at most two 90 dp cards. Defer transfer subscriptions until entry ends.
+  const attachments = opening ? visibleAttachments.slice(0, 2 * Math.ceil(height / 90)) : visibleAttachments;
 
   const statusLabel = isTaskCancelled(mergedTask as Task)
     ? tFallback(t, 'task.cancelled', 'Cancelled')
@@ -338,11 +341,11 @@ function TaskEditViewTabComponent({
           </View>
         </View>
       ) : null}
-      {!opening && visibleAttachments.length ? (
+      {attachments.length ? (
         <View style={styles.viewSection}>
           <Text style={[styles.viewLabel, { color: tc.secondaryText }]}>{t('attachments.title')}</Text>
           <View style={styles.viewAttachmentGrid}>
-            {visibleAttachments.map((attachment) => (
+            {attachments.map((attachment) => (
               <AppPressable
                 key={attachment.id}
                 style={[styles.viewAttachmentCard, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
@@ -375,7 +378,7 @@ function TaskEditViewTabComponent({
                           {t('attachments.missing')}
                         </Text>
                       ) : null}
-                      <AttachmentProgressIndicator attachmentId={attachment.id} />
+                      {!opening && <AttachmentProgressIndicator attachmentId={attachment.id} />}
                     </View>
                   );
                 })()}

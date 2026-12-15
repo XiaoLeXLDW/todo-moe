@@ -1,5 +1,5 @@
 import React, { Profiler } from 'react';
-import { Modal, Pressable, Text } from 'react-native';
+import { Modal, Pressable, Text, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useTaskStore, type Task } from '@mindwtr/core';
@@ -12,11 +12,13 @@ import { AppPressable } from './app-pressable';
 import { TaskEditModalHost, type OpenTaskEditor } from './task-edit-modal-host';
 import { TaskEditModal } from './task-edit-modal';
 import { TaskEditOpeningCheck } from './task-edit/TaskEditOpeningCheck';
+import { TaskEditFieldRenderer } from './task-edit/TaskEditFieldRenderer';
 import { TaskEditTabs } from './task-edit/TaskEditTabs';
 import { TaskEditHeader } from './task-edit/TaskEditHeader';
 import { TaskEditOverlayStack } from './task-edit/TaskEditOverlayStack';
 import { TaskEditProjectPicker } from './task-edit/TaskEditProjectPicker';
 import * as metadata from './task-metadata-suggestions';
+import * as pager from './task-edit/use-task-edit-pager';
 
 const animation = vi.hoisted(() => ({
   finish: undefined as undefined | ((finished: boolean) => void),
@@ -104,16 +106,18 @@ it('starts sliding in one window commit without an idle editor or background ren
   const first = 844 - surface().props.style.at(-1).transform[0].translateY;
   expect(first).toBeGreaterThan(80);
   expect(first).toBeLessThan(105);
-  const title = tree.root.findByProps({ testID: 'task-edit-opening-title' });
-  expect(title.findAllByType(Text).some(node => node.props.children === task.title)).toBe(true);
+  const preview = tree.root.find(node => node.props.mergedTask?.id === task.id);
+  expect(preview.findAllByType(Text).some(node => node.props.children === task.title)).toBe(true);
   const header = tree.root.findByType(TaskEditHeader);
   const tabs = tree.root.findByType(TaskEditTabs);
   const controls = [...header.findAllByType(AppPressable), ...tabs.findAllByType(AppPressable)];
   expect(controls).toHaveLength(5);
   expect(controls.every(node => node.props.scaleOnPress === false)).toBe(true);
-  expect(tree.root.findAllByType(TaskEditOpeningCheck)).toHaveLength(0);
+  expect(preview.findAllByType(TaskEditOpeningCheck)).toHaveLength(3);
   expect(animation.finish).toBeUndefined();
   layoutSurface();
+  expect(commits).toHaveBeenCalledOnce();
+  expect(tree.root.find(node => node.props.mergedTask?.id === task.id)).toBe(preview);
   expect(tree.root.findByType(TaskEditHeader)).toBe(header);
   expect(tree.root.findByType(TaskEditTabs)).toBe(tabs);
   expect(tree.root.findAllByType(TaskEditOpeningCheck)).toHaveLength(3);
@@ -132,14 +136,119 @@ it('starts sliding in one window commit without an idle editor or background ren
   expect(tree.root.findAll(node => typeof node.props.renderField === 'function')).toHaveLength(1);
   expect(background).not.toHaveBeenCalled();
   const editor = tree.root.find(node => node.props.sessionId === 1 && typeof node.props.onClose === 'function');
+  const pagerHook = vi.spyOn(pager, 'useTaskEditPager');
   act(() => editor.props.onClose());
+  expect(tree.root.findByType(TaskEditModal).props).toMatchObject({ visible: false, task, sessionId: 1 });
+  expect(subscribers()[0].props).toMatchObject({ visible: true, task, sessionId: 1 });
+  act(() => { vi.advanceTimersByTime(209); });
+  expect(pagerHook).not.toHaveBeenCalled();
   expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).not.toHaveLength(0);
   act(() => { vi.advanceTimersByTime(330); });
   expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).toHaveLength(0);
   expect(subscribers()).toHaveLength(0);
 });
 
-it('keeps Back and tab presses live even before the checklist gets its first layout', () => {
+it('keeps the actual Inbox fields, context and tag chips in the first commit through entry', async () => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  const commits = vi.fn();
+  const contexts = ['@电脑', '@机房', '@沙发', '@手机', '@深夜', '@出门'];
+  const inbox = { ...task, status: 'inbox' as const, contexts: ['@手机'] };
+  const library = { ...task, id: 'library', contexts, tags: ['#travel', '#trip'] };
+  const previous = useTaskStore.getState();
+  useTaskStore.setState({ _allTasks: [inbox, library] });
+  try {
+    const cached = previous.getDerivedState();
+    const tokens = vi.spyOn(useTaskStore.getState(), 'getDerivedState');
+    act(() => {
+      tree = create(<ToastProvider><Profiler id="page" onRender={commits}>
+        <MoePageSheetHost><TaskEditModalHost editorRef={editorRef} onSave={vi.fn()} /></MoePageSheetHost>
+      </Profiler></ToastProvider>);
+    });
+    commits.mockClear();
+    act(() => editorRef.current!(inbox, undefined, 'task'));
+    expect(commits).toHaveBeenCalledOnce();
+    expect(tokens.mock.results[0].value).toBe(cached);
+    const fields = () => tree.root.findAllByType(TaskEditFieldRenderer);
+    const first = fields();
+    expect(first.map(field => field.props.fieldId).slice(0, 5)).toEqual(['status', 'project', 'area', 'contexts', 'dueDate']);
+    const chips = () => fields().filter(field => ['contexts', 'tags'].includes(field.props.fieldId))
+      .flatMap(field => field.findAllByType(Text).map(label => label.props.children))
+      .filter(label => typeof label === 'string' && /^[@#]/.test(label));
+    const initialChips = chips();
+    expect(initialChips).toEqual(expect.arrayContaining([...contexts, '#trip', '#travel']));
+    const title = tree.root.findByProps({ value: inbox.title });
+    layoutSurface();
+    const description = tree.root.findByProps({ value: inbox.description });
+    act(() => description.props.onSelectionChange({ nativeEvent: { selection: { start: 5, end: 5 } } }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(commits).toHaveBeenCalledOnce();
+    expect(tree.root.findAllByType(TaskEditOverlayStack)).toHaveLength(0);
+    act(() => animation.finish!(true));
+    await act(async () => { await vi.advanceTimersByTimeAsync(32); });
+    expect(tree.root.findByProps({ value: inbox.title })).toBe(title);
+    first.forEach((field, index) => expect(fields()[index]).toBe(field));
+    expect(chips()).toEqual(initialChips);
+    expect(tokens).toHaveBeenCalledOnce();
+    expect(tree.root.findAllByType(TaskEditOverlayStack)).toHaveLength(1);
+  } finally {
+    act(() => {
+      tree.unmount();
+      useTaskStore.setState({ _allTasks: previous._allTasks, getDerivedState: previous.getDerivedState });
+    });
+  }
+});
+
+it('shows real attachment cards on a short preview and waits to mount the rest', () => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  const attachments = Array.from({ length: 36 }, (_, index) => ({
+    id: String(index), title: `Notes ${index}`, kind: 'link' as const, uri: `https://example.com/${index}`,
+    createdAt: task.createdAt, updatedAt: task.updatedAt,
+  }));
+  act(() => {
+    tree = create(<ToastProvider><MoePageSheetHost>
+      <TaskEditModalHost editorRef={editorRef} onSave={vi.fn()} />
+    </MoePageSheetHost></ToastProvider>);
+  });
+  act(() => editorRef.current!({ ...task, checklist: [], description: '', attachments }, undefined, 'view'));
+  const preview = tree.root.find(node => node.props.mergedTask?.id === task.id);
+  const cards = () => preview.findAllByType(Text).filter(label => String(label.props.children).startsWith('Notes '));
+  const first = cards()[0];
+  expect(first.props.children).toBe('Notes 0');
+  expect(cards().length).toBeLessThan(attachments.length);
+  layoutSurface();
+  act(() => animation.finish!(true));
+  expect(cards()).toHaveLength(attachments.length);
+  expect(cards()[0]).toBe(first);
+});
+
+it('replays only the last tab request after entry and after measuring the final width', async () => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  const commits = vi.fn();
+  act(() => {
+    tree = create(<ToastProvider><Profiler id="page" onRender={commits}>
+      <MoePageSheetHost><TaskEditModalHost editorRef={editorRef} onSave={vi.fn()} /></MoePageSheetHost>
+    </Profiler></ToastProvider>);
+  });
+  act(() => editorRef.current!(task, undefined, 'view'));
+  commits.mockClear();
+  layoutSurface();
+  const tabs = tree.root.findByType(TaskEditTabs);
+  act(() => {
+    tree.root.findByProps({ pagingEnabled: true }).parent!.props.onLayout({ nativeEvent: { layout: { width: 411.1 } } });
+    tabs.props.onTabPress('task');
+    tabs.props.onTabPress('view');
+    tabs.props.onTabPress('task');
+  });
+  expect(commits).not.toHaveBeenCalled();
+  expect(tree.root.findAllByType(TaskEditFieldRenderer)).toHaveLength(0);
+  act(() => animation.finish!(true));
+  await act(async () => { await vi.advanceTimersByTimeAsync(32); });
+  expect(tabs.props).toMatchObject({ editTab: 'task', containerWidth: 411 });
+  expect(tree.root.findByProps({ pagingEnabled: true }).props.scrollEnabled).toBe(true);
+  expect(tree.root.findAllByType(TaskEditFieldRenderer).length).toBeGreaterThan(0);
+});
+
+it('paints the anchored checklist immediately and accepts Back without mounting a queued tab', () => {
   const editorRef = React.createRef<OpenTaskEditor>();
   const nativeBack = React.createRef<() => boolean>();
   const save = vi.fn();
@@ -149,15 +258,15 @@ it('keeps Back and tab presses live even before the checklist gets its first lay
     </MoePageSheetHost></ToastProvider>);
   });
   act(() => editorRef.current!(task, 'checklist'));
-  const title = tree.root.findByProps({ testID: 'task-edit-opening-title' });
-  expect(title.findAllByType(Text).map(node => node.props.children)).toEqual(['taskEdit.checklist', task.title]);
+  const anchor = tree.root.findByProps({ testID: 'task-edit-checklist-anchor' });
+  expect(anchor.findAllByType(TextInput).map(input => input.props.value)).toEqual(['Tickets', 'Hotel', 'Map']);
   const forms = () => tree.root.findAll(node => typeof node.props.renderField === 'function');
-  expect(forms()).toHaveLength(0);
+  expect(forms()).toHaveLength(1);
   const tabs = tree.root.findByType(TaskEditTabs);
   expect(tabs.props.editTab).toBe('task');
   act(() => tabs.props.onTabPress('view'));
-  expect(tabs.props.editTab).toBe('view');
-  expect(forms()).toHaveLength(1);
+  expect(tabs.props.editTab).toBe('task');
+  expect(tree.root.findAll(node => node.props.mergedTask?.id === task.id)).toHaveLength(0);
   act(() => { expect(nativeBack.current?.()).toBe(true); });
   act(() => { vi.advanceTimersByTime(400); });
   expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).toHaveLength(0);
@@ -165,7 +274,7 @@ it('keeps Back and tab presses live even before the checklist gets its first lay
   expect(save).not.toHaveBeenCalled();
 });
 
-it('hydrates a page if layout is delayed without inheriting a stale launch after dismissal', () => {
+it('starts a populated page if layout is delayed without inheriting a stale launch after dismissal', () => {
   const editorRef = React.createRef<OpenTaskEditor>();
   act(() => {
     tree = create(<ToastProvider><MoePageSheetHost>
@@ -247,7 +356,7 @@ it('keeps the current draft on route blur, stale close and exit reversal, then r
   expect(nativeBack.current).toBeNull();
   act(() => setFocused(true));
   act(() => { expect(nativeBack.current?.()).toBe(true); });
-  expect(active().props.visible).toBe(false);
+  expect(active().props).toMatchObject({ visible: true, task, sessionId: 1 });
   act(() => editorRef.current!(task, 'checklist'));
   act(() => { staleClose(); vi.advanceTimersByTime(400); });
   expect(active().props).toMatchObject({ visible: true, sessionId: 2, initialSection: 'checklist' });
@@ -390,10 +499,10 @@ it.each([
   commits.mockClear();
   act(() => tree.root.findByType(Modal).props.onShow());
   const pager = tree.root.findByProps({ pagingEnabled: true });
-  act(() => pager.parent!.props.onLayout({ nativeEvent: { layout: { width: 390.12 } } }));
+  act(() => pager.parent!.props.onLayout({ nativeEvent: { layout: { width: 400.12 } } }));
   await act(async () => { await vi.advanceTimersByTimeAsync(300); });
   expect.soft(commits).not.toHaveBeenCalled();
-  expect.soft(tokens).not.toHaveBeenCalled();
+  expect.soft(tokens).toHaveBeenCalledTimes(edit ? 1 : 0);
   expect.soft(people).not.toHaveBeenCalled();
   expect.soft(layer()).toEqual({ renderToHardwareTextureAndroid: undefined, needsOffscreenAlphaCompositing: undefined });
   checkActive();
@@ -404,11 +513,12 @@ it.each([
   await act(async () => { await vi.advanceTimersByTimeAsync(32); });
   expect(form()).toHaveLength(1);
   expect(preview()).toHaveLength(1);
-  expect(tokens).toHaveBeenCalled();
-  expect(people).toHaveBeenCalled();
+  expect(form()[0].props.containerWidth).toBe(400);
+  expect(tokens).toHaveBeenCalledOnce();
+  expect(people).not.toHaveBeenCalled();
 });
 
-it('lets a gesture reveal the other page without indexing, then cancels warmup on rapid reopen', () => {
+it('prevents a swipe into an empty page, then cancels warmup on rapid reopen', () => {
   const tokens = vi.spyOn(useTaskStore.getState(), 'getDerivedState');
   const render = (sessionId?: number) => (
     <ToastProvider>
@@ -421,8 +531,9 @@ it('lets a gesture reveal the other page without indexing, then cancels warmup o
   const window = tree.root.findByType(Modal);
   act(() => window.props.onShow());
   act(() => { vi.advanceTimersByTime(20); });
+  expect(tree.root.findByProps({ pagingEnabled: true }).props.scrollEnabled).toBe(false);
   act(() => tree.root.findByProps({ pagingEnabled: true }).props.onScrollBeginDrag());
-  expect(forms()).toHaveLength(1);
+  expect(forms()).toHaveLength(0);
   expect(tokens).not.toHaveBeenCalled();
   act(() => animation.finish!(true));
   act(() => tree.update(render()));

@@ -168,11 +168,8 @@ export function useReviewModalController({
             .catch(() => undefined);
     }, [reviewSession, sessionHydrated, visible]);
 
-    const handleClose = useCallback(() => {
-        setExpandedExternalDays(new Set());
-        setExpandedContextGroups(new Set());
-        onClose();
-    }, [onClose]);
+    // The owning page releases expansion state on unmount after the exit.
+    const handleClose = onClose;
 
     const handleStatusChange = useCallback((taskId: string, status: string) => {
         return updateTask(taskId, { status: status as TaskStatus }, { captureUpdatedTask: true });

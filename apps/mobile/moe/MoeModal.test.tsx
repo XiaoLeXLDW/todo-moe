@@ -112,7 +112,7 @@ describe('MoeModal window ownership', () => {
     expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).toHaveLength(0);
   });
 
-  it('switches the top corners only when the page settles and when it starts leaving', () => {
+  it('keeps the same Android outline through settle, exit and reversal', () => {
     vi.stubEnv('NODE_ENV', 'production');
     const render = (visible: boolean) => <MoePageSheetHost><MoeModal page visible={visible} /></MoePageSheetHost>;
     const corners = (radius: number) => {
@@ -126,13 +126,45 @@ describe('MoeModal window ownership', () => {
     act(() => tree.update(render(true)));
     corners(24);
     act(() => mock.enters[0](true));
-    corners(0);
+    corners(24);
     act(() => tree.update(render(false)));
     corners(24);
     act(() => tree.update(render(true)));
     expect(mock.enters).toHaveLength(2);
     act(() => { vi.advanceTimersByTime(400); });
     expect(mock.enters).toHaveLength(2);
+  });
+
+  it('signals exit without running page hooks on cleared props and starts a fresh session on reversal', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const renderSession = vi.fn();
+    const release = vi.fn();
+    function Session({ title }: { title?: string }) {
+      renderSession(title);
+      React.useEffect(() => () => { release(title); }, [title]);
+      return <MoeModal page visible={Boolean(title)}><Text>{title}</Text></MoeModal>;
+    }
+    const render = (title?: string) => (
+      <MoePageSheetHost><MoeModalPresence visible={!!title} freezeOnExit>
+        <Session title={title} />
+      </MoeModalPresence></MoePageSheetHost>
+    );
+    act(() => { tree = create(render('Alpha')); });
+    act(() => mock.enters[0](true));
+    renderSession.mockClear();
+    act(() => tree.update(render()));
+    expect(mock.timings.at(-1)?.duration).toBe(210);
+    expect(renderSession).not.toHaveBeenCalled();
+    expect(release).not.toHaveBeenCalled();
+    expect(tree.root.findByType(Text).props.children).toBe('Alpha');
+    act(() => tree.update(render('Beta')));
+    act(() => mock.exits[0](true));
+    expect(tree.root.findByType(Text).props.children).toBe('Beta');
+    expect(release).toHaveBeenCalledWith('Alpha');
+    act(() => tree.update(render()));
+    act(() => mock.exits[1](true));
+    expect(release).toHaveBeenCalledWith('Beta');
+    expect(tree.root.findAllByType(Session)).toHaveLength(0);
   });
 
   it('starts without a JS animation frame and ignores a cancelled page completion', () => {

@@ -132,7 +132,7 @@ function TaskEditFormTabComponent({
     const formScrollRef = React.useRef<ScrollView | null>(null);
     const formScrollOffsetRef = React.useRef(0);
     const checklistLayout = React.useRef<ChecklistLayout>({});
-    const locatedChecklist = React.useRef<'opening' | 'done' | null>(null);
+    const locatedChecklist = React.useRef(false);
     const focusChecklist = initialSection === 'checklist';
     const keyboardTopRef = React.useRef(Dimensions.get('window').height);
     const keyboardVisibleRef = React.useRef(false);
@@ -159,7 +159,7 @@ function TaskEditFormTabComponent({
     React.useLayoutEffect(() => {
         const previousOffset = formScrollOffsetRef.current;
         formScrollOffsetRef.current = 0;
-        locatedChecklist.current = null;
+        locatedChecklist.current = false;
         checklistLayout.current = {};
         if (!focusChecklist && previousOffset !== 0) formScrollRef.current?.scrollTo({ y: 0, animated: false });
     }, [focusChecklist, formResetKey]);
@@ -168,7 +168,7 @@ function TaskEditFormTabComponent({
     // of the scroller; other fields also need the section and its header offset.
     const revealChecklist = (part: keyof ChecklistLayout) => (event: LayoutChangeEvent) => {
         const y = event.nativeEvent.layout.y;
-        if (locatedChecklist.current === 'done' || accessibilityHidden || !Number.isFinite(y)) return;
+        if (locatedChecklist.current || accessibilityHidden || !Number.isFinite(y)) return;
         if (checklistLayout.current[part] === y) return;
         checklistLayout.current[part] = y;
         const { section, content, field } = checklistLayout.current;
@@ -178,9 +178,7 @@ function TaskEditFormTabComponent({
             if (section === undefined || content === undefined) return;
             top += section + content;
         }
-        // Token chips can change the section offset on hydration. Correct it
-        // once, but always yield to an explicit user scroll.
-        locatedChecklist.current = opening ? 'opening' : 'done';
+        locatedChecklist.current = true;
         formScrollRef.current?.scrollTo({ y: Math.max(0, top - 12), animated: false });
     };
 
@@ -377,8 +375,8 @@ function TaskEditFormTabComponent({
         && [basicFields, schedulingFields, organizationFields, detailsFields].some(containsTarget));
     const checklistOnly = anchored && opening;
     const [tracking, setTracking] = React.useState(anchored);
-    const [viewportHeight, setViewportHeight] = React.useState(0);
-    const [checklistHeight, setChecklistHeight] = React.useState(0);
+    const anchorSizes = React.useRef({ viewport: Dimensions.get('window').height, checklist: 0 });
+    const [resizedFooter, setResizedFooter] = React.useState<number>();
     React.useEffect(() => {
         if (!tracking || opening) return;
         // Unregister Android's UIManager listener after the prepend, even
@@ -388,9 +386,16 @@ function TaskEditFormTabComponent({
     }, [opening, tracking]);
     // A short checklist must still have enough scroll range for the entire
     // inserted prefix. Keep the extra space after all fields, not between them.
-    const footerHeight = anchored ? Math.max(100, viewportHeight - checklistHeight - TASK_FORM_BASE_BOTTOM_PADDING) : 100;
-    const anchorLayout = (event: LayoutChangeEvent) => {
-        setChecklistHeight(event.nativeEvent.layout.height);
+    // Record initial layout without scheduling a render during the slide.
+    // Read it as the prefix is inserted, then respond to subsequent resizes.
+    const measureFooter = () => Math.max(100,
+        anchorSizes.current.viewport - anchorSizes.current.checklist - TASK_FORM_BASE_BOTTOM_PADDING);
+    const footerHeight = anchored && !opening ? resizedFooter ?? measureFooter() : 100;
+    const anchorLayout = (part: keyof typeof anchorSizes.current) => (event: LayoutChangeEvent) => {
+        const { height } = event.nativeEvent.layout;
+        if (anchorSizes.current[part] === height) return;
+        anchorSizes.current[part] = height;
+        if (!opening) setResizedFooter(measureFooter());
     };
     // The title, header and tabs consume at least 180 dp together.
     const initialFieldBudget = opening && !focusChecklist
@@ -407,7 +412,7 @@ function TaskEditFormTabComponent({
     };
     const renderFormField = (fieldId: TaskEditorFieldId) => (
         focusChecklist && fieldId === 'checklist' ? (
-            <View key={fieldId} collapsable={false} onLayout={anchored ? anchorLayout : revealChecklist('field')}
+            <View key={fieldId} collapsable={false} onLayout={anchored ? anchorLayout('checklist') : revealChecklist('field')}
                 testID="task-edit-checklist-anchor">
                 {renderField(fieldId)}
             </View>
@@ -428,8 +433,8 @@ function TaskEditFormTabComponent({
                 <ScrollView
                     ref={formScrollRef}
                     maintainVisibleContentPosition={tracking ? { minIndexForVisible: 0 } : undefined}
-                    onLayout={anchored ? event => setViewportHeight(event.nativeEvent.layout.height) : undefined}
-                    onScrollBeginDrag={() => { locatedChecklist.current = 'done'; }}
+                    onLayout={anchored ? anchorLayout('viewport') : undefined}
+                    onScrollBeginDrag={() => { locatedChecklist.current = true; }}
                     style={styles.content}
                     contentContainerStyle={[
                         styles.contentContainer,
@@ -489,7 +494,7 @@ function TaskEditFormTabComponent({
                         />
                         </View>
                     )}
-                    {aiEnabled && (
+                    {aiEnabled && !checklistOnly && (
                         <View style={styles.aiRow}>
                             <AppPressable
                                 style={[styles.aiButton, { backgroundColor: tc.filterBg, borderColor: tc.border }]}

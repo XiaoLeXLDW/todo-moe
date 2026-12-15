@@ -583,15 +583,19 @@ export function ProjectDetailModal(props: ProjectDetailModalProps) {
         });
     }, []);
 
-    const detail = <ProjectDetailSession {...props} showCompletedTasks={showCompletedTasks} setShowCompletedTasks={setShowCompletedTasks} />;
+    // Pending writes must still see dismissal while the outgoing UI stays intact.
+    const selectedProjectRef = React.useRef(props.project);
+    selectedProjectRef.current = props.project;
+    const detail = <ProjectDetailSession {...props} selectedProjectRef={selectedProjectRef} showCompletedTasks={showCompletedTasks} setShowCompletedTasks={setShowCompletedTasks} />;
     // iOS owns onDismiss. Android only needs a workspace while the sheet is
     // present (including its exit), without reloading preferences on each open.
     return Platform.OS === 'android'
-        ? <MoeModalPresence visible={props.project !== null}>{detail}</MoeModalPresence>
+        ? <MoeModalPresence visible={props.project !== null} freezeOnExit>{detail}</MoeModalPresence>
         : detail;
 }
 
 function ProjectDetailSession({
+    selectedProjectRef,
     showCompletedTasks,
     setShowCompletedTasks,
     onGettingStartedAction,
@@ -613,6 +617,7 @@ function ProjectDetailSession({
     taskSortBy: storedProjectTaskSortBy,
     tasks: selectedProjectTasks,
 }: ProjectDetailModalProps & {
+    selectedProjectRef: React.RefObject<Project | null>;
     showCompletedTasks: boolean;
     setShowCompletedTasks: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
@@ -639,8 +644,6 @@ function ProjectDetailSession({
         settings: state.settings,
         allProjects: state._allProjects,
     }), shallow);
-    const selectedProjectRef = React.useRef(selectedProject);
-    selectedProjectRef.current = selectedProject;
     const liveSelectedProject = allProjects?.find((project) => project.id === selectedProject?.id);
     const liveSelectedProjectStatus = liveSelectedProject?.status;
     const isArchivedProject = selectedProject?.status === 'archived' || liveSelectedProjectStatus === 'archived';
@@ -651,7 +654,7 @@ function ProjectDetailSession({
         if (!current) return null;
         const stored = useTaskStore.getState()._allProjects?.find((project) => project.id === current.id);
         return !stored || stored.deletedAt ? null : stored;
-    }, []);
+    }, [selectedProjectRef]);
     const getMutableSelectedProject = React.useCallback(() => {
         const current = getLiveSelectedProject();
         if (!current || current.status === 'archived' || isArchivedProjectRef.current) return null;
@@ -678,7 +681,7 @@ function ProjectDetailSession({
         const next = updates.status === 'archived' ? live : { ...live, ...updates };
         onProjectChange(next);
         return next;
-    }, [getLiveSelectedProject, getMutableSelectedProject, onProjectChange, t, updateProject]);
+    }, [getLiveSelectedProject, getMutableSelectedProject, onProjectChange, selectedProjectRef, t, updateProject]);
     const [projectTitleDraft, setProjectTitleDraft] = React.useState(selectedProject?.title ?? '');
     const projectTitleDraftRef = React.useRef(projectTitleDraft);
     const projectTitleFocusedRef = React.useRef(false);
@@ -719,7 +722,7 @@ function ProjectDetailSession({
         } finally {
             if (projectTitleSaveRef.current === title) projectTitleSaveRef.current = null;
         }
-    }, [getMutableSelectedProject, updateMutableSelectedProject]);
+    }, [getMutableSelectedProject, selectedProjectRef, updateMutableSelectedProject]);
     // A stored 'timeEstimate' project sort reverts to default order while the
     // feature is off — list, sort sheet and label all read this one value (#1107).
     const projectTaskSortBy = resolveTaskSortByForFeatures(storedProjectTaskSortBy, settings);
@@ -1102,9 +1105,9 @@ function ProjectDetailSession({
 
     React.useEffect(() => {
         if (!isArchivedProject || !liveSelectedProject) return;
-        if (selectedProjectRef.current?.status === 'archived') return;
+        if (selectedProjectRef.current?.id !== liveSelectedProject.id || selectedProjectRef.current.status === 'archived') return;
         onProjectChange(liveSelectedProject);
-    }, [isArchivedProject, liveSelectedProject, onProjectChange]);
+    }, [isArchivedProject, liveSelectedProject, onProjectChange, selectedProjectRef]);
 
     React.useEffect(() => {
         if (Platform.OS !== 'android') return;
@@ -1984,7 +1987,7 @@ function ProjectDetailSession({
                                     visible={sectionManagerVisible}
                                 />
                                 </MoeModalPresence>
-                                <MoeModalPresence visible={!isArchivedProject && notesFullscreen}>
+                                <MoeModalPresence visible={!isArchivedProject && notesFullscreen} freezeOnExit>
                                 <ExpandedMarkdownEditor
                                     isOpen={!isArchivedProject && notesFullscreen}
                                     onClose={() => setNotesFullscreen(false)}

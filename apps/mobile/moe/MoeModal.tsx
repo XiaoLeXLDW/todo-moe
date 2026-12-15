@@ -16,16 +16,12 @@ import { MOE_VISUAL } from './visual-system';
 import { ToastDockProvider } from './ToastDock';
 
 type Retain = (retained: boolean) => void;
-const Presence = createContext<{ visible: boolean; retain: Retain } | null>(null);
+const Presence = createContext<{ visible: boolean; retain?: Retain } | null>(null);
 // A nested picker owns a separate Android window. The parent's pointerEvents
 // cannot disable it while a closing editor is holding its last visible frame.
 const WindowActive = createContext(true);
 export const useMoeWindowActive = () => useContext(WindowActive);
 const Progress = createContext<SharedValue<number> | null>(null);
-// Only direct Android pages have a lightweight first layout. The rest of
-// their viewport can mount concurrently while the native surface moves.
-const PageReady = createContext(true);
-export const useMoePageReady = () => useContext(PageReady);
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const SHOW_TIMEOUT_MS = 360;
 type ShowSignal = RefObject<(() => void) | null>;
@@ -46,8 +42,8 @@ function pageContinuation(t: number) {
   return (pageEase(FIRST_TICK + (1 - FIRST_TICK) * t) - FIRST_POSITION) / (1 - FIRST_POSITION);
 }
 
-function PageSurface({ progress, settled, show, children }: {
-  progress: SharedValue<number>; settled: boolean; show?: ShowSignal; children: ReactNode;
+function PageSurface({ progress, show, children }: {
+  progress: SharedValue<number>; show?: ShowSignal; children: ReactNode;
 }) {
   const { height } = useWindowDimensions();
   const { bg } = useThemeColors();
@@ -59,7 +55,7 @@ function PageSurface({ progress, settled, show, children }: {
         style={[StyleSheet.absoluteFillObject, { backgroundColor: 'rgba(0,0,0,0.48)' }, scrim]} />
       <Animated.View testID="moe-page-surface" onLayout={show ? () => show.current?.() : undefined} style={[{
         flex: 1, overflow: 'hidden', backgroundColor: bg,
-        borderTopLeftRadius: settled ? 0 : 24, borderTopRightRadius: settled ? 0 : 24,
+        borderTopLeftRadius: 24, borderTopRightRadius: 24,
       }, slide]}>
         {children}
       </Animated.View>
@@ -81,15 +77,31 @@ export const MoeModalContent = memo(
 
 /** For owners that conditionally mount a dialog. A native date picker, for
  * example, never registers a MoeModal and therefore unmounts immediately. */
-export function MoeModalPresence({ children, visible: controlled }: { children: ReactNode; visible?: boolean }) {
+export function MoeModalPresence({ children, visible: controlled, freezeOnExit = false, pageEntry }: {
+  children: ReactNode;
+  visible?: boolean;
+  freezeOnExit?: boolean;
+  pageEntry?: PageSheetEntry;
+}) {
   const [held, retain] = useState(false);
-  const visible = controlled ?? (Array.isArray(children) ? children.some(Boolean) : Boolean(children));
-  if (!visible && !held) return null;
+  const parent = useContext(Presence);
+  const visible = parent?.visible !== false && (controlled ?? (Array.isArray(children) ? children.some(Boolean) : Boolean(children)));
+  // A reopen before exit completes must not reuse a closing controller
+  // (e.g. the inbox session that already consumed its final task).
+  const generation = useRef(0);
+  useLayoutEffect(() => {
+    if (freezeOnExit && !visible) generation.current++;
+  }, [freezeOnExit, visible]);
+  // A direct entry already owns its lifetime until MoeModal dismisses it.
+  // It needs no additional layout-effect update on the first frame.
+  if (!visible && !held && !pageEntry) return null;
   return (
-    <Presence.Provider value={{ visible, retain }}>
-      {/* Controlled editors must receive visible=false to stop focus / saves.
-          Their own MoeModal retains the outgoing picture. */}
-      <MoeModalContent visible={controlled !== undefined || visible}>{children}</MoeModalContent>
+    <Presence.Provider value={{ visible, retain: pageEntry ? undefined : retain }}>
+      {/* The owner can signal exit to MoeModal through context without
+          rendering the entire session with an empty draft. */}
+      <MoeModalContent visible={visible || (controlled !== undefined && !freezeOnExit)}>
+        {freezeOnExit ? <React.Fragment key={generation.current}>{children}</React.Fragment> : children}
+      </MoeModalContent>
     </Presence.Provider>
   );
 }
@@ -110,15 +122,14 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
   const entered = useRef(false);
   const didEnter = useRef(onDidEnter);
   useLayoutEffect(() => { didEnter.current = onDidEnter; }, [onDidEnter]);
-  const [settled, setSettled] = useState(false);
-  if (!visible && settled) setSettled(false);
-  const [ready, setReady] = useState(!directPage || reduced);
+  const settled = useRef(false);
   const progress = useSharedValue(reduced ? 1 : directPage ? FIRST_POSITION : 0);
   const opacity = useSharedValue(reduced ? 1 : 0);
 
   useLayoutEffect(() => () => retainOwner?.(false), [retainOwner]);
   useLayoutEffect(() => {
-    if (visible && settled) return;
+    if (visible && settled.current) return;
+    settled.current = false;
     let current = true;
     let frame: number | undefined;
     let fallback: ReturnType<typeof setTimeout> | undefined;
@@ -132,8 +143,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
       current = false;
       clearPending();
       if (visible) {
-        if (directPage) setReady(true);
-        setSettled(true);
+        settled.current = true;
         didEnter.current?.();
         return;
       }
@@ -173,7 +183,6 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
           progress.value = withTiming(1, timing, (finished) => {
             if (finished) runOnJS(finish)();
           });
-          if (firstLayout) React.startTransition(() => setReady(true));
         } else {
           // A panel may still be moving when the backdrop finishes fading.
           let remaining = 2;
@@ -225,7 +234,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
       cancelAnimation(opacity);
       cancelAnimation(progress);
     };
-  }, [directPage, inWindow, opacity, page, progress, reduced, retain, retainOwner, settled, show, visible]);
+  }, [directPage, inWindow, opacity, page, progress, reduced, retain, retainOwner, show, visible]);
 
   const content = (
     <Presence.Provider value={null}>
@@ -245,8 +254,8 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
       accessibilityElementsHidden={!visible}
       importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
     >
-      {page ? <PageSurface progress={progress} settled={settled} show={directPage ? show : undefined}>
-        <PageReady.Provider value={ready || reduced}>{content}</PageReady.Provider>
+      {page ? <PageSurface progress={progress} show={directPage ? show : undefined}>
+        {content}
       </PageSurface>
         : <DialogSurface opacity={opacity}>{content}</DialogSurface>}
     </View>

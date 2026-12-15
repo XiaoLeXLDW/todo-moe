@@ -32,7 +32,7 @@ export function InboxProcessingModal(props: InboxProcessingModalProps) {
   // display a guessed decision tree when opening during the initial read.
   const preference = useInboxProcessingMode(props.visible);
   return (
-    <MoeModalPresence visible={props.visible}>
+    <MoeModalPresence visible={props.visible} freezeOnExit>
       <InboxProcessingSession {...props} preference={preference} />
     </MoeModalPresence>
   );

@@ -10,7 +10,7 @@ export type OpenTaskEditor = (
   initialSection?: TaskEditTarget['initialSection'],
   defaultTab?: ModalProps['defaultTab'],
 ) => void;
-type Session = TaskEditTarget & { id: number; defaultTab?: ModalProps['defaultTab'] };
+type Session = TaskEditTarget & { id: number; open: boolean; defaultTab?: ModalProps['defaultTab'] };
 
 // Rows share one stable callback. Only the sibling host subscribes to opens
 // and closes, so neither the list nor its other dialogs render for those.
@@ -27,55 +27,74 @@ type HostProps = Omit<ModalProps, 'task' | 'visible' | 'initialSection' | 'sessi
 };
 
 export function TaskEditModalHost({ editorRef, tasksById, readOnly, onFocusMode, ...props }: HostProps) {
-  const pageEntry = usePageSheetEntry();
+  const entry = usePageSheetEntry();
   const active = useMoeWindowActive();
   const sequence = React.useRef(0);
   const current = React.useRef<Session | null>(null);
   const [local, setLocal] = React.useState<Session | null>(null);
+  const pageEntry = React.useMemo(() => entry && ({
+    ...entry,
+    dismiss() {
+      if (current.current?.open) return;
+      entry.dismiss();
+      current.current = null;
+    },
+  }), [entry]);
 
-  function editor(session: Session | null) {
-    const task = session && (tasksById ? tasksById.get(session.task.id) : session.task);
+  function closeSession(session: Session) {
+    // Keep the last task and draft in the window until its exit finishes.
+    if (!session.open || current.current?.id !== session.id || !current.current.open) return;
+    present({ ...session, open: false });
+  }
+
+  function editor(session: Session) {
+    const task = session.task;
     const close = () => {
       // A late save cannot close another session, even for the same task.
-      if (session && current.current === session) present(null);
+      closeSession(session);
     };
     return (
       <TaskEditModal
         {...props}
         pageEntry={pageEntry ?? undefined}
-        visible={Boolean(task)}
-        task={task ?? null}
-        sessionId={session?.id}
-        initialSection={session?.initialSection}
-        defaultTab={session?.defaultTab ?? props.defaultTab}
-        readOnly={typeof readOnly === 'function' ? Boolean(task && readOnly(task)) : readOnly}
+        visible={session.open}
+        task={task}
+        sessionId={session.id}
+        initialSection={session.initialSection}
+        defaultTab={session.defaultTab ?? props.defaultTab}
+        readOnly={typeof readOnly === 'function' ? readOnly(task) : readOnly}
         onClose={close}
         onFocusMode={onFocusMode ? taskId => { close(); onFocusMode(taskId); } : undefined}
       />
     );
   }
 
-  function present(session: Session | null) {
+  function present(session: Session) {
     current.current = session;
     // The Android window owns the editor, including its exit. No intermediate
     // render at the call site and no editor/store subscription while idle.
     if (pageEntry) pageEntry.present(editor(session));
-    else setLocal(session);
+    else {
+      setLocal(session.open ? session : null);
+      if (!session.open) current.current = null;
+    }
   }
 
   React.useImperativeHandle(editorRef, () => (task, initialSection, defaultTab) => {
     const live = tasksById ? tasksById.get(task.id) : task;
     if (!active || !live || live.deletedAt) return;
-    present({ id: ++sequence.current, task, initialSection, defaultTab });
+    present({ id: ++sequence.current, open: true, task: live, initialSection, defaultTab });
   });
   React.useLayoutEffect(() => {
     const session = current.current;
-    if (!session) return;
+    if (!session?.open) return;
     const task = tasksById ? tasksById.get(session.task.id) : session.task;
-    if (!active || !task || task.deletedAt) present(null);
-    else if (pageEntry) pageEntry.present(editor(session));
+    if (!active || !task || task.deletedAt) closeSession(session);
+    else if (pageEntry) present(task === session.task ? session : { ...session, task });
   });
   React.useEffect(() => () => { current.current = null; }, []);
 
-  return pageEntry ? null : <MoeModalPresence visible={Boolean(local)}>{editor(local)}</MoeModalPresence>;
+  if (pageEntry) return null;
+  const task = local && (tasksById?.get(local.task.id) ?? local.task);
+  return <MoeModalPresence>{local && task && editor({ ...local, task })}</MoeModalPresence>;
 }

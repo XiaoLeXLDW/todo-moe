@@ -190,7 +190,7 @@ export function ExpandedMarkdownEditor({
         }
         setEditorSelection(selection);
     }, [selection]);
-    React.useEffect(() => () => {
+    const cancelEditorFocus = React.useCallback(() => {
         if (focusInteractionRef.current?.cancel) {
             focusInteractionRef.current.cancel();
         }
@@ -199,11 +199,13 @@ export function ExpandedMarkdownEditor({
             focusTimerRef.current = null;
         }
     }, []);
+    React.useEffect(() => cancelEditorFocus, [cancelEditorFocus]);
 
     const handleClose = React.useCallback(() => {
+        cancelEditorFocus();
         onCommit?.();
         onClose();
-    }, [onClose, onCommit]);
+    }, [cancelEditorFocus, onClose, onCommit]);
     const handleRequestClose = React.useCallback(() => {
         const elapsed = Date.now() - openedAtRef.current;
         if (Platform.OS === 'android' && elapsed < 750) {

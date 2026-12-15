@@ -821,8 +821,9 @@ describe('TaskEditFormTab keyboard handling', () => {
         held.props.onLayout(layout(180));
         scroll().props.onScrollBeginDrag();
       });
-      expect(scroll().findAllByType(View).some(view => view.props.style?.height === 488)).toBe(true);
+      expect(renderField).toHaveBeenCalledOnce();
       act(() => tree.update(render(false)));
+      expect(scroll().findAllByType(View).some(view => view.props.style?.height === 488)).toBe(true);
       expect(anchor()).toBe(held);
       expect(held.findByType(TextInput)).toBe(input);
       expect(renderField).toHaveBeenCalledWith('tags');
