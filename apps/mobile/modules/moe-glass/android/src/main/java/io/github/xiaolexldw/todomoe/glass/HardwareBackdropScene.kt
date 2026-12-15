@@ -291,8 +291,8 @@ internal class HardwareBackdropScene private constructor(private val root: View)
     }
     // A child may be drawn as part of a whole subtree for many frames before
     // a new exclusion requires its own node again. Keep dirty until recorded.
-    if (plan.recording.node?.hasDisplayList() == false) plan.dirty = true
-    if (plan.dirty || forceRecording || !plan.drawable) plan.needsRecording = true
+    plan.checkDisplayList(plan.recording.node?.hasDisplayList() == false)
+    if (plan.dirty || plan.missingDisplayList || forceRecording || !plan.drawable) plan.needsRecording = true
     return plan
   }
 

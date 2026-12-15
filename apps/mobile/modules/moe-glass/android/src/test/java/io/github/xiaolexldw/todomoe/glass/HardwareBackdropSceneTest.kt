@@ -153,6 +153,41 @@ class HardwareBackdropSceneTest {
     assertEquals(3L, cache.version)
   }
 
+  @Test fun lostChildRecordingIsOnlyRelevantAlongTheActivePartitionChain() {
+    val root = BackdropPlan(Node())
+    val group = BackdropPlan(Node())
+    val child = BackdropPlan(Node()).also { it.drawable = true }
+    fun inspectLayers(split: Boolean, groupLost: Boolean = false) {
+      group.reset()
+      group.drawable = true
+      group.add(child)
+      if (split) group.add(null) // off-band sibling forces partition
+      group.checkDisplayList(groupLost)
+      root.reset()
+      root.add(group)
+      root.add(null)
+      root.checkDisplayList(false)
+    }
+    child.checkDisplayList(true)
+    repeat(300) {
+      inspectLayers(split = false)
+      assertFalse(root.missingDisplayList)
+      assertFalse(root.dirty)
+    }
+    inspectLayers(split = true)
+    assertTrue(root.missingDisplayList)
+    inspectLayers(split = false, groupLost = true)
+    assertTrue(root.missingDisplayList)
+    child.dirty = true
+    inspectLayers(split = false)
+    assertTrue(root.dirty)
+    assertFalse(root.missingDisplayList)
+    child.drawable = false
+    inspectLayers(split = true)
+    assertFalse(root.dirty)
+    assertFalse(root.missingDisplayList)
+  }
+
   @Test fun dialogMotionAndUncertainTransformsNeverLeaveHolesInAStationaryActivity() {
     val windows = SamplingWindows()
     fun samplesHeader(sameWindow: Boolean, mapped: Boolean): Boolean {

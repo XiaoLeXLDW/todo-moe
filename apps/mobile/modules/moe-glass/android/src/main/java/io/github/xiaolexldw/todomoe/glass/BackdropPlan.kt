@@ -9,6 +9,8 @@ internal open class BackdropPlan<T : Any>(val view: T) {
   val children: List<BackdropPlan<T>> get() = sources
   var signature = 0L
   var dirty = false
+  var missingDisplayList = false
+    private set
   var hasGlass = false
   var drawable = false
   var partition = false
@@ -18,6 +20,7 @@ internal open class BackdropPlan<T : Any>(val view: T) {
     sources.clear()
     signature = 0L
     dirty = false
+    missingDisplayList = false
     hasGlass = false
     drawable = false
     partition = false
@@ -32,10 +35,18 @@ internal open class BackdropPlan<T : Any>(val view: T) {
     partition = partition || child.partition
     if (!child.drawable) return
     dirty = dirty || child.dirty
+    missingDisplayList = missingDisplayList || child.missingDisplayList
     // Keep getChildDrawingOrder for equal z, the usual case on RN.
     var index = sources.size
     while (index > 0 && sources[index - 1].z > child.z) index--
     sources.add(index, child)
+  }
+
+  // Whole View.draw references the framework's child nodes, not our cached
+  // child recordings. A discarded recording below that boundary cannot be
+  // restored by re-drawing the parent and must not keep the scene invalid.
+  fun checkDisplayList(ownMissing: Boolean) {
+    missingDisplayList = ownMissing || (partition && missingDisplayList)
   }
 
   inline fun draw(whole: (T) -> Unit, parts: (T, List<BackdropPlan<T>>) -> Unit) {
