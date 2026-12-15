@@ -4,7 +4,7 @@ import { Directory } from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import { Platform } from 'react-native';
 
-import { pickAndParseSyncFolder, readSyncFile, writeSyncFile } from './storage-file';
+import { exportData, pickAndParseSyncFolder, readSyncFile, writeSyncFile } from './storage-file';
 
 const fileSystemMock = vi.hoisted(() => {
   let storedText = '';
@@ -125,6 +125,14 @@ const appData = (settings: AppData['settings']): AppData => ({
 });
 
 describe('storage-file sync writes', () => {
+  it('uses the native localized share title for legacy JSON exports', async () => {
+    const sharing = await import('expo-sharing');
+    vi.mocked(sharing.isAvailableAsync).mockResolvedValueOnce(true);
+    await exportData(appData({}));
+    expect(sharing.shareAsync).toHaveBeenCalledWith(expect.stringMatching(/\.json$/), {
+      UTI: 'public.json', mimeType: 'application/json',
+    });
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     fileSystemMock.__setStoredText('');

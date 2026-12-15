@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import * as ts from 'typescript';
 import { getTranslationsSync } from '@mindwtr/core';
 import { mobileRecoveryTranslation } from '../moe/recovery-text';
+import { mobileUiTranslation } from '../moe/ui-text';
 
 // vitest runs with apps/mobile as the root; tolerate a repo-root invocation too.
 const LOCAL_ROOT = join(process.cwd(), 'app');
@@ -71,33 +72,14 @@ const EXCLUDED_DIR_NAMES = new Set([
  * silently tolerated, and the stale-entry test below means the list can only ever
  * shrink: add the key to en.ts, delete the line here.
  *
- * These are whole features that never got i18n keys at all, not stragglers — the
- * People manager, saved filters, and the context-automation notifications.
- * Translating them is its own task; adding them to en.ts alone would break locale
- * parity for the five full-parity locales.
+ * Remaining gaps belong to the background context-automation notifications.
  */
 const KNOWN_MISSING_KEYS = new Set([
-  'areas.newHint',
   'contextAutomation.manyNextActionsTitle',
   'contextAutomation.moreTasksLine',
   'contextAutomation.noNextActionsBody',
   'contextAutomation.noNextActionsTitle',
   'contextAutomation.oneNextActionTitle',
-  'filters.active',
-  'people.edit',
-  'people.empty',
-  'people.namePlaceholder',
-  'people.newHint',
-  'people.notePlaceholder',
-  'people.openReference',
-  'people.openReferenceFailed',
-  'people.referencePlaceholder',
-  'savedFilters.defaultName',
-  'savedFilters.deleteTitle',
-  'savedFilters.label',
-  'savedFilters.namePlaceholder',
-  'savedFilters.save',
-  'savedFilters.saveTitle',
 ]);
 
 function collectSourceFiles(dir: string): string[] {
@@ -136,7 +118,7 @@ function i18nKeyArgument(node: ts.CallExpression): ts.Expression | null {
     return args[0];
   }
   if (
-    args.length >= 3
+    (args.length >= 3 || (args.length === 2 && calleeName === 'mobileLabel'))
     && ts.isIdentifier(args[0]) && args[0].escapedText === 't'
     && KEY_SHAPE.test(stringLiteralText(args[1]) ?? '')
   ) {
@@ -184,7 +166,7 @@ describe('mobile i18n keys', () => {
   const references = collectKeyReferences();
   const missing = new Map<string, string>();
   for (const { key, site } of references) {
-    if (!englishKeys.has(key) && !mobileRecoveryTranslation(key, 'en') && !missing.has(key)) missing.set(key, site);
+    if (!englishKeys.has(key) && !mobileRecoveryTranslation(key, 'en') && !mobileUiTranslation(key, 'en') && !missing.has(key)) missing.set(key, site);
   }
 
   it('resolves each key through the mobile or upstream English catalog', () => {
@@ -222,6 +204,7 @@ describe('i18n scanner computed fallbacks', () => {
   it.each([
     "resolveText('closure.missingInline', `${n} matches`)",
     "tFallback(t, 'closure.missingVariable', fallbackText)",
+    "mobileLabel(t, 'closure.missingVariable')",
   ])('recognizes a literal key in %s', (source) => {
     const references = scanKeyReferences(join(APP_ROOT, 'fixture.ts'), source);
     expect(references).toEqual([{

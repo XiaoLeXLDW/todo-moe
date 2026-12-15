@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { zhHans } from '../../../packages/core/src/i18n/locales/zh-Hans';
 import { en } from '../../../packages/core/src/i18n/locales/en';
 import { LanguageProvider, useLanguage } from '../contexts/language-context';
+import { mobileUiTranslation } from './ui-text';
 
 vi.mock('@mindwtr/core', () => ({
   // The core catalog's runtime key is zh; zh-Hans is its source filename.
@@ -30,6 +31,20 @@ describe('mobile language provider entity labels', () => {
     await act(async () => { tree = create(<LanguageProvider><Probe /></LanguageProvider>); });
     expect(language.isReady).toBe(true);
     expect(language.t('projects.addPlaceholder')).toBe('添加新清单...');
+    expect(language.t('settings.gtdDesc')).toContain('Todo Moe Dev');
+    expect(language.t('settings.cloudTokenHint')).toContain('Todo Moe Dev');
+    expect(language.t('settings.syncMobile.restoreBackup')).toBe('从备份恢复');
+    expect(language.t('settings.syncMobile.replaceLocalDataFromABackupJsonFile')).toContain('完整替换本机数据');
+    expect(language.t('mobile.backup.title')).toBe('备份与恢复');
+    expect(language.t('mobile.empty.showAll')).toBe('查看全部文件夹');
+    expect(language.t('mobile.empty.clear')).toBe('清除筛选');
+    expect(language.t('filters.active')).toBe('当前筛选条件');
+    expect(language.t('areas.newHint')).toContain('清单');
+    expect(language.t('people.newHint')).toContain('委派');
+    expect(language.t('savedFilters.deleteTitle')).toContain('删除');
+    expect(language.t('savedFilters.namePlaceholder')).toBe('筛选名称');
+    expect(language.t('mobile.search.queryOnly')).toContain('不会保存');
+    expect(language.t('mobile.section.deleteFailed')).toContain('分组');
     expect(language.t('projects.empty')).toBe('还没有清单');
     expect(language.t('projects.areaFilter')).toBe('文件夹筛选');
     expect(language.t('projects.allAreas')).toBe('所有文件夹');
@@ -69,6 +84,20 @@ describe('mobile language provider entity labels', () => {
     expect(language.t('taskEdit.sectionLabel')).toBe(en['taskEdit.sectionLabel']);
     expect(language.t('settings.gettingStartedContentDesc')).toBe(en['settings.gettingStartedContentDesc']);
     expect(language.t(userTitle)).toBe(userTitle);
+  });
+
+  it.each(['zh', 'zh-Hans', 'zh-Hant', 'en'])('only advertises Android providers on Android in %s', language => {
+    const keys = ['settings.menuDesc.sync', 'settings.deviceCalendarsDesc', 'settings.syncSetupGuideDesc',
+      'settings.importSetupGuideDesc', 'settings.syncMobile.scheduledBackgroundSyncIsAvailableForWebdavSelfHostedCloud',
+      'onboarding.syncDesc', 'onboarding.importDescMobile'];
+    for (const key of keys) {
+      expect(mobileUiTranslation(key, language, false)).toBeUndefined();
+      expect(mobileUiTranslation(key, language, true), key).toBeTruthy();
+      expect(mobileUiTranslation(key, language, true), key).not.toMatch(/Apple|iCloud|CloudKit|Dropbox/);
+    }
+    expect(mobileUiTranslation('onboarding.importDescMobile', language, true)).toContain('Mindwtr CSV');
+    expect(mobileUiTranslation('mobile.import.counts', language)).toContain('{{skipped}}');
+    expect(mobileUiTranslation('constructor', language)).toBeUndefined();
   });
 
   it('shows recovery and conflict text in the selected language and uses the installed brand', async () => {

@@ -15,6 +15,7 @@ export const getMobileAppName = () => resolveMobileAppName(Constants.expoConfig)
  * and task content must never pass through a global name replacement. */
 export const MOBILE_APP_NAME_KEYS = new Set([
   'app.name', 'onboarding.title', 'onboarding.startFreshTitle', 'sandbox.description',
+  'settings.gtdDesc', 'settings.cloudTokenHint', 'settings.analyticsHeartbeatDesc',
   'appLock.title', 'appLock.description', 'appLock.prompt', 'appLock.enablePrompt', 'appLock.cancelled',
   'settings.mobile.appLockDesc', 'settings.automationCaptureDesc', 'storage.recoveryRequired', 'persistence.failureMessage',
   'quickAdd.audioQueued', 'obsidian.bringIntoMindwtr', 'obsidian.bringIntoMindwtrSuccess',
@@ -44,6 +45,7 @@ export const MOBILE_APP_NAME_KEYS = new Set([
 export function brandMobileText(key: string, text: string, appName = getMobileAppName()): string {
   if (!MOBILE_APP_NAME_KEYS.has(key)) return text;
   if (key === 'app.name') return appName;
+  if (key === 'settings.cloudTokenHint') return text.replace(/Mindwtr(?! Cloud)/g, appName);
   if (key === 'settings.syncMobile.importMindwtrCsvFileIntoMindwtrAreasProjectsAndTasks') {
     // The Spanish catalog puts the format's provider after CSV.
     const format = ['Mindwtr CSV', 'CSV genérico de Mindwtr'].find(label => text.includes(label));

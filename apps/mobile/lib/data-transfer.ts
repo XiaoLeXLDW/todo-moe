@@ -530,7 +530,6 @@ export const exportCurrentDataBackup = async (data: AppData, format: 'json' | 'c
         await Sharing.shareAsync(fileUri, {
             UTI: isTaskNotes ? 'public.zip-archive' : isCsv ? 'public.comma-separated-values-text' : 'public.json',
             mimeType,
-            dialogTitle: 'Export Mindwtr Backup',
         });
         void logInfo('Backup export complete', {
             scope: 'transfer',

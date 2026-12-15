@@ -4,6 +4,7 @@ import type { ParsedTodoistProject } from '@mindwtr/core/todoist-import';
 
 import {
   createMobileRecoverySnapshot,
+  exportCurrentDataBackup,
   importTodoistData,
   inspectBackupDocument,
   inspectMindwtrCsvDocument,
@@ -66,6 +67,8 @@ vi.mock('@mindwtr/core', async () => {
 vi.mock('expo-document-picker', () => ({
   getDocumentAsync: vi.fn(),
 }));
+
+vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => true, shareAsync: vi.fn() }));
 
 vi.mock('./file-system', () => ({
   StorageAccessFramework: null,
@@ -156,6 +159,13 @@ const SNAPSHOT_FILE_NAME_PATTERN =
   /^data\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}(?:\.\d+)?\.snapshot\.json$/u;
 
 describe('mobile data transfer', () => {
+  it('lets the system localize the share sheet while preserving backup compatibility', async () => {
+    const sharing = await import('expo-sharing');
+    await exportCurrentDataBackup(emptyData);
+    expect(sharing.shareAsync).toHaveBeenCalledWith(expect.stringMatching(/\.json$/), {
+      UTI: 'public.json', mimeType: 'application/json',
+    });
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     fileSystemMocks.fileContents.clear();

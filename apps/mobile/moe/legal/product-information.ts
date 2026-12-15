@@ -8,7 +8,7 @@ export const productHelp = `快速开始
 
 完成与撤销
 
-点任务前的圆圈完成；出现撤销提示时点「撤销」恢复。完成会立即保存，连续操作无需等待动画。误删任务先查看垃圾桶；不要为解决显示问题清除应用数据。
+点任务前的圆圈完成，出现提示时点「撤销」恢复。误删任务可到「回收站」恢复。找不到任务时，先查看「已完成」，再检查当前文件夹和筛选条件。
 
 外观与玻璃
 
@@ -17,6 +17,8 @@ export const productHelp = `快速开始
 备份与换机
 
 设置 → 备份与恢复 → 备份 → 导出备份，选择你能找到的文件夹。备份可能包含任务、笔记和设置，请妥善保管。恢复前先导出当前数据，按恢复界面的确认说明操作。Dev 与正式版是两个独立应用，不会自动搬运数据；正式版可以从空白开始。
+
+重新导入相同 CSV 时，已有任务会保留原状态。「从备份恢复」会用 JSON 备份替换本机数据。「恢复快照」可回到操作前，导入前的快照可能为空。
 
 更新
 
@@ -62,7 +64,7 @@ Today brings together tasks that need attention. Lists organize work, folders co
 
 Complete and undo
 
-Tap the circle beside a task to complete it, then use the Undo message to restore it. Completion is saved immediately and does not wait for the animation. Check Trash before clearing app data to solve a display problem.
+Tap the circle beside a task to complete it, then use Undo to restore it. Recover deleted tasks in Trash. If a task is missing, check Done, the selected folder and any active filters.
 
 Appearance and glass
 
@@ -71,6 +73,8 @@ Choose brightness, colors, and glass under Settings → Appearance. Adjust inten
 Backup and moving devices
 
 Use Settings → Backup & restore → Backup → Export backup, and choose a folder you can find again. A backup can contain tasks, notes, and settings. Export current data before restoring. Dev and Stable are separate apps and do not move data automatically.
+
+Importing the same CSV again keeps the status of existing tasks. Restoring a JSON backup replaces local data. Recovery snapshots show the state before an operation, so a pre-import snapshot can be empty.
 
 Updates
 

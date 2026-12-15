@@ -70,10 +70,27 @@ describe('Chinese mobile entity terminology', () => {
     expect(adaptMobileEntityTerminology('settings.backupMobile.importedTaskProjectSectionAreaCounts',
       zhHans['settings.backupMobile.importedTaskProjectSectionAreaCounts'], 'zh-Hans'))
       .toBe('已导入 {{taskCount}} 个任务、{{projectCount}} 个清单、{{sectionCount}} 个分组和 {{areaCount}} 个文件夹。');
-    for (const key of ['settings.syncBackendGroupAdvancedDesc', 'settings.importMindwtrCsvDesc', 'starter.projectNotes', 'markdown.toolbar.bulletList', 'review.summaryInboxCount']) {
+    for (const key of ['settings.syncBackendGroupAdvancedDesc', 'settings.importMindwtrCsvDesc', 'starter.projectNotes', 'markdown.toolbar.bulletList']) {
       expect(adaptMobileEntityTerminology(key, zhHans[key], 'zh-Hans'), key).toBe(zhHans[key]);
     }
     expect(adaptMobileEntityTerminology('about.source', 'Mindwtr 项目 https://github.com/dongdongbh/Mindwtr', 'zh-Hans')).toBe('Mindwtr 项目 https://github.com/dongdongbh/Mindwtr');
-    expect(adaptMobileEntityTerminology('search.switchedToAllAreas', zhHans['search.switchedToAllAreas'], 'zh-Hans')).toBe('已切换到“所有文件夹”，以显示所选项目。');
+    expect(adaptMobileEntityTerminology('search.switchedToAllAreas', zhHans['search.switchedToAllAreas'], 'zh-Hans')).toBe('已切换到「所有文件夹」以显示所选内容。');
+  });
+
+  it.each([['zh-Hans', zhHans], ['zh-Hant', zhHant]] as const)('keeps counts, lists, tasks and Trash distinct in %s', (language, catalog) => {
+    const tr = (key: string) => adaptMobileEntityTerminology(key, catalog[key], language);
+    for (const key of Object.keys(catalog).filter(key => /^(settings\.(backupMobile|backupDiagnostics|importDiagnostics)|trash|review)\./.test(key))) {
+      expect(tr(key).match(/{{\w+}}/g), key).toEqual(catalog[key].match(/{{\w+}}/g));
+      expect(tr(key), key).not.toMatch(/项目|項目|專案|领域|領域|收集箱|垃圾桶|清单项|清單項/);
+    }
+    expect(tr('quickAdd.placeholder')).toContain(language === 'zh-Hant' ? '+清單' : '+清单');
+    expect(tr('sandbox.confirmDescription')).toContain(language === 'zh-Hant' ? '清單' : '清单');
+    expect(tr('starter.processInbox.check1')).toContain(language === 'zh-Hant' ? '收件匣' : '收件箱');
+    expect(tr('review.summaryInboxCount')).toContain(language === 'zh-Hant' ? '任務' : '任务');
+    expect(tr('nav.trash')).toBe(tr('trash.title'));
+    expect(tr('someday.empty')).toContain(language === 'zh-Hant' ? '任務' : '任务');
+    expect(tr('task.deleteConfirmBody')).toContain(tr('nav.trash'));
+    expect(tr('projects.deleted')).toContain(tr('nav.trash'));
+    expect(tr('settings.exportCsvDesc')).toContain('Mindwtr CSV');
   });
 });
