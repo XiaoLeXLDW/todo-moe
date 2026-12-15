@@ -46,6 +46,21 @@ describe('useSwipeableChecklist execution', () => {
         vi.clearAllMocks();
     });
 
+    it('mounts a plain task once and keeps the step handler stable on an equivalent store echo', () => {
+        const renders: Hook[] = [];
+        const plain = { ...task, checklist: undefined };
+        const Probe = () => {
+            renders.push(useSwipeableChecklist(plain, async () => true));
+            return null;
+        };
+        let tree!: renderer.ReactTestRenderer;
+        renderer.act(() => { tree = renderer.create(<Probe />); });
+        expect(renders).toHaveLength(1);
+        renderer.act(() => tree.update(<Probe />));
+        expect(renders.at(-1)!.toggleChecklistItem).toBe(renders[0].toggleChecklistItem);
+        renderer.act(() => tree.unmount());
+    });
+
     it('lets the Android touch frame through, keeping same-step and sibling taps ordered across remount and rejection', async () => {
         const original = Platform.OS;
         const frames: FrameRequestCallback[] = [];

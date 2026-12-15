@@ -1,4 +1,5 @@
 import React from 'react';
+import type { Project, Task } from '@mindwtr/core';
 import renderer from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Linking from 'expo-linking';
@@ -12,7 +13,10 @@ const clipboardMocks = vi.hoisted(() => ({
 }));
 
 const taskStoreMocks = vi.hoisted(() => ({
+  select: vi.fn(),
   state: {
+    _tasksById: new Map<string, Task>(),
+    _projectsById: new Map<string, Project>(),
     _allTasks: [] as any[],
     _allProjects: [] as any[],
     projects: [] as any[],
@@ -21,9 +25,10 @@ const taskStoreMocks = vi.hoisted(() => ({
 
 vi.mock('@mindwtr/core', async () => {
   const actual = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
-  const useTaskStore = ((selector?: (state: typeof taskStoreMocks.state) => unknown) => (
-    typeof selector === 'function' ? selector(taskStoreMocks.state) : taskStoreMocks.state
-  )) as typeof actual.useTaskStore;
+  const useTaskStore = ((selector?: (state: typeof taskStoreMocks.state) => unknown) => {
+    taskStoreMocks.select();
+    return selector ? selector(taskStoreMocks.state) : taskStoreMocks.state;
+  }) as typeof actual.useTaskStore;
 
   return {
     ...actual,
@@ -69,6 +74,8 @@ const countByTestId = (
 };
 
 beforeEach(() => {
+  taskStoreMocks.state._tasksById.clear();
+  taskStoreMocks.state._projectsById.clear();
   taskStoreMocks.state._allTasks = [];
   taskStoreMocks.state._allProjects = [];
   taskStoreMocks.state.projects = [];
@@ -222,6 +229,20 @@ describe('MarkdownText', () => {
     expect(rendered).toContain('✓ Draft spec');
     expect(rendered).not.toContain('**');
     expect(rendered).not.toContain('](');
+    expect(taskStoreMocks.select).not.toHaveBeenCalled();
+  });
+
+  it('leaves plain checklist rows and external links unsubscribed', () => {
+    const tree = renderMarkdown('- [ ] First\n- [x] 第二项\n- **bold** https://example.com');
+    expect(flattenText(tree.toJSON())).toContain('第二项');
+    expect(taskStoreMocks.select).not.toHaveBeenCalled();
+  });
+
+  it('treats missing references and tombstones in the store indexes as unavailable', () => {
+    taskStoreMocks.state._tasksById.set('gone', { id: 'gone', deletedAt: '2026-06-11' } as Task);
+    const tree = renderMarkdown('[[task:gone|Old task]] [[project:missing|Old project]]');
+    expect(flattenText(tree.toJSON())).toContain('Old task (deleted task) Old project (deleted project)');
+    expect(tree.root.findAll(node => typeof node.props.onPress === 'function')).toHaveLength(0);
   });
 
   it('resolves internal links from indexed store maps without per-link scans', () => {
@@ -256,6 +277,8 @@ describe('MarkdownText', () => {
       },
     ], { find: projectFind });
 
+    taskStoreMocks.state._tasksById.set('task-1', taskStoreMocks.state._allTasks[0]);
+    taskStoreMocks.state._projectsById.set('project-1', taskStoreMocks.state._allProjects[0]);
     const tree = renderMarkdown('[Task link](mindwtr://task/task-1) [Project link](mindwtr://project/project-1)');
 
     expect(taskFind).not.toHaveBeenCalled();

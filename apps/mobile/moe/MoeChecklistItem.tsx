@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 
 import type { ThemeColors } from '../hooks/use-theme-colors';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
@@ -43,6 +43,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc, finalS
   const awaitingReceipt = useRef(false);
   const [optimistic, setOptimistic] = useState<boolean>();
   const active = optimistic ?? checked;
+  const [engaged, setEngaged] = useState(checked);
   const [bursting, setBursting] = useState(false);
 
   const snap = useCallback(() => {
@@ -55,6 +56,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc, finalS
   }, [highlight, mark, scale, strike]);
 
   const animate = useCallback((next: boolean) => {
+    setEngaged(true);
     last.current = next;
     pressed.current = false;
     if (!next || !particles) registry?.cancelOwner(owner);
@@ -86,25 +88,15 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc, finalS
     return () => clearTimeout(timer);
   }, [bursting, durationMs]);
   useEffect(() => {
+    if (!engaged) return;
     const subscription = AppState.addEventListener('change', state => { if (state !== 'active') snap(); });
     return () => subscription.remove();
-  }, [snap]);
+  }, [engaged, snap]);
 
-  const rowStyle = useAnimatedStyle(() => ({ opacity: highlight.value }));
-  const boxStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
-  const markStyle = useAnimatedStyle(() => {
-    const fill = cubicRelease(mark.value);
-    return { opacity: fill, transform: [{ scale: .65 + .35 * fill }] };
-  });
-  const textStyle = useAnimatedStyle(() => ({
-    opacity: 1 - .45 * mark.value,
-    textDecorationLine: strike.value >= .97 ? 'line-through' : 'none',
-  }));
-  const strikeStyle = useAnimatedStyle(() => ({
-    opacity: strike.value >= .97 ? 0 : 1,
-    transform: [{ scaleX: strike.value }],
-  }));
-
+  // Keep the responder and particle measurement anchor stable. An untouched
+  // unchecked step has no SVG, strike, highlight or animated style mappers.
+  const labelStyle = [styles.label, { color: tc.text, textDecorationColor: tc.secondaryText }];
+  const boxStyle = [styles.box, { borderColor: active ? checkColor : tc.secondaryText }];
   return (
     <Pressable
       unstable_pressDelay={0}
@@ -114,6 +106,7 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc, finalS
       disabled={disabled}
       onPressIn={() => {
         if (disabled) return;
+        setEngaged(true);
         pressed.current = true;
         if (reduced) { highlight.value = .09; return; }
         requestMotionFrames(310);
@@ -159,29 +152,62 @@ export function MoeChecklistItem({ checked, disabled, label, onPress, tc, finalS
       }}
       style={styles.row}
     >
-      <Animated.View pointerEvents="none" style={[styles.highlight, { backgroundColor: tc.tint }, rowStyle]} />
+      {engaged && <StepHighlight highlight={highlight} color={tc.tint} />}
       <View ref={origin.ref} collapsable={false} style={styles.target}>
         {active && bursting && particles ? <View pointerEvents="none" style={styles.particleOrigin}>
           <MoeCompletionParticles owner={owner} color={checkColor} secondaryColor={tc.tint} variant="checklist" durationMs={durationMs} profile={profile} />
         </View> : null}
-        <Animated.View style={[styles.box, { borderColor: active ? checkColor : tc.secondaryText }, !reduced && boxStyle]}>
-          <Animated.View style={[styles.fill, { backgroundColor: checkColor }, reduced ? { opacity: Number(active) } : markStyle]}>
-            <MoeCheckStroke progress={mark} size={19} foreground={foreground} strokeWidth={2.8} maximal={maximal} reduced={reduced} />
-          </Animated.View>
-        </Animated.View>
+        {engaged ? <StepBox {...{ scale, mark, active, checkColor, foreground, maximal, reduced, boxStyle }} />
+          : <View style={boxStyle} />}
       </View>
       <View style={styles.labelWrap}>
-        <Animated.Text numberOfLines={children ? undefined : 2} style={[
-          styles.label,
-          { color: tc.text, textDecorationColor: tc.secondaryText },
-          reduced ? { opacity: active ? .55 : 1, textDecorationLine: active ? 'line-through' : 'none' } : textStyle,
-        ]}>
-          {children ?? label}
-        </Animated.Text>
-        {!reduced && <Animated.View pointerEvents="none" style={[styles.strike, { backgroundColor: tc.tint }, strikeStyle]} />}
+        {engaged ? <StepLabel {...{ mark, strike, active, reduced, labelStyle, label, tc }}>{children}</StepLabel>
+          : <Text numberOfLines={children ? undefined : 2} style={labelStyle}>{children ?? label}</Text>}
       </View>
     </Pressable>
   );
+}
+
+function StepHighlight({ highlight, color }: { highlight: SharedValue<number>; color: string }) {
+  const rowStyle = useAnimatedStyle(() => ({ opacity: highlight.value }));
+  return <Animated.View pointerEvents="none" style={[styles.highlight, { backgroundColor: color }, rowStyle]} />;
+}
+
+function StepBox({ scale, mark, active, checkColor, foreground, maximal, reduced, boxStyle }: {
+  scale: SharedValue<number>; mark: SharedValue<number>; active: boolean; checkColor: string;
+  foreground: string; maximal: boolean; reduced: boolean; boxStyle: React.ComponentProps<typeof View>['style'];
+}) {
+  const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  const markStyle = useAnimatedStyle(() => {
+    const fill = cubicRelease(mark.value);
+    return { opacity: fill, transform: [{ scale: .65 + .35 * fill }] };
+  });
+  return <Animated.View style={[boxStyle, !reduced && scaleStyle]}>
+    <Animated.View style={[styles.fill, { backgroundColor: checkColor }, reduced ? { opacity: Number(active) } : markStyle]}>
+      <MoeCheckStroke progress={mark} size={19} foreground={foreground} strokeWidth={2.8} maximal={maximal} reduced={reduced} />
+    </Animated.View>
+  </Animated.View>;
+}
+
+function StepLabel({ mark, strike, active, reduced, labelStyle, label, tc, children }: {
+  mark: SharedValue<number>; strike: SharedValue<number>; active: boolean; reduced: boolean;
+  labelStyle: React.ComponentProps<typeof Text>['style']; label: string; tc: ThemeColors; children?: React.ReactNode;
+}) {
+  const textStyle = useAnimatedStyle(() => ({
+    opacity: 1 - .45 * mark.value,
+    textDecorationLine: strike.value >= .97 ? 'line-through' : 'none',
+  }));
+  const strikeStyle = useAnimatedStyle(() => ({
+    opacity: strike.value >= .97 ? 0 : 1,
+    transform: [{ scaleX: strike.value }],
+  }));
+  return <>
+    <Animated.Text numberOfLines={children ? undefined : 2} style={[labelStyle,
+      reduced ? { opacity: active ? .55 : 1, textDecorationLine: active ? 'line-through' : 'none' } : textStyle]}>
+      {children ?? label}
+    </Animated.Text>
+    {!reduced && <Animated.View pointerEvents="none" style={[styles.strike, { backgroundColor: tc.tint }, strikeStyle]} />}
+  </>;
 }
 
 const styles = StyleSheet.create({

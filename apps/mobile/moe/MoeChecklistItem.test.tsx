@@ -82,6 +82,7 @@ describe('checklist item feedback', () => {
   it('uses the whole row as the checkbox target and keeps a static text strike', () => {
     const write = vi.fn();
     const stopPropagation = vi.fn();
+    const styles = vi.spyOn(Reanimated, 'useAnimatedStyle');
     act(() => { tree = create(<MoeChecklistItem checked={false} disabled={false} label="Upload" onPress={write} tc={tc} />); });
 
     const pressable = tree!.root.findByType('Pressable' as any);
@@ -90,6 +91,9 @@ describe('checklist item feedback', () => {
       .find(style => style?.borderWidth === 1.65);
     expect(box).toMatchObject({ width: 20, height: 20, borderRadius: 7 });
     const stroke = () => pressable.findByProps({ strokeDasharray: '17 17' });
+    expect(styles).not.toHaveBeenCalled();
+    expect(pressable.findAllByProps({ strokeDasharray: '17 17' })).toHaveLength(0);
+    act(() => pressable.props.onPressIn());
     expect(stroke().props.strokeWidth).toBe(2.8);
     expect(stroke().props.animatedProps.strokeDashoffset).toBe(17);
     act(() => pressable.props.onPress({ stopPropagation }));

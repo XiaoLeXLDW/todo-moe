@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getChecklistProgress, type Task } from '@mindwtr/core';
 
 import {
@@ -10,6 +10,10 @@ import {
 } from './checklist-write-queue';
 
 export type { ChecklistItems } from './checklist-write-queue';
+
+// Use the same empty snapshot during mount and reconciliation. A fresh []
+// in the effect caused every plain task to commit its complete row twice.
+const emptyChecklist: ChecklistItems = [];
 
 export type ChecklistItemMutation = {
     taskId: string;
@@ -39,7 +43,7 @@ export function useSwipeableChecklist(
 ) {
     const rowKey = checklistRowKey ?? task.id;
     const initialChecklist = getChecklistWriteSnapshot(task.id)?.checklist
-        ?? (task.checklist || []) as ChecklistItems;
+        ?? task.checklist ?? emptyChecklist;
     const [showChecklist, setShowChecklist] = useState(() => expandedChecklistRows?.has(rowKey) ?? false);
     const [localChecklist, setLocalChecklist] = useState<ChecklistItems>(initialChecklist);
     const localChecklistRef = useRef<ChecklistItems>(initialChecklist);
@@ -47,6 +51,8 @@ export function useSwipeableChecklist(
     const writeDisabledRef = useRef(writeDisabled);
     const mounted = useRef(true);
     writeDisabledRef.current = writeDisabled;
+    const latestCommit = useRef(commitMutation);
+    useLayoutEffect(() => { latestCommit.current = commitMutation; }, [commitMutation]);
 
     const publishLocalChecklist = useCallback((checklist: ChecklistItems) => {
         localChecklistRef.current = checklist;
@@ -71,7 +77,7 @@ export function useSwipeableChecklist(
         // fully durable (or rolls back to its last durable snapshot).
         publishLocalChecklist(
             getChecklistWriteSnapshot(task.id)?.checklist
-            ?? (task.checklist || []) as ChecklistItems,
+            ?? task.checklist ?? emptyChecklist,
         );
     }, [publishLocalChecklist, task.checklist, task.id]);
 
@@ -83,7 +89,7 @@ export function useSwipeableChecklist(
     useEffect(() => {
         if (!writeDisabled) return;
         const acceptedSnapshot = getChecklistWriteSnapshot(task.id);
-        publishLocalChecklist(acceptedSnapshot?.checklist ?? (task.checklist || []) as ChecklistItems);
+        publishLocalChecklist(acceptedSnapshot?.checklist ?? task.checklist ?? emptyChecklist);
     }, [publishLocalChecklist, task.checklist, task.id, writeDisabled]);
 
     const setChecklistExpanded = useCallback((expanded: boolean) => {
@@ -108,9 +114,12 @@ export function useSwipeableChecklist(
         ));
         const nextItem = nextChecklist[index];
         const operationTaskId = task.id;
+        // Keep the callback shared by all steps stable across store echoes,
+        // but bind the handler belonging to this tap before entering the queue.
+        const commit = latestCommit.current;
         return enqueueChecklistWrite(
             { taskId: operationTaskId, previousChecklist, nextChecklist },
-            () => commitMutation({
+            () => commit({
                 taskId: operationTaskId,
                 itemId,
                 itemIndex: index,
@@ -119,11 +128,11 @@ export function useSwipeableChecklist(
                 nextChecklist,
             }),
         );
-    }, [commitMutation, task.id]);
+    }, [task.id]);
 
     const checklistProgress = useMemo(
-        () => getChecklistProgress({ ...task, checklist: localChecklist }),
-        [task, localChecklist],
+        () => getChecklistProgress({ checklist: localChecklist }),
+        [localChecklist],
     );
 
     return {

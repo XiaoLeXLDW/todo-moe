@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import renderer from 'react-test-renderer';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Reanimated from 'react-native-reanimated';
 import { AppPressable } from './app-pressable';
 import { MOE_VISUAL } from '../moe/visual-system';
 
@@ -63,6 +64,82 @@ const flatStyle = (view: { props: Record<string, unknown> }) => {
 };
 
 describe('AppPressable', () => {
+  it('uses no shared values, mappers or hidden overlays for fixed controls and retains rounded feedback', () => {
+    tokenState.isMaterial = false;
+    const shared = vi.spyOn(Reanimated, 'useSharedValue');
+    const mapper = vi.spyOn(Reanimated, 'useAnimatedStyle');
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<AppPressable scaleOnPress={false} style={{ borderRadius: 18 }} />); });
+    expect(findOverlays(tree)).toHaveLength(0);
+    pressIn(tree);
+    expect(flatStyle(findOverlays(tree)[0])).toMatchObject({ borderRadius: 18, backgroundColor: 'rgba(0, 0, 0, 0.08)' });
+    pressOut(tree);
+    expect(findOverlays(tree)).toHaveLength(0);
+    expect(shared).not.toHaveBeenCalled();
+    expect(mapper).not.toHaveBeenCalled();
+    renderer.act(() => tree.unmount());
+    shared.mockRestore();
+    mapper.mockRestore();
+  });
+
+  it('drops a card highlight at drag slop or cancellation without waiting for delayed press-out', () => {
+    tokenState.isMaterial = false;
+    const tap = vi.fn();
+    const touch = (pageY: number) => ({ nativeEvent: { pageX: 12, pageY } });
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<AppPressable cancelOnDrag onPress={tap} />); });
+    const button = pressable(tree);
+    expect(button.props.unstable_pressDelay).toBe(0);
+    renderer.act(() => button.props.onPressIn(touch(80)));
+    renderer.act(() => button.props.onTouchMove(touch(82)));
+    expect(flatStyle(findOverlays(tree)[0]).opacity).toBe(1);
+    renderer.act(() => button.props.onTouchMove(touch(90)));
+    expect(flatStyle(findOverlays(tree)[0]).opacity).toBe(0);
+    renderer.act(() => button.props.onPressIn(touch(90)));
+    renderer.act(() => button.props.onTouchCancel(touch(90)));
+    expect(flatStyle(findOverlays(tree)[0]).opacity).toBe(0);
+    renderer.act(() => button.props.onPress(touch(90)));
+    expect(tap).not.toHaveBeenCalled();
+    renderer.act(() => { button.props.onPressIn(touch(12)); button.props.onPress(touch(12)); });
+    expect(tap).toHaveBeenCalledOnce();
+    renderer.act(() => tree.unmount());
+  });
+
+  it.each([[8, 0], [0, -10], [-12, 0]])('rejects touch activation after moving %i,%i dp but preserves accessibility and the next press', (dx, dy) => {
+    const tap = vi.fn();
+    const hold = vi.fn();
+    const down = { nativeEvent: { pageX: 32, pageY: 100 } };
+    const moved = { nativeEvent: { pageX: 32 + dx, pageY: 100 + dy } };
+    const click = { nativeEvent: { target: 11 } };
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<AppPressable cancelOnDrag onPress={tap} onLongPress={hold} />); });
+    const button = pressable(tree);
+    renderer.act(() => {
+      button.props.onPressIn(down);
+      button.props.onTouchMove(moved);
+      button.props.onLongPress(down);
+      button.props.onPressOut(moved);
+      button.props.onPress(moved);
+    });
+    expect(tap).not.toHaveBeenCalled();
+    expect(hold).not.toHaveBeenCalled();
+    renderer.act(() => button.props.onPress(click));
+    expect(tap).toHaveBeenCalledExactlyOnceWith(click);
+    renderer.act(() => {
+      button.props.onPressIn(down);
+      button.props.onTouchMove({ nativeEvent: { pageX: 33, pageY: 103 } });
+      button.props.onPress(down);
+      button.props.onPressOut(down);
+      button.props.onPressIn(down);
+      button.props.onLongPress(down);
+      button.props.onPress(down);
+    });
+    expect(tap).toHaveBeenCalledTimes(2);
+    expect(hold).toHaveBeenCalledExactlyOnceWith(down);
+    renderer.act(() => { button.props.onPressIn(down); button.props.onPress(down); });
+    expect(tap).toHaveBeenCalledTimes(3);
+    renderer.act(() => tree.unmount());
+  });
   it.each([undefined, {}, { minHeight: 44 }, { borderRadius: 0 }])('rounds an unshaped control (%j)', (style) => {
     tokenState.isMaterial = false;
     let tree!: renderer.ReactTestRenderer;

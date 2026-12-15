@@ -9,6 +9,7 @@ import {
     formatRecurrenceLabel,
     getProjectNextActionPromptData,
     getTaskRecurringCompletion,
+    getTaskDateCoherenceIssues,
     hasTimeComponent,
     isTaskActionable,
     isTaskFinished,
@@ -25,8 +26,8 @@ import {
 } from '@mindwtr/core';
 import type { Area, Project, ProjectSequenceTaskCue, Section, StoreActionResult, Task, TaskStatus } from '@mindwtr/core';
 import { useLanguage } from '../contexts/language-context';
-import React, { useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { Animated as NativeAnimated } from 'react-native';
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { Animated as NativeAnimated, View } from 'react-native';
 import { NavigationContext } from '@react-navigation/native';
 import { MoreHorizontal, Trash2, Zap } from 'lucide-react-native';
 import { markTaskEntry } from '../moe/motion';
@@ -36,6 +37,7 @@ import { MoeCompletionRow, useMoeCompletionRow } from '../moe/MoeCompletionRow';
 import type { FeedbackAppearance } from '../moe/MoeCompletionFeedbackState';
 import { ThemeColors } from '../hooks/use-theme-colors';
 import { useStatusColors } from '../hooks/use-status-colors';
+import { getLocalDayKey } from '../hooks/use-local-day-key';
 import { TASK_COMPLETION_TOAST_KEY, useToast } from '../contexts/toast-context';
 import { AppPressable } from './app-pressable';
 import { presentProjectNextActionPrompt } from './project-next-action-prompt';
@@ -234,6 +236,47 @@ function SwipeableTaskItemRow(props: SwipeableTaskItemProps) {
 
 export const SwipeableTaskItem = React.memo(SwipeableTaskItemRow, areRowPropsEqual);
 
+// Swipeable measures its right child before the gesture. Keep just that
+// footprint while closed. The drag state lives below the task render so
+// revealing buttons never rerenders the card or an expanded checklist.
+function TaskSwipeable({ swipeableRef, enabled, compact, renderRightActions, children }: {
+    swipeableRef: React.RefObject<Swipeable | null>;
+    enabled: boolean;
+    compact: boolean;
+    renderRightActions: React.ComponentProps<typeof Swipeable>['renderRightActions'];
+    children: React.ReactNode;
+}) {
+    const swipe = useSwipeRow(swipeableRef, !enabled);
+    const [revealed, setRevealed] = useState(false);
+    const { secondary, track, compact: compactButton } = moeSwipeActionStyles;
+    const width = compact ? 3 * compactButton.width + 2 * track.gap : 2 * secondary.width + track.gap;
+    return (
+        <Swipeable
+            ref={swipeableRef}
+            {...swipe}
+            onSwipeableOpenStartDrag={() => {
+                swipe.onSwipeableOpenStartDrag();
+                if (enabled) setRevealed(true);
+            }}
+            onSwipeableWillOpen={() => {
+                swipe.onSwipeableWillOpen();
+                if (enabled) setRevealed(true);
+            }}
+            onSwipeableClose={() => setRevealed(false)}
+            renderRightActions={revealed && enabled ? renderRightActions : () => (
+                <View pointerEvents="none" style={[track, { width }]} />
+            )}
+            friction={MOE_SWIPE_FRICTION}
+            rightThreshold={MOE_SWIPE_OPEN_THRESHOLD}
+            dragOffsetFromRightEdge={MOE_SWIPE_DRAG_OFFSET}
+            overshootRight={false}
+            enabled={enabled}
+        >
+            {children}
+        </Swipeable>
+    );
+}
+
 function StoreBackedSwipeableTaskItem(props: Omit<SwipeableTaskItemInnerProps, 'rowContext'>) {
     const rowContext = useTaskStore((state): SwipeableTaskItemRowContext => {
         const resolvedFeatureFlags = resolveFeatureFlags(state.settings);
@@ -294,8 +337,6 @@ function SwipeableTaskItemInner({
     rowContext,
 }: SwipeableTaskItemInnerProps) {
     const swipeableRef = useRef<Swipeable>(null);
-    const swipe = useSwipeRow(swipeableRef, interactionDisabled || selectionMode || disableSwipe);
-    const ignorePressUntil = useRef<number>(0);
     const deletePendingRef = useRef(false);
     const quickEditPendingRef = useRef(false);
     const mutationBlockedRef = useRef(interactionDisabled || selectionMode || disableSwipe);
@@ -863,6 +904,7 @@ function SwipeableTaskItemInner({
     const renderRightActions = (progress: NativeAnimated.AnimatedInterpolation<number>, dragX: NativeAnimated.AnimatedInterpolation<number>) => (
       <MoeSwipeActionsTrack progress={progress} dragX={dragX}>
         {showSwipeNext && <AppPressable
+            scaleOnPress={false}
             style={[moeSwipeActionStyles.secondary, moeSwipeActionStyles.compact, { backgroundColor: tc.tint }]}
             accessibilityRole="button" accessibilityLabel={tFallback(t, 'waiting.moveToNext', 'Move to Next')}
             testID="task-swipe-next"
@@ -875,6 +917,7 @@ function SwipeableTaskItemInner({
             <CompactText style={[moeSwipeActionStyles.label, { color: tc.onTint }]} numberOfLines={1}>{t('status.next')}</CompactText>
         </AppPressable>}
         <AppPressable
+            scaleOnPress={false}
             style={[moeSwipeActionStyles.secondary, showSwipeNext && moeSwipeActionStyles.compact,
                 { backgroundColor: showSwipeNext ? tc.inputBg : tc.tint }]}
             pressedColor="rgba(0, 0, 0, 0.18)"
@@ -893,6 +936,7 @@ function SwipeableTaskItemInner({
             </CompactText>
         </AppPressable>
         <AppPressable
+            scaleOnPress={false}
             style={[moeSwipeActionStyles.destructive, showSwipeNext && moeSwipeActionStyles.compact]}
             pressedColor="rgba(0, 0, 0, 0.18)"
             onPress={() => {
@@ -910,21 +954,31 @@ function SwipeableTaskItemInner({
       </MoeSwipeActionsTrack>
     );
 
+    // The card and its spoken label used to parse and format each date twice.
+    // Invalidate on local date/offset changes without a timer per mounted row.
+    const { startTime, dueDate } = task;
+    const now = startTime || dueDate ? new Date() : undefined;
+    const dayKey = now && getLocalDayKey(now);
+    const offset = now?.getTimezoneOffset();
+    const dateLabels = useMemo(() => {
+        void dayKey;
+        void offset;
+        void language;
+        const start = startTime && safeParseDate(startTime);
+        const due = dueDate && safeParseDueDate(dueDate);
+        return {
+            startLabel: start ? safeFormatDate(start, hasTimeComponent(startTime) ? 'Pp' : 'P') : null,
+            dueLabel: due ? safeFormatDate(due, hasTimeComponent(dueDate) ? 'Pp' : 'P') : null,
+            dueAt: due ? due.getTime() : null,
+            startAfterDue: !!start && !!due && getTaskDateCoherenceIssues({ startTime, dueDate })
+                .some(issue => issue.code === 'start_after_due'),
+        };
+    }, [dayKey, dueDate, language, offset, startTime]);
     const accessibilityLabel = [
         task.title,
         `${tFallback(t, 'taskEdit.statusLabel', 'Status')}: ${t(`status.${task.status}`)}`,
-        (() => {
-            const start = safeParseDate(task.startTime);
-            if (!start) return null;
-            const hasTime = hasTimeComponent(task.startTime);
-            return `${tFallback(t, 'taskEdit.startDateLabel', 'Start')}: ${safeFormatDate(start, hasTime ? 'Pp' : 'P')}`;
-        })(),
-        (() => {
-            const due = safeParseDueDate(task.dueDate);
-            if (!due) return null;
-            const hasTime = hasTimeComponent(task.dueDate);
-            return `${tFallback(t, 'taskEdit.dueDateLabel', 'Due')}: ${safeFormatDate(due, hasTime ? 'Pp' : 'P')}`;
-        })(),
+        dateLabels.startLabel && `${tFallback(t, 'taskEdit.startDateLabel', 'Start')}: ${dateLabels.startLabel}`,
+        dateLabels.dueLabel && `${tFallback(t, 'taskEdit.dueDateLabel', 'Due')}: ${dateLabels.dueLabel}`,
         // The strip is the only priority signal on a mobile row, so the level
         // has to reach screen readers as text, not color alone.
         prioritiesEnabled && task.priority
@@ -936,7 +990,7 @@ function SwipeableTaskItemInner({
     ].filter(Boolean).join('. ');
 
     const handlePress = () => {
-        if (Date.now() < ignorePressUntil.current || body.action === 'disabled') return;
+        if (body.action === 'disabled') return;
         if (body.action === 'select') {
             onToggleSelect?.();
             return;
@@ -980,7 +1034,6 @@ function SwipeableTaskItemInner({
 
     const handleLongPress = () => {
         if (interactionDisabled) return;
-        ignorePressUntil.current = Date.now() + 500;
         // Note: onDragStart is handled by the drag handle directly, not here
         if (onLongPressAction) {
             onLongPressAction(task);
@@ -1031,6 +1084,17 @@ function SwipeableTaskItemInner({
         }
     };
 
+    const displayTask = useMemo(() => {
+        if (optimisticFocus?.taskId !== task.id && (prioritiesEnabled || !task.priority)
+            && (timeEstimatesEnabled || !task.timeEstimate) && (timeSpentEnabled || task.timeSpentMinutes == null)) return task;
+        return {
+            ...task,
+            isFocusedToday: optimisticFocus?.taskId === task.id ? optimisticFocus.focused : task.isFocusedToday,
+            priority: prioritiesEnabled ? task.priority : undefined,
+            timeEstimate: timeEstimatesEnabled ? task.timeEstimate : undefined,
+            timeSpentMinutes: timeSpentEnabled ? task.timeSpentMinutes : undefined,
+        };
+    }, [optimisticFocus, prioritiesEnabled, task, timeEstimatesEnabled, timeSpentEnabled]);
     const content = (
         <SwipeableTaskItemContent
             accessibilityActions={accessibilityActions}
@@ -1040,6 +1104,7 @@ function SwipeableTaskItemInner({
             areas={areas}
             canShowFocusToggle={canShowFocusToggle}
             checklistProgress={checklistProgress}
+            dateLabels={dateLabels}
             hideChecklistProgress={hideChecklistProgress || task.status === 'reference'}
             hideContexts={hideContexts}
             hideProjectMeta={hideProjectMeta}
@@ -1086,13 +1151,7 @@ function SwipeableTaskItemInner({
             showChecklist={task.status !== 'reference' && showChecklist}
             showTaskAge={showTaskAge}
             t={t}
-            task={{
-                ...task,
-                isFocusedToday: optimisticFocus?.taskId === task.id ? optimisticFocus.focused : task.isFocusedToday,
-                priority: prioritiesEnabled ? task.priority : undefined,
-                timeEstimate: timeEstimatesEnabled ? task.timeEstimate : undefined,
-                timeSpentMinutes: timeSpentEnabled ? task.timeSpentMinutes : undefined,
-            }}
+            task={displayTask}
             tc={tc}
         />
     );
@@ -1103,18 +1162,14 @@ function SwipeableTaskItemInner({
             {disableSwipe || interactionDisabled ? (
                 content
             ) : (
-                <Swipeable
-                    ref={swipeableRef}
-                    {...swipe}
+                <TaskSwipeable
+                    swipeableRef={swipeableRef}
+                    compact={showSwipeNext}
                     renderRightActions={renderRightActions}
-                    friction={MOE_SWIPE_FRICTION}
-                    rightThreshold={MOE_SWIPE_OPEN_THRESHOLD}
-                    dragOffsetFromRightEdge={MOE_SWIPE_DRAG_OFFSET}
-                    overshootRight={false}
-                    enabled={!selectionMode && !disableSwipe}
+                    enabled={!selectionMode}
                 >
                     {content}
-                </Swipeable>
+                </TaskSwipeable>
             )}
             </MoeCompletionRow>
 

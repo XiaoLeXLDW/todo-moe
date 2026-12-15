@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import renderer from 'react-test-renderer';
-import { AccessibilityInfo, Alert, Platform } from 'react-native';
+import { AccessibilityInfo, Alert, Platform, Pressable } from 'react-native';
 import type { AppData, Project, Task, TaskStatus } from '@mindwtr/core';
 
 import { SwipeableTaskItem, readTaskRowRenderCount, type TaskRowActions } from './swipeable-task-item';
@@ -274,6 +274,9 @@ vi.mock('lucide-react-native', () => ({
 }));
 
 describe('SwipeableTaskItem', () => {
+  const revealActions = (tree: renderer.ReactTestRenderer) => {
+    renderer.act(() => tree.root.findByType('Swipeable' as never).props.onSwipeableOpenStartDrag('right'));
+  };
   const flattenText = (value: unknown): string => {
     if (typeof value === 'string' || typeof value === 'number') return String(value);
     if (Array.isArray(value)) return value.map((item) => flattenText(item)).join('');
@@ -442,6 +445,44 @@ describe('SwipeableTaskItem', () => {
     expect(swipeable.props.dragOffsetFromRightEdge).toBe(12);
     expect(swipeable.props.overshootLeft).toBeUndefined();
     expect(swipeable.props.overshootRight).toBe(false);
+    expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(0);
+    revealActions(tree);
+    expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(1);
+    renderer.act(() => swipeable.props.onSwipeableClose('right'));
+    expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(0);
+  });
+
+  it('shares start and due formatting with accessibility and skips hidden ages across row updates', () => {
+    const task = { id: 'clock', title: 'Clock', status: 'next', createdAt: '2026-01-01', updatedAt: '2026-01-01',
+      dueDate: '2026-04-25T14:00:00Z', startTime: '2026-04-24T14:00:00Z' } as Task;
+    const theme = customTheme('#6750a4', false);
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<SwipeableTaskItem task={task} isDark={false} tc={theme} />); });
+    expect(safeFormatDate).toHaveBeenCalledTimes(2);
+    renderer.act(() => tree.update(<SwipeableTaskItem task={task} isDark={false} tc={theme} isHighlighted />));
+    expect(safeFormatDate).toHaveBeenCalledTimes(2);
+    expect(getTaskAgeLabel).not.toHaveBeenCalled();
+    renderer.act(() => tree.unmount());
+  });
+
+  it('rechecks urgency when a timed deadline passes on the same local day', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-04-25T11:59:59Z'));
+    safeFormatDate.mockReturnValue('Noon');
+    const task = { id: 'timed', title: 'Report', status: 'next', createdAt: '2026-01-01', updatedAt: '2026-01-01',
+      dueDate: '2026-04-25T12:00:00Z' } as Task;
+    const theme = customTheme('#6750a4', false);
+    let tree!: renderer.ReactTestRenderer;
+    try {
+      renderer.act(() => { tree = renderer.create(<SwipeableTaskItem task={task} isDark={false} tc={theme} />); });
+      expect(getTextColor(tree, 'Noon')).toBe(theme.warning);
+      vi.setSystemTime(new Date('2026-04-25T12:00:01Z'));
+      renderer.act(() => tree.update(<SwipeableTaskItem task={task} isDark={false} tc={theme} isHighlighted />));
+      expect(getTextColor(tree, 'Noon')).toBe(theme.danger);
+    } finally {
+      renderer.act(() => tree.unmount());
+      vi.useRealTimers();
+    }
   });
 
   it('lights the star and ticks before a slow write, then restores the controlled state on failure', async () => {
@@ -619,6 +660,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     const deleteAction = tree.root.find(
       (node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function'
     );
@@ -678,6 +720,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     const deleteAction = tree.root.find(
       (node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function'
     );
@@ -729,6 +772,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     const deleteAction = tree.root.find(
       (node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function'
     );
@@ -915,6 +959,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
 
   it('uses long press to toggle selection when no custom long-press action is present', () => {
     const onToggleSelect = vi.fn();
+    const edit = vi.fn();
 
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
@@ -936,7 +981,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
             tint: '#3b82f6',
             warning: '#f59e0b',
           } as any}
-          onPress={vi.fn()}
+          onPress={edit}
           onStatusChange={vi.fn()}
           onDelete={vi.fn()}
           onToggleSelect={onToggleSelect}
@@ -949,12 +994,20 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       && typeof node.props.onLongPress === 'function'
     ));
 
+    const button = row.findByType(Pressable);
+    const event = { nativeEvent: { pageX: 36, pageY: 128 } };
     renderer.act(() => {
-      row.props.onLongPress();
+      button.props.onPressIn(event);
+      button.props.onLongPress(event);
+      button.props.onPress(event);
     });
 
     expect(onToggleSelect).toHaveBeenCalledTimes(1);
     expect(hapticsMocks.impactAsync).toHaveBeenCalledTimes(1);
+    expect(edit).not.toHaveBeenCalled();
+    renderer.act(() => { button.props.onPressIn(event); button.props.onPress(event); });
+    expect(edit).toHaveBeenCalledOnce();
+    renderer.act(() => tree.unmount());
   });
 
   it('shows a date-coherence indicator when a task starts after its due date', () => {
@@ -1434,6 +1487,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     renderer.act(() => {
       tree.root.find((node) => node.props.accessibilityLabel === 'More' && typeof node.props.onPress === 'function').props.onPress();
     });
@@ -1590,6 +1644,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(tree.root.findByProps({ accessibilityLabel: 'Ouvrir le projet Mindwtr' })).toBeDefined();
     expect(tree.root.findByProps({ accessibilityLabel: 'Ouvrir le contexte @travail' })).toBeDefined();
     expect(tree.root.findByProps({ accessibilityLabel: 'Ouvrir le tag #urgent' })).toBeDefined();
+    revealActions(tree);
     expect(tree.root.findByProps({ accessibilityLabel: 'Plus' })).toBeDefined();
     const statusButton = tree.root.findByProps({
       accessibilityLabel: 'Changer le statut. Statut actuel : Boite de reception',
@@ -1701,6 +1756,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     renderer.act(() => {
       tree.root.find((node) => node.props.accessibilityLabel === 'More' && typeof node.props.onPress === 'function').props.onPress();
     });
@@ -1820,6 +1876,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     }
     const latest = () => core.useTaskStore.getState()._tasksById.get(sample.id)!;
     const more = () => {
+      revealActions(tree);
       renderer.act(() => tree.root.findByProps({ accessibilityLabel: 'More' }).props.onPress());
       return tree.root.findByType(SwipeableTaskItemStatusMenu);
     };
@@ -1832,6 +1889,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
 
     it.each(['inbox', 'waiting', 'someday'] as const)('moves %s from the first compact swipe button and undoes after the row unmounts', async status => {
       mount({ ...sample, status, boardOrder: 4 });
+      revealActions(tree);
       const rail = tree.root.findByType(MoeSwipeActionsTrack);
       const actions = rail.findAllByType(AppPressable);
       expect(actions.map(node => node.props.accessibilityLabel)).toEqual(['Move to Next', 'More', 'Delete task']);
@@ -2207,6 +2265,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     });
 
     expect(tree.root.findAll((node) => node.props.accessibilityLabel === 'Done action')).toHaveLength(0);
+    revealActions(tree);
     expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(1);
     const moreAction = tree.root.find((node) => node.props.accessibilityLabel === 'More' && typeof node.props.onPress === 'function');
     const deleteAction = tree.root.find((node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function');
@@ -2237,6 +2296,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     );
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => { tree = renderer.create(renderRow(false)); });
+    revealActions(tree);
     const staleDelete = tree.root.find((node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function').props.onPress;
     renderer.act(() => { tree.update(renderRow(true)); });
     await renderer.act(async () => { staleDelete(); await Promise.resolve(); });
@@ -2258,6 +2318,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
         />,
       );
     });
+    revealActions(tree);
     const deleteAction = tree.root.find((node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function');
     await renderer.act(async () => { deleteAction.props.onPress(); await Promise.resolve(); await Promise.resolve(); });
 
@@ -2597,6 +2658,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
 
     expect(updateTask).not.toHaveBeenCalled();
 
+    revealActions(tree);
     const deleteAction = tree.root.find(
       (node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function'
     );
@@ -2681,6 +2743,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     renderer.act(() => edit.props.onPress());
     expect(onPress).toHaveBeenCalledExactlyOnceWith('checklist');
     expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Add Item')).toHaveLength(0);
+    renderer.act(() => tree.unmount());
   });
 
   it.each(['checklist item', 'task completion'] as const)('replays a preview %s tap against the authoritative task', async (operation) => {
@@ -2856,6 +2919,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       undoTaskCompletion.mock.lastCall![3].onSuccessorPreserved();
       expect(showToast).toHaveBeenLastCalledWith({ tone: 'info', message: 'Completion undone. The changed next occurrence was kept.' });
     }
+    renderer.act(() => tree.unmount());
   });
 
   it('keeps list progress visible in compact rows while multi-select owns the body press', () => {
@@ -2924,6 +2988,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(item.props.accessibilityState).toEqual({ checked: true, disabled: true });
     expect(item.props.onPress).toBeUndefined();
     expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Edit: Checklist')).toHaveLength(0);
+    renderer.act(() => tree.unmount());
   });
 
   it('persists the final checklist tick atomically, celebrates the parent, and undoes to the exact prior snapshot', async () => {
@@ -3006,6 +3071,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
         },
       });
     } finally {
+      renderer.act(() => tree.unmount());
       unsubscribe();
     }
   });
@@ -3344,6 +3410,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(inspectionButton.props.accessibilityActions).toEqual([{ name: 'activate', label: 'View' }]);
     renderer.act(() => inspectionButton.props.onPress());
     expect(onPress).toHaveBeenCalledTimes(1);
+    renderer.act(() => tree.unmount());
   });
 
   it('starts checklist persistence immediately and blocks later writes after a row becomes read-only', () => {

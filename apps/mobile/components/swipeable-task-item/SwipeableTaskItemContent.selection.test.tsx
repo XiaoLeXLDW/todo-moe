@@ -19,6 +19,7 @@ type Props = React.ComponentProps<typeof SwipeableTaskItemContent>;
 const tc = customTheme('#6750A4', true);
 const base: Props = {
   accessibilityActions: [], accessibilityHint: '', accessibilityLabel: 'Task', areas: [], canShowFocusToggle: true,
+  dateLabels: { startLabel: null, dueLabel: null, dueAt: null, startAfterDue: false },
   checklistProgress: null, hideChecklistProgress: true, hideContexts: false, hideProjectMeta: true, hideStatusBadge: false,
   hideDetails: true, statusBadgeAsIcon: true, isDark: true, isHighlighted: false, isMultiSelected: false, showFocusHighlight: true,
   language: 'en', localChecklist: [], onAccessibilityAction: vi.fn(), onLongPress: vi.fn(), onOpenStatusMenu: vi.fn(),
@@ -33,15 +34,38 @@ describe('task row selection geometry', () => {
     const props = { ...base, checklistProgress: { completed: 0, total: 1, percent: 0 },
       localChecklist: [{ id: 'step', title: 'Build', isCompleted: false }] };
     let tree!: ReactTestRenderer;
-    act(() => { tree = create(<SwipeableTaskItemContent {...props} showChecklist />); });
+    act(() => { tree = create(<SwipeableTaskItemContent {...props} />); });
     const card = () => tree.root.findByType(AppPressable);
+    expect(card().props.layout).toBeUndefined();
+    act(() => tree.update(<SwipeableTaskItemContent {...props} showChecklist />));
     expect(StyleSheet.flatten(card().props.style).overflow).toBe('hidden');
     const animation = card().props.layout({ currentHeight: 74, targetHeight: 181 });
     expect(animation.initialValues).toEqual({ height: 74 });
     expect(animation.animations).toEqual({ height: 181 });
+    act(() => tree.update(<SwipeableTaskItemContent {...props} />));
+    expect(card().props.layout({ currentHeight: 181, targetHeight: 74 }).animations).toEqual({ height: 74 });
     act(() => tree.update(<SwipeableTaskItemContent {...props} selectionMode />));
     expect(card().props.layout).toBeUndefined();
     act(() => tree.unmount());
+  });
+
+  it('detaches after the transition, and never animates the initial expansion of a restored row', () => {
+    vi.useFakeTimers();
+    const props = { ...base, checklistProgress: { completed: 0, total: 1, percent: 0 },
+      localChecklist: [{ id: 'step', title: 'Build', isCompleted: false }] };
+    let tree!: ReactTestRenderer;
+    try {
+      act(() => { tree = create(<SwipeableTaskItemContent {...props} showChecklist />); });
+      const card = () => tree.root.findByType(AppPressable);
+      expect(card().props.layout).toBeUndefined();
+      act(() => tree.update(<SwipeableTaskItemContent {...props} />));
+      expect(card().props.layout).toBeTypeOf('function');
+      act(() => { vi.advanceTimersByTime(250); });
+      expect(card().props.layout).toBeUndefined();
+    } finally {
+      act(() => tree.unmount());
+      vi.useRealTimers();
+    }
   });
 
   it('keeps identical card borders, check targets, title and trailing-button slots through every highlight state', () => {
@@ -64,7 +88,8 @@ describe('task row selection geometry', () => {
       expect(style.borderWidth).toBe(1);
       expect(style.borderRadius).toBe(18);
       expect(card().props.scaleOnPress).toBe(!mode.selectionMode);
-      expect(card().props.unstable_pressDelay).toBe(32);
+      expect(card().props.unstable_pressDelay).toBe(0);
+      expect(card().props.cancelOnDrag).toBe(true);
       expect(status().props.unstable_pressDelay).toBe(0);
       expect(focus().props.unstable_pressDelay).toBe(0);
       expect(StyleSheet.flatten(tree.root.findByProps({ children: base.task.title }).props.style)).toEqual(titleSlot);

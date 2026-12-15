@@ -1,23 +1,19 @@
-import React, { type ReactNode, useMemo } from 'react';
+import React, { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, View, type AccessibilityState, type ViewStyle } from 'react-native';
 import { CircleDot, History, Hourglass, Pencil, Repeat } from 'lucide-react-native';
 import { useStatusColors } from '../../hooks/use-status-colors';
 import {
     getInlineMarkdownPreview,
     getTaskAgeLabel,
-    getTaskDateCoherenceIssues,
     getTaskUrgency,
     formatI18nTemplate,
     formatTimeEstimateLabel,
     formatTimeSpentLabel,
-    hasTimeComponent,
     isTaskActionable,
     isTaskCancelled,
     isTaskCompleted,
     resolveTaskTextDirection,
     safeFormatDate,
-    safeParseDate,
-    safeParseDueDate,
     tFallback,
     TASK_PRIORITY_COLORS,
 } from '@mindwtr/core';
@@ -62,6 +58,23 @@ function checklistExit() {
         animations: { opacity: withTiming(0, config), transform: [{ translateY: withTiming(-4, config) }] } };
 }
 
+// Restoring an already expanded virtualized row isn't a transition. Register
+// the layout worklet on the same commit as a toggle, including fast reversals,
+// then detach it so unrelated list reflows cannot trigger height animations.
+function useChecklistTransition(expanded: boolean, enabled: boolean) {
+    const [transition, setTransition] = useState({ expanded, active: false });
+    if (expanded !== transition.expanded || (!enabled && transition.active)) {
+        setTransition({ expanded, active: enabled });
+    }
+    useEffect(() => {
+        if (!transition.active) return;
+        const timer = setTimeout(() => setTransition({ expanded: transition.expanded, active: false }),
+            MOE_LIST_REFLOW_MS + 32);
+        return () => clearTimeout(timer);
+    }, [transition]);
+    return enabled && transition.active;
+}
+
 interface SwipeableTaskItemContentProps {
     accessibilityActions: { label: string; name: string }[];
     accessibilityHint: string;
@@ -71,6 +84,7 @@ interface SwipeableTaskItemContentProps {
     /** When set, the star renders disabled with this as its label. */
     focusToggleDisabledLabel?: string;
     checklistProgress: { completed: number; percent: number; total: number } | null;
+    dateLabels: { dueLabel: string | null; dueAt: number | null; startLabel: string | null; startAfterDue: boolean };
     hideChecklistProgress: boolean;
     hideContexts: boolean;
     hideProjectMeta: boolean;
@@ -119,15 +133,17 @@ interface SwipeableTaskItemContentProps {
     tc: ThemeColors;
 }
 
-const ChecklistStep = React.memo(function ChecklistStep({ item, disabled, finalStep, onToggle, tc }: {
-    item: NonNullable<Task['checklist']>[number];
+const ChecklistStep = React.memo(function ChecklistStep({ id, label, checked, disabled, finalStep, onToggle, tc }: {
+    id: string;
+    label: string;
+    checked: boolean;
     disabled: boolean;
     finalStep: boolean;
     onToggle: SwipeableTaskItemContentProps['onToggleChecklistItem'];
     tc: ThemeColors;
 }) {
-    return <MoeChecklistItem checked={item.isCompleted === true} disabled={disabled} finalStep={finalStep}
-        label={item.title} onPress={() => onToggle(item.id)} tc={tc} />;
+    return <MoeChecklistItem checked={checked} disabled={disabled} finalStep={finalStep}
+        label={label} onPress={() => onToggle(id)} tc={tc} />;
 });
 
 export function hasInspectableTaskChecklist(
@@ -154,6 +170,7 @@ export function SwipeableTaskItemContent({
     canShowFocusToggle,
     focusToggleDisabledLabel,
     checklistProgress,
+    dateLabels,
     hideChecklistProgress,
     hideContexts,
     hideProjectMeta,
@@ -199,50 +216,43 @@ export function SwipeableTaskItemContent({
     tc,
 }: SwipeableTaskItemContentProps) {
     const { project, projectColor, section } = useMemo(() => {
-        const activeProject = task.projectId ? projects.find((item) => item.id === task.projectId) : undefined;
+        const activeProject = !hideDetails && !hideProjectMeta && task.projectId
+            ? projects.find((item) => item.id === task.projectId) : undefined;
         const projectArea = activeProject?.areaId
             ? areas.find((area) => area.id === activeProject.areaId)
             : undefined;
         return {
             project: activeProject,
             projectColor: projectArea?.color,
-            section: task.sectionId ? sectionById.get(task.sectionId) : undefined,
+            section: activeProject && task.sectionId ? sectionById.get(task.sectionId) : undefined,
         };
-    }, [areas, projects, sectionById, task.projectId, task.sectionId]);
+    }, [areas, hideDetails, hideProjectMeta, projects, sectionById, task.projectId, task.sectionId]);
 
-    const resolvedDirection = resolveTaskTextDirection(task);
+    const resolvedDirection = useMemo(() => resolveTaskTextDirection(task), [task]);
     const editChecklistLabel = language.startsWith('zh') ? (language === 'zh-Hant' ? '編輯檢查項' : '编辑检查项')
         : `${tFallback(t, 'common.edit', 'Edit')}: ${tFallback(t, 'taskEdit.checklist', 'Checklist')}`;
     const canInspectChecklist = hasInspectableTaskChecklist(task, checklistProgress);
     const textDirection = resolvedDirection === 'rtl' ? 'rtl' : 'ltr';
     const textAlign = resolvedDirection === 'rtl' ? 'right' : 'left';
     const timeEstimateLabel = (() => {
-        if (!task.timeEstimate) return null;
+        if (hideDetails || !task.timeEstimate) return null;
         return formatTimeEstimateLabel(task.timeEstimate);
     })();
-    const dueLabel = (() => {
-        const due = safeParseDueDate(task.dueDate);
-        if (!due) return null;
-        const hasTime = hasTimeComponent(task.dueDate);
-        return safeFormatDate(due, hasTime ? 'Pp' : 'P');
-    })();
-    const dueColor = (() => {
-        const urgency = getTaskUrgency(task);
-        if (urgency === 'overdue') return tc.danger;
-        if (urgency === 'urgent' || urgency === 'upcoming') return tc.warning;
-        return tc.secondaryText;
-    })();
-    const startLabel = (() => {
-        const start = safeParseDate(task.startTime);
-        if (!start) return null;
-        const hasTime = hasTimeComponent(task.startTime);
-        return safeFormatDate(start, hasTime ? 'Pp' : 'P');
-    })();
+    const { dueLabel, dueAt, startLabel, startAfterDue } = dateLabels;
+    // Core compares hours remaining with 0, 24 and 72. A local-day cache
+    // alone would miss a timed deadline passing in the middle of the day.
+    const hoursLeft = dueAt === null || hideDetails ? null : Math.floor((dueAt - Date.now()) / 3_600_000);
+    const { dueDate, status } = task;
+    const urgency = useMemo(() => hoursLeft === null ? undefined : getTaskUrgency({ dueDate, status }),
+        [dueDate, hoursLeft, status]);
+    const dueColor = urgency === 'overdue' ? tc.danger
+        : urgency === 'urgent' || urgency === 'upcoming' ? tc.warning : tc.secondaryText;
     const startDateLabel = tFallback(t, 'taskEdit.startDateLabel', 'Start');
-    const dateIssueLabel = getTaskDateCoherenceIssues(task).some((issue) => issue.code === 'start_after_due')
+    const dateIssueLabel = startAfterDue
         ? tFallback(t, 'task.dateIssue.startAfterDue', 'Starts after due date')
         : null;
     const terminalTimestamp = (() => {
+        if (hideDetails) return null;
         if (isTaskCancelled(task)) {
             if (!task.cancelledAt) return null;
             return {
@@ -262,18 +272,14 @@ export function SwipeableTaskItemContent({
             editable: true,
         };
     })();
-    const ageLabel = getTaskAgeLabel(task.createdAt, language as Language);
     // Age is detail: the Focus "hide details" toggle drops it with the rest.
-    const showAge = showTaskAge
-        && !hideDetails
-        && task.status !== 'done'
-        && task.status !== 'reference'
-        && !!ageLabel;
+    const ageLabel = showTaskAge && !hideDetails && task.status !== 'done' && task.status !== 'reference'
+        ? getTaskAgeLabel(task.createdAt, language as Language) : null;
     const statusColors = useStatusColors()[task.status];
     const isAvailableNextAction = sequenceCue === 'available';
     const descriptionPreview = useMemo(
-        () => getInlineMarkdownPreview(task.description ?? ''),
-        [task.description],
+        () => !hideDetails && task.description ? getInlineMarkdownPreview(task.description) : '',
+        [hideDetails, task.description],
     );
     const metaParts: ReactNode[] = [];
     const canNavigateMeta = !selectionMode;
@@ -305,6 +311,7 @@ export function SwipeableTaskItemContent({
         return (
             <AppPressable
                 unstable_pressDelay={0}
+                scaleOnPress={false}
                 key={key}
                 onPress={(event) => {
                     event.stopPropagation();
@@ -348,7 +355,7 @@ export function SwipeableTaskItemContent({
         );
     }
 
-    if (projectDeadlineLabel) {
+    if (!hideDetails && projectDeadlineLabel) {
         addMetaPart(
             <CompactText
                 key="project-deadline"
@@ -361,7 +368,7 @@ export function SwipeableTaskItemContent({
         );
     }
 
-    if (!hideContexts && task.contexts?.length) {
+    if (!hideDetails && !hideContexts && task.contexts?.length) {
         const context = task.contexts[0];
         const moreContexts = task.contexts.length - 1;
         addMetaPart(
@@ -390,7 +397,7 @@ export function SwipeableTaskItemContent({
         );
     }
 
-    if (task.tags?.length) {
+    if (!hideDetails && task.tags?.length) {
         const tag = task.tags[0];
         const moreTags = task.tags.length - 1;
         addMetaPart(
@@ -439,7 +446,7 @@ export function SwipeableTaskItemContent({
         );
     }
 
-    if (dueLabel) {
+    if (!hideDetails && dueLabel) {
         addMetaPart(
             <CompactText
                 key="due"
@@ -451,7 +458,7 @@ export function SwipeableTaskItemContent({
         );
     }
 
-    if (startLabel) {
+    if (!hideDetails && startLabel) {
         addMetaPart(
             <CompactText
                 key="start"
@@ -463,7 +470,7 @@ export function SwipeableTaskItemContent({
         );
     }
 
-    if (dateIssueLabel) {
+    if (!hideDetails && dateIssueLabel) {
         addMetaPart(
             <CompactText
                 key="date-issue"
@@ -476,7 +483,7 @@ export function SwipeableTaskItemContent({
         );
     }
 
-    if (recurrenceLabel) {
+    if (!hideDetails && recurrenceLabel) {
         addMetaPart(
             renderMetaItem({
                 key: 'recurrence',
@@ -506,7 +513,7 @@ export function SwipeableTaskItemContent({
         );
     }
 
-    const timeSpentLabel = formatTimeSpentLabel(task.timeSpentMinutes);
+    const timeSpentLabel = !hideDetails && formatTimeSpentLabel(task.timeSpentMinutes);
     if (timeSpentLabel) {
         addMetaPart(
             renderMetaItem({
@@ -529,11 +536,12 @@ export function SwipeableTaskItemContent({
 
     const reduced = useReducedMotion();
     const animateChecklist = canInspectChecklist && !reduced && !selectionMode;
+    const transitioning = useChecklistTransition(showChecklist, animateChecklist);
     const highlighted = selectionMode ? isMultiSelected : isHighlighted || (showFocusHighlight && canShowFocusToggle && task.isFocusedToday);
     const canComplete = Boolean(onComplete && task.status !== 'reference' && task.status !== 'archived' && !isTaskCancelled(task));
     const cardStyle = StyleSheet.flatten<ViewStyle>([
         styles.taskItem,
-        animateChecklist && { overflow: 'hidden' },
+        transitioning && { overflow: 'hidden' },
         { backgroundColor: tc.taskItemBg, borderColor: isDark ? '#FFFFFF22' : tc.border, borderTopColor: isDark ? '#FFFFFF36' : '#FFFFFFB3' },
         isAvailableNextAction && !selectionMode && {
             backgroundColor: mixColor(tc.taskItemBg, tc.tint, isDark ? 0.08 : 0.05),
@@ -549,8 +557,9 @@ export function SwipeableTaskItemContent({
     return (
         <AppPressable
             style={cardStyle}
-            layout={animateChecklist ? checklistCardLayout : undefined}
-            unstable_pressDelay={32}
+            layout={transitioning ? checklistCardLayout : undefined}
+            unstable_pressDelay={0}
+            cancelOnDrag
             scaleOnPress={!selectionMode}
             onPress={onPress}
             onLongPress={onLongPress}
@@ -600,6 +609,7 @@ export function SwipeableTaskItemContent({
                     {canShowFocusToggle && (
                         <AppPressable
                             unstable_pressDelay={0}
+                            scaleOnPress={false}
                             onPress={(event) => {
                                 event.stopPropagation();
                                 onToggleFocus();
@@ -645,12 +655,14 @@ export function SwipeableTaskItemContent({
                 )}
                 {footerContent}
                 {showChecklist && (localChecklist || []).length > 0 && (
-                    <Reanimated.View collapsable={false} entering={animateChecklist ? checklistEnter : undefined}
+                    <Reanimated.View collapsable={false} entering={transitioning ? checklistEnter : undefined}
                         exiting={animateChecklist ? checklistExit : undefined} style={[styles.checklistItems, { borderColor: tc.border }]}>
                         {(localChecklist || []).map((item, index) => (
                             <ChecklistStep
                                 key={item.id || index}
-                                item={item}
+                                id={item.id}
+                                label={item.title}
+                                checked={item.isCompleted === true}
                                 finalStep={!!checklistProgress && checklistProgress.completed + Number(!item.isCompleted) === checklistProgress.total}
                                 disabled={checklistWriteDisabled}
                                 onToggle={onToggleChecklistItem}
@@ -660,6 +672,7 @@ export function SwipeableTaskItemContent({
                         {!interactionDisabled && canInspectChecklist ? (
                             <AppPressable
                                 unstable_pressDelay={0}
+                                scaleOnPress={false}
                                 pressedColor={isDark ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.09)'}
                                 accessibilityLabel={editChecklistLabel}
                                 accessibilityRole="button"
@@ -678,7 +691,7 @@ export function SwipeableTaskItemContent({
                         ) : null}
                     </Reanimated.View>
                 )}
-                {showAge && (
+                {!!ageLabel && (
                     <View style={styles.staleRow}>
                         <Hourglass size={11} color={tc.secondaryText} accessible={false} />
                         <Text style={[styles.staleText, { color: tc.secondaryText }]}>{ageLabel}</Text>
@@ -688,6 +701,7 @@ export function SwipeableTaskItemContent({
             {!hideStatusBadge && (
                 <AppPressable
                     unstable_pressDelay={0}
+                    scaleOnPress={false}
                     disabled={interactionDisabled || selectionMode}
                     pointerEvents={selectionMode ? 'none' : 'auto'}
                     importantForAccessibility={selectionMode ? 'no-hide-descendants' : 'auto'}
