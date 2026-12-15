@@ -85,21 +85,11 @@ export function createCompletionFeedbackStore() {
             // Pick fields explicitly: even a structurally wider caller object
             // cannot smuggle Task data or callbacks into the retained payload.
             const { operationId, taskId, appearance, check, expiresAt } = entry;
-            const snapshot = { operationId, taskId, appearance: {
+            const snapshot = { operationId, taskId, ...(entry.particlesOnly && { particlesOnly: true }), appearance: {
                 tintColor: appearance.tintColor, checkColor: appearance.checkColor, checkForeground: appearance.checkForeground,
             }, check: { x: check.x, y: check.y, width: check.width, height: check.height }, expiresAt };
             entries = [...entries.filter((item) => item.taskId !== taskId && item.expiresAt > Date.now()), snapshot].slice(-MAX_FEEDBACK);
             notify(); schedule(); return true;
-        },
-        retainParticles(taskId: string, operationId: number) {
-            let retained = false;
-            entries = entries.map(entry => {
-                if (entry.taskId !== taskId || entry.operationId !== operationId) return entry;
-                retained = true;
-                return entry.particlesOnly ? entry : { ...entry, particlesOnly: true };
-            });
-            if (retained) notify();
-            return retained;
         },
         cancel(taskId: string, operationId?: number) {
             const removedIds = entries.filter((entry) => entry.taskId === taskId && (operationId === undefined || entry.operationId === operationId))

@@ -1,8 +1,8 @@
 import type { MoePreferences } from './preference-model';
 import { MOE_VISUAL } from './visual-system';
 
-/** Neighboring rows should settle promptly after insertion/removal. The longer
- * completion timing belongs to the departing row and its feedback overlay. */
+/** Cards leave within the same reflow as their neighbors. Only the particle
+ * tail runs longer, on the window canvas. */
 export const MOE_LIST_REFLOW_MS = 180;
 
 export function cubicRelease(t: number) {
@@ -22,7 +22,7 @@ export function checkImpactScale(t: number, pressed: number, peak: number) {
 /** Completion-only values; changing these never retimes capture or glass. */
 export const MOE_COMPLETION_MOTION = Object.freeze({
   pressMs: MOE_VISUAL.motion.pressMs, checkMs: 160, textMs: 180, exitMs: 300, enterMs: 220,
-  rowExitMs: 300, tailMs: 300, confirmationHold: 0.45,
+  rowExitMs: 160, tailMs: 300, confirmationHold: 0.45,
   pressedScale: 0.88, completedScale: 1.12, travel: 10, finishedOpacity: 0.5,
   spring: MOE_VISUAL.motion.controlSpring,
   celebrationMs: 600,
@@ -37,7 +37,7 @@ export function resolveMoeCompletionMotion(preference: MoePreferences['motion'],
     checkMs: reduced ? 0 : maximal ? 420 : MOE_COMPLETION_MOTION.checkMs,
     textMs: reduced ? 0 : MOE_COMPLETION_MOTION.textMs,
     exitMs: reduced ? 0 : maximal ? 560 : preference === 'lively' ? 460 : MOE_COMPLETION_MOTION.exitMs,
-    rowExitMs: reduced ? 0 : maximal ? 560 : preference === 'lively' ? 460 : MOE_COMPLETION_MOTION.rowExitMs,
+    rowExitMs: reduced ? 0 : MOE_COMPLETION_MOTION.rowExitMs,
     tailMs: reduced ? 0 : maximal ? 1250 : preference === 'lively' ? 680 : MOE_COMPLETION_MOTION.tailMs,
     particles: !reduced && (maximal || preference === 'lively'),
     particleProfile: maximal ? 'maximal' as const : 'lively' as const,

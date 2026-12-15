@@ -132,7 +132,7 @@ export function useMoeCompletionFeedback(taskId: string) {
     const row = useAnimatedRef<View>();
     const check = useAnimatedRef<View>();
     const refs = useMemo(() => ({ row, check }), [check, row]);
-    const present = useCallback((taskId: string, operationId: number, appearance: FeedbackAppearance, durationMs: number) => {
+    const present = useCallback((taskId: string, operationId: number, appearance: FeedbackAppearance, durationMs: number, particlesOnly = false) => {
         if (!host?.available() || AppState.currentState !== 'active') return false;
         try {
             const measured = runOnUISync((hostRef, rowRef, checkRef) => {
@@ -143,7 +143,7 @@ export function useMoeCompletionFeedback(taskId: string) {
             if (!measured) return false;
             const geometry = feedbackGeometry(measured.host, measured.row, measured.check);
             if (!geometry) return false;
-            return host.store.present({ operationId, taskId, appearance,
+            return host.store.present({ operationId, taskId, appearance, particlesOnly,
                 ...geometry, expiresAt: Date.now() + Math.min(1400, Math.max(300, durationMs)) });
         } catch { return false; }
     }, [check, host, row]);
@@ -151,11 +151,10 @@ export function useMoeCompletionFeedback(taskId: string) {
         host?.store.cancel(taskId, operationId);
         if (operationId) particles?.cancelOperation(operationId);
     }, [host, particles]);
-    const retainParticles = useCallback((taskId: string, operationId: number) => host?.store.retainParticles(taskId, operationId) ?? false, [host]);
     const beginUndo = useCallback((taskId: string, operationId: number) => host?.available() && AppState.currentState === 'active'
         ? host.store.beginUndo(taskId, operationId) : false, [host]);
     const finishUndo = useCallback((taskId: string, operationId: number) => host?.store.finishUndo(taskId, operationId), [host]);
-    return { refs, present, cancel, retainParticles, beginUndo, finishUndo, undoPending };
+    return { refs, present, cancel, beginUndo, finishUndo, undoPending };
 }
 
 function FeedbackPaint({ entry }: { entry: CompletionFeedback }) {
@@ -168,14 +167,16 @@ function FeedbackPaint({ entry }: { entry: CompletionFeedback }) {
     // React commits its removal. Other task feedback remains visible.
     const visibility = useAnimatedStyle(() => ({ opacity: gate?.value.canceledOperationIds.includes(operationId) ? 0 : 1 }), [gate, operationId]);
     const exit = useSharedValue(0);
-    const { rowExitMs, confirmationHold, travel } = motion;
+    // Search has a separate icon without a row transition. List checkmarks
+    // always belong to their native card, including the first removal frame.
+    const { exitMs, confirmationHold, travel } = motion;
     const showCheck = !entry.particlesOnly && !motion.reduced;
     useEffect(() => {
         if (!showCheck) return;
-        const duration = Math.min(rowExitMs, Math.max(1, entry.expiresAt - Date.now()));
+        const duration = Math.min(exitMs, Math.max(1, entry.expiresAt - Date.now()));
         exit.value = withTiming(1, { duration, easing: cubicRelease });
         return () => cancelAnimation(exit);
-    }, [entry.expiresAt, exit, rowExitMs, showCheck]);
+    }, [entry.expiresAt, exit, exitMs, showCheck]);
     const departure = useAnimatedStyle(() => {
         const t = Math.max(0, (exit.value - confirmationHold) / (1 - confirmationHold));
         return { opacity: 1 - t, transform: [{ translateX: travel * t }] };

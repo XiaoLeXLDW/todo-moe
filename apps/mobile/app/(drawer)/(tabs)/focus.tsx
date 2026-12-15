@@ -1443,7 +1443,6 @@ export default function FocusScreen() {
         <SwipeableTaskItem
           task={item.task}
           rowContext={rowContext}
-          skipUnmeasuredExit
           checklistRowKey={focusItemIdentity(section.type, item)}
           expandedChecklistRows={expandedChecklistRows.current}
           isDark={isDark}

@@ -29,7 +29,8 @@ import { mixColor } from '../../moe/themes';
 import { MoeCompletionTitle } from '../../moe/MoeCompletionRow';
 import { useReducedMotion } from '../../hooks/use-reduced-motion';
 import { cubicRelease, MOE_LIST_REFLOW_MS } from '../../moe/completion-motion';
-import Reanimated, { withTiming, type LayoutAnimationsValues } from 'react-native-reanimated';
+import Reanimated, { withTiming, type EntryExitAnimationFunction, type LayoutAnimationsValues } from 'react-native-reanimated';
+import type { RecurringReset } from '../../moe/completion';
 import type { CompletionMeasureRefs } from '../../moe/MoeCompletionFeedback';
 import type { FeedbackAppearance } from '../../moe/MoeCompletionFeedbackState';
 import { MoeChecklistItem } from '../../moe/MoeChecklistItem';
@@ -114,6 +115,8 @@ interface SwipeableTaskItemContentProps {
     onComplete?: () => void;
     onEditChecklist: () => void;
     completionPending?: boolean;
+    completionCheckExit?: EntryExitAnimationFunction;
+    completionReset?: RecurringReset;
     completionMeasureRefs?: CompletionMeasureRefs;
     completionAppearanceRef?: React.MutableRefObject<FeedbackAppearance | null>;
     onProjectPress?: (projectId: string) => void;
@@ -198,6 +201,8 @@ export function SwipeableTaskItemContent({
     onComplete,
     onEditChecklist,
     completionPending = false,
+    completionCheckExit,
+    completionReset,
     completionMeasureRefs,
     completionAppearanceRef,
     onProjectPress,
@@ -590,7 +595,8 @@ export function SwipeableTaskItemContent({
                     testID={canInspectChecklist ? 'list-parent-completion-control' : undefined}
                     style={canInspectChecklist ? styles.listParentCompletionControl : undefined}
                 >
-                    {!selectionMode && canComplete && onComplete ? <MoeCheckButton particleFeedback="host" checked={task.status === 'done' || completionPending} disabled={interactionDisabled || completionPending}
+                    {!selectionMode && canComplete && onComplete ? <MoeCheckButton particleFeedback="host" checked={task.status === 'done' || completionPending} disabled={interactionDisabled || completionPending || Boolean(completionReset)}
+                        checkExit={completionCheckExit} reset={reduced ? undefined : completionReset}
                         label={task.status === 'done' ? tFallback(t, 'archived.restoreToInbox', 'Restore to Inbox') : tFallback(t, 'common.done', 'Done')}
                         onPress={onComplete} tc={tc} measurementRef={completionMeasureRefs?.check} /> :
                         <MoeSelectionIndicator selected={isMultiSelected} visible={selectionMode} reduced={reduced} tc={tc} />}
@@ -600,7 +606,7 @@ export function SwipeableTaskItemContent({
                 importantForAccessibility={selectionMode ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={selectionMode}>
                 <View style={styles.titleRow}>
                     <MoeCompletionTitle
-                        completed={task.status === 'done' || completionPending}
+                        completed={task.status === 'done' || completionPending || Boolean(!reduced && completionReset && !completionReset.releasing)}
                         style={[
                             styles.taskTitle,
                             { color: tc.text, writingDirection: textDirection, textAlign },
@@ -639,7 +645,9 @@ export function SwipeableTaskItemContent({
                         expanded={showChecklist}
                         label={t('checklist.progress')}
                         onPress={onToggleChecklist}
-                        progress={checklistProgress}
+                        progress={!reduced && completionReset?.finalStep && !completionReset.releasing
+                            ? { total: checklistProgress.total, completed: checklistProgress.total, percent: 1 }
+                            : checklistProgress}
                         tc={tc}
                     />
                 ) : null}

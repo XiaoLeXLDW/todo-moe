@@ -28,13 +28,13 @@ vi.mock('react-native', async (original) => ({ ...await original() as object, Ap
 const appearance: FeedbackAppearance = { tintColor: '#306CDE', checkColor: '#173', checkForeground: '#fff' };
 type Transition = ReturnType<typeof useMoeCompletionRow>;
 let transition: Transition; let feedbackActive = false; let tree: ReactTestRenderer | undefined;
-function Row({ done = false, focused = true, skipUnmeasuredExit = false }: { done?: boolean; focused?: boolean; skipUnmeasuredExit?: boolean }) {
-    transition = useMoeCompletionRow('task-a', done, skipUnmeasuredExit);
+function Row({ done = false, focused = true }: { done?: boolean; focused?: boolean }) {
+    transition = useMoeCompletionRow('task-a', done);
     return <MoeCompletionCell style={undefined} item={{ type: 'task', task: { id: 'task-a' } }}><MoeCompletionRow transition={transition}><Text testID="restore-star-state">{focused ? 'filled' : 'hollow'}</Text></MoeCompletionRow></MoeCompletionCell>;
 }
 function Active() { feedbackActive = useMoeCompletionFeedbackActive(); return null; }
-function layout({ row = true, done = false, focused = true, scope = '/focus', active = true, skipUnmeasuredExit = false } = {}) {
-    return <MoeCompletionFeedbackHost scopeKey={scope} active={active}><Active />{row ? <Row key={focused ? 'focus' : 'next'} done={done} focused={focused} skipUnmeasuredExit={skipUnmeasuredExit} /> : null}</MoeCompletionFeedbackHost>;
+function layout({ row = true, done = false, focused = true, scope = '/focus', active = true } = {}) {
+    return <MoeCompletionFeedbackHost scopeKey={scope} active={active}><Active />{row ? <Row key={focused ? 'focus' : 'next'} done={done} focused={focused} /> : null}</MoeCompletionFeedbackHost>;
 }
 function mount() {
     act(() => { tree = create(layout()); });
@@ -67,7 +67,8 @@ it('measures synchronously before business dispatch and survives the original ro
     expect(paints()).toHaveLength(1);
     expect(paints()[0].props.pointerEvents).toBe('none'); expect(paints()[0].props.importantForAccessibility).toBe('no-hide-descendants');
     expect(paints()[0].props.style[1]).toMatchObject({ left: 28, top: 190, width: 24, height: 24 });
-    expect(transition.exiting().animations).toEqual({ opacity: 0 });
+    expect(paints()[0].findAllByType(MoeCompletionCheck)).toHaveLength(0);
+    expect(transition.exiting().animations.opacity).toMatchObject({ target: 0, config: { duration: 160 } });
     act(() => { vi.advanceTimersByTime(680); }); expect(paints()).toHaveLength(0); expect(feedbackActive).toBe(false);
 });
 
@@ -226,7 +227,7 @@ it('clears all five overlapping bursts on motion reduction and does not replay t
     expect(paints()).toHaveLength(0);
 });
 
-it('a failed native hide gate cancels the snapshot before falling back to the original exit', () => {
+it('measurement failure leaves a checked exit without any window snapshot', () => {
     mount(); geometry();
     vi.mocked(runOnUISync).mockImplementationOnce((worklet, ...args) => worklet(...args))
         .mockImplementationOnce(() => { throw new Error('Unable to set native gate'); });
@@ -236,8 +237,8 @@ it('a failed native hide gate cancels the snapshot before falling back to the or
 });
 
 it.each(['before host layout', 'without geometry', 'with an unavailable native hide gate'] as const)(
-    'removes the old Today card on the first exit frame %s', (condition) => {
-        act(() => { tree = create(layout({ skipUnmeasuredExit: true })); });
+    'keeps Today completion independent of the particle host %s', (condition) => {
+        act(() => { tree = create(layout()); });
         if (condition !== 'before host layout') {
             act(() => tree!.root.findByProps({ testID: 'moe-completion-feedback-host' }).props.onLayout());
         }
@@ -260,12 +261,15 @@ it.each(['before host layout', 'without geometry', 'with an unavailable native h
             const write = vi.fn();
             act(() => { transition.arm(14, appearance); write(); tree!.update(layout({ row: false })); });
             expect(write).toHaveBeenCalledOnce();
-            expect(transition.exiting()).toEqual({ initialValues: { opacity: 0 }, animations: { opacity: 0 } });
             if (condition === 'with an unavailable native hide gate') {
+                expect(transition.exiting()).toEqual({ initialValues: { opacity: 0 }, animations: { opacity: 0 } });
                 expect(paints()).toHaveLength(1);
+                expect(paints()[0].findAllByType(MoeCompletionCheck)).toHaveLength(0);
                 expect(paints()[0].props.pointerEvents).toBe('none');
                 expect(paints()[0].findAllByType(Text)).toHaveLength(0);
             } else {
+                expect(transition.checkExit!().initialValues.opacity).toBe(1);
+                expect(transition.exiting().animations.opacity).toMatchObject({ target: 0, config: { duration: 160 } });
                 expect(paints()).toHaveLength(0);
             }
         } finally { sync.mockImplementation(run); }
@@ -278,9 +282,9 @@ const layoutValues = { currentOriginX: 0, currentOriginY: 100, currentWidth: 320
     targetOriginX: 0, targetOriginY: 180, targetWidth: 320, targetHeight: 64 };
 type UndoVisual = Transition;
 
-it.each([['lively', 160, 680], ['maximal', 420, 1250]] as const)(
-    '%s keeps the incoming task visible and tappable while the measured check and fragments finish',
-    (motion, checkMs, particleMs) => {
+it.each([['lively', 680], ['maximal', 1250]] as const)(
+    '%s keeps the incoming task tappable while the checked card glides out and only particles stay in the window',
+    (motion, particleMs) => {
         state.motion = motion;
         const nativeTiming = vi.mocked(withTiming).mockClear();
         const writes = vi.fn();
@@ -288,7 +292,7 @@ it.each([['lively', 160, 680], ['maximal', 420, 1250]] as const)(
         const operations = new Map<number, Transition>();
         let restore!: (id: number) => void;
         function SampleRow({ id, remove }: { id: number; remove: () => void }) {
-            const action = useMoeCompletionRow(String(id), false, true);
+            const action = useMoeCompletionRow(String(id), false);
             return <MoeCompletionCell style={undefined}><MoeCompletionRow transition={action}>
                 <Reanimated.View ref={action.measurementRefs.row} collapsable={false}
                     style={{ width: 320, height: 64, backgroundColor: '#fff' }}>
@@ -328,10 +332,13 @@ it.each([['lively', 160, 680], ['maximal', 420, 1250]] as const)(
                 const style = StyleSheet.flatten(node.props.style);
                 return typeof node.type === 'string' && style?.width >= 320 && Boolean(style.backgroundColor);
             })).toHaveLength(0);
-            const check = paint.findByType(MoeCompletionCheck);
+            expect(paint.findAllByType(MoeCompletionCheck)).toHaveLength(0);
             const fragments = paint.findByProps({ operationId: 1, profile: motion });
-            expect(check.props.motion.checkMs).toBe(checkMs);
-            expect(nativeTiming).toHaveBeenCalledWith(1, expect.objectContaining({ duration: checkMs }));
+            const outgoing = operations.get(0)!;
+            expect(outgoing.checkExit!().initialValues.opacity).toBe(1);
+            const exit = outgoing.exiting().animations;
+            expect(exit.opacity).toMatchObject({ target: 0, config: { duration: 160 } });
+            expect(exit.transform).toMatchObject([{ translateX: { target: motion === 'maximal' ? 42 : 28, config: { duration: 160 } } }]);
             expect(fragments.props).toMatchObject({ profile: motion, seed: 1, operationId: 1,
                 durationMs: particleMs, originX: 40, originY: 202 });
             act(() => { vi.advanceTimersByTime(180); });
@@ -340,6 +347,7 @@ it.each([['lively', 160, 680], ['maximal', 420, 1250]] as const)(
             tap(1);
             expect(writes.mock.calls).toEqual([[0], [1]]);
             expect(paints()).toHaveLength(2);
+            expect(paints().every(node => !node.findAllByType(MoeCompletionCheck).length)).toBe(true);
             const last = operations.get(1)!;
             act(() => { last.cancel(2, true); last.beginUndo(2); restore(1); last.finishUndo(2); });
             expect(paints().map((node) => node.props.testID)).toEqual(['moe-completion-feedback-1']);

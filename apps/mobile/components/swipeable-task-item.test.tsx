@@ -9,6 +9,8 @@ import { MoeSwipeActionsTrack } from '@/moe/MoeSwipeActionsTrack';
 import { customTheme } from '@/moe/themes';
 import { expectSwipeButtonContrast } from '@/tests/swipe-button-contrast';
 import { MoeCheckButton } from '../moe/MoeCheckButton';
+import { MoeCompletionCheck } from '../moe/MoeCompletionCheck';
+import { MoeChecklistProgress } from '../moe/MoeChecklistProgress';
 import { subscribeListCompleted } from '../moe/completion';
 import { ToastProvider } from '../contexts/toast-context';
 import { AppPressable } from './app-pressable';
@@ -407,6 +409,82 @@ describe('SwipeableTaskItem', () => {
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ actionLabel: 'Undo' }));
     unsubscribe();
     renderer.act(() => tree.unmount());
+  });
+
+  it.each([false, true])('hands a FLUID confirmation to the actual next UUID and guards rapid taps (final step %s)', async finalStep => {
+    const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    const store = core.useTaskStore;
+    const original = store.getState();
+    const adapter = core.getStorageAdapter();
+    const started = '2026-12-15T10:00:00.000Z';
+    const parent: Task = {
+      id: 'backup', title: 'Check backups', status: 'next', createdAt: started, updatedAt: started,
+      recurrence: { rule: 'daily', strategy: 'fluid', rrule: 'FREQ=DAILY;INTERVAL=3' }, dueDate: '2026-12-17',
+      taskMode: 'list', tags: [], contexts: [],
+      checklist: ['Copy', 'Inspect', 'Verify'].map((title, i) => ({ id: title, title, isCompleted: i !== 2 })),
+    };
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(started));
+    let tree: renderer.ReactTestRenderer | undefined;
+    const status = vi.fn((id: string, status: TaskStatus) => store.getState().updateTask(id, { status }, { captureUpdatedTask: true }));
+    function Upcoming() {
+      const current = React.useSyncExternalStore(store.subscribe, store.getState);
+      const active = current.tasks.find(task => task.status === 'next')!;
+      return <SwipeableTaskItem key={active.id} task={active} isDark={false} tc={customTheme('#2563eb', false)}
+        onStatusChange={next => status(active.id, next)} />;
+    }
+    try {
+      core.setStorageAdapter({
+        getData: async () => ({ tasks: [], projects: [], sections: [], areas: [], settings: {} }),
+        saveData: async () => {},
+      });
+      store.setState({ _allTasks: [parent] });
+      toastMode.readStore = store.getState;
+      getChecklistProgress.mockImplementation(core.getChecklistProgress);
+      renderer.act(() => { tree = renderer.create(<Upcoming />); });
+      const button = () => tree!.root.findByType(MoeCheckButton);
+      const progress = () => tree!.root.findByType(MoeChecklistProgress).props.progress;
+      expect(button().props.checkExit().initialValues.opacity).toBe(0);
+      if (finalStep) {
+        renderer.act(() => tree!.root.findByType(MoeChecklistProgress).props.onPress());
+        renderer.act(() => tree!.root.find(node => node.props.accessibilityLabel === 'Verify').props.onPress());
+        await renderer.act(async () => { await vi.advanceTimersByTimeAsync(48); });
+      } else {
+        await renderer.act(async () => { button().props.onPress(); });
+      }
+      const next = store.getState().tasks.find(task => task.status === 'next')!;
+      expect(next.id).not.toBe(parent.id);
+      expect(next.dueDate).toBe('2026-12-18');
+      expect(next.checklist!.every(item => !item.isCompleted)).toBe(true);
+      expect(button().props.disabled).toBe(true);
+      expect(button().findByType(MoeCompletionCheck).props.releasing).toBe(false);
+      if (finalStep) expect(progress()).toMatchObject({ completed: 3, total: 3 });
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        message: expect.stringContaining('Next: Dec 18'), actionLabel: 'Undo',
+      }));
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(140); });
+      expect(button().findByType(MoeCompletionCheck).props.releasing).toBe(true);
+      expect(progress()).toMatchObject({ completed: 0, total: 3 });
+      await renderer.act(async () => {
+        for (let tap = 0; tap < 6; tap++) button().props.onPress();
+      });
+      expect(status).toHaveBeenCalledTimes(finalStep ? 0 : 1);
+      expect(store.getState().tasks).toHaveLength(2);
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(120); });
+      expect(button().props.disabled).toBe(false);
+      expect(button().findAllByType(MoeCompletionCheck)).toHaveLength(0);
+      await renderer.act(async () => { button().props.onPress(); });
+      expect(store.getState().tasks).toHaveLength(3);
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(260); });
+    } finally {
+      renderer.act(() => tree?.unmount());
+      toastMode.readStore = undefined;
+      await core.flushPendingSave();
+      core.resetForTests();
+      core.setStorageAdapter(adapter);
+      store.setState(original, true);
+      vi.useRealTimers();
+    }
   });
 
   it('requires a deliberate horizontal drag before opening swipe actions', () => {

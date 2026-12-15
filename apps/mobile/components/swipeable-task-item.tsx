@@ -32,7 +32,10 @@ import { NavigationContext } from '@react-navigation/native';
 import { MoreHorizontal, Trash2, Zap } from 'lucide-react-native';
 import { markTaskEntry } from '../moe/motion';
 import { emitMoeHaptic, moeHaptic } from '../moe/haptics';
-import { beginMoeCompletion, cancelMoeCompletion, finishMoeCompletion, publishListCompleted, recurringUndoOptions } from '../moe/completion';
+import {
+    beginMoeCompletion, cancelMoeCompletion, completionMessage, completionTask,
+    finishMoeCompletion, nextOccurrence, publishListCompleted, recurringUndoOptions,
+} from '../moe/completion';
 import { MoeCompletionRow, useMoeCompletionRow } from '../moe/MoeCompletionRow';
 import type { FeedbackAppearance } from '../moe/MoeCompletionFeedbackState';
 import { ThemeColors } from '../hooks/use-theme-colors';
@@ -82,7 +85,6 @@ export type TaskRowActions = {
 
 export interface SwipeableTaskItemProps {
     task: Task;
-    skipUnmeasuredExit?: boolean;
     checklistRowKey?: string;
     expandedChecklistRows?: Set<string>;
     isDark: boolean;
@@ -175,7 +177,12 @@ type SwipeableTaskItemInnerProps = Omit<SwipeableTaskItemResolvedProps, 'rowCont
 const noop = () => {};
 const moeCompletionSnapshot = () => {
     const state = useTaskStore.getState();
-    return { tasks: state._allTasks ?? state.tasks ?? [], projects: state._allProjects ?? state.projects ?? [] };
+    return {
+        tasks: state._allTasks ?? state.tasks ?? [],
+        projects: state._allProjects ?? state.projects ?? [],
+        tasksById: state._tasksById?.size ? state._tasksById : undefined,
+        projectsById: state._projectsById?.size ? state._projectsById : undefined,
+    };
 };
 
 const checklistsMatch = (current: Task['checklist'], expected: ChecklistItems): boolean => {
@@ -331,7 +338,6 @@ function SwipeableTaskItemInner({
     onTagPress,
     projectDeadlineLabel,
     footerContent,
-    skipUnmeasuredExit,
     checklistRowKey,
     expandedChecklistRows,
     rowContext,
@@ -365,10 +371,10 @@ function SwipeableTaskItemInner({
     const [completionPending, setCompletionPending] = useState(false);
     const [optimisticFocus, setOptimisticFocus] = useState<{ taskId: string; focused: boolean }>();
     const focusWrite = useRef<{ taskId: string; focused: boolean; tail: Promise<void> } | null>(null);
-    const rowTransition = useMoeCompletionRow(task.id, task.status === 'done', skipUnmeasuredExit);
+    const rowTransition = useMoeCompletionRow(task.id, task.status === 'done', Boolean(task.recurrence));
     const completionAppearance = useRef<FeedbackAppearance | null>(null);
     const { arm: armRowExit, cancel: cancelRowExit, settle: settleRowExit,
-        beginUndo: beginRowUndo, finishUndo: finishRowUndo } = rowTransition;
+        beginUndo: beginRowUndo, finishUndo: finishRowUndo, reduced } = rowTransition;
     const [projectNextActionPrompt, setProjectNextActionPrompt] = useState<ProjectNextActionPromptState | null>(null);
     const [projectNextActionTitle, setProjectNextActionTitle] = useState('');
     const [isProjectNextActionSubmitting, setIsProjectNextActionSubmitting] = useState(false);
@@ -431,7 +437,7 @@ function SwipeableTaskItemInner({
             }
         }
         const snapshot = moeCompletionSnapshot();
-        const latest = snapshot.tasks.find((candidate) => candidate.id === mutation.taskId);
+        const latest = completionTask(snapshot, mutation.taskId);
         if (!latest || latest.deletedAt || !isTaskActionable(latest)
             || !isTaskProjectWritable(latest, snapshot.projects)) {
             showActionFailure();
@@ -462,25 +468,26 @@ function SwipeableTaskItemInner({
                 showActionFailure(outcome.message);
                 return false;
             }
-            const durableTask = moeCompletionSnapshot().tasks.find((candidate) => candidate.id === mutation.taskId);
+            const durableTask = completionTask(moeCompletionSnapshot(), mutation.taskId);
             return (durableTask?.checklist ?? nextChecklist) as ChecklistItems;
         }
 
-        const operation = beginMoeCompletion(mutation.taskId, snapshot, true);
+        const operation = beginMoeCompletion(mutation.taskId, snapshot, true, { finalStep: true, reduced });
         if (!operation) return false;
         const previousStatus = latest.status;
         const wasFocusedToday = latest.isFocusedToday === true;
         setCompletionPending(true);
-        armRowExit(operation.id, completionAppearance.current ?? undefined);
+        armRowExit(operation.id, completionAppearance.current ?? undefined, Boolean(latest.recurrence));
         const outcome = await settleStoreAction(() => updateTask(mutation.taskId, {
             checklist: nextChecklist,
             status: 'done',
         }));
         const after = moeCompletionSnapshot();
-        settleRowExit(operation.id, outcome.ok && after.tasks.some((candidate) => (
-            candidate.id === mutation.taskId && candidate.status === 'done' && !candidate.deletedAt
-        )));
-        const celebration = finishMoeCompletion(operation, outcome.ok, after);
+        const durableTask = completionTask(after, mutation.taskId);
+        const receipt = outcome.ok ? outcome.result?.recurringCompletion : undefined;
+        const next = outcome.ok ? nextOccurrence(latest, after, receipt) : undefined;
+        settleRowExit(operation.id, outcome.ok && (Boolean(next) || (durableTask?.status === 'done' && !durableTask.deletedAt)));
+        const celebration = finishMoeCompletion(operation, outcome.ok, after, next);
         setCompletionPending(false);
         if (!outcome.ok) {
             showActionFailure(outcome.message);
@@ -492,12 +499,12 @@ function SwipeableTaskItemInner({
             publishListCompleted(celebration);
         }
         showToast({
-            message: formatTaskMarkedDoneMessage(t, latest.title),
+            message: completionMessage(formatTaskMarkedDoneMessage(t, latest.title), next, language),
             tone: 'info',
             actionLabel: tFallback(t, 'common.undo', 'Undo'),
             onAction: async () => {
                 const undoSnapshot = moeCompletionSnapshot();
-                const undoTask = undoSnapshot.tasks.find((candidate) => candidate.id === mutation.taskId);
+                const undoTask = completionTask(undoSnapshot, mutation.taskId);
                 if (!undoTask
                     || undoTask.status !== 'done'
                     || !checklistsMatch(undoTask.checklist, nextChecklist)
@@ -521,7 +528,7 @@ function SwipeableTaskItemInner({
                         {
                             restoreUpdates: { checklist: previousChecklist },
                             expectedCurrent: { status: 'done', checklist: nextChecklist },
-                            ...recurringUndoOptions(outcome.result?.recurringCompletion, language, showToast),
+                            ...recurringUndoOptions(receipt, language, showToast),
                         },
                     ));
                     if (!undoOutcome.ok) {
@@ -535,12 +542,11 @@ function SwipeableTaskItemInner({
             replaceKey: TASK_COMPLETION_TOAST_KEY,
             durationMs: 5200,
         });
-        openProjectNextActionPromptIfNeeded(mutation.taskId);
-        const durableTask = after.tasks.find((candidate) => candidate.id === mutation.taskId);
+        if (latest.projectId) openProjectNextActionPromptIfNeeded(mutation.taskId);
         return (durableTask?.checklist ?? nextChecklist) as ChecklistItems;
-    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, language, navigation, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, showToast, t, updateTask]);
+    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, language, navigation, openProjectNextActionPromptIfNeeded, reduced, settleRowExit, showActionFailure, showToast, t, updateTask]);
 
-    const checklistWriteDisabled = mutationBlockedRef.current || !isTaskActionable(task);
+    const checklistWriteDisabled = mutationBlockedRef.current || !isTaskActionable(task) || Boolean(rowTransition.reset);
     const {
         checklistProgress,
         localChecklist,
@@ -565,14 +571,14 @@ function SwipeableTaskItemInner({
             }
         }
         const snapshot = moeCompletionSnapshot();
-        const latest = snapshot.tasks.find((item) => item.id === task.id);
+        const latest = completionTask(snapshot, task.id);
         if (mutationBlockedRef.current) return;
         if ((initialLoad && !latest) || (latest && (latest.deletedAt || !isTaskProjectWritable(latest, snapshot.projects)))) {
             showActionFailure();
             return;
         }
         if (latest?.status === status) return;
-        const operation = beginMoeCompletion(task.id, snapshot, status === 'done');
+        const operation = beginMoeCompletion(task.id, snapshot, status === 'done', { reduced });
         if (!operation) return;
         setCompletionPending(status === 'done');
         const previous = latest ?? task;
@@ -585,7 +591,7 @@ function SwipeableTaskItemInner({
                 occurredAt: operation.occurredAt,
                 ownerActive: navigation?.isFocused() !== false,
             });
-            armRowExit(operation.id, completionAppearance.current ?? undefined);
+            armRowExit(operation.id, completionAppearance.current ?? undefined, Boolean(previous.recurrence));
         } else {
             moeHaptic(options?.fromMenu && status === 'next' ? 'taskConfirmed' : 'selectionTick');
             cancelRowExit();
@@ -595,15 +601,20 @@ function SwipeableTaskItemInner({
             : onStatusChange(status))
             .then((outcome) => {
                 const after = moeCompletionSnapshot();
-                const currentOperation = settleRowExit(operation.id, outcome.ok && after.tasks.some((item) => item.id === task.id && item.status === 'done' && !item.deletedAt));
-                const celebration = finishMoeCompletion(operation, outcome.ok && status === 'done', after);
+                const durableTask = completionTask(after, task.id);
+                const write = outcome.ok ? outcome.result as StoreActionResult | undefined : undefined;
+                // Older status callbacks return void, so keep the core receipt as a fallback.
+                const recurringCompletion = write?.completion ?? write?.recurringCompletion
+                    ?? (outcome.ok && status === 'done' && previous.recurrence ? getTaskRecurringCompletion(task.id) : undefined);
+                const next = outcome.ok && status === 'done' ? nextOccurrence(previous, after, recurringCompletion) : undefined;
+                const currentOperation = settleRowExit(operation.id, outcome.ok && (Boolean(next) || (durableTask?.status === 'done' && !durableTask.deletedAt)));
+                const celebration = finishMoeCompletion(operation, outcome.ok && status === 'done', after, next);
                 if (status === 'done' && !currentOperation) return;
                 setCompletionPending(false);
                 if (!outcome.ok) {
                     showActionFailure(outcome.message);
                     return;
                 }
-                const write = outcome.result as StoreActionResult | undefined;
                 if (status !== 'done') {
                     if (write?.updatedTask && status !== previousStatus) markTaskEntry(task.id);
                     if (write?.updatedTask) {
@@ -612,10 +623,6 @@ function SwipeableTaskItemInner({
                     }
                 }
                 if (status === 'done' && previousStatus !== 'done') {
-                    // A refresh can replace the task object before the row receives the write result.
-                    // Older status callbacks return void, so keep their in-memory lookup as a fallback.
-                    const recurringCompletion = write?.completion ?? write?.recurringCompletion
-                        ?? (previous.recurrence ? getTaskRecurringCompletion(task.id) : undefined);
                     if (celebration && navigation?.isFocused() !== false) {
                         void emitMoeHaptic({ event: 'listCompleted', interactionId: operation.id, occurredAt: operation.occurredAt });
                         publishListCompleted(celebration);
@@ -625,7 +632,7 @@ function SwipeableTaskItemInner({
                     // No title: the one-line message plus Undo is the whole point,
                     // and a "Notice" header just makes the toast taller (#1044).
                     showToast({
-                        message: formatTaskMarkedDoneMessage(t, previous.title),
+                        message: completionMessage(formatTaskMarkedDoneMessage(t, previous.title), next, language),
                         tone: 'info',
                         actionLabel: tFallback(t, 'common.undo', 'Undo'),
                         onAction: async () => {
@@ -649,10 +656,10 @@ function SwipeableTaskItemInner({
                         replaceKey: TASK_COMPLETION_TOAST_KEY,
                         durationMs: 5200,
                     });
-                    openProjectNextActionPromptIfNeeded(task.id);
+                    if (previous.projectId) openProjectNextActionPromptIfNeeded(task.id);
                 }
             });
-    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, language, navigation, onStatusChange, openProjectNextActionPromptIfNeeded, settleRowExit, showActionFailure, showToast, t, task, updateTask]);
+    }, [armRowExit, beginRowUndo, cancelRowExit, finishRowUndo, language, navigation, onStatusChange, openProjectNextActionPromptIfNeeded, reduced, settleRowExit, showActionFailure, showToast, t, task, updateTask]);
 
     const [completedAtPicker, setCompletedAtPicker] = useState<null | 'complete' | 'edit'>(null);
 
@@ -1132,6 +1139,8 @@ function SwipeableTaskItemInner({
             onComplete={() => handleStatusChange(task.status === 'done' ? 'inbox' : 'done')}
             onEditChecklist={() => onPress('checklist')}
             completionPending={completionPending}
+            completionCheckExit={rowTransition.checkExit}
+            completionReset={rowTransition.reset}
             completionMeasureRefs={rowTransition.measurementRefs}
             completionAppearanceRef={completionAppearance}
             onProjectPress={onProjectPress}

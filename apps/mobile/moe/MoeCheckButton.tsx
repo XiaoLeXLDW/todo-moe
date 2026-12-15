@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
-import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming, type AnimatedRef } from 'react-native-reanimated';
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming, type AnimatedRef, type EntryExitAnimationFunction } from 'react-native-reanimated';
 import { Check } from 'lucide-react-native';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import type { ThemeColors } from '../hooks/use-theme-colors';
@@ -9,12 +9,15 @@ import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
 import { requestMotionFrames } from './frame-rate';
 import { MOE_VISUAL } from './visual-system';
 import { MoeCompletionCheck } from './MoeCompletionCheck';
+import type { RecurringReset } from './completion';
 import { MoeCompletionParticles, useMoeParticleRegistry } from './MoeCompletionParticles';
 
-export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurementRef, particleFeedback = 'local' }: {
+export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurementRef, particleFeedback = 'local', checkExit, reset }: {
   checked: boolean; disabled: boolean; label: string; onPress: () => void; tc: ThemeColors;
   measurementRef?: AnimatedRef<View>;
   particleFeedback?: 'local' | 'host';
+  checkExit?: EntryExitAnimationFunction;
+  reset?: RecurringReset;
 }) {
   const scale = useSharedValue(1);
   const owner = useId();
@@ -80,7 +83,13 @@ export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurem
       <Animated.View style={style}>
         <Animated.View ref={measurementRef} collapsable={false} style={styles.checkFrame}>
           <View pointerEvents="none" style={[styles.outline, { borderColor: checked ? tc.success : tc.secondaryText }]} />
-          {checked ? <MoeCompletionCheck animate={!previous.current && AppState.currentState === 'active'}
+          {checkExit && <Animated.View collapsable={false} pointerEvents="none" accessible={false}
+            importantForAccessibility="no-hide-descendants" exiting={checkExit}
+            style={[styles.departure, { backgroundColor: tc.success }]}>
+            <View style={[styles.tick, { borderColor: tc.onTint }]} />
+          </Animated.View>}
+          {checked || reset ? <MoeCompletionCheck animate={!reset && !previous.current && AppState.currentState === 'active'}
+            releasing={reset?.releasing}
             motion={motion} color={tc.success} foreground={tc.onTint} /> : null}
         </Animated.View>
       </Animated.View>
@@ -120,5 +129,7 @@ const styles = StyleSheet.create({
   particleOrigin: { zIndex: 1, position: 'absolute', left: '50%', top: '50%', overflow: 'visible' },
   checkFrame: { width: 24, height: 24 },
   outline: { ...StyleSheet.absoluteFillObject, borderRadius: 9, borderWidth: 1.8 },
+  departure: { ...StyleSheet.absoluteFillObject, borderRadius: 9, opacity: 0, alignItems: 'center', justifyContent: 'center' },
+  tick: { width: 13, height: 8, borderBottomWidth: 2.7, borderLeftWidth: 2.7, marginTop: -3, transform: [{ rotate: '-45deg' }] },
   selectionMark: { flex: 1, alignItems: 'center', justifyContent: 'center' },
 });
