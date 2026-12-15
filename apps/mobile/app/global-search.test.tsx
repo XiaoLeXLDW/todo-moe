@@ -248,9 +248,7 @@ describe('SearchScreen task results', () => {
         expect(tree.root.findAllByType(MoeCelebrationVisual)).toHaveLength(0);
         expect(undoCompletion).toHaveBeenCalledWith('task-1', 'waiting', true, expect.objectContaining({ recurringCompletion: completion }));
         // Completing from the icon must not open the editor.
-        expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({
-            visible: false,
-        }));
+        expect(taskEditModalPropsSpy).not.toHaveBeenCalled();
     });
 
     it('shows matching tasks when only a tag filter is selected', () => {

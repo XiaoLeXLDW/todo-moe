@@ -237,6 +237,8 @@ describe('TaskEditFormTab keyboard handling', () => {
     expect(sectionHeaders('taskEdit.scheduling')).toHaveLength(0);
     expect(sectionHeaders('taskEdit.organization').length).toBeGreaterThan(0);
     expect(sectionHeaders('taskEdit.details')).toHaveLength(0);
+    expect(renderField).not.toHaveBeenCalled();
+    act(() => sectionHeaders('taskEdit.organization')[0].props.onPress());
     expect(renderField).toHaveBeenCalledWith('project');
   });
 

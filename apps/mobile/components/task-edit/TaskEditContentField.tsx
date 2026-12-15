@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+    Dimensions,
     Text,
     TextInput,
     View,
@@ -31,9 +32,9 @@ import {
 
 import { MarkdownReferenceAutocomplete } from '../markdown-reference-autocomplete';
 import { MarkdownText } from '../markdown-text';
-import { MoeCheckButton } from '../../moe/MoeCheckButton';
 import { moeHaptic } from '../../moe/haptics';
 import { FieldHeading } from './FieldHeading';
+import { TaskEditCheck } from './TaskEditOpeningCheck';
 import { getControlledTextInputSelection } from '../text-input-selection';
 import {
     applyMarkdownPairInsertionWithSelectionFallback,
@@ -84,6 +85,7 @@ export const reorderChecklistItems = (
 };
 
 export function TaskEditContentField({
+    opening = false,
     addFileAttachment,
     addImageAttachment,
     applyChecklistUpdate,
@@ -143,6 +145,7 @@ export function TaskEditContentField({
     }, [checklistLength, fieldId]);
 
     React.useEffect(() => {
+        if (fieldId !== 'checklist') return;
         const activeKeys = new Set<string>();
         (checklist || []).forEach((item, index) => {
             const key = getChecklistItemKey(item, index);
@@ -158,7 +161,7 @@ export function TaskEditContentField({
             delete ignoredNativePairChangeRefs.current[key];
             delete pendingChecklistSelectionRefs.current[key];
         }
-    }, [checklist]);
+    }, [checklist, fieldId]);
 
     const pendingChecklistFocusKeyRef = React.useRef<string | null>(null);
     // A just-added row is focused from its first onLayout, not the mount commit:
@@ -423,7 +426,7 @@ export function TaskEditContentField({
                         </View>
                     ) : (
                         <>
-                            <MarkdownReferenceAutocomplete
+                            {(!opening || isDescriptionInputFocused) && <MarkdownReferenceAutocomplete
                                 currentTaskId={task?.id}
                                 value={descriptionDraft}
                                 selection={descriptionSelection}
@@ -432,7 +435,7 @@ export function TaskEditContentField({
                                 onApplyResult={applyDescriptionResult}
                                 t={t}
                                 tc={tc}
-                            />
+                            />}
                             <TextInput
                                 ref={descriptionInputRef}
                                 style={[styles.input, styles.textArea, inputStyle, textDirectionStyle]}
@@ -618,6 +621,9 @@ export function TaskEditContentField({
             );
         case 'checklist': {
             const checklistItems = checklist || [];
+            // Keep real inputs and their stable keys through hydration. A row
+            // includes the 48 dp target plus 16 dp padding and a divider.
+            const visibleItems = opening ? checklistItems.slice(0, Math.ceil(Dimensions.get('window').height / 65)) : checklistItems;
             const canReorderChecklist = checklistItems.length > 1;
             const emptyIndex = checklistItems.findIndex((item) => !item.title.trim());
 
@@ -704,7 +710,7 @@ export function TaskEditContentField({
                             </View>
                         ) : (
                             <>
-                                {checklistItems.map((item, index) => {
+                                {visibleItems.map((item, index) => {
                                     const checklistItemKey = getChecklistItemKey(item, index);
                                     return (
                                         <View
@@ -714,10 +720,10 @@ export function TaskEditContentField({
                                                 { borderBottomColor: tc.border },
                                             ]}
                                         >
-                                            <MoeCheckButton
+                                            <TaskEditCheck
+                                                opening={opening}
                                                 label={item.title.trim() || t('taskEdit.itemNamePlaceholder')}
                                                 checked={item.isCompleted}
-                                                disabled={false}
                                                 tc={tc}
                                                 onPress={() => {
                                                     const nextChecklist = checklistItems.map((entry, entryIndex) =>
@@ -777,7 +783,7 @@ export function TaskEditContentField({
                                         </View>
                                     );
                                 })}
-                                <AppPressable
+                                {visibleItems.length === checklistItems.length && <AppPressable
                                     accessibilityRole="button"
                                     accessibilityLabel={t('taskEdit.addItem')}
                                     style={[styles.addChecklistBtn, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
@@ -799,8 +805,8 @@ export function TaskEditContentField({
                                 >
                                     <Plus size={14} color={tc.tint} accessible={false} />
                                     <Text style={[styles.addChecklistText, { color: tc.tint }]}>{t('taskEdit.addItem')}</Text>
-                                </AppPressable>
-                                {checklistItems.length > 0 && (
+                                </AppPressable>}
+                                {visibleItems.length === checklistItems.length && checklistItems.length > 0 && (
                                     <View style={styles.checklistActions}>
                                         <AppPressable
                                             accessibilityRole="button"

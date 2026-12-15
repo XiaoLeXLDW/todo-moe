@@ -18,14 +18,25 @@ type PickerSetter = React.Dispatch<React.SetStateAction<OrganizationPicker>>;
 
 // Opening a picker should not render both editor pages and their inputs again.
 // Only the mounted overlay owns visibility, and only one picker can be open.
-export function useOrganizationPickers() {
-    const pickerRef = React.useRef<PickerSetter>(null);
+export function useOrganizationPickers(sessionId?: number, taskId?: string) {
+    const pending = React.useRef<OrganizationPicker>(null);
+    React.useLayoutEffect(() => () => { pending.current = null; }, [sessionId, taskId]);
     return React.useMemo(() => {
+        // A press on the moving form may precede the overlay mount. Replay
+        // only the latest choice and never carry one into another session.
+        let mounted: PickerSetter | null = null;
+        const pickerRef = (setter: PickerSetter | null) => {
+            mounted = setter;
+            if (setter && pending.current) setter(pending.current);
+            pending.current = null;
+        };
         const control = (name: NonNullable<OrganizationPicker>) => (next: React.SetStateAction<boolean>) => {
-            pickerRef.current?.(current => {
+            const select = (current: OrganizationPicker) => {
                 const show = typeof next === 'function' ? next(current === name) : next;
                 return show ? name : current === name ? null : current;
-            });
+            };
+            if (mounted) mounted(select);
+            else pending.current = select(pending.current);
         };
         return {
             pickerRef,

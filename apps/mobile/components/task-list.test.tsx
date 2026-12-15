@@ -930,7 +930,7 @@ describe('TaskList', () => {
     const editor = taskEditModalPropsSpy.mock.calls.at(-1)?.[0];
     expect(editor).toMatchObject({ visible: true, task, defaultTab, initialSection });
     act(() => editor.onClose());
-    expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0].visible).toBe(false);
+    expect(tree.root.findAllByType('TaskEditModal' as unknown as React.ElementType)).toHaveLength(0);
     expect(flatListCommit).not.toHaveBeenCalled();
     expect(flatListPropsSpy).not.toHaveBeenCalled();
     act(() => tree.unmount());
@@ -980,7 +980,7 @@ describe('TaskList', () => {
     expect(saveResult).toEqual({ success: true });
     expect(updateTaskMock).toHaveBeenCalledTimes(2);
     act(() => retainedEditor.onClose());
-    expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0].visible).toBe(false);
+    expect(tree.root.findAllByType('TaskEditModal' as unknown as React.ElementType)).toHaveLength(0);
 
     act(() => {
       tree.unmount();

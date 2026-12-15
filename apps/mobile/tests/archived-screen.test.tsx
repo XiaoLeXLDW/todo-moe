@@ -256,9 +256,7 @@ describe('ArchivedScreen', () => {
       tree = renderer.create(<ArchivedScreen />);
     });
 
-    let modal = tree.root.findByType(taskEditModalType);
-    expect(modal.props.visible).toBe(false);
-    expect(modal.props.defaultTab).toBe('view');
+    expect(tree.root.findAllByType(taskEditModalType)).toHaveLength(0);
     expect(hasText(tree, 'Completed: May 12, 2026, 8:30 AM')).toBe(true);
 
     const row = tree.root.find(
@@ -269,7 +267,8 @@ describe('ArchivedScreen', () => {
       row.props.onPress();
     });
 
-    modal = tree.root.findByType(taskEditModalType);
+    const modal = tree.root.findByType(taskEditModalType);
+    expect(modal.props.defaultTab).toBe('view');
     expect(modal.props.visible).toBe(true);
     expect(modal.props.task).toMatchObject({
       id: 'task-1',
@@ -291,8 +290,7 @@ describe('ArchivedScreen', () => {
     });
 
     expect(mocks.updateTask).toHaveBeenCalledWith('task-1', { description: 'Updated archived details' });
-    modal = tree.root.findByType(taskEditModalType);
-    expect(modal.props.visible).toBe(false);
+    expect(tree.root.findAllByType(taskEditModalType)).toHaveLength(0);
   });
 
   it('closes a removed task and does not revive the old draft when it returns', () => {
@@ -304,10 +302,10 @@ describe('ArchivedScreen', () => {
     expect(tree.root.findByType(taskEditModalType).props.visible).toBe(true);
     mocks.storeState._allTasks = [];
     renderer.act(() => tree.update(<ArchivedScreen />));
-    expect(tree.root.findByType(taskEditModalType).props.visible).toBe(false);
+    expect(tree.root.findAllByType(taskEditModalType)).toHaveLength(0);
     mocks.storeState._allTasks = [task];
     renderer.act(() => tree.update(<ArchivedScreen />));
-    expect(tree.root.findByType(taskEditModalType).props.visible).toBe(false);
+    expect(tree.root.findAllByType(taskEditModalType)).toHaveLength(0);
     renderer.act(() => tree.unmount());
   });
 

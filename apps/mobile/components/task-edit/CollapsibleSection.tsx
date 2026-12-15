@@ -20,7 +20,7 @@ type CollapsibleSectionProps = {
     resetKey?: string | number;
     onLayout?: ViewProps['onLayout'];
     onContentLayout?: ViewProps['onLayout'];
-    children: React.ReactNode;
+    children: React.ReactNode | (() => React.ReactNode);
 };
 
 export function CollapsibleSection({
@@ -69,7 +69,7 @@ export function CollapsibleSection({
                     exiting={animate ? conceal : undefined}
                     style={styles.content}
                 >
-                    {children}
+                    {typeof children === 'function' ? children() : children}
                 </Animated.View>
             )}
         </Animated.View>

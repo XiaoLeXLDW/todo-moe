@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import React, { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { Platform, StyleSheet, View, type ModalProps } from 'react-native';
 import { NavigationContext } from '@react-navigation/core';
 import { addHardwareBackPressListener } from '@/lib/hardware-back';
@@ -25,6 +25,8 @@ function createStack(update: React.Dispatch<React.SetStateAction<Sheet[]>>) {
 
 const Stack = createContext<ReturnType<typeof createStack> | null>(null);
 export const usePageSheetStack = () => useContext(Stack)?.update ?? null;
+const PageForeground = createContext(true);
+export const usePageForeground = () => useContext(PageForeground);
 const noSubscribe = () => () => {};
 const closed = () => false;
 
@@ -76,50 +78,83 @@ export function MoePageSheetHost({ children, nativeBack }: {
           style={[StyleSheet.absoluteFillObject, !sheet.focused && { display: 'none' }]}
           pointerEvents={current === sheet ? 'auto' : 'none'} accessibilityViewIsModal
           importantForAccessibility={current === sheet ? 'yes' : 'no-hide-descendants'}>
-          {sheet.node}
+          <PageForeground.Provider value={current === sheet}>
+            {sheet.node}
+          </PageForeground.Provider>
         </View>
       ))}
     </Stack.Provider>
   );
 }
 
+function PageRoute({ id, navigation, children }: {
+  id: string;
+  navigation: React.ContextType<typeof NavigationContext>;
+  children: ReactNode;
+}) {
+  const update = usePageSheetStack();
+  useLayoutEffect(() => {
+    if (!update || !navigation) return;
+    // Follow the originating route while its React subtree is frozen. Only
+    // presented pages own navigation listeners.
+    const setFocused = (focused: boolean) => update(old => old.map(sheet =>
+      sheet.id === id && sheet.focused !== focused ? { ...sheet, focused } : sheet));
+    const blur = navigation.addListener('blur', () => setFocused(false));
+    const focus = navigation.addListener('focus', () => setFocused(true));
+    return () => { blur?.(); focus?.(); };
+  }, [id, navigation, update]);
+  return <NavigationContext.Provider value={navigation}>{children}</NavigationContext.Provider>;
+}
+
+// Imperative openers can put a complete page directly in the window in the
+// tap handler. Declarative callers use the same ordering and focus tracking.
+export function usePageSheetEntry() {
+  const update = usePageSheetStack();
+  const navigation = useContext(NavigationContext);
+  const id = useId();
+  const back = useRef<(() => void) | undefined>(undefined);
+  const dismiss = React.useCallback(() => {
+    update?.(old => old.some(sheet => sheet.id === id) ? old.filter(sheet => sheet.id !== id) : old);
+  }, [id, update]);
+  // A Suspense freeze disconnects layout effects without unmounting the
+  // owner. Only a real unmount should release an open draft.
+  React.useEffect(() => dismiss, [dismiss]);
+  return useMemo(() => {
+    if (!update) return null;
+    const requestClose = () => back.current?.();
+    return {
+      back,
+      dismiss,
+      present(children: ReactNode, close = requestClose) {
+        const node = <PageRoute id={id} navigation={navigation}>{children}</PageRoute>;
+        const next = { id, node, close, focused: navigation?.isFocused() ?? true };
+        update(old => old.some(sheet => sheet.id === id)
+          ? old.map(sheet => sheet.id === id ? next : sheet)
+          : [...old, next]);
+      },
+    };
+  }, [dismiss, id, navigation, update]);
+}
+
+export type PageSheetEntry = NonNullable<ReturnType<typeof usePageSheetEntry>>;
+
 export function MoePageSheetPortal({ children, close, onShow }: {
   children: ReactNode;
   close?: () => void;
   onShow?: ModalProps['onShow'];
 }) {
-  const update = usePageSheetStack();
-  const navigation = useContext(NavigationContext);
-  const id = useId();
+  const entry = usePageSheetEntry();
   const shown = useRef(false);
   useLayoutEffect(() => {
-    if (!update) return;
-    const node = (
-      <NavigationContext.Provider value={navigation}>
-        <View style={{ flex: 1 }} onLayout={onShow && (event => {
-          if (shown.current) return;
-          shown.current = true;
-          onShow(event);
-        })}>
-          {children}
-        </View>
-      </NavigationContext.Provider>
-    );
-    const entry = { id, node, close, focused: navigation?.isFocused() ?? true };
-    update(old => old.some(sheet => sheet.id === id)
-      ? old.map(sheet => sheet.id === id ? entry : sheet)
-      : [...old, entry]);
-  }, [children, close, id, navigation, onShow, update]);
-  useLayoutEffect(() => {
-    if (!update) return;
-    // Native-stack may retain a route after navigation. Never display its
-    // editor over another screen, or lose the draft while the route is frozen.
-    const setFocused = (focused: boolean) => update(old => old.map(sheet =>
-      sheet.id === id ? { ...sheet, focused } : sheet));
-    const blur = navigation?.addListener('blur', () => setFocused(false));
-    const focus = navigation?.addListener('focus', () => setFocused(true));
-    return () => { blur?.(); focus?.(); };
-  }, [id, navigation, update]);
-  useLayoutEffect(() => () => update?.(old => old.filter(sheet => sheet.id !== id)), [id, update]);
+    entry?.present((
+      <View style={{ flex: 1 }} onLayout={onShow && (event => {
+        if (shown.current) return;
+        shown.current = true;
+        onShow(event);
+      })}>
+        {children}
+      </View>
+    ), close);
+  }, [children, close, entry, onShow]);
   return null;
 }

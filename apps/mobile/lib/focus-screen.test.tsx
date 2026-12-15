@@ -53,6 +53,8 @@ const makeProject = (id: string, overrides: Partial<Project> = {}): Project => (
 const storeState: {
   tasks: Task[];
   projects: Project[];
+  _sectionsById: Map<string, unknown>;
+  getFocusedCount: () => number;
   settings: AppSettings;
   updateTask: ReturnType<typeof vi.fn>;
   deleteTask: ReturnType<typeof vi.fn>;
@@ -66,6 +68,8 @@ const storeState: {
     makeTask('next-task'),
   ],
   projects: [],
+  _sectionsById: new Map(),
+  getFocusedCount: () => storeState.tasks.filter(task => task.isFocusedToday).length,
   settings: { appearance: {}, features: {} },
   updateTask: vi.fn(),
   deleteTask: vi.fn(),
@@ -574,24 +578,39 @@ describe('FocusScreen', () => {
     expect(row?.props.onLongPressActionLabel).toBeUndefined();
   });
 
-  it('isolates editor open and close from SectionList and reuses the dialog across tasks', () => {
+  it('shares the row context across sections and retains it on a sibling checklist write', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<FocusScreen />); });
+    const rows = () => tree.root.findAllByType(SwipeableTaskItem);
+    const shared = rows()[0].props.rowContext;
+    expect(shared).toMatchObject({ sectionById: storeState._sectionsById, focusedCount: 1, updateTask: storeState.updateTask });
+    expect(rows().length).toBeGreaterThan(1);
+    storeState.tasks = storeState.tasks.map((task, index) => index ? task : {
+      ...task, checklist: [{ id: 'step', title: 'Step', isCompleted: true }],
+    });
+    act(() => tree.update(<FocusScreen />));
+    for (const row of rows()) expect(row.props.rowContext).toBe(shared);
+    act(() => tree.unmount());
+  });
+
+  it('isolates editor open and close from SectionList and releases the closed editor', () => {
     const renders = vi.spyOn(nativeTestShim, 'SectionList');
     let tree!: ReturnType<typeof create>;
     act(() => { tree = create(<FocusScreen />); });
     const rows = tree.root.findAllByType(SwipeableTaskItem);
     expect(rows.length).toBeGreaterThan(1);
     const modal = () => tree.root.findByType('TaskEditModal' as unknown as React.ElementType);
-    const original = modal();
+    const closed = () => expect(tree.root.findAllByType('TaskEditModal' as unknown as React.ElementType)).toHaveLength(0);
+    closed();
     expect(renders).toHaveBeenCalled();
     renders.mockClear();
     for (const row of rows.slice(0, 2)) {
       act(() => row.props.actions.edit(row.props.task));
       expect(modal().props).toMatchObject({ visible: true, task: row.props.task, defaultTab: 'view' });
       act(() => modal().props.onClose());
-      expect(modal().props.visible).toBe(false);
+      closed();
     }
     expect(renders).not.toHaveBeenCalled();
-    expect(modal()).toBe(original);
     act(() => tree.unmount());
   });
 

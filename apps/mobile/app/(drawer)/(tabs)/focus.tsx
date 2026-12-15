@@ -61,7 +61,7 @@ import {
   type SavedFilter,
   type SortField,
 } from '@mindwtr/core';
-import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
+import { SwipeableTaskItem, type SwipeableTaskItemRowContext, type TaskRowActions } from '@/components/swipeable-task-item';
 import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
 import { MOE_TAB_BOTTOM_PADDING } from '@/moe/tab-insets';
 import { requestMotionFrames } from '@/moe/frame-rate';
@@ -228,10 +228,17 @@ export default function FocusScreen() {
   const onStartupLayout = useStartupScreenReady('focus');
   const { taskId, openToken, taskTab } = useLocalSearchParams<{ taskId?: string; openToken?: string; taskTab?: string }>();
   const insets = useSafeAreaInsets();
-  const { tasks, projects, sections: projectSections, areas, settings, updateTask, deleteTask, reorderFocusedTasks, updateSettings, highlightTaskId, setHighlightTask } = useTaskStore((state) => ({
+  const {
+    tasks, projects, sections: projectSections, areas, settings, updateTask, deleteTask, reorderFocusedTasks,
+    updateSettings, highlightTaskId, setHighlightTask, sectionById, getFocusedCount, addTask, restoreTask,
+  } = useTaskStore((state) => ({
     tasks: state.tasks,
     projects: state.projects,
     sections: state.sections,
+    sectionById: state._sectionsById,
+    getFocusedCount: state.getFocusedCount,
+    addTask: state.addTask,
+    restoreTask: state.restoreTask,
     areas: state.areas,
     settings: state.settings,
     updateTask: state.updateTask,
@@ -272,6 +279,18 @@ export default function FocusScreen() {
   const focusReorderPositionRef = useRef<number | null>(null);
   const { priorities: prioritiesEnabled, timeEstimates: timeEstimatesEnabled, pomodoro: pomodoroEnabled } = resolveFeatureFlags(settings);
   const focusTaskLimit = normalizeFocusTaskLimit(settings?.gtd?.focusTaskLimit);
+  const focusedCount = getFocusedCount();
+  const timeSpentEnabled = pomodoroEnabled && settings?.gtd?.pomodoro?.linkTask === true;
+  const showTaskAge = settings?.appearance?.showTaskAge === true;
+  // Share the store projection across sections. A checklist write changes the
+  // task array, but an unchanged sibling can retain all of its row props.
+  const rowContext = useMemo<SwipeableTaskItemRowContext>(() => ({
+    addTask, updateTask, restoreTask, projects, sectionById, areas, focusedCount, focusTaskLimit,
+    prioritiesEnabled, timeEstimatesEnabled, timeSpentEnabled, showTaskAge,
+  }), [
+    addTask, updateTask, restoreTask, projects, sectionById, areas, focusedCount, focusTaskLimit,
+    prioritiesEnabled, timeEstimatesEnabled, timeSpentEnabled, showTaskAge,
+  ]);
   const upcomingFocusBlockedLabel = getFocusStarBlockedText(t, { blockedReason: 'deferred' }, focusTaskLimit)
     ?? undefined;
   const focusGroupBy = normalizeFocusGroupBy(settings?.gtd?.focusGroupBy);
@@ -1423,6 +1442,7 @@ export default function FocusScreen() {
       >
         <SwipeableTaskItem
           task={item.task}
+          rowContext={rowContext}
           skipUnmeasuredExit
           checklistRowKey={focusItemIdentity(section.type, item)}
           expandedChecklistRows={expandedChecklistRows.current}

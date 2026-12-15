@@ -10,7 +10,7 @@ import Animated, {
 
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useThemeColors } from '@/hooks/use-theme-colors';
-import { MoePageSheetHost, MoePageSheetPortal, usePageSheetStack } from './MoePageSheetHost';
+import { MoePageSheetHost, MoePageSheetPortal, usePageForeground, usePageSheetStack, type PageSheetEntry } from './MoePageSheetHost';
 import { requestMotionFrames } from './frame-rate';
 import { MOE_VISUAL } from './visual-system';
 import { ToastDockProvider } from './ToastDock';
@@ -20,17 +20,18 @@ const Presence = createContext<{ visible: boolean; retain: Retain } | null>(null
 // A nested picker owns a separate Android window. The parent's pointerEvents
 // cannot disable it while a closing editor is holding its last visible frame.
 const WindowActive = createContext(true);
+export const useMoeWindowActive = () => useContext(WindowActive);
 const Progress = createContext<SharedValue<number> | null>(null);
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 const SHOW_TIMEOUT_MS = 360;
 type ShowSignal = RefObject<(() => void) | null>;
 
-// Normalized critically damped step response. A single bounded clock moves
-// the page and dims the list without ever compositing the two sets of text.
+// Blend cubic and quartic ease-out. The initial slope is 3.5 (~97 dp on
+// an 869 dp screen at 120 Hz), with zero velocity and acceleration at rest.
 function pageEase(t: number) {
   'worklet';
-  const x = 6.5 * t;
-  return (1 - (1 + x) * Math.exp(-x)) / (1 - 7.5 * Math.exp(-6.5));
+  const remaining = 1 - t;
+  return 1 - remaining * remaining * remaining * (1 - 0.5 * t);
 }
 
 function PageSurface({ progress, settled, children }: { progress: SharedValue<number>; settled: boolean; children: ReactNode }) {
@@ -144,7 +145,7 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
         if (process.env.NODE_ENV === 'test') {
           settle();
         } else if (page) {
-          progress.value = withTiming(1, { duration: 280, easing: pageEase }, (finished) => {
+          progress.value = withTiming(1, { duration: 250, easing: pageEase }, (finished) => {
             if (finished) runOnJS(finish)();
           });
         } else {
@@ -160,15 +161,13 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
         }
       };
       // A held window reversing its exit does not receive a second onShow.
-      if (Platform.OS === 'android' && process.env.NODE_ENV !== 'test' && !entered.current) {
-        // Commit the offscreen page before starting its clock. Dialogs first
-        // wait for the native window, then use the same one-frame warmup.
-        const schedule = () => {
+      if (!inWindow && Platform.OS === 'android' && process.env.NODE_ENV !== 'test' && !entered.current) {
+        // Only a new native Dialog needs to wait for its window. An in-window
+        // page already has a surface and can start during this layout pass.
+        show.current = () => {
           show.current = null;
           frame = requestAnimationFrame(enter);
         };
-        if (inWindow && page) schedule();
-        else show.current = schedule;
         fallback = setTimeout(enter, SHOW_TIMEOUT_MS);
       } else enter();
     } else {
@@ -220,26 +219,38 @@ function MotionLayer({ children, visible, retain, retainOwner, page, live, show,
 }
 
 type MoeModalProps = Omit<ModalProps, 'animationType' | 'onRequestClose'> & { live?: boolean; onDidEnter?: () => void } & (
-  | { page: true; onRequestClose?: () => void }
-  | { page?: false; onRequestClose?: ModalProps['onRequestClose'] }
+  | { page: true; pageEntry?: PageSheetEntry; onRequestClose?: () => void }
+  | { page?: false; pageEntry?: never; onRequestClose?: ModalProps['onRequestClose'] }
 );
 
 /** Full pages share their window. Secondary pickers retain their native
  * keyboard/back behavior and always appear above the containing page. */
 export function MoeModal(options: MoeModalProps) {
-  const { children, visible = true, page = false, live = false, onDidEnter, ...props } = options;
+  const { children, visible = true, page = false, pageEntry, live = false, onDidEnter, ...props } = options;
   const stack = usePageSheetStack();
   const nativeBack = useRef<(() => boolean) | null>(null);
   const owner = useContext(Presence);
   const parentActive = useContext(WindowActive);
   const show = useRef<(() => void) | null>(null);
-  const active = parentActive && visible && owner?.visible !== false;
+  const transparentPage = page && Platform.OS === 'android';
+  const inWindow = transparentPage && !!stack;
+  // Android Dialog is a separate window: display:none on an unfocused
+  // page cannot hide it. Suspend only the child Dialog, never its page.
+  const foreground = usePageForeground();
+  const suspended = !inWindow && !foreground;
+  const active = !suspended && parentActive && visible && owner?.visible !== false;
   // Retain the outgoing content without a layout-effect commit on every open.
   const [held, retain] = useState(active);
   if (active && !held) retain(true);
-  const presented = active || held;
-  const transparentPage = page && Platform.OS === 'android';
-  const inWindow = transparentPage && !!stack;
+  if (suspended && held) retain(false);
+  const presented = !suspended && (active || held);
+  const closePage = options.page && active ? options.onRequestClose : undefined;
+  useLayoutEffect(() => {
+    if (!pageEntry) return;
+    pageEntry.back.current = closePage;
+    if (!presented) pageEntry.dismiss();
+    return () => { pageEntry.back.current = undefined; };
+  }, [closePage, pageEntry, presented]);
   const layer = presented && (
     <MotionLayer visible={active} retain={retain} retainOwner={owner?.retain} page={page} live={live}
       show={show} onDidEnter={onDidEnter} inWindow={inWindow}>
@@ -247,8 +258,9 @@ export function MoeModal(options: MoeModalProps) {
     </MotionLayer>
   );
   if (options.page && inWindow) {
+    if (pageEntry) return layer;
     return presented ? (
-      <MoePageSheetPortal close={active ? options.onRequestClose : undefined} onShow={active ? props.onShow : undefined}>
+      <MoePageSheetPortal close={closePage} onShow={active ? props.onShow : undefined}>
         {layer}
       </MoePageSheetPortal>
     ) : null;

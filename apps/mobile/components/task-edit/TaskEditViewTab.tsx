@@ -1,5 +1,5 @@
 import React from 'react';
-import { Image, ScrollView, Text, TextInput, View } from 'react-native';
+import { Dimensions, Image, ScrollView, Text, TextInput, View } from 'react-native';
 import { AppPressable } from '../app-pressable';
 import { CheckSquare, Square } from 'lucide-react-native';
 import {
@@ -23,12 +23,13 @@ import type {
   TimeEstimate,
 } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
-import { MoeChecklistItem } from '@/moe/MoeChecklistItem';
 import { MarkdownInlineText, MarkdownText } from '../markdown-text';
 import { AttachmentProgressIndicator } from '../AttachmentProgressIndicator';
 import { TaskStatusBadge } from '../task-status-badge';
+import { TaskEditCheck } from './TaskEditOpeningCheck';
 
 type TaskEditViewTabProps = {
+  opening?: boolean;
   t: (key: string) => string;
   tc: ThemeColors;
   styles: Record<string, any>;
@@ -60,6 +61,7 @@ type TaskEditViewTabProps = {
 };
 
 function TaskEditViewTabComponent({
+  opening = false,
   t,
   tc,
   styles,
@@ -149,9 +151,14 @@ function TaskEditViewTabComponent({
   const section = sections.find((item) => item.id === mergedTask.sectionId);
   const title = String(mergedTask.title || '').trim();
   const description = String(mergedTask.description || '').trim();
+  // Bound the initial block parser on large notes. Both the title and page
+  // chrome precede this content, so a full window is a generous overscan.
+  const height = opening ? Dimensions.get('window').height : 0;
+  const note = opening ? description.slice(0, 1536).split('\n', Math.ceil(height / 18)).join('\n') : description;
   const area = areas.find((a) => a.id === mergedTask.areaId);
   const checklist = mergedTask.checklist || [];
-  const remainingSteps = checklist.filter(item => !item.isCompleted).length;
+  const remainingSteps = opening ? 0 : checklist.filter(item => !item.isCompleted).length;
+  const visibleChecklist = opening ? checklist.slice(0, Math.ceil(height / (readOnly ? 30 : 42))) : checklist;
 
   const statusLabel = isTaskCancelled(mergedTask as Task)
     ? tFallback(t, 'task.cancelled', 'Cancelled')
@@ -258,7 +265,7 @@ function TaskEditViewTabComponent({
           <Text style={[styles.viewLabel, { color: tc.secondaryText }]}>{t('taskEdit.descriptionLabel')}</Text>
           <View style={[styles.viewCard, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
           >
-            <MarkdownText markdown={description} tc={tc} direction={resolvedDirection} selectable />
+            <MarkdownText markdown={note} tc={tc} direction={resolvedDirection} selectable />
           </View>
         </View>
       ) : null}
@@ -266,7 +273,7 @@ function TaskEditViewTabComponent({
         <View style={styles.viewSection}>
           <Text style={[styles.viewLabel, { color: tc.secondaryText }]}>{t('taskEdit.checklist')}</Text>
           <View style={styles.viewChecklist}>
-            {checklist.map((item) => {
+            {visibleChecklist.map((item) => {
               const content = (
                 <MarkdownInlineText
                   markdown={item.title}
@@ -289,12 +296,12 @@ function TaskEditViewTabComponent({
                 );
               }
               return (
-                <MoeChecklistItem
+                <TaskEditCheck
                   key={item.id}
+                  opening={opening}
                   label={item.title}
                   checked={item.isCompleted}
                   finalStep={remainingSteps === Number(!item.isCompleted)}
-                  disabled={false}
                   tc={tc}
                   onPress={() => {
                     const nextChecklist = checklist.map((entry) =>
@@ -304,10 +311,10 @@ function TaskEditViewTabComponent({
                   }}
                 >
                   {content}
-                </MoeChecklistItem>
+                </TaskEditCheck>
               );
             })}
-            {!readOnly ? <TextInput
+            {!readOnly && visibleChecklist.length === checklist.length ? <TextInput
               ref={checklistDraftRef}
               value={checklistDraft}
               onChangeText={setChecklistDraft}
@@ -331,7 +338,7 @@ function TaskEditViewTabComponent({
           </View>
         </View>
       ) : null}
-      {visibleAttachments.length ? (
+      {!opening && visibleAttachments.length ? (
         <View style={styles.viewSection}>
           <Text style={[styles.viewLabel, { color: tc.secondaryText }]}>{t('attachments.title')}</Text>
           <View style={styles.viewAttachmentGrid}>

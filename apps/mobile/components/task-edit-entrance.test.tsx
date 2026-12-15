@@ -1,12 +1,17 @@
 import React, { Profiler } from 'react';
-import { Modal } from 'react-native';
+import { Modal, Pressable } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useTaskStore, type Task } from '@mindwtr/core';
+import { NavigationContext } from '@react-navigation/core';
 import { ToastProvider } from '@/contexts/toast-context';
+import { MoeChecklistItem } from '@/moe/MoeChecklistItem';
 import { MoePageSheetHost } from '@/moe/MoePageSheetHost';
 import { TaskEditModalHost, type OpenTaskEditor } from './task-edit-modal-host';
 import { TaskEditModal } from './task-edit-modal';
+import { TaskEditOpeningCheck } from './task-edit/TaskEditOpeningCheck';
+import { TaskEditOverlayStack } from './task-edit/TaskEditOverlayStack';
+import { TaskEditProjectPicker } from './task-edit/TaskEditProjectPicker';
 import * as metadata from './task-metadata-suggestions';
 
 const animation = vi.hoisted(() => ({ finish: undefined as undefined | ((finished: boolean) => void) }));
@@ -60,25 +65,29 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('mounts a real host session offscreen, then slides it without rendering the background again', async () => {
+it('starts sliding in one window commit without an idle editor or background render', async () => {
   const editorRef = React.createRef<OpenTaskEditor>();
+  const commits = vi.fn();
   const background = vi.fn(() => null);
   const Background = background;
   await act(async () => {
     tree = create(
       <ToastProvider>
-        <MoePageSheetHost>
+        <Profiler id="window" onRender={commits}><MoePageSheetHost>
           <Background />
           <TaskEditModalHost editorRef={editorRef} onSave={vi.fn()} />
-        </MoePageSheetHost>
+        </MoePageSheetHost></Profiler>
       </ToastProvider>
     );
   });
   background.mockClear();
+  commits.mockClear();
+  const subscribers = () => tree.root.findAll(node => typeof node.type === 'function' && node.type.name === 'TaskEditModalInner');
+  expect(subscribers()).toHaveLength(0);
   act(() => editorRef.current!(task, undefined, 'view'));
-  expect(animation.finish).toBeUndefined();
+  expect(subscribers()).toHaveLength(1);
+  expect(commits).toHaveBeenCalledOnce();
   expect(tree.root.findByProps({ testID: 'moe-page-surface' }).props.style.at(-1)).toEqual({ transform: [{ translateY: 844 }] });
-  act(() => { vi.advanceTimersByTime(20); });
   expect(animation.finish).toBeTypeOf('function');
   expect(tree.root.findAllByType(Modal).filter(node => node.props.visible)).toHaveLength(0);
   expect(tree.root.findAll(node => typeof node.props.renderField === 'function')).toHaveLength(0);
@@ -86,6 +95,154 @@ it('mounts a real host session offscreen, then slides it without rendering the b
   await act(async () => { await vi.advanceTimersByTimeAsync(32); });
   expect(tree.root.findAll(node => typeof node.props.renderField === 'function')).toHaveLength(1);
   expect(background).not.toHaveBeenCalled();
+  const editor = tree.root.find(node => node.props.sessionId === 1 && typeof node.props.onClose === 'function');
+  act(() => editor.props.onClose());
+  expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).not.toHaveLength(0);
+  act(() => { vi.advanceTimersByTime(330); });
+  expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).toHaveLength(0);
+  expect(subscribers()).toHaveLength(0);
+});
+
+function mockRoute() {
+  const route = new Map<string, Set<() => void>>();
+  let focused = true;
+  const setFocused = (next: boolean) => {
+    focused = next;
+    for (const listener of route.get(next ? 'focus' : 'blur') ?? []) listener();
+  };
+  const navigation = {
+    isFocused: () => focused,
+    addListener: (name: string, callback: () => void) => {
+      const listeners = route.get(name) ?? new Set<() => void>();
+      route.set(name, listeners);
+      listeners.add(callback);
+      return () => listeners.delete(callback);
+    },
+  };
+  return { navigation, setFocused };
+}
+
+it('keeps the current draft on route blur, stale close and exit reversal, then releases a deleted task', () => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  const nativeBack = React.createRef<() => boolean>();
+  const { navigation, setFocused } = mockRoute();
+  const render = (tasksById: Map<string, Task>) => (
+    <ToastProvider>
+      <MoePageSheetHost nativeBack={nativeBack}>
+        <NavigationContext.Provider value={navigation as any}>
+          <TaskEditModalHost editorRef={editorRef} tasksById={tasksById} onSave={vi.fn()} />
+        </NavigationContext.Provider>
+      </MoePageSheetHost>
+    </ToastProvider>
+  );
+  act(() => { tree = create(render(new Map([[task.id, task]]))); });
+  act(() => editorRef.current!(task));
+  const active = () => tree.root.find(node => typeof node.type === 'function' && node.type.name === 'TaskEditModalInner');
+  const staleClose = active().props.onClose;
+  act(() => setFocused(false));
+  expect(nativeBack.current).toBeNull();
+  act(() => setFocused(true));
+  act(() => { expect(nativeBack.current?.()).toBe(true); });
+  expect(active().props.visible).toBe(false);
+  act(() => editorRef.current!(task, 'checklist'));
+  act(() => { staleClose(); vi.advanceTimersByTime(400); });
+  expect(active().props).toMatchObject({ visible: true, sessionId: 2, initialSection: 'checklist' });
+  act(() => tree.update(render(new Map())));
+  act(() => { vi.advanceTimersByTime(330); });
+  expect(nativeBack.current).toBeNull();
+  expect(tree.root.findAllByProps({ testID: 'moe-page-surface' })).toHaveLength(0);
+});
+
+it('suspends an open native picker on blur and restores its query and the page draft on focus', async () => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  const { navigation, setFocused } = mockRoute();
+  act(() => {
+    tree = create(<ToastProvider><MoePageSheetHost>
+      <NavigationContext.Provider value={navigation as any}>
+        <TaskEditModalHost editorRef={editorRef} onSave={vi.fn()} />
+      </NavigationContext.Provider>
+    </MoePageSheetHost></ToastProvider>);
+  });
+  act(() => editorRef.current!(task, undefined, 'task'));
+  act(() => animation.finish!(true));
+  await act(async () => { await vi.advanceTimersByTimeAsync(32); });
+  const form = () => tree.root.find(node => typeof node.props.renderField === 'function');
+  const page = form();
+  act(() => form().props.onTitleDraftChange('Unsaved'));
+  act(() => form().props.renderField('project').props.setShowProjectPicker(true));
+  const picker = () => tree.root.findByType(TaskEditProjectPicker);
+  const dialog = () => picker().findByType(Modal);
+  const search = () => picker().findByProps({ placeholder: 'common.search' });
+  expect(dialog().props.visible).toBe(true);
+  act(() => search().props.onChangeText('Holiday'));
+  act(() => setFocused(false));
+  expect(dialog().props.visible).toBe(false);
+  expect(dialog().props.onRequestClose).toBeUndefined();
+  act(() => { vi.advanceTimersByTime(400); });
+  act(() => setFocused(true));
+  expect(dialog().props.visible).toBe(true);
+  expect(search().props.value).toBe('Holiday');
+  expect(form()).toBe(page);
+  expect(form().props.titleDraft).toBe('Unsaved');
+  act(() => dialog().props.onRequestClose());
+  act(() => { vi.advanceTimersByTime(400); });
+  expect(tree.root.findAllByType(TaskEditProjectPicker)).toHaveLength(0);
+  expect(form()).toBe(page);
+  expect(form().props.titleDraft).toBe('Unsaved');
+});
+
+it.each(['view', 'task'] as const)('keeps a %s checkbox pressed across hydration and updates the draft only on release', async tab => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  const save = vi.fn();
+  act(() => {
+    tree = create(<ToastProvider><MoePageSheetHost>
+      <TaskEditModalHost editorRef={editorRef} onSave={save} />
+    </MoePageSheetHost></ToastProvider>);
+  });
+  act(() => editorRef.current!(task, tab === 'task' ? 'checklist' : undefined, tab));
+  const held = tree.root.findAllByType(TaskEditOpeningCheck)[0].findByType(Pressable);
+  act(() => held.props.onPressIn());
+  act(() => animation.finish!(true));
+  await act(async () => { await vi.advanceTimersByTimeAsync(32); });
+  expect(tree.root.findByType(TaskEditOpeningCheck).findByType(Pressable)).toBe(held);
+  const first = () => tree.root.find(node => typeof node.props.renderField === 'function').props.checklist[0];
+  expect(first().isCompleted).toBe(false);
+  act(() => held.props.onPressOut());
+  expect(first().isCompleted).toBe(false);
+  act(() => held.props.onPress());
+  expect(first().isCompleted).toBe(true);
+  await act(async () => { await vi.advanceTimersByTimeAsync(32); });
+  expect(tree.root.findAllByType(TaskEditOpeningCheck)).toHaveLength(0);
+  expect(first().isCompleted).toBe(true);
+  expect(save).not.toHaveBeenCalled();
+});
+
+it.each(['view', 'task'] as const)('bounds opening rows on %s and hydrates overlays and full checklists after entry', async tab => {
+  const editorRef = React.createRef<OpenTaskEditor>();
+  const checklist = Array.from({ length: 32 }, (_, index) => ({
+    id: String(index), title: `Step ${index}`, isCompleted: index % 2 === 0,
+  }));
+  act(() => {
+    tree = create(<ToastProvider><MoePageSheetHost>
+      <TaskEditModalHost editorRef={editorRef} onSave={vi.fn()} />
+    </MoePageSheetHost></ToastProvider>);
+  });
+  act(() => editorRef.current!({ ...task, checklist }, tab === 'task' ? 'checklist' : undefined, tab));
+  const rows = tree.root.findAllByType(TaskEditOpeningCheck);
+  expect(rows.length).toBeGreaterThan(0);
+  expect(rows.length).toBeLessThan(checklist.length);
+  expect(tree.root.findAllByType(MoeChecklistItem)).toHaveLength(0);
+  expect(tree.root.findAllByType(TaskEditOverlayStack)).toHaveLength(0);
+  if (tab === 'task') {
+    const form = tree.root.find(node => typeof node.props.renderField === 'function');
+    act(() => form.props.renderField('project').props.setShowProjectPicker(true));
+  }
+  act(() => animation.finish!(true));
+  await act(async () => { await vi.advanceTimersByTimeAsync(32); });
+  expect(tree.root.findAllByType(TaskEditOpeningCheck)).toHaveLength(0);
+  expect(tree.root.findAllByType(MoeChecklistItem)).toHaveLength(checklist.length);
+  expect(tree.root.findAllByType(TaskEditOverlayStack)).toHaveLength(1);
+  expect(tree.root.findAllByType(TaskEditProjectPicker)).toHaveLength(tab === 'task' ? 1 : 0);
 });
 
 it.each([

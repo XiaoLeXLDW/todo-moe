@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { View, Text, Animated, Platform } from 'react-native';
 import { MoeModal, MoeModalContent, MoeModalPresence } from '@/moe/MoeModal';
+import type { PageSheetEntry } from '@/moe/MoePageSheetHost';
 import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Task,
@@ -77,6 +78,7 @@ const EMPTY_COPILOT_PARTS: CopilotPart[] = [];
 export type TaskEditTarget = { task: Task; initialSection?: 'checklist' };
 
 interface TaskEditModalProps extends Pick<TaskEditTarget, 'initialSection'> {
+    pageEntry?: PageSheetEntry;
     visible: boolean;
     sessionId?: number;
     task: Task | null;
@@ -93,6 +95,7 @@ interface TaskEditModalProps extends Pick<TaskEditTarget, 'initialSection'> {
 }
 
 function TaskEditModalInner({
+    pageEntry,
     visible,
     sessionId,
     task,
@@ -262,7 +265,8 @@ function TaskEditModalInner({
         visible: visible && Boolean(task),
     });
 
-    const { pickerRef, setShowAreaPicker, setShowProjectPicker, setShowSectionPicker } = useOrganizationPickers();
+    const opening = Platform.OS === 'android' && !reducedMotion && !modalEntered;
+    const { pickerRef, setShowAreaPicker, setShowProjectPicker, setShowSectionPicker } = useOrganizationPickers(sessionId, task?.id);
     const recurrenceWeekdayButtons = useMemo(() => getLocalizedWeekdayButtons(language, 'narrow'), [language]);
     const recurrenceWeekdayLabels = useMemo(() => getLocalizedWeekdayLabels(language, 'long'), [language]);
     const formReady = visible && !readOnly && Boolean(taskEditDraft) && (editTab === 'task' || pagesPrepared);
@@ -813,6 +817,7 @@ function TaskEditModalInner({
     const formPendingCopilotParts = aiEnabled ? pendingCopilotParts : EMPTY_COPILOT_PARTS;
     const formCopilotTags = aiEnabled ? copilotTags : EMPTY_COPILOT_TAGS;
     const fieldRendererProps = useMemo(() => ({
+        opening,
         addFileAttachment,
         addImageAttachment,
         applyAssignedToSuggestion,
@@ -905,6 +910,7 @@ function TaskEditModalInner({
         updateTagInput,
         visibleAttachments,
     }), [
+        opening,
         addFileAttachment,
         addImageAttachment,
         applyAssignedToSuggestion,
@@ -1019,6 +1025,7 @@ function TaskEditModalInner({
         <>
         <MoeModal
             visible={visible && Boolean(task)}
+            pageEntry={pageEntry}
             live
             page
             presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
@@ -1069,6 +1076,7 @@ function TaskEditModalInner({
                                 </Text>
                             </View>
                             <TaskEditViewTab
+                                opening={opening}
                                 t={t}
                                 tc={tc}
                                 styles={styles}
@@ -1127,6 +1135,7 @@ function TaskEditModalInner({
                         >
                             {formReady ? <TaskEditFormTab
                                 key={task.id}
+                                opening={opening}
                                 initialSection={initialSection}
                                 accessibilityHidden={editTab !== 'task'}
                                 t={t}
@@ -1179,6 +1188,7 @@ function TaskEditModalInner({
                                 testID="task-edit-preview-page"
                             >
                                 {(editTab === 'view' || pagesPrepared) && <TaskEditViewTab
+                                    opening={opening}
                                     t={t}
                                     tc={tc}
                                     styles={styles}
@@ -1211,7 +1221,7 @@ function TaskEditModalInner({
                         </Animated.ScrollView>
                     </View>
 
-                    <TaskEditOverlayStack
+                    {!opening && <TaskEditOverlayStack
                         key={task.id}
                         pickerRef={pickerRef}
                         aiModal={aiModal}
@@ -1276,7 +1286,7 @@ function TaskEditModalInner({
                         confirmWaitingAssignment={confirmWaitingAssignment}
                         setWaitingAssignmentInput={setWaitingAssignmentInput}
                         DEFAULT_PROJECT_COLOR={DEFAULT_PROJECT_COLOR}
-                    />
+                    />}
                     {toolbarVisible && <MarkdownFormatToolbar
                         selection={descriptionEditor.descriptionSelection}
                         onSelectionChange={descriptionEditor.setDescriptionSelection}
@@ -1300,11 +1310,11 @@ function TaskEditModalInner({
             </MoeCompletionFeedbackHost>
             {modalEntered && <ToastViewport />}
             {/* Last child so the alert covers the header and the toasts (#940). */}
-            <ThemedAlertHost />
+            {Platform.OS !== 'android' && <ThemedAlertHost />}
             </TaskEditModalErrorBoundary>
         </MoeModal>
         <MoeModalPresence>
-        {visible && task && !readOnly && completedAtPickerVisible ? (
+        {!opening && visible && task && !readOnly && completedAtPickerVisible ? (
             <CompletedAtPicker
                 initialValue={mergedTask.completedAt ?? (task.status === 'done' ? task.updatedAt : undefined)}
                 initialTimeSpentMinutes={mergedTask.timeSpentMinutes}
@@ -1316,9 +1326,9 @@ function TaskEditModalInner({
             />
         ) : null}
         </MoeModalPresence>
-        <MoeModalPresence visible={markdownEditorVisible}>
+        <MoeModalPresence visible={!opening && markdownEditorVisible}>
             <ExpandedMarkdownEditor
-                isOpen={markdownEditorVisible}
+                isOpen={!opening && markdownEditorVisible}
                 onClose={descriptionEditor.closeDescriptionExpandedEditor}
                 value={descriptionDraft}
                 onChange={descriptionEditor.handleDescriptionChange}
@@ -1341,6 +1351,7 @@ function TaskEditModalInner({
 }
 
 const areTaskEditModalPropsEqual = (prev: TaskEditModalProps, next: TaskEditModalProps): boolean => (
+    prev.pageEntry === next.pageEntry &&
     prev.visible === next.visible && prev.task === next.task && prev.onClose === next.onClose && prev.onSave === next.onSave
     && prev.sessionId === next.sessionId
     && prev.readOnly === next.readOnly

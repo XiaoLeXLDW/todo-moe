@@ -29,6 +29,7 @@ import { SomedaySectionPicker } from '../someday-section-picker';
 import { ContextualHelp } from '../ContextualHelp';
 
 type TaskEditFormTabProps = {
+    opening?: boolean;
     t: (key: string) => string;
     tc: ThemeColors;
     styles: Record<string, any>;
@@ -81,6 +82,7 @@ const DESCRIPTION_REVEAL_FRACTION = 0.4;
 type ChecklistLayout = { section?: number; content?: number; field?: number };
 
 function TaskEditFormTabComponent({
+    opening = false,
     t,
     tc,
     styles,
@@ -130,7 +132,7 @@ function TaskEditFormTabComponent({
     const formScrollRef = React.useRef<ScrollView | null>(null);
     const formScrollOffsetRef = React.useRef(0);
     const checklistLayout = React.useRef<ChecklistLayout>({});
-    const locatedChecklist = React.useRef(false);
+    const locatedChecklist = React.useRef<'opening' | 'done' | null>(null);
     const focusChecklist = initialSection === 'checklist';
     const keyboardTopRef = React.useRef(Dimensions.get('window').height);
     const keyboardVisibleRef = React.useRef(false);
@@ -157,7 +159,7 @@ function TaskEditFormTabComponent({
     React.useLayoutEffect(() => {
         const previousOffset = formScrollOffsetRef.current;
         formScrollOffsetRef.current = 0;
-        locatedChecklist.current = false;
+        locatedChecklist.current = null;
         checklistLayout.current = {};
         if (!focusChecklist && previousOffset !== 0) formScrollRef.current?.scrollTo({ y: 0, animated: false });
     }, [focusChecklist, formResetKey]);
@@ -166,7 +168,8 @@ function TaskEditFormTabComponent({
     // of the scroller; other fields also need the section and its header offset.
     const revealChecklist = (part: keyof ChecklistLayout) => (event: LayoutChangeEvent) => {
         const y = event.nativeEvent.layout.y;
-        if (locatedChecklist.current || accessibilityHidden || !Number.isFinite(y)) return;
+        if (locatedChecklist.current === 'done' || accessibilityHidden || !Number.isFinite(y)) return;
+        if (checklistLayout.current[part] === y) return;
         checklistLayout.current[part] = y;
         const { section, content, field } = checklistLayout.current;
         if (field === undefined) return;
@@ -175,7 +178,9 @@ function TaskEditFormTabComponent({
             if (section === undefined || content === undefined) return;
             top += section + content;
         }
-        locatedChecklist.current = true;
+        // Token chips can change the section offset on hydration. Correct it
+        // once, but always yield to an explicit user scroll.
+        locatedChecklist.current = opening ? 'opening' : 'done';
         formScrollRef.current?.scrollTo({ y: Math.max(0, top - 12), animated: false });
     };
 
@@ -365,6 +370,15 @@ function TaskEditFormTabComponent({
     const organizationFilledCount = countFilledFields(organizationFields);
     const detailsFilledCount = countFilledFields(detailsFields);
     const containsTarget = (fields: TaskEditorFieldId[]) => focusChecklist && fields.includes('checklist');
+    // Keep real measurements up to a requested checklist. Otherwise bound the
+    // first render by conservative minimum field heights, including custom
+    // layouts. The title, header and tabs consume at least 180 dp together.
+    const initialFieldBudget = opening && !focusChecklist
+        ? Math.ceil((Dimensions.get('window').height - 180) / 56)
+        : Infinity;
+    const afterBasic = initialFieldBudget - basicFields.length;
+    const afterScheduling = afterBasic - (sectionOpenDefaults.scheduling || schedulingFilledCount ? schedulingFields.length : 0);
+    const afterOrganization = afterScheduling - (sectionOpenDefaults.organization || organizationFilledCount ? organizationFields.length : 0);
     const checklistSectionLayout = (fields: TaskEditorFieldId[]) => containsTarget(fields) ? {
         onLayout: revealChecklist('section'),
         onContentLayout: revealChecklist('content'),
@@ -390,7 +404,7 @@ function TaskEditFormTabComponent({
             >
                 <ScrollView
                     ref={formScrollRef}
-                    onScrollBeginDrag={() => { locatedChecklist.current = true; }}
+                    onScrollBeginDrag={() => { locatedChecklist.current = 'done'; }}
                     style={styles.content}
                     contentContainerStyle={[
                         styles.contentContainer,
@@ -531,7 +545,7 @@ function TaskEditFormTabComponent({
                             </View>
                         </View>
                     )}
-                    {basicFields.map(renderFormField)}
+                    {basicFields.slice(0, Math.max(1, initialFieldBudget)).map(renderFormField)}
 
                     {draft?.status === 'someday' && onSomedaySectionChange && onCreateSomedaySection ? (
                         <View style={styles.formGroup}>
@@ -552,7 +566,7 @@ function TaskEditFormTabComponent({
                         </View>
                     ) : null}
 
-                    {schedulingFields.length > 0 && (
+                    {schedulingFields.length > 0 && afterBasic > 0 && (
                         <CollapsibleSection
                             {...checklistSectionLayout(schedulingFields)}
                             resetKey={`${formResetKey ?? 'task'}:scheduling`}
@@ -560,12 +574,14 @@ function TaskEditFormTabComponent({
                             badge={schedulingFilledCount}
                             defaultExpanded={sectionOpenDefaults.scheduling || schedulingFilledCount > 0 || containsTarget(schedulingFields)}
                         >
-                            <ContextualHelp topic="scheduling" t={t} tc={tc} />
-                            {schedulingFields.map(renderFormField)}
+                            {() => <>
+                                <ContextualHelp topic="scheduling" t={t} tc={tc} />
+                                {schedulingFields.slice(0, afterBasic).map(renderFormField)}
+                            </>}
                         </CollapsibleSection>
                     )}
 
-                    {organizationFields.length > 0 && (
+                    {organizationFields.length > 0 && afterScheduling > 0 && (
                         <CollapsibleSection
                             {...checklistSectionLayout(organizationFields)}
                             resetKey={`${formResetKey ?? 'task'}:organization`}
@@ -573,11 +589,11 @@ function TaskEditFormTabComponent({
                             badge={organizationFilledCount}
                             defaultExpanded={sectionOpenDefaults.organization || organizationFilledCount > 0 || containsTarget(organizationFields)}
                         >
-                            {organizationFields.map(renderFormField)}
+                            {() => organizationFields.slice(0, afterScheduling).map(renderFormField)}
                         </CollapsibleSection>
                     )}
 
-                    {detailsFields.length > 0 && (
+                    {detailsFields.length > 0 && afterOrganization > 0 && (
                         <CollapsibleSection
                             {...checklistSectionLayout(detailsFields)}
                             resetKey={`${formResetKey ?? 'task'}:details`}
@@ -585,8 +601,10 @@ function TaskEditFormTabComponent({
                             badge={detailsFilledCount}
                             defaultExpanded={sectionOpenDefaults.details || detailsFilledCount > 0 || containsTarget(detailsFields)}
                         >
-                            <ContextualHelp topic="details" t={t} tc={tc} autoReveal={false} />
-                            {detailsFields.map(renderFormField)}
+                            {() => <>
+                                <ContextualHelp topic="details" t={t} tc={tc} autoReveal={false} />
+                                {detailsFields.slice(0, afterOrganization).map(renderFormField)}
+                            </>}
                         </CollapsibleSection>
                     )}
 
