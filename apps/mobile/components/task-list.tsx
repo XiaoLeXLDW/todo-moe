@@ -1186,11 +1186,10 @@ function TaskListComponent({
       listItemCount: listItemCountForDiagnostics,
     });
     const result = state.updateTask(taskId, updates);
-    void Promise.resolve(result).finally(() => {
-      void finishMobilePerformanceDiagnostic(diagnostic, {
-        visibleItemCount: listItemCountForDiagnostics,
-      });
-    });
+    if (diagnostic) {
+      const finish = () => finishMobilePerformanceDiagnostic(diagnostic, { visibleItemCount: listItemCountForDiagnostics });
+      void Promise.resolve(result).then(finish, finish);
+    }
     // TaskEditModal owns the draft lifecycle: it closes only after this result
     // confirms success, and retains the same draft after a failed write.
     return result;
@@ -1211,11 +1210,10 @@ function TaskListComponent({
       listItemCount: listItemCountForDiagnostics,
     });
     const result = updateTask(taskId, { status }, { captureUpdatedTask: true });
-    void Promise.resolve(result).finally(() => {
-      void finishMobilePerformanceDiagnostic(diagnostic, {
-        visibleItemCount: listItemCountForDiagnostics,
-      });
-    });
+    if (diagnostic) {
+      const finish = () => finishMobilePerformanceDiagnostic(diagnostic, { visibleItemCount: listItemCountForDiagnostics });
+      void Promise.resolve(result).then(finish, finish);
+    }
     return result;
   }, [listItemCountForDiagnostics, performanceRoute, updateTask]);
 

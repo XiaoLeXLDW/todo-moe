@@ -73,6 +73,23 @@ describe('mobile performance diagnostics', () => {
     expect(context).not.toHaveProperty('projectId');
   });
 
+  it('captures completion timing before the exit and honors disabling logs during it', async () => {
+    vi.useFakeTimers();
+    try {
+      const finish = vi.fn(() => ({ operation: 'task_done_to_list' }));
+      const pending = finishMobilePerformanceDiagnostic({ finish });
+      expect(finish).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(180);
+      expect(logInfo).not.toHaveBeenCalled();
+      storeState.settings.diagnostics.loggingEnabled = false;
+      await vi.advanceTimersByTimeAsync(20);
+      await expect(pending).resolves.toBeNull();
+      expect(logInfo).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('does not surface log backend failures', async () => {
     vi.mocked(logInfo).mockRejectedValueOnce(new Error('disk full'));
 

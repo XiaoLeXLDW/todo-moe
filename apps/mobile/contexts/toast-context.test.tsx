@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, test, vi } from 'vitest';
 import { NavigationContext } from '@react-navigation/native';
 import { AccessibilityInfo, Platform, View } from 'react-native';
+import * as animations from 'react-native-reanimated';
 import { ToastProvider, ToastViewport, useToast, useToastBottomOffset, type ToastOptions } from './toast-context';
 
 vi.mock('@/contexts/language-context', async () => {
@@ -136,6 +137,32 @@ function renderedToastHost(tree: ReactTestRenderer): string {
 describe('ToastProvider', () => {
     beforeEach(() => {
         vi.useFakeTimers();
+    });
+
+    it('replaces Undo in flight without cancelling or restarting its spring', async () => {
+        const spring = vi.spyOn(animations, 'withSpring');
+        const cancel = vi.spyOn(animations, 'cancelAnimation');
+        let controls!: ToastControls;
+        let tree!: ReactTestRenderer;
+        const undo = vi.fn();
+        const latest = vi.fn();
+        try {
+            act(() => { tree = create(<ToastProvider><ToastHarness onReady={value => { controls = value; }} /></ToastProvider>); });
+            act(() => controls.showToast({ message: 'First', actionLabel: 'Undo', replaceKey: 'task-undo', onAction: undo }));
+            expect(spring).toHaveBeenCalledOnce();
+            act(() => { vi.advanceTimersByTime(60); });
+            act(() => controls.showToast({ message: 'Second', actionLabel: 'Undo', replaceKey: 'task-undo', onAction: latest }));
+            expect(getRenderedText(tree)).toContain('Second');
+            expect(spring).toHaveBeenCalledOnce();
+            expect(cancel).not.toHaveBeenCalled();
+            await act(async () => { await tree.root.findByType('Pressable' as any).props.onPress(); });
+            expect(undo).not.toHaveBeenCalled();
+            expect(latest).toHaveBeenCalledOnce();
+        } finally {
+            act(() => tree?.unmount());
+            spring.mockRestore();
+            cancel.mockRestore();
+        }
     });
 
     it('keeps Undo available for the Android action timeout and announces it once even when it resurfaces', async () => {

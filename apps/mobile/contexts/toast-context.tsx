@@ -130,8 +130,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
     useLayoutEffect(() => {
         queueRef.current = queue;
-        activeToastRef.current = toast;
-    }, [queue, toast]);
+    }, [queue]);
 
     const clearTimer = useCallback(() => {
         if (!timerRef.current) return;
@@ -275,21 +274,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     }, [dismissToast, showToast, t]);
 
     useLayoutEffect(() => {
+        const previous = activeToastRef.current;
+        activeToastRef.current = toast;
         if (!toast) return undefined;
+        const replacing = toast.replaceKey && previous?.replaceKey === toast.replaceKey && !isDismissingRef.current;
         isDismissingRef.current = false;
         setInteractionBlocked(false);
 
         clearQueueAdvanceTimer();
         translateX.value = 0;
-        if (!quiet.current && AppState.currentState === 'active') {
-            requestMotionFrames(320);
-            // Keep a replacement Undo at the visible toast's current position.
-            // Fresh toasts already start hidden, either at mount or after exit.
-            opacity.value = withTiming(1, { duration: 160, easing: cubicRelease });
-            translateY.value = withSpring(0, MOE_VISUAL.motion.sheetSpring);
-        } else {
+        if (quiet.current || AppState.currentState !== 'active') {
             opacity.value = 1;
             translateY.value = 0;
+        } else if (!replacing) {
+            // A newer action in the same slot inherits the live entrance,
+            // including its velocity. Only its timeout and callback change.
+            requestMotionFrames(320);
+            opacity.value = withTiming(1, { duration: 160, easing: cubicRelease });
+            translateY.value = withSpring(0, MOE_VISUAL.motion.sheetSpring);
         }
 
         if (toast.actionLabel && !announcedActions.current.has(toast)) {
@@ -314,17 +316,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         return () => {
             cancelled = true;
             clearTimer();
-            cancelAnimation(opacity);
-            cancelAnimation(translateX);
-            cancelAnimation(translateY);
         };
     }, [clearQueueAdvanceTimer, clearTimer, dismissToast, opacity, toast, translateX, translateY]);
 
-    useEffect(() => () => {
+    useLayoutEffect(() => () => {
         clearTimer();
         clearQueueAdvanceTimer();
         activeToastRef.current = null;
-    }, [clearQueueAdvanceTimer, clearTimer]);
+        cancelAnimation(opacity);
+        cancelAnimation(translateX);
+        cancelAnimation(translateY);
+    }, [clearQueueAdvanceTimer, clearTimer, opacity, translateX, translateY]);
 
     const value = useMemo<ToastContextValue>(() => ({
         showToast,
