@@ -1,4 +1,5 @@
 import React from 'react';
+import { Modal } from 'react-native';
 import { performance } from 'node:perf_hooks';
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -450,7 +451,7 @@ vi.mock('react-native-gesture-handler', () => ({
   GestureHandlerRootView: (props: any) => React.createElement('GestureHandlerRootView', props, props.children),
   Swipeable: React.forwardRef(function SwipeableMock({ children, renderLeftActions, renderRightActions, ...props }: any, ref: any) {
     React.useImperativeHandle(ref, () => ({ close: () => undefined }));
-    const animated = { interpolate: (config: unknown) => ({ config }) };
+    const animated = { addListener: vi.fn(), removeListener: vi.fn(), interpolate: (config: unknown) => ({ config }) };
     return React.createElement(
       'Swipeable',
       props,
@@ -770,8 +771,11 @@ describe('large-store mobile interaction performance', () => {
     await act(async () => {
       await Promise.resolve();
     });
+    expect(heavyEditorTabRenderCounts.form).toBe(0);
+    expect(heavyEditorTabRenderCounts.view).toBeGreaterThan(0);
     await act(async () => {
-      vi.runOnlyPendingTimers();
+      editorTree!.root.findByType(Modal).props.onShow({});
+      vi.advanceTimersByTime(64);
       await Promise.resolve();
     });
 
@@ -1132,12 +1136,7 @@ describe('large-store mobile interaction performance', () => {
                   key={row.project.id}
                   project={row.project}
                   taskSummary={projectTaskSummaryById.get(row.project.id)}
-                  tc={{
-                    cardBg: '#111827',
-                    secondaryText: '#94a3b8',
-                    text: '#f8fafc',
-                    tint: '#3b82f6',
-                  }}
+                  tc={themeColors}
                   focusedCount={0}
                   statusPalette={{
                     active: { text: '#3b82f6', bg: '#3b82f622', border: '#3b82f6' },

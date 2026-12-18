@@ -188,7 +188,7 @@ const listDirectoryForSyncFile = async (directoryUri: string): Promise<string | 
     if (!StorageAccessFramework?.readDirectoryAsync) return null;
     try {
         const entries = await StorageAccessFramework.readDirectoryAsync(directoryUri);
-        const decoded: Array<{ entry: string; decoded: string }> = entries.map((entry: string) => ({
+        const decoded: { entry: string; decoded: string }[] = entries.map((entry: string) => ({
             entry,
             decoded: decodeUriSafe(entry),
         }));
@@ -207,7 +207,6 @@ const listDirectoryForSyncFile = async (directoryUri: string): Promise<string | 
 function sanitizeJsonText(raw: string): string {
     // Strip BOM and trailing NULs which can appear with partial/unsafe writes.
     let text = raw.replace(/^\uFEFF/, '').trim();
-    // eslint-disable-next-line no-control-regex
     text = text.replace(/\u0000+$/g, '').trim();
     return text;
 }
@@ -591,6 +590,8 @@ export interface SyncFileAccessOptions {
     /** Raw generation returned by `readSyncFileVersioned`. Presence opts the write into
      * atomic quarantine/create-new CAS; the explicit absent sentinel means create-only. */
     expectedFingerprint?: string;
+    /** Ensures the local snapshot is still current when the versioned write starts. */
+    assertSourceCurrent?: () => void;
     /** #1138: which sync location this read is against, stamped onto any encryption discovery
      * it persists so the resulting lock cannot outlive the folder it was set for. Absent
      * leaves the discovery unscoped, which re-checks on the next cycle rather than blocking. */
@@ -960,8 +961,9 @@ const writeSyncFileVersioned = async (
     content: string,
     material: SyncKeyMaterial | null,
     expectedFingerprint: string,
+    assertSourceCurrent?: () => void,
 ): Promise<void> => {
-    const remote = await createFileSyncEncryptionRemotePort(resolvedUri);
+    const remote = await createFileSyncEncryptionRemotePort(resolvedUri, { assertSourceCurrent });
     if (!remote) throw new Error('Unable to open the selected sync folder for an atomic write');
     const name = material ? encryptedLeafNameFor(resolvedUri) : getUriLeafName(resolvedUri);
     const expectedVersion = expectedFingerprint === FILE_SYNC_ABSENT_FINGERPRINT
@@ -971,6 +973,7 @@ const writeSyncFileVersioned = async (
     if (current.version !== expectedVersion) {
         throw new SyncEncryptionRemoteConflictError(`${name} changed before the File Sync write`);
     }
+    assertSourceCurrent?.();
 
     // Preserve the previous verified generation through the same best-effort backup policy
     // as the legacy writer. The authoritative write below remains atomic even if this copy
@@ -997,6 +1000,7 @@ const writeSyncFileVersioned = async (
             mobileSyncCryptoPrimitives,
         )
         : new TextEncoder().encode(content);
+    assertSourceCurrent?.();
     await remote.write(name, payload, expectedVersion);
 
     const written = await remote.read(name);
@@ -1074,7 +1078,7 @@ export const writeSyncFile = async (fileUri: string, data: AppData, options?: Sy
 
         const material = options?.material ?? null;
         if (options?.expectedFingerprint !== undefined) {
-            await writeSyncFileVersioned(resolvedUri, content, material, options.expectedFingerprint);
+            await writeSyncFileVersioned(resolvedUri, content, material, options.expectedFingerprint, options.assertSourceCurrent);
             return;
         }
         if (material) {
@@ -1252,7 +1256,6 @@ export const exportData = async (data: AppData): Promise<void> => {
             await Sharing.shareAsync(fileUri, {
                 UTI: 'public.json',
                 mimeType: 'application/json',
-                dialogTitle: 'Export Mindwtr Data',
             });
         } else {
             throw new Error('Sharing is not available on this device');

@@ -40,6 +40,7 @@ internal class InteractiveHighlight(
 
     private var startPosition = Offset.Zero
     val pressProgress: Float get() = pressProgressAnimation.value
+    val isRunning: Boolean get() = pressProgressAnimation.isRunning || positionAnimation.isRunning
     val offset: Offset get() = positionAnimation.value - startPosition
 
     private val shader =
@@ -86,8 +87,11 @@ half4 main(float2 coord) {
         }
 
     val gestureModifier: Modifier =
-        Modifier.pointerInput(animationScope) {
+        Modifier.pointerInput(this) {
             inspectDragGestures(
+                // DampedDragAnimation consumes displacement to suppress accidental
+                // tab clicks. Its sibling highlight must follow the same pointer.
+                observeConsumed = true,
                 onDragStart = { down ->
                     startPosition = down.position
                     animationScope.launch {

@@ -1,5 +1,6 @@
 import React from 'react';
 import renderer from 'react-test-renderer';
+import { Platform } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useSwipeableChecklist, type CommitChecklistItemMutation } from './useSwipeableChecklist';
@@ -45,11 +46,56 @@ describe('useSwipeableChecklist execution', () => {
         vi.clearAllMocks();
     });
 
+    it('mounts a plain task once and keeps the step handler stable on an equivalent store echo', () => {
+        const renders: Hook[] = [];
+        const plain = { ...task, checklist: undefined };
+        const Probe = () => {
+            renders.push(useSwipeableChecklist(plain, async () => true));
+            return null;
+        };
+        let tree!: renderer.ReactTestRenderer;
+        renderer.act(() => { tree = renderer.create(<Probe />); });
+        expect(renders).toHaveLength(1);
+        renderer.act(() => tree.update(<Probe />));
+        expect(renders.at(-1)!.toggleChecklistItem).toBe(renders[0].toggleChecklistItem);
+        renderer.act(() => tree.unmount());
+    });
+
+    it('lets the Android touch frame through, keeping same-step and sibling taps ordered across remount and rejection', async () => {
+        const original = Platform.OS;
+        const frames: FrameRequestCallback[] = [];
+        Platform.OS = 'android';
+        vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => frames.push(run));
+        const commit = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+        try {
+            const row = renderChecklistHook(commit);
+            renderer.act(() => {
+                row.hook().toggleChecklistItem('item-1');
+                row.hook().toggleChecklistItem('item-1');
+                row.hook().toggleChecklistItem('item-2');
+            });
+            expect(commit).not.toHaveBeenCalled();
+            expect(row.hook().localChecklist).toEqual(task.checklist);
+            renderer.act(() => row.tree.unmount());
+            const replacement = renderChecklistHook(commit);
+            expect(replacement.hook().localChecklist.map(item => item.isCompleted)).toEqual([false, true]);
+            await renderer.act(async () => { frames.forEach(run => run(16)); });
+            expect(commit.mock.calls.map(([intent]) => [intent.itemId, intent.isCompleted])).toEqual([
+                ['item-1', true], ['item-1', false], ['item-2', true],
+            ]);
+            expect(replacement.hook().localChecklist).toEqual(task.checklist);
+            renderer.act(() => replacement.tree.unmount());
+        } finally {
+            Platform.OS = original;
+            vi.unstubAllGlobals();
+        }
+    });
+
     it('optimistically toggles by stable item identity and starts persistence immediately', () => {
         const commit = vi.fn(async () => true);
         const { hook } = renderChecklistHook(commit);
 
-        renderer.act(() => hook().toggleChecklistItem('item-2'));
+        renderer.act(() => { void hook().toggleChecklistItem('item-2'); });
 
         expect(hook().localChecklist).toEqual([
             { id: 'item-1', title: 'Build', isCompleted: false },
@@ -146,7 +192,7 @@ describe('useSwipeableChecklist execution', () => {
             hook().toggleChecklistItem('item-2');
         });
         setDisabled(true);
-        renderer.act(() => hook().toggleChecklistItem('item-1'));
+        renderer.act(() => { void hook().toggleChecklistItem('item-1'); });
         await renderer.act(async () => {
             finishFirst(true);
             await Promise.resolve();

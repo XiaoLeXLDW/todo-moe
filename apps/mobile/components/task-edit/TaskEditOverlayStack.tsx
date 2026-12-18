@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { AIResponseModal } from '../ai-response-modal';
+import { MoeModalPresence } from '@/moe/MoeModal';
 import { TaskEditAreaPicker } from './TaskEditAreaPicker';
 import { TaskEditCustomRecurrenceModal } from './TaskEditCustomRecurrenceModal';
 import {
@@ -12,11 +13,48 @@ import {
 import { TaskEditProjectPicker } from './TaskEditProjectPicker';
 import { TaskEditSectionPicker } from './TaskEditSectionPicker';
 
+type OrganizationPicker = 'area' | 'project' | 'section' | null;
+type PickerSetter = React.Dispatch<React.SetStateAction<OrganizationPicker>>;
+
+// Opening a picker should not render both editor pages and their inputs again.
+// Only the mounted overlay owns visibility, and only one picker can be open.
+export function useOrganizationPickers(sessionId?: number, taskId?: string) {
+    const pending = React.useRef<OrganizationPicker>(null);
+    React.useLayoutEffect(() => () => { pending.current = null; }, [sessionId, taskId]);
+    return React.useMemo(() => {
+        // A press on the moving form may precede the overlay mount. Replay
+        // only the latest choice and never carry one into another session.
+        let mounted: PickerSetter | null = null;
+        const pickerRef = (setter: PickerSetter | null) => {
+            mounted = setter;
+            if (setter && pending.current) setter(pending.current);
+            pending.current = null;
+        };
+        const control = (name: NonNullable<OrganizationPicker>) => (next: React.SetStateAction<boolean>) => {
+            const select = (current: OrganizationPicker) => {
+                const show = typeof next === 'function' ? next(current === name) : next;
+                return show ? name : current === name ? null : current;
+            };
+            if (mounted) mounted(select);
+            else pending.current = select(pending.current);
+        };
+        return {
+            pickerRef,
+            setShowAreaPicker: control('area'),
+            setShowProjectPicker: control('project'),
+            setShowSectionPicker: control('section'),
+        };
+    }, []);
+}
+
 type TaskEditOverlayStackProps = {
+    pickerRef: React.Ref<PickerSetter>;
     [key: string]: any;
 };
 
 export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
+    const [picker, setPicker] = React.useState<OrganizationPicker>(null);
+    React.useImperativeHandle(props.pickerRef, () => setPicker, []);
     const {
         aiModal,
         applyCustomRecurrence,
@@ -58,9 +96,6 @@ export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
         setDraftField,
         setLinkInput,
         setLinkInputTouched,
-        showAreaPicker,
-        showProjectPicker,
-        showSectionPicker,
         t,
         tc,
         retryAudioTranscription,
@@ -69,12 +104,13 @@ export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
         waitingAssignmentModalVisible,
         waitingAssignmentSuggestions,
         closeWaitingAssignmentModal,
+        dismissWaitingAssignmentModal,
         confirmWaitingAssignment,
         setWaitingAssignmentInput,
     } = props;
 
     return (
-        <>
+        <MoeModalPresence>
             {linkModalVisible ? (
                 <TaskEditLinkModal
                     visible
@@ -101,6 +137,7 @@ export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
                     suggestions={waitingAssignmentSuggestions}
                     onChangeValue={setWaitingAssignmentInput}
                     onClose={closeWaitingAssignmentModal}
+                    onDismiss={dismissWaitingAssignmentModal}
                     onSave={confirmWaitingAssignment}
                 />
             ) : null}
@@ -154,7 +191,7 @@ export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
                     onSave={applyCustomRecurrence}
                 />
             ) : null}
-            {showProjectPicker ? (
+            {picker === 'project' ? (
                 <TaskEditProjectPicker
                     visible
                     projects={filteredProjectsForPicker}
@@ -179,7 +216,7 @@ export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
                     )}
                 />
             ) : null}
-            {showSectionPicker ? (
+            {picker === 'section' ? (
                 <TaskEditSectionPicker
                     visible
                     projectId={sectionPickerProjectId}
@@ -193,7 +230,7 @@ export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
                     onCreateSection={(projectId: string, title: string) => props.addSection(projectId, title)}
                 />
             ) : null}
-            {showAreaPicker ? (
+            {picker === 'area' ? (
                 <TaskEditAreaPicker
                     visible
                     areas={areas}
@@ -215,6 +252,6 @@ export function TaskEditOverlayStack(props: TaskEditOverlayStackProps) {
                     onClose={closeAIModal}
                 />
             ) : null}
-        </>
+        </MoeModalPresence>
     );
 }

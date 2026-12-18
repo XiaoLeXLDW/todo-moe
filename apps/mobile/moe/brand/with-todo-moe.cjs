@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { AndroidConfig, withFinalizedMod } = require('@expo/config-plugins');
 const { deduplicateManifestIntents, removeOtherChannelLegacyWidgetReceiver } = require('./manifest-intents.cjs');
+const { removeForcedSplashIcon, writeSplashImages, writeSystemSplashColors } = require('./splash-screen.cjs');
 
 function rewriteTree(root, scheme, packageName) {
     if (!fs.existsSync(root)) return;
@@ -13,6 +14,9 @@ function rewriteTree(root, scheme, packageName) {
             let after = before.replace(/\/\/ Todo Moe retains upstream patch marker: mindwtr:\/\/\/focus\r?\n/g, '')
                 .replace(/(?:mindwtr|todomoe(?:-dev)?):\/\//g, `${scheme}://`)
                 .replace(/android:scheme="(?:mindwtr|todomoe(?:-dev)?)"/g, `android:scheme="${scheme}"`)
+                // Expo appends a launcher scheme on every channel switch. Stable only handles app links.
+                .replace(/android:scheme="exp\+todo-moe(?:-dev)?"/g,
+                    scheme === 'todomoe' ? 'android:scheme="todomoe"' : 'android:scheme="exp+todo-moe-dev"')
                 .replace(/\.scheme\("(?:mindwtr|todomoe(?:-dev)?)"\)/g, `.scheme("${scheme}")`)
                 .replace(/(?:tech\.dongdongbh\.mindwtr|io\.github\.xiaolexldw\.todomoe(?:\.dev)?)\.action\./g, `${packageName}.action.`);
             // Preserve the upstream patch registry's idempotence guard without
@@ -32,6 +36,16 @@ module.exports = (config, { scheme }) => {
     // registration order. Finalized is required for generated identity changes.
     return withFinalizedMod(config, ['android', async (mod) => {
         rewriteTree(path.join(mod.modRequest.platformProjectRoot, 'app', 'src'), scheme, packageName);
+        const res = path.join(mod.modRequest.platformProjectRoot, 'app/src/main/res');
+        const chineseResources = path.join(res, 'values-b+zh+Hans');
+        await fs.promises.mkdir(chineseResources, { recursive: true });
+        await fs.promises.copyFile(require.resolve('./launcher-zh-Hans.xml'), path.join(chineseResources, 'moe_launcher.xml'));
+        await removeForcedSplashIcon(res);
+        const splash = mod.plugins?.find(entry => Array.isArray(entry) && entry[0] === 'expo-splash-screen')?.[1];
+        if (splash) {
+            await writeSplashImages(mod.modRequest.projectRoot, res, splash);
+            await writeSystemSplashColors(res);
+        }
         // Upstream plugins append share filters or look for the pre-brand
         // identity. Repeated prebuilds therefore recreate equivalent entries.
         // Normalize only exact duplicates after all identity rewrites finished.

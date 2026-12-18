@@ -5,8 +5,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Task } from '@mindwtr/core';
 
 import FocusChecklistPage from './check-focus';
+import { MoeCompletionCheck } from '../moe/MoeCompletionCheck';
 
 const routerBackMock = vi.hoisted(() => vi.fn());
+const haptic = vi.hoisted(() => vi.fn());
+vi.mock('../moe/haptics', () => ({ moeHaptic: haptic }));
 const showToastMock = vi.hoisted(() => vi.fn());
 const updateTaskMock = vi.hoisted(() => vi.fn());
 const routeParams = vi.hoisted(() => ({ id: 'task-1' as string | string[] | undefined }));
@@ -22,6 +25,7 @@ const themeColors = vi.hoisted(() => ({
     inputBg: '#1e293b',
     onTint: '#f8fafc',
     secondaryText: '#94a3b8',
+    success: '#8CD6AB',
     text: '#f8fafc',
     tint: '#60a5fa',
 }));
@@ -37,7 +41,7 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
 
 vi.mock('expo-router', () => ({
     useLocalSearchParams: () => routeParams,
-    useRouter: () => ({ back: routerBackMock }),
+    useRouter: () => ({ back: routerBackMock, canGoBack: () => true }),
 }));
 
 vi.mock('react-native-safe-area-context', () => ({
@@ -129,6 +133,8 @@ describe('FocusChecklistPage', () => {
 
         expect(flattenStyle(safeArea.props.style)).toMatchObject({ backgroundColor: themeColors.bg });
         expect(flattenStyle(message.props.style)).toMatchObject({ color: themeColors.text });
+        act(() => tree.root.findByProps({ accessibilityLabel: 'Zurück' }).props.onPress());
+        expect(routerBackMock).toHaveBeenCalledOnce();
     });
 
     it('labels checklist editing, completion, and item-specific deletion', () => {
@@ -144,11 +150,9 @@ describe('FocusChecklistPage', () => {
         const editor = tree.root.findByType(TextInput);
         const deleteButton = tree.root.findByProps({ accessibilityLabel: 'Löschen: Pack cables' });
 
-        expect(checkbox.props.accessibilityState).toEqual({ checked: true });
-        expect(flattenStyle(checkbox.props.style)).toMatchObject({
-            backgroundColor: themeColors.tint,
-            borderColor: themeColors.tint,
-        });
+        expect(checkbox.props.accessibilityState).toMatchObject({ checked: true });
+        expect(checkbox.findByType(MoeCompletionCheck).props.color).toBe(themeColors.success);
+        expect(tree.root.findByProps({ testID: 'moe-feedback-touch-host' })).toBeDefined();
         expect(flattenStyle(editor.props.style)).toMatchObject({ color: themeColors.secondaryText });
         expect(editor.props.accessibilityLabel).toBe('Name des Eintrags');
         expect(deleteButton.props.accessibilityRole).toBe('button');
@@ -169,16 +173,19 @@ describe('FocusChecklistPage', () => {
         });
 
         act(() => {
-            findCheckbox().props.onPress();
+            findCheckbox().props.onPress({ stopPropagation: vi.fn() });
         });
-        expect(findCheckbox().props.accessibilityState).toEqual({ checked: true });
+        expect(findCheckbox().props.accessibilityState).toMatchObject({ checked: true });
+        expect(updateTaskMock).toHaveBeenCalledOnce();
+        expect(haptic).toHaveBeenCalledWith('checklistStepConfirmed');
 
         await act(async () => {
             resolveWrite({ success: false, error: 'Disk full' });
             await Promise.resolve();
         });
 
-        expect(findCheckbox().props.accessibilityState).toEqual({ checked: false });
+        expect(findCheckbox().props.accessibilityState).toMatchObject({ checked: false });
+        expect(findCheckbox().findAllByType(MoeCompletionCheck)).toHaveLength(0);
         expect(updateTaskMock).toHaveBeenCalledWith('task-1', {
             checklist: [{ id: 'check-1', title: 'Pack cables', isCompleted: true }],
         });

@@ -1,10 +1,13 @@
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const plugin = require('./android-startup-trace');
 
 const {
+  buildStartupTraceSource,
   patchMainActivity,
 } = plugin.__testables;
 
@@ -14,7 +17,7 @@ const {
 // module's source directly to keep the 9-fallback deep-link payload parser and
 // the headless task wiring covered now that this plugin no longer builds them.
 const contextAutomationModuleDir = path.join(
-  __dirname,
+  testDirectory,
   '..',
   'modules',
   'context-automation',
@@ -33,6 +36,19 @@ const readModuleFile = (fileName) => (
 );
 
 describe('android-startup-trace', () => {
+  it('runs startup blocks without logging or tracing in Stable and on missing metadata', () => {
+    for (const development of [false, undefined]) {
+      const source = buildStartupTraceSource('io.github.xiaolexldw.todomoe', development);
+      expect(source).toContain('fun startupMark(phase: String, extra: String? = null) = Unit');
+      expect(source).toContain('inline fun <T> startupSection(phase: String, block: () -> T): T = block()');
+      expect(source).not.toMatch(/Log\.|Trace\.|SystemClock|MindwtrStartup/);
+    }
+    const dev = buildStartupTraceSource('io.github.xiaolexldw.todomoe.dev', true);
+    expect(dev).toContain('Log.i(STARTUP_TAG,');
+    expect(dev).toContain('Trace.beginSection(');
+    expect(dev).toContain('Trace.endSection()');
+  });
+
   it('keeps the context automation receiver and headless service in the local Expo module', () => {
     const receiver = readModuleFile('ContextAutomationReceiver.kt');
     const service = readModuleFile('ContextAutomationHeadlessService.kt');
@@ -41,10 +57,8 @@ describe('android-startup-trace', () => {
     expect(receiver).toContain('class ContextAutomationReceiver : BroadcastReceiver()');
     // The code namespace remains upstream; broadcast actions belong to the
     // actual Stable/Dev installation and must be derived from its package.
-    expect(receiver).toContain('ContextAutomationPayload.fromIntent(intent, context.packageName)');
-    expect(receiver).toContain('fun fromIntent(intent: Intent?, packageName: String)');
-    expect(receiver).toContain('"$packageName.action.ACTIVATE_CONTEXT" -> "activate"');
-    expect(receiver).toContain('"$packageName.action.DEACTIVATE_CONTEXT" -> "deactivate"');
+    expect(receiver).toContain('acceptedAction(context.packageName, intent.action)');
+    expect(receiver).toContain('ContextAutomationPayload.fromIntent(intent, action)');
     expect(receiver).not.toContain('tech.dongdongbh.mindwtr.action.');
     expect(receiver).toContain('ContextAutomationHeadlessService::class.java');
     expect(receiver).toContain('HeadlessJsTaskService.acquireWakeLockNow(context)');
@@ -75,12 +89,42 @@ describe('android-startup-trace', () => {
     expect(service).toContain('MindwtrContextAutomation');
     expect(service).toContain('CONTEXT_AUTOMATION_HEADLESS_TIMEOUT_MS = 15_000L');
     expect(service).toContain('HeadlessJsTaskConfig(');
+    expect(service).toContain('!contextBroadcastPermission(this).enabled');
+    expect(service).toContain('START_FLAG_REDELIVERY');
+    expect(receiver).toContain('putExtra("eventId", UUID.randomUUID().toString())');
+    expect(service).toContain('putString("eventId", intent?.getStringExtra("eventId"))');
+    expect(service).toContain('stopSelf(startId)');
+  });
+
+  it('opens the context notification through the existing Activity extras and replaces the same Android row on replay', () => {
+    const notification = readModuleFile('ContextAutomationNotification.kt');
+    expect(notification).toContain('getLaunchIntentForPackage(context.packageName)');
+    expect(notification).toContain('putExtra("kind", "context-automation")');
+    expect(notification).toContain('putExtra("context", name)');
+    expect(notification).not.toContain('ACTIVATE_CONTEXT');
+    expect(notification).not.toContain('ACTION_VIEW');
+    expect(notification).toContain('manager.notify("context-automation:$id", 0, notification)');
+    expect(notification).toContain('.setOnlyAlertOnce(true)');
   });
 
   it('no longer writes the context automation classes into the app package', () => {
-    const source = fs.readFileSync(path.join(__dirname, 'android-startup-trace.js'), 'utf8');
+    const source = fs.readFileSync(path.join(testDirectory, 'android-startup-trace.js'), 'utf8');
     expect(source).not.toContain('buildContextAutomationReceiverSource');
     expect(source).not.toContain('buildContextAutomationHeadlessServiceSource');
+  });
+
+  it('checks local consent and reserves a native broadcast slot before starting the headless service', () => {
+    const receiver = readModuleFile('ContextAutomationReceiver.kt');
+    const consent = receiver.indexOf('contextBroadcastPermission(context).acceptedAction(context.packageName, intent.action) ?: return');
+    const parse = receiver.indexOf('ContextAutomationPayload.fromIntent(');
+    const limit = receiver.indexOf('val started = dispatchContextBroadcast(');
+    const start = receiver.indexOf('context.startService(serviceIntent)');
+    const wake = receiver.indexOf('if (started) HeadlessJsTaskService.acquireWakeLockNow(context)');
+    expect(consent).toBeGreaterThanOrEqual(0);
+    expect(parse).toBeGreaterThan(consent);
+    expect(limit).toBeGreaterThan(parse);
+    expect(start).toBeGreaterThan(limit);
+    expect(wake).toBeGreaterThan(start);
   });
 
   it('adds notification intent replay support to MainActivity', () => {

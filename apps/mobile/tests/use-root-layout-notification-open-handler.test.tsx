@@ -176,19 +176,15 @@ describe('useRootLayoutNotificationOpenHandler', () => {
     });
   });
 
-  it('routes context automation notification taps to the matching Contexts screen', () => {
+  it.each(['cold', 'warm'])('opens the matching Contexts screen from a %s notification tap', async (start) => {
     const router = createRouter();
-
-    act(() => {
+    const payload = { kind: 'context-automation', context: '@parents' };
+    if (start === 'cold') consumePendingNotificationOpenPayload.mockResolvedValue(payload);
+    await act(async () => {
       create(<TestHarness router={router} />);
     });
-
-    const handler = setNotificationOpenHandler.mock.calls[0]?.[0];
-
-    act(() => {
-      handler({ kind: 'context-automation', context: '@parents', notificationId: 'context-parents' });
-    });
-
+    if (start === 'warm') act(() => { setNotificationOpenHandler.mock.calls[0][0](payload); });
+    expect(router.push).toHaveBeenCalledTimes(1);
     expect(router.push).toHaveBeenCalledWith({
       pathname: '/contexts',
       params: { token: '@parents' },

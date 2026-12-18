@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { TaskEditTokenField } from './TaskEditTokenField';
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
+
 describe('TaskEditTokenField', () => {
     it('uses the theme foreground for a selected quick token', () => {
         const tc = {

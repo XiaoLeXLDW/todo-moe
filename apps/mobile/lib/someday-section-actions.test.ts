@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createSomedaySection } from './someday-section-actions';
+
 const storeState = vi.hoisted(() => ({
   settings: {
     gtd: {
-      viewSections: { someday: [] as Array<{ id: string; title: string; order: number }> },
+      viewSections: { someday: [] as { id: string; title: string; order: number }[] },
     },
   },
   updateSettings: vi.fn().mockResolvedValue(undefined),
@@ -17,8 +19,6 @@ vi.mock('@mindwtr/core', () => ({
     getState: () => storeState,
   },
 }));
-
-import { createSomedaySection } from './someday-section-actions';
 
 describe('createSomedaySection', () => {
   beforeEach(() => {

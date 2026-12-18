@@ -29,6 +29,7 @@ import { SYNC_STATUS_BOOKKEEPING_SETTINGS_KEYS } from './sync-helpers';
 import { getGtdSyncSnapshot } from './settings-options';
 import { DEFAULT_TOMBSTONE_RETENTION_DAYS, purgeExpiredTombstones } from './sync-tombstones';
 import { buildLoadContext, runAutoArchive, runLoadMigrations } from './store-load-migrations';
+import { completeInitialStoreLoad, getPendingInitialStoreLoad, isAppliedStoreSnapshot, noteAppliedStoreSnapshot, type PendingStoreRecovery } from './store-initial-load';
 import { createSeedGettingStartedAction } from './getting-started-seed';
 import { beginNotifyProfile, endNotifyProfile, profilerNow, recordDerivedStateRebuild, type NotifyProfile } from './store-notify-profiler';
 
@@ -108,6 +109,7 @@ type SettingsActionContext = {
     debouncedSave: (data: AppData, onError?: (msg: string) => void) => void;
     flushPendingSave: () => Promise<void>;
     hasPendingSaveWork: () => boolean;
+    preparePendingRecovery: (load: Promise<void>) => Promise<PendingStoreRecovery | undefined>;
     getSaveGeneration: () => number;
     getStorage: () => StorageAdapter;
 };
@@ -120,6 +122,7 @@ export const createSettingsActions = ({
     debouncedSave,
     flushPendingSave,
     hasPendingSaveWork,
+    preparePendingRecovery,
     getSaveGeneration,
     getStorage,
 }: SettingsActionContext): SettingsActions => ({
@@ -134,7 +137,14 @@ export const createSettingsActions = ({
         // Consumed at entry so a fetch already in flight keeps its own answer.
         const isDocumentReplacement = consumeDocumentReplacementMark();
         const fetchInvokedAt = Date.now();
-        const isResultStillRelevant = options?.isResultStillRelevant ?? (() => true);
+        const sourceAdapter = getStorage();
+        const initialLoad = getPendingInitialStoreLoad();
+        const recoveryGeneration = sourceAdapter.getRecoveryState?.().generation;
+        const isResultStillRelevant = () => sourceAdapter === getStorage()
+            && initialLoad === getPendingInitialStoreLoad()
+            && (initialLoad !== undefined || recoveryGeneration === sourceAdapter.getRecoveryState?.().generation)
+            && (options?.isResultStillRelevant?.() ?? true);
+        if (initialLoad && options?.preloadedData) return;
         const finishIrrelevantFetch = () => {
             markCoreStartupPhase('core.fetch_data.skipped_irrelevant');
             if (!options?.silent) {
@@ -144,7 +154,9 @@ export const createSettingsActions = ({
         let flushMs = 0;
         let storageReadMs = 0;
         let setStateMs = 0;
-        if (hasPendingSaveWork()) {
+        const recovering = initialLoad && sourceAdapter.getRecoveryState?.().readOnly;
+        const pendingRecovery = recovering ? await preparePendingRecovery(initialLoad) : undefined;
+        if (!recovering && hasPendingSaveWork()) {
             const flushStartedAt = Date.now();
             await measureCoreStartupPhase('core.fetch_data.flush_pending_save', async () => {
                 await flushPendingSave();
@@ -165,7 +177,7 @@ export const createSettingsActions = ({
                 ? state
                 : { isLoading: true, error: null });
         }
-        if (get().editLockCount > 0) {
+        if (!initialLoad && get().editLockCount > 0) {
             if (!options?.silent) {
                 set({ isLoading: false });
             }
@@ -183,8 +195,8 @@ export const createSettingsActions = ({
             // same load pipeline, and the lastDataChangeAt guard below still discards
             // it if local edits landed in the meantime.
             const storageReadStartedAt = Date.now();
-            const sourceStorage = options?.preloadedData ? undefined : getStorage();
-            const data = options?.preloadedData
+            const sourceStorage = options?.preloadedData ? undefined : sourceAdapter;
+            const sourceData = options?.preloadedData
                 ?? await measureCoreStartupPhase('core.fetch_data.storage_get_data', async () =>
                     withTimeout(sourceStorage!.getData(), STORAGE_TIMEOUT_MS, 'Storage request timed out')
                 );
@@ -192,6 +204,13 @@ export const createSettingsActions = ({
                 finishIrrelevantFetch();
                 return;
             }
+            const readOnly = sourceStorage?.isReadOnlySnapshot?.(sourceData) === true;
+            if (readOnly && (pendingRecovery || sourceStorage?.getRecoveryState?.().readOnly === false)) {
+                finishIrrelevantFetch();
+                return;
+            }
+            const data = pendingRecovery?.rebase(sourceData) ?? sourceData;
+            let enqueueInitialMigration: (() => void) | undefined;
             storageReadMs = options?.preloadedData ? 0 : Date.now() - storageReadStartedAt;
             const postProcessStartedAt = Date.now();
             markCoreStartupPhase('core.fetch_data.post_process:start');
@@ -266,23 +285,26 @@ export const createSettingsActions = ({
                             setProducerMs = Date.now() - producerStartedAt;
                             return options?.silent || !state.isLoading ? state : { isLoading: false };
                         }
-                        const nextTasks = reconcileEntityCollection(state._allTasks, state._tasksById, allTasks);
-                        const nextProjects = reconcileEntityCollection(state._allProjects, state._projectsById, allProjects);
-                        const nextSections = reconcileEntityCollection(state._allSections, state._sectionsById, allSections);
-                        const nextAreas = reconcileEntityCollection(state._allAreas, state._areasById, allAreas);
-                        const nextPeople = reconcileEntityCollection(state._allPeople, state._peopleById, allPeople);
+                        // A backup can contain an older value with the same revision (legacy
+                        // records in particular). Never reuse those objects for the first load.
+                        const previewBaseline = initialLoad ? new Map<string, never>() : undefined;
+                        const nextTasks = reconcileEntityCollection(state._allTasks, previewBaseline ?? state._tasksById, allTasks);
+                        const nextProjects = reconcileEntityCollection(state._allProjects, previewBaseline ?? state._projectsById, allProjects);
+                        const nextSections = reconcileEntityCollection(state._allSections, previewBaseline ?? state._sectionsById, allSections);
+                        const nextAreas = reconcileEntityCollection(state._allAreas, previewBaseline ?? state._areasById, allAreas);
+                        const nextPeople = reconcileEntityCollection(state._allPeople, previewBaseline ?? state._peopleById, allPeople);
                         const visibleTasks = reuseArrayIfShallowEqual(state.tasks, selectVisibleTasks(nextTasks.items));
                         const visibleProjects = reuseArrayIfShallowEqual(state.projects, selectVisibleProjects(nextProjects.items));
                         const visibleSections = reuseArrayIfShallowEqual(state.sections, selectVisibleSections(nextSections.items));
                         const visibleAreas = reuseArrayIfShallowEqual(state.areas, selectVisibleAreas(nextAreas.items));
                         const visiblePeople = reuseArrayIfShallowEqual(state.people, selectVisiblePeople(nextPeople.items));
-                        const settingsForState = reuseSettingsIfEquivalent(state.settings, nextSettings);
+                        const settingsForState = initialLoad ? nextSettings : reuseSettingsIfEquivalent(state.settings, nextSettings);
                         tasksReplaced = nextTasks.replacedCount;
                         projectsReplaced = nextProjects.replacedCount;
                         attachmentOnlyTasksReplaced = nextTasks.attachmentOnlyReplacedCount;
                         settingsReused = settingsForState === state.settings;
                         visibleTasksReused = visibleTasks === state.tasks;
-                        const nextLastDataChangeAt = applied.length > 0
+                        const nextLastDataChangeAt = !readOnly && applied.length > 0
                             ? getNextDataChangeAt(state.lastDataChangeAt)
                             : state.lastDataChangeAt;
                         if (
@@ -305,11 +327,12 @@ export const createSettingsActions = ({
                             && state.isLoading === false
                             && nextLastDataChangeAt === state.lastDataChangeAt
                         ) {
+                            if (sourceStorage) noteAppliedStoreSnapshot(sourceStorage, sourceData);
                             stateUpdateSkipped = true;
                             setProducerMs = Date.now() - producerStartedAt;
                             return state;
                         }
-                        if (applied.length > 0) {
+                        if (!readOnly && applied.length > 0) {
                             // Baseline for the partial-snapshot guard. Normally it is the
                             // pre-load store, so a bad or truncated storage read cannot be
                             // saved over live rows. After a caller-declared full replace
@@ -336,7 +359,7 @@ export const createSettingsActions = ({
                             // only .tasks/.projects/.sections/.areas/.people below are read --
                             // the pruned settings purgeExpiredTombstones would otherwise compute
                             // (savedFilters/pendingRemoteDeletes) are unused here.
-                            const guardBaseline = isDocumentReplacement
+                            const guardBaseline = isDocumentReplacement || initialLoad
                                 ? initialData
                                 : {
                                     tasks: state._allTasks,
@@ -357,7 +380,13 @@ export const createSettingsActions = ({
                                 nowIso,
                                 DEFAULT_TOMBSTONE_RETENTION_DAYS
                             ).data;
-                            persist(set, debouncedSave, {
+                            // The adapter may still quarantine a recovered database. Validate
+                            // the migrated snapshot now, then enqueue it after acknowledging
+                            // this exact initial read, before any waiting commands run.
+                            const save: typeof debouncedSave = initialLoad ? (snapshot, onError) => {
+                                enqueueInitialMigration = () => debouncedSave(snapshot, onError);
+                            } : debouncedSave;
+                            persist(set, save, {
                                 _allTasks: gcReference.tasks,
                                 _allProjects: gcReference.projects,
                                 _allSections: gcReference.sections,
@@ -372,8 +401,9 @@ export const createSettingsActions = ({
                                 people: nextPeople.items,
                                 settings: nextSettings,
                             });
-                            markCoreStartupPhase('core.fetch_data.debounced_save_enqueued');
+                            if (!initialLoad) markCoreStartupPhase('core.fetch_data.debounced_save_enqueued');
                         }
+                        if (sourceStorage) noteAppliedStoreSnapshot(sourceStorage, sourceData);
                         setProducerMs = Date.now() - producerStartedAt;
                         return {
                             settings: settingsForState,
@@ -479,12 +509,22 @@ export const createSettingsActions = ({
             // replaced a potentially stale snapshot. Only acknowledge the exact
             // object returned by this direct read after it was actually applied;
             // preloaded/background sync snapshots do not prove that lineage.
-            // Deliberately count every full-snapshot enqueue, including a load
-            // migration. That can require one more clean reload, but releasing a
-            // recovery barrier while an unacknowledged snapshot is queued could
-            // let that save erase the data the reload just recovered.
-            if (getSaveGeneration() === saveGenerationAtFetchStart) {
-                sourceStorage?.acknowledgeDataLoad?.(data);
+            // A concurrent enqueue requires another clean read. The protected
+            // initial load holds its own migration until this acknowledgement.
+            if (sourceStorage && !readOnly && isResultStillRelevant()) {
+                if (initialLoad && !isAppliedStoreSnapshot(sourceStorage, sourceData)) return;
+                if (getSaveGeneration() === saveGenerationAtFetchStart) {
+                    if (sourceStorage.acknowledgeDataLoad?.(sourceData) === false) return;
+                } else if (initialLoad) {
+                    return;
+                }
+                if (enqueueInitialMigration) {
+                    enqueueInitialMigration();
+                    markCoreStartupPhase('core.fetch_data.debounced_save_enqueued');
+                }
+                pendingRecovery?.stage(sourceData);
+                completeInitialStoreLoad(sourceStorage);
+                options?.onApplied?.();
             }
 
             markCoreStartupPhase('core.fetch_data.end');

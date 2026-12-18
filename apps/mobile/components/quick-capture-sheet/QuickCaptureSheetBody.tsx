@@ -1,12 +1,18 @@
 import React from 'react';
 import type { RefObject } from 'react';
-import { Animated, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, TouchableOpacity, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, useWindowDimensions, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
+import Animated from 'react-native-reanimated';
 import type { StyleProp, ViewStyle } from 'react-native';
 import { AtSign, CalendarDays, ChevronDown, ChevronUp, Clock, FileText, Flag, Folder, Layers, Mic, SlidersHorizontal, Square, X } from 'lucide-react-native';
 import { formatQuickAddHelp, tFallback, TASK_PRIORITY_COLORS, type TaskPriority } from '@mindwtr/core';
 import { ToastViewport } from '@/contexts/toast-context';
+import { ToastDockProvider } from '@/moe/ToastDock';
+import { MoePageSheetHost, usePageSheetStack } from '@/moe/MoePageSheetHost';
+import { useSheetSlide } from '@/moe/useSheetDismissGesture';
+import { MoeToastFooter } from '@/moe/MoeToastFooter';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
-import { CompactText, CompactTextInput } from '@/components/compact-text';
+import { CompactText } from '@/components/compact-text';
 import { ThemedAlertHost } from '@/components/themed-alert';
 import { SandboxWorkspaceCue } from '@/components/sandbox-workspace-cue';
 import { QuickDateChips } from '../QuickDateChips';
@@ -34,15 +40,29 @@ const QUICK_CAPTURE_DATE_PRESETS = ['today', 'tomorrow'] as const;
 // stay OUTSIDE this container, because UIKit auto-scrolls a focused TextInput inside a
 // UIScrollView above the keyboard, which double-counts against KeyboardAvoidingView and
 // flings the title off the top on every refocus (the regression the first #887 fix shipped).
-function SheetScrollArea({ children }: { children: React.ReactNode }) {
+function SheetScrollArea({ children, enabled }: { children: React.ReactNode; enabled: boolean }) {
   return (
     <ScrollView
       style={styles.scrollArea}
       contentContainerStyle={styles.scrollContent}
       keyboardShouldPersistTaps="handled"
+      scrollEnabled={enabled}
+      nestedScrollEnabled
       showsVerticalScrollIndicator
       testID="quick-capture-scroll"
     >
+      {children}
+    </ScrollView>
+  );
+}
+
+function AndroidFormScroll({ children, enabled, maxHeight }: { children: React.ReactNode; enabled: boolean; maxHeight: number }) {
+  if (Platform.OS !== 'android') return <>{children}</>;
+  // Keep the same native input mounted as the IME opens. Normally only options
+  // scroll. In a wide, short IME viewport the entire form needs to be reachable.
+  return (
+    <ScrollView style={styles.scrollArea} contentContainerStyle={enabled ? undefined : { maxHeight }}
+      keyboardShouldPersistTaps="handled" scrollEnabled={enabled}>
       {children}
     </ScrollView>
   );
@@ -60,7 +80,7 @@ interface QuickCaptureSheetBodyProps {
   canFocusNewTask?: boolean;
   focusNewTaskDisabledReason?: string;
   contentAccessibilityHidden?: boolean;
-  handleClose: () => void;
+  handleClose: () => boolean | void;
   onDidHide?: () => void;
   dark?: boolean;
   handleRequestClose?: () => void;
@@ -183,6 +203,10 @@ export function QuickCaptureSheetBody({
   const preferences = useMoePreferences();
   const presentation = useQuickCapturePresentation(visible, reduced, onDidHide);
   const dismissGesture = useQuickCaptureDismissGesture({ enabled: visible && !saving && !contentAccessibilityHidden && presentation.samplingEnabled, presented: presentation.presented, reduced, onDismiss: handleClose });
+  const { backdropStyle, sheetStyle } = useSheetSlide(presentation.progress, dismissGesture, reduced);
+  const nativeBack = React.useRef<(() => boolean) | null>(null);
+  const stack = usePageSheetStack();
+  const close = saving || !visible ? () => undefined : (handleRequestClose ?? handleClose);
   // The full token reference is long; fold it so the More panel stays compact
   // on a keyboard-shrunk sheet (#1120 follow-up). Resets per open on purpose.
   const [syntaxHelpVisible, setSyntaxHelpVisible] = React.useState(false);
@@ -191,6 +215,15 @@ export function QuickCaptureSheetBody({
   const androidKeyboardOverlap = Platform.OS === 'android'
     ? hasNativeKeyboardInsets ? getDialogKeyboardOverlap(dialogKeyboardFrame) : legacyKeyboardInset
     : 0;
+  const window = useWindowDimensions();
+  const dialogHeight = dialogKeyboardFrame && dialogKeyboardFrame.density > 0
+    ? dialogKeyboardFrame.hostHeightPx / dialogKeyboardFrame.density
+    : window.height;
+  const visibleHeight = dialogHeight - androidKeyboardOverlap - Math.max(0, insetsTop);
+  const scrollWholeForm = Platform.OS === 'android' && visibleHeight < window.width
+    && (dialogKeyboardFrame?.imeVisible === true || legacyKeyboardInset > 0);
+  const bottomPadding = Math.max(12, insetsBottom + 6);
+  const formMaxHeight = Math.max(0, Math.min(sheetMaxHeight, visibleHeight) - styles.sheet.paddingTop - bottomPadding);
   React.useEffect(() => { if (!presentation.presented) { setDialogKeyboardFrame(null); setSyntaxHelpVisible(false); } }, [presentation.presented]);
   const optionsToggleLabel = optionsExpanded ? t('taskEdit.hideOptions') : tFallback(t, 'common.more', 'More');
   const defaultProjectLabel = tFallback(t, 'taskEdit.projectLabel', 'Project');
@@ -217,7 +250,7 @@ export function QuickCaptureSheetBody({
   // stays beside the title because it is an input method. On = filled gold star +
   // selected chip, matching how focused tasks render in the list.
   const renderFocusChip = (chipStyle: StyleProp<ViewStyle>) => (
-    <TouchableOpacity
+    <AppPressable
       onPress={onToggleFocusNewTask}
       accessibilityRole="button"
       accessibilityLabel={focusLabel}
@@ -229,7 +262,6 @@ export function QuickCaptureSheetBody({
           borderColor: focusNewTask ? FOCUS_STAR_COLOR : tc.border,
         },
       ]}
-      activeOpacity={0.85}
     >
       <FocusStarIcon
         focused={focusNewTask}
@@ -243,12 +275,13 @@ export function QuickCaptureSheetBody({
       >
         {focusChipLabel}
       </CompactText>
-    </TouchableOpacity>
+    </AppPressable>
   );
 
   return (
     <Modal
       visible={presentation.presented}
+      onShow={presentation.onShow}
       transparent
       // Animate the content inside this same Window; keep native Insets unchanged.
       animationType="none"
@@ -256,8 +289,10 @@ export function QuickCaptureSheetBody({
       navigationBarTranslucent={false}
       statusBarTranslucent={false}
       accessibilityViewIsModal
-      onRequestClose={saving ? () => undefined : (handleRequestClose ?? handleClose)}
+      onRequestClose={stack ? () => { if (!nativeBack.current?.()) close(); } : close}
     >
+      <MoePageSheetHost nativeBack={nativeBack}>
+      <ToastDockProvider>
       <View style={styles.modalRoot} accessibilityViewIsModal pointerEvents={visible ? 'auto' : 'none'}>
         {Platform.OS === 'android' && hasNativeKeyboardInsets ? (
           <DialogKeyboardInsetsProbe
@@ -265,8 +300,9 @@ export function QuickCaptureSheetBody({
             onInsetsChange={(event) => setDialogKeyboardFrame(event.nativeEvent)}
           />
         ) : null}
-        <Animated.View pointerEvents="none" style={[styles.backdrop, { opacity: presentation.progress }]} />
+        <Animated.View pointerEvents="none" style={[styles.backdrop, backdropStyle]} />
         <Pressable
+          unstable_pressDelay={0}
           style={StyleSheet.absoluteFillObject}
           onPress={saving ? undefined : handleClose}
           disabled={saving}
@@ -289,21 +325,18 @@ export function QuickCaptureSheetBody({
           accessibilityElementsHidden={contentAccessibilityHidden}
           importantForAccessibility={contentAccessibilityHidden ? 'no-hide-descendants' : 'auto'}
         >
-          <Animated.View style={[styles.sheetMotion, {
-            maxHeight: sheetMaxHeight,
-            opacity: presentation.progress,
-            transform: [{ translateY: presentation.progress.interpolate({ inputRange: [0, 1], outputRange: [MOE_VISUAL.bar.height / 2, 0] }) }, { translateY: dismissGesture.offset }],
-          }]}>
+          <Animated.View testID="quick-capture-surface" onLayout={dismissGesture.onLayout} style={[styles.sheetMotion, { maxHeight: sheetMaxHeight }, sheetStyle]}>
           <GlassSurface mode={preferences.glass} dark={dark} reducedMotion={reduced}
             samplingEnabled={presentation.samplingEnabled} cornerRadius={MOE_VISUAL.panelRadius}
             style={[
               styles.sheet,
               {
-                paddingBottom: Math.max(12, insetsBottom + 6),
+                paddingBottom: bottomPadding,
                 maxHeight: sheetMaxHeight,
               },
             ]}
           >
+            <AndroidFormScroll enabled={scrollWholeForm} maxHeight={formMaxHeight}>
             <SandboxWorkspaceCue />
             <View style={styles.headerRow}>
               <View {...dismissGesture.panHandlers} pointerEvents="box-only" style={styles.dragHandleArea} testID="quick-capture-drag-handle">
@@ -315,7 +348,7 @@ export function QuickCaptureSheetBody({
                 {t('nav.addTask')}
               </CompactText>
               </View>
-              <TouchableOpacity
+              <AppPressable
                 onPress={handleClose}
                 style={styles.closeButton}
                 accessibilityRole="button"
@@ -324,11 +357,11 @@ export function QuickCaptureSheetBody({
                 accessibilityState={{ busy: saving, disabled: saving }}
               >
                 <X size={18} color={tc.secondaryText} />
-              </TouchableOpacity>
+              </AppPressable>
             </View>
 
             <View style={styles.inputRow}>
-              <CompactTextInput
+              <TextInput
                 ref={inputRef}
                 style={[styles.input, { backgroundColor: tc.inputBg, borderColor: tc.border, color: tc.text }]}
                 placeholder={t('quickAdd.inputLabel')}
@@ -348,13 +381,15 @@ export function QuickCaptureSheetBody({
                 }}
                 returnKeyType="done"
                 multiline
+                maxFontSizeMultiplier={0}
+                scrollEnabled
                 // Return still submits (and keeps focus in add-another mode)
                 // instead of inserting a newline; pasted multi-line text keeps
                 // its newlines so handleSave's bulk-create path engages.
                 submitBehavior={addAnother ? 'submit' : 'blurAndSubmit'}
                 textAlignVertical="center"
               />
-              <TouchableOpacity
+              <AppPressable
                 onPress={onToggleRecording}
                 accessibilityRole="button"
                 accessibilityLabel={recording ? t('quickAdd.audioStop') : t('quickAdd.audioRecord')}
@@ -373,7 +408,7 @@ export function QuickCaptureSheetBody({
                 ) : (
                   <Mic size={16} color={tc.text} />
                 )}
-              </TouchableOpacity>
+              </AppPressable>
             </View>
 
             {preview ? <View style={styles.previewRow}>{preview}</View> : null}
@@ -402,7 +437,7 @@ export function QuickCaptureSheetBody({
             ) : null}
 
             <View style={styles.optionsHeaderRow}>
-              <TouchableOpacity
+              <AppPressable
                 style={[styles.collapsedProjectChip, { backgroundColor: tc.filterBg, borderColor: projectSelected ? tc.tint : tc.border }]}
                 onPress={onOpenProjectPicker} onLongPress={onResetProject}
                 accessibilityRole="button" accessibilityLabel={`${defaultProjectLabel}: ${visibleProjectLabel}`}
@@ -412,8 +447,8 @@ export function QuickCaptureSheetBody({
                   {visibleProjectLabel}
                 </CompactText>
                 <ChevronDown size={14} color={tc.secondaryText} />
-              </TouchableOpacity>
-              <TouchableOpacity
+              </AppPressable>
+              <AppPressable
                 style={[styles.optionsToggle, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                 onPress={onToggleOptions}
                 accessibilityRole="button"
@@ -434,10 +469,10 @@ export function QuickCaptureSheetBody({
                 ) : (
                   <ChevronDown size={16} color={tc.secondaryText} />
                 )}
-              </TouchableOpacity>
+              </AppPressable>
             </View>
 
-            <SheetScrollArea>
+            <SheetScrollArea enabled={!scrollWholeForm}>
                 <QuickDateChips
                   t={t}
                   tc={tc}
@@ -445,8 +480,9 @@ export function QuickCaptureSheetBody({
                   presets={QUICK_CAPTURE_DATE_PRESETS}
                   onSelect={(date) => onQuickDueDateSelect(date)}
                   trailing={
-                    <TouchableOpacity
+                    <AppPressable
                       style={[styles.customDateButton, { borderColor: tc.border }]}
+                      hitSlop={3}
                       onPress={onOpenDueDatePicker}
                       onLongPress={onResetDueDate}
                       accessibilityRole="button"
@@ -460,10 +496,11 @@ export function QuickCaptureSheetBody({
                       >
                         {dueDate ? dueLabel : customDateLabel}
                       </CompactText>
-                    </TouchableOpacity>
+                    </AppPressable>
                   }
                 />
             <QuickCaptureMore expanded={optionsExpanded} reduced={reduced || !presentation.presented}>
+              {() => <>
                 {noteValue ? <CompactText style={[styles.syntaxHint, { color: tc.secondaryText }]} numberOfLines={3}>
                   {t('taskEdit.descriptionLabel')}: {noteValue}
                 </CompactText> : null}
@@ -473,7 +510,7 @@ export function QuickCaptureSheetBody({
                 <View style={styles.optionsRow}>
                   {renderFocusChip(styles.optionChip)}
                   {showDueTime && (
-                    <TouchableOpacity
+                    <AppPressable
                       style={[styles.optionChip, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                       onPress={onOpenDueTimePicker}
                       onLongPress={onResetDueTime}
@@ -481,10 +518,10 @@ export function QuickCaptureSheetBody({
                       accessibilityLabel={`${t('task.aria.dueTime')}: ${dueTimeLabel}`}
                     >
                       <Clock size={16} color={tc.text} aria-hidden accessible={false} pointerEvents="none" />
-                    </TouchableOpacity>
+                    </AppPressable>
                   )}
 
-                  <TouchableOpacity
+                  <AppPressable
                     style={[styles.optionChip, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                     onPress={onOpenContextPicker}
                     onLongPress={onResetContexts}
@@ -499,9 +536,9 @@ export function QuickCaptureSheetBody({
                     >
                       {contextLabel}
                     </CompactText>
-                  </TouchableOpacity>
+                  </AppPressable>
 
-                  <TouchableOpacity
+                  <AppPressable
                     style={[styles.optionChip, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                     onPress={onOpenAreaPicker}
                     onLongPress={onResetArea}
@@ -516,12 +553,12 @@ export function QuickCaptureSheetBody({
                     >
                       {areaLabel}
                     </CompactText>
-                  </TouchableOpacity>
+                  </AppPressable>
 
 
 
                   {prioritiesEnabled && (
-                    <TouchableOpacity
+                    <AppPressable
                       style={[styles.optionChip, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                       onPress={onOpenPriorityPicker}
                       onLongPress={onResetPriority}
@@ -536,12 +573,13 @@ export function QuickCaptureSheetBody({
                       >
                         {priorityLabel}
                       </CompactText>
-                    </TouchableOpacity>
+                    </AppPressable>
                   )}
                 </View>
 
-                <TouchableOpacity
+                <AppPressable
                   style={styles.syntaxHelpToggle}
+                  hitSlop={8}
                   onPress={() => setSyntaxHelpVisible((visible) => !visible)}
                   accessibilityRole="button"
                   accessibilityLabel={t('quickAdd.syntaxHelp')}
@@ -554,7 +592,7 @@ export function QuickCaptureSheetBody({
                   <CompactText style={[styles.syntaxHelpToggleText, { color: tc.secondaryText }]}>
                     {t('quickAdd.syntaxHelp')}
                   </CompactText>
-                </TouchableOpacity>
+                </AppPressable>
                 {syntaxHelpVisible && (
                   <CompactText style={[styles.syntaxHint, { color: tc.secondaryText }]}>
                     {formatQuickAddHelp(t('quickAdd.help'), { priorities: prioritiesEnabled })}
@@ -562,7 +600,7 @@ export function QuickCaptureSheetBody({
                 )}
 
                 {handleImportTextFile ? (
-                  <TouchableOpacity
+                  <AppPressable
                     style={[styles.importTextButton, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                     onPress={handleImportTextFile}
                     accessibilityRole="button"
@@ -575,14 +613,14 @@ export function QuickCaptureSheetBody({
                     >
                       {tFallback(t, 'quickAdd.bulkImportTextFile', 'Import .txt')}
                     </CompactText>
-                  </TouchableOpacity>
+                  </AppPressable>
                 ) : null}
-
-
+              </>}
             </QuickCaptureMore>
             </SheetScrollArea>
 
-            <View style={[styles.footerRow, !optionsExpanded && styles.footerRowCompact]}>
+            <MoeToastFooter active={visible && !scrollWholeForm} offset={bottomPadding}
+              style={[styles.footerRow, !optionsExpanded && styles.footerRowCompact]}>
               <View style={styles.toggleRow}>
                 <Switch
                   value={addAnother}
@@ -601,7 +639,7 @@ export function QuickCaptureSheetBody({
               </View>
               <View style={styles.saveActions}>
                 {handleSaveAndEdit ? (
-                  <TouchableOpacity
+                  <AppPressable
                     onPress={handleSaveAndEdit}
                     style={[
                       styles.saveButton,
@@ -621,9 +659,9 @@ export function QuickCaptureSheetBody({
                     >
                       {t('quickAdd.saveAndEdit')}
                     </CompactText>
-                  </TouchableOpacity>
+                  </AppPressable>
                 ) : null}
-                <TouchableOpacity
+                <AppPressable
                   onPress={handleSave}
                   style={[styles.saveButton, { backgroundColor: saveButtonBackgroundColor ?? tc.tint, opacity: value.trim() && !saving ? 1 : 0.5 }]}
                   disabled={saving || !value.trim()}
@@ -632,16 +670,17 @@ export function QuickCaptureSheetBody({
                   accessibilityState={{ busy: saving, disabled: saving || !value.trim() }}
                 >
                   <CompactText
-                    style={[styles.saveText, saveButtonTextColor ? { color: saveButtonTextColor } : null]}
+                    style={[styles.saveText, { color: saveButtonTextColor ?? tc.onTint }]}
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.8}
                   >
                     {t('common.save')}
                   </CompactText>
-                </TouchableOpacity>
+                </AppPressable>
               </View>
-            </View>
+            </MoeToastFooter>
+            </AndroidFormScroll>
           </GlassSurface>
           </Animated.View>
           {/* Toasts fired from inside the sheet (e.g. the speech-not-configured notice)
@@ -657,6 +696,8 @@ export function QuickCaptureSheetBody({
         <ThemedAlertHost />
         </View>
       </View>
+      </ToastDockProvider>
+      </MoePageSheetHost>
     </Modal>
   );
 }

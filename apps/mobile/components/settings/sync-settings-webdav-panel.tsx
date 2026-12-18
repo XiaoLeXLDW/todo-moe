@@ -73,7 +73,7 @@ export function SyncWebDavBackendPanel({
     return (
         <>
             <Text style={[styles.sectionTitle, { color: tc.text, marginTop: 16 }]}>{t('settings.syncBackendWebdav')}</Text>
-            <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                 <View style={styles.inputGroup}>
                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.webdavUrl')}</Text>
                     <TextInput
@@ -133,7 +133,7 @@ export function SyncWebDavBackendPanel({
                         {t('settings.webdavBrowserStorageWarning')}
                     </Text>
                 )}
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={() => onSave(settings)}
                     disabled={!canUseActions}
@@ -145,7 +145,7 @@ export function SyncWebDavBackendPanel({
                         <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.webdavUrl')}</Text>
                     </View>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={() => onSync(settings)}
                     disabled={isSyncing || !canUseActions}
@@ -158,7 +158,7 @@ export function SyncWebDavBackendPanel({
                     </View>
                     {isSyncing && <ActivityIndicator size="small" color={tc.tint} />}
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={() => onTestConnection(settings)}
                     disabled={isSyncing || isTestingConnection || !canUseActions}

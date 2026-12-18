@@ -1,13 +1,19 @@
 import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { Redirect, Stack } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { isDevelopmentBuild } from '@/lib/app-identity';
+import { MOBILE_HOME_ROUTE } from '@/lib/home-route';
 import { GlassSurface, glassCapabilities } from '@/moe/glass/GlassSurface';
 import { NativeLiquidTabBar } from '@/moe/glass/NativeLiquidTabBar';
 import type { GlassMode } from '@/moe/glass/capabilities';
 
-/** Repeatable native visual fixture; never reads or writes the task store. */
 export default function MoeGlassLab() {
+    return isDevelopmentBuild() ? <GlassLab /> : <Redirect href={MOBILE_HOME_ROUTE} />;
+}
+
+/** Repeatable native visual fixture; never reads or writes the task store. */
+function GlassLab() {
     const insets = useSafeAreaInsets();
     const [mode, setMode] = useState<GlassMode>('soft');
     const [dark, setDark] = useState(false);
@@ -23,12 +29,12 @@ export default function MoeGlassLab() {
                 <Text style={{ color: dark ? '#ccd1e6' : '#53556b', marginBottom: 12 }}>{glassCapabilities().reason}</Text>
                 <View style={styles.controls}>
                     {(['off', 'soft', 'liquid'] as const).map((value, index) => (
-                        <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: mode === value }} onPress={() => setMode(value)} style={[styles.button, mode === value && styles.active]}>
+                        <Pressable unstable_pressDelay={0} key={value} accessibilityRole="button" accessibilityState={{ selected: mode === value }} onPress={() => setMode(value)} style={[styles.button, mode === value && styles.active]}>
                             <Text style={styles.buttonText}>{['关闭', '柔和', '液态'][index]}</Text>
                         </Pressable>
                     ))}
-                    <Pressable accessibilityRole="switch" accessibilityState={{ checked: dark }} onPress={() => setDark(!dark)} style={styles.button}><Text style={styles.buttonText}>深色</Text></Pressable>
-                    <Pressable accessibilityRole="switch" accessibilityState={{ checked: reduced }} onPress={() => setReduced(!reduced)} style={styles.button}><Text style={styles.buttonText}>减少动画</Text></Pressable>
+                    <Pressable unstable_pressDelay={0} accessibilityRole="switch" accessibilityState={{ checked: dark }} onPress={() => setDark(!dark)} style={styles.button}><Text style={styles.buttonText}>深色</Text></Pressable>
+                    <Pressable unstable_pressDelay={0} accessibilityRole="switch" accessibilityState={{ checked: reduced }} onPress={() => setReduced(!reduced)} style={styles.button}><Text style={styles.buttonText}>减少动画</Text></Pressable>
                 </View>
                 <TextInput value={text} onChangeText={setText} placeholder="键盘与中文输入测试（不保存）" accessibilityLabel="玻璃验证输入" style={styles.input} />
                 {Array.from({ length: 40 }, (_, index) => (
@@ -53,7 +59,7 @@ export default function MoeGlassLab() {
                 style={{ position: 'absolute', left: 16, right: 16, height: 64, bottom: 12 + insets.bottom }} />
             : <GlassSurface mode={mode} dark={dark} reducedMotion={reduced} style={[styles.bar, { bottom: 12 + insets.bottom }]}>
                 {[0, 1, 2].map((index) => (
-                    <Pressable key={index} accessibilityRole="tab" accessibilityState={{ selected: selected === index }} onPress={() => setSelected(index)} style={[styles.tab, selected === index && { backgroundColor: dark ? '#ffffff22' : '#7777aa22' }]}>
+                    <Pressable unstable_pressDelay={0} key={index} accessibilityRole="tab" accessibilityState={{ selected: selected === index }} onPress={() => setSelected(index)} style={[styles.tab, selected === index && { backgroundColor: dark ? '#ffffff22' : '#7777aa22' }]}>
                         <Text style={{ color: dark ? '#fff' : '#22243a', fontWeight: selected === index ? '800' : '400' }}>{['今天', '清单', '收件箱'][index]}</Text>
                     </Pressable>
                 ))}

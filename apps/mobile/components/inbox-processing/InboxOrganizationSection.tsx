@@ -1,5 +1,7 @@
 import React from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
 
 import { styles } from '../inbox-processing-modal.styles';
 import { formatTimeEstimateChipLabel } from '../time-estimate-filter-utils';
@@ -65,7 +67,7 @@ export function InboxOrganizationSection({
             {PRIORITY_OPTIONS.map((priority) => {
               const isSelected = selectedPriority === priority;
               return (
-                <TouchableOpacity
+                <AppPressable
                   key={priority}
                   style={[
                     styles.priorityChip,
@@ -74,16 +76,19 @@ export function InboxOrganizationSection({
                       alignItems: 'center',
                       gap: 6,
                       borderColor: isSelected ? tc.tint : tc.border,
-                      backgroundColor: isSelected ? tc.tint : tc.filterBg,
+                      backgroundColor: tc.filterBg,
                     },
                   ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
                   onPress={() => setSelectedPriority(isSelected ? undefined : priority)}
                 >
+                  <MoeChoiceHighlight selected={isSelected} color={tc.tint} radius={styles.priorityChip.borderRadius} />
                   <PriorityFlag priority={priority} />
                   <Text style={[styles.priorityChipText, { color: isSelected ? tc.onTint : tc.text }]}>
                     {t(`priority.${priority}`)}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
               );
             })}
           </View>
@@ -93,38 +98,44 @@ export function InboxOrganizationSection({
         <View style={styles.prioritySection}>
           <Text style={[styles.tokenSectionTitle, { color: tc.secondaryText }]}>{t('taskEdit.energyLevel')}</Text>
           <View style={styles.tokenChipWrap}>
-            <TouchableOpacity
+            <AppPressable
               style={[
                 styles.priorityChip,
                 {
                   borderColor: !selectedEnergyLevel ? tc.tint : tc.border,
-                  backgroundColor: !selectedEnergyLevel ? tc.tint : tc.filterBg,
+                  backgroundColor: tc.filterBg,
                 },
               ]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !selectedEnergyLevel }}
               onPress={() => setSelectedEnergyLevel(undefined)}
             >
+              <MoeChoiceHighlight selected={!selectedEnergyLevel} color={tc.tint} radius={styles.priorityChip.borderRadius} />
               <Text style={[styles.priorityChipText, { color: !selectedEnergyLevel ? tc.onTint : tc.text }]}>
                 {t('common.none')}
               </Text>
-            </TouchableOpacity>
+            </AppPressable>
             {ENERGY_LEVEL_OPTIONS.map((energyLevel) => {
               const isSelected = selectedEnergyLevel === energyLevel;
               return (
-                <TouchableOpacity
+                <AppPressable
                   key={energyLevel}
                   style={[
                     styles.priorityChip,
                     {
                       borderColor: isSelected ? tc.tint : tc.border,
-                      backgroundColor: isSelected ? tc.tint : tc.filterBg,
+                      backgroundColor: tc.filterBg,
                     },
                   ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
                   onPress={() => setSelectedEnergyLevel(isSelected ? undefined : energyLevel)}
                 >
+                  <MoeChoiceHighlight selected={isSelected} color={tc.tint} radius={styles.priorityChip.borderRadius} />
                   <Text style={[styles.priorityChipText, { color: isSelected ? tc.onTint : tc.text }]}>
                     {t(`energyLevel.${energyLevel}`)}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
               );
             })}
           </View>
@@ -134,38 +145,44 @@ export function InboxOrganizationSection({
         <View style={styles.prioritySection}>
           <Text style={[styles.tokenSectionTitle, { color: tc.secondaryText }]}>{t('taskEdit.timeEstimateLabel')}</Text>
           <View style={styles.tokenChipWrap}>
-            <TouchableOpacity
+            <AppPressable
               style={[
                 styles.priorityChip,
                 {
                   borderColor: !selectedTimeEstimate ? tc.tint : tc.border,
-                  backgroundColor: !selectedTimeEstimate ? tc.tint : tc.filterBg,
+                  backgroundColor: tc.filterBg,
                 },
               ]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: !selectedTimeEstimate }}
               onPress={() => setSelectedTimeEstimate(undefined)}
             >
+              <MoeChoiceHighlight selected={!selectedTimeEstimate} color={tc.tint} radius={styles.priorityChip.borderRadius} />
               <Text style={[styles.priorityChipText, { color: !selectedTimeEstimate ? tc.onTint : tc.text }]}>
                 {t('common.none')}
               </Text>
-            </TouchableOpacity>
+            </AppPressable>
             {timeEstimateOptions.map((estimate) => {
               const isSelected = selectedTimeEstimate === estimate;
               return (
-                <TouchableOpacity
+                <AppPressable
                   key={estimate}
                   style={[
                     styles.priorityChip,
                     {
                       borderColor: isSelected ? tc.tint : tc.border,
-                      backgroundColor: isSelected ? tc.tint : tc.filterBg,
+                      backgroundColor: tc.filterBg,
                     },
                   ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
                   onPress={() => setSelectedTimeEstimate(isSelected ? undefined : estimate)}
                 >
+                  <MoeChoiceHighlight selected={isSelected} color={tc.tint} radius={styles.priorityChip.borderRadius} />
                   <Text style={[styles.priorityChipText, { color: isSelected ? tc.onTint : tc.text }]}>
                     {formatTimeEstimateChipLabel(estimate)}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
               );
             })}
           </View>

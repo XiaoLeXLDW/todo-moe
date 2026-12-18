@@ -1242,6 +1242,26 @@ const androidGradleCandidates = (projectRoot) => [
 
 const iosSourceCandidates = (projectRoot) => getIosSourceCandidates(projectRoot);
 
+// The library logs normal reads and writes (including the entire reminder)
+// at error level. Guard the calls themselves so release builds also skip
+// message construction. Leave genuine failures visible.
+const debugGuard = 'if (com.facebook.react.common.build.ReactBuildConfig.DEBUG) ';
+const alarmTracePrefixes = [
+  'alarm.getAlarmId(', '"get alarm ->', '"insert alarm:', '"update alarm:', '"alarm snoozed:', '"snooze data -',
+  '"ACTION:', '"main activity classname:', '"notification done', '"release media player',
+  '"stop vibration and alarm sound', '"player:', '"is null"',
+];
+const guardAlarmDiagnostics = (source) => source.replace(
+  /^([ \t]*)(Log\.([diev])\(TAG, (.+)\);)[ \t]*$/gm,
+  (line, indent, call, level, message) => {
+    if (level === 'e' && !alarmTracePrefixes.some((prefix) => message.startsWith(prefix))) return line;
+    if (/^"(?:Schedule type should|Cannot send to notification centre)/.test(message)) {
+      return indent + call.replace('Log.d(', 'Log.w(');
+    }
+    return indent + debugGuard + call;
+  }
+);
+
 const PATCHES = [
   {
     id: 'gradle-compat',
@@ -1426,6 +1446,16 @@ const PATCHES = [
     firstMatchOnly: false,
     appliedMarker: 'public void canScheduleExactAlarms(',
   },
+  // Run last so the action patches can still match the original Log lines.
+  ...['AlarmDatabase', 'AlarmReceiver', 'AlarmUtil', 'AudioInterface', 'AlarmBootReceiver'].map((name) => ({
+    id: 'alarm-logging-' + name,
+    platform: 'android',
+    getCandidates: androidJavaCandidates(name + '.java'),
+    transform: guardAlarmDiagnostics,
+    required: true,
+    firstMatchOnly: false,
+    appliedMarker: debugGuard + 'Log.',
+  })),
   {
     id: 'alarm-ios-complete-action',
     platform: 'ios',

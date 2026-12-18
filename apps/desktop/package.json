@@ -19,7 +19,7 @@
     "dev:vite": "vite",
     "build": "bunx tauri build",
     "build:vite": "tsc && vite build",
-    "lint": "../../node_modules/.bin/eslint . --report-unused-disable-directives --max-warnings 0",
+    "lint": "eslint . --report-unused-disable-directives --max-warnings 0",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest"

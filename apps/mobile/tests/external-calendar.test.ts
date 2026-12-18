@@ -63,6 +63,8 @@ vi.mock('react-native', () => ({
     Platform: mockPlatform,
 }));
 
+vi.mock('expo-constants', () => ({ default: { expoConfig: { extra: { todoMoe: { channel: 'stable' } } } } }));
+
 vi.mock('expo-calendar', () => ({
     EntityTypes: { EVENT: 'event' },
     getCalendarsAsync: mockGetCalendarsAsync,

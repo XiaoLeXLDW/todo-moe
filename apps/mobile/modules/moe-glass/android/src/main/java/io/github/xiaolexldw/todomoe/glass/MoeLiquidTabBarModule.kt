@@ -19,6 +19,7 @@ class MoeLiquidTabBarModule : Module() {
       Prop("mode") { view: MoeLiquidTabBarView, value: String -> view.update { copy(mode = value.takeIf { it in setOf("off", "soft", "liquid") } ?: "off") } }
       Prop("reducedMotion") { view: MoeLiquidTabBarView, value: Boolean -> view.update { copy(reducedMotion = value) } }
       Prop("samplingEnabled") { view: MoeLiquidTabBarView, value: Boolean -> view.update { copy(samplingEnabled = value) } }
+      Prop("retainBackdrop") { view: MoeLiquidTabBarView, value: Boolean -> view.update { copy(retainBackdrop = value) } }
     }
   }
 }

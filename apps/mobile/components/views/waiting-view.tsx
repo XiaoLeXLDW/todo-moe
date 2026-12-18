@@ -1,5 +1,6 @@
-import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Platform } from 'react-native';
-import { getWaitingPerson, shallow, tFallback, useTaskStore,
+import { MOE_VISUAL } from '@/moe/visual-system';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
+import { getWaitingPerson, isAreaFilterSelectionActive, isTaskInActiveProject, shallow, tFallback, useTaskStore,
     baseTextCollator,
 } from '@mindwtr/core';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,10 +15,11 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { compareWaitingTasks } from '@/lib/list-order';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
-import { TaskEditModal } from '../task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { getBulkMoveStatusOptions } from '../task-list/TaskListBulkBar';
 import { useTaskListSelection } from '../use-task-list-selection';
 import { TaskListView } from '../task-list-view';
+import { FilteredEmptyState } from '../filtered-empty-state';
 import { DeferredProjectsSection, selectDeferredProjects } from './deferred-projects-section';
 
 export function WaitingView() {
@@ -36,15 +38,15 @@ export function WaitingView() {
   }), shallow);
   const { isDark } = useTheme();
   const { t } = useLanguage();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [selectedWaitingPerson, setSelectedWaitingPerson] = useState('');
   const router = useRouter();
   const restoreActionLabel = tFallback(t, 'trash.restoreToInbox', 'Restore');
 
   const tc = useThemeColors();
   const insets = useSafeAreaInsets();
-  const navBarInset = Platform.OS === 'android' && insets.bottom >= 24 ? insets.bottom : 0;
-  const { areaById, resolvedAreaFilter, visibleTasks } = useVisibleTaskContext();
+  const navBarInset = Math.max(0, insets.bottom);
+  const { areaById, resolvedAreaFilter, visibleTasks, projectById, setAreaFilter } = useVisibleTaskContext();
   const tasksById = useMemo(() => {
     return tasks.reduce((acc, task) => {
       acc[task.id] = task;
@@ -86,6 +88,9 @@ export function WaitingView() {
     () => selectDeferredProjects(projects, 'waiting', resolvedAreaFilter, areaById),
     [projects, resolvedAreaFilter, areaById],
   );
+  const areaHidesAll = !deferredProjects.length && !waitingTasks.length && isAreaFilterSelectionActive(resolvedAreaFilter)
+    && (projects.some(project => project.status === 'waiting' && !project.deletedAt)
+      || tasks.some(task => task.status === 'waiting' && !task.deletedAt && isTaskInActiveProject(task, projectById)));
 
   useEffect(() => {
     if (!selectedWaitingPerson) return;
@@ -107,7 +112,7 @@ export function WaitingView() {
   const bulkMoveStatusOptions = useMemo(() => getBulkMoveStatusOptions('waiting'), []);
 
   const handleStatusChange = (task: Task, status: TaskStatus) => {
-    return updateTask(task.id, { status });
+    return updateTask(task.id, { status }, { captureUpdatedTask: true });
   };
   const handleActivateProject = (projectId: string) => {
     updateProject(projectId, { status: 'active' });
@@ -156,7 +161,7 @@ export function WaitingView() {
           {t('process.delegateWhoLabel')}
         </Text>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChips}>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             onPress={() => setSelectedWaitingPerson('')}
             style={[
               styles.filterChip,
@@ -170,7 +175,7 @@ export function WaitingView() {
           {waitingPeople.map((person) => {
             const isActive = selectedWaitingPerson.toLowerCase() === person.toLowerCase();
             return (
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 key={person}
                 onPress={() => setSelectedWaitingPerson(person)}
                 style={[
@@ -186,7 +191,7 @@ export function WaitingView() {
           })}
         </ScrollView>
         {selectedWaitingPerson && (
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             onPress={() => setSelectedWaitingPerson('')}
             style={[styles.clearFilterButton, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
           >
@@ -200,7 +205,7 @@ export function WaitingView() {
         isDark={isDark}
         themeColors={tc}
         t={t}
-        onPressTask={setEditingTask}
+        onPressTask={openTaskEditor}
         onChangeTaskStatus={handleStatusChange}
         onDeleteTask={(task) => deleteTask(task.id)}
         highlightTaskId={highlightTaskId}
@@ -209,6 +214,7 @@ export function WaitingView() {
         contentContainerStyle={taskListContentStyle}
         ListHeaderComponent={(
           <DeferredProjectsSection
+            selectionMode={selection.selectionMode}
             projects={deferredProjects}
             areaById={areaById}
             themeColors={tc}
@@ -217,7 +223,7 @@ export function WaitingView() {
             onOpenProject={handleOpenProject}
           />
         )}
-        ListEmptyComponent={deferredProjects.length === 0 ? (
+        ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> : deferredProjects.length === 0 ? (
           <View style={styles.emptyState}>
             <PauseCircle size={48} color={tc.secondaryText} strokeWidth={1.5} style={styles.emptyIcon} />
             <Text style={[styles.emptyTitle, { color: tc.text }]}>{t('waiting.empty')}</Text>
@@ -228,10 +234,8 @@ export function WaitingView() {
         ) : null}
       />
 
-      <TaskEditModal
-        visible={editingTask !== null}
-        task={editingTask}
-        onClose={() => setEditingTask(null)}
+      <TaskEditModalHost
+        editorRef={editorRef}
         onSave={handleSaveTask}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}
@@ -270,6 +274,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   filterChip: {
+    minHeight: 40,
+    justifyContent: 'center',
     borderWidth: 1,
     borderRadius: 999,
     paddingHorizontal: 12,
@@ -281,9 +287,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   clearFilterButton: {
+    minHeight: 40,
+    justifyContent: 'center',
     alignSelf: 'flex-start',
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },

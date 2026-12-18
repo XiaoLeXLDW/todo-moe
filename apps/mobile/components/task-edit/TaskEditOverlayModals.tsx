@@ -1,5 +1,7 @@
 import React from 'react';
-import { Image, Modal, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 
 import { translateWithFallback, type Attachment } from '@mindwtr/core';
 
@@ -44,14 +46,13 @@ export const TaskEditLinkModal = ({
     onClose,
     onSave,
 }: TaskEditLinkModalProps) => (
-    <Modal
+    <MoeModal
         visible={visible}
         transparent
-        animationType="fade"
         onRequestClose={onClose}
     >
         <View style={styles.overlay}>
-            <View style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+            <MoeModalPanel style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                 <Text style={[styles.modalTitle, { color: tc.text }]}>{title}</Text>
                 <TextInput
                     value={linkInput}
@@ -75,22 +76,22 @@ export const TaskEditLinkModal = ({
                     </Text>
                 )}
                 <View style={styles.modalButtons}>
-                    <TouchableOpacity
+                    <AppPressable
                         onPress={onClose}
                         style={styles.modalButton}
                     >
                         <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
+                    </AppPressable>
+                    <AppPressable
                         onPress={onSave}
                         style={[styles.modalButton, !linkInput.trim() && styles.modalButtonDisabled]}
                     >
                         <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
-                    </TouchableOpacity>
+                    </AppPressable>
                 </View>
-            </View>
+            </MoeModalPanel>
         </View>
-    </Modal>
+    </MoeModal>
 );
 
 type TaskEditWaitingAssignmentModalProps = {
@@ -101,6 +102,7 @@ type TaskEditWaitingAssignmentModalProps = {
     suggestions?: string[];
     onChangeValue: (value: string) => void;
     onClose: () => void;
+    onDismiss: () => void;
     onSave: () => void;
 };
 
@@ -112,6 +114,7 @@ export const TaskEditWaitingAssignmentModal = ({
     suggestions = [],
     onChangeValue,
     onClose,
+    onDismiss,
     onSave,
 }: TaskEditWaitingAssignmentModalProps) => {
     const title = translateWithFallback(t, 'process.waitingFor', 'Who/what are you waiting for?');
@@ -127,17 +130,17 @@ export const TaskEditWaitingAssignmentModal = ({
     );
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
-            onRequestClose={onClose}
+            onRequestClose={onDismiss}
         >
-            <Pressable style={styles.overlay} onPress={onClose}>
-                <Pressable
-                    style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
+            <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={onDismiss}>
+                <MoeModalPanel pressable
+                    style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border, maxHeight: '100%' }]}
                     onPress={(event) => event.stopPropagation()}
                 >
+                    <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
                     <Text style={[styles.modalTitle, { color: tc.text }]}>{title}</Text>
                     <Text style={[styles.modalLabel, { color: tc.secondaryText }]}>{description}</Text>
                     <TextInput
@@ -155,8 +158,9 @@ export const TaskEditWaitingAssignmentModal = ({
                     {suggestions.length > 0 && (
                         <View style={[styles.tokenSuggestionsMenu, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                             {suggestions.map((name, index) => (
-                                <TouchableOpacity
+                                <AppPressable
                                     key={name}
+                                    pressShape="bleed"
                                     style={[
                                         styles.tokenSuggestionItem,
                                         index === suggestions.length - 1 ? styles.tokenSuggestionItemLast : null,
@@ -164,21 +168,22 @@ export const TaskEditWaitingAssignmentModal = ({
                                     onPress={() => onChangeValue(name)}
                                 >
                                     <Text style={[styles.tokenSuggestionText, { color: tc.text }]}>{name}</Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             ))}
                         </View>
                     )}
                     <View style={styles.modalButtons}>
-                        <TouchableOpacity onPress={onClose} style={styles.modalButton}>
+                        <AppPressable onPress={onClose} style={styles.modalButton}>
                             <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={onSave} style={styles.modalButton}>
+                        </AppPressable>
+                        <AppPressable onPress={onSave} style={styles.modalButton}>
                             <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
-                </Pressable>
+                    </ScrollView>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 };
 
@@ -227,14 +232,13 @@ export const TaskEditAudioModal = ({
     const resolveText = (key: string, fallback: string) => translateWithFallback(t, key, fallback);
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
         >
-            <Pressable style={styles.overlay} onPress={onClose}>
-                <Pressable
+            <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={onClose}>
+                <MoeModalPanel pressable
                     style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={(event) => event.stopPropagation()}
                 >
@@ -252,7 +256,7 @@ export const TaskEditAudioModal = ({
                         </Text>
                     ) : null}
                     <View style={styles.modalButtons}>
-                        <TouchableOpacity
+                        <AppPressable
                             onPress={onTogglePlayback}
                             disabled={audioLoading || !audioStatus?.isLoaded || audioTranscribing}
                             style={[styles.modalButton, (audioLoading || !audioStatus?.isLoaded || audioTranscribing) && styles.modalButtonDisabled]}
@@ -260,8 +264,8 @@ export const TaskEditAudioModal = ({
                             <Text style={[styles.modalButtonText, { color: tc.tint }]}>
                                 {audioStatus?.isLoaded && audioStatus.playing ? t('common.pause') : t('common.play')}
                             </Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
+                        </AppPressable>
+                        <AppPressable
                             onPress={onRetryTranscription}
                             disabled={audioTranscribing}
                             style={[styles.modalButton, audioTranscribing && styles.modalButtonDisabled]}
@@ -271,14 +275,14 @@ export const TaskEditAudioModal = ({
                                     ? resolveText('attachments.transcribing', 'Transcribing...')
                                     : resolveText('attachments.retryTranscription', 'Re-transcribe')}
                             </Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={onClose} style={styles.modalButton}>
+                        </AppPressable>
+                        <AppPressable onPress={onClose} style={styles.modalButton}>
                             <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.close')}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 };
 
@@ -297,18 +301,17 @@ export const TaskEditImagePreviewModal = ({
     imagePreviewAttachment,
     onClose,
 }: TaskEditImagePreviewModalProps) => (
-    <Modal
+    <MoeModal
         visible={visible}
         transparent
-        animationType="fade"
         onRequestClose={onClose}
     >
-        <Pressable style={styles.previewOverlay} onPress={onClose}>
-            <Pressable
+        <Pressable unstable_pressDelay={0} style={styles.previewOverlay} onPress={onClose}>
+            <MoeModalPanel pressable
                 style={[styles.previewCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                 onPress={(event) => event.stopPropagation()}
             >
-                <View style={styles.previewHeader}>
+                <View style={[styles.previewHeader, { borderBottomColor: tc.border }]}>
                     <Text
                         numberOfLines={1}
                         style={[styles.previewTitle, { color: tc.text }]}
@@ -316,7 +319,7 @@ export const TaskEditImagePreviewModal = ({
                         {imagePreviewAttachment?.title || t('attachments.title')}
                     </Text>
                     {imagePreviewAttachment?.uri ? (
-                        <TouchableOpacity
+                        <AppPressable
                             onPress={() => {
                                 // The OS handler (gallery, photo viewer) zooms; the
                                 // in-app preview deliberately stays simple (#1026).
@@ -326,11 +329,11 @@ export const TaskEditImagePreviewModal = ({
                             style={styles.modalButton}
                         >
                             <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.share')}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     ) : null}
-                    <TouchableOpacity onPress={onClose} style={styles.modalButton}>
+                    <AppPressable onPress={onClose} style={styles.modalButton}>
                         <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.close')}</Text>
-                    </TouchableOpacity>
+                    </AppPressable>
                 </View>
                 {imagePreviewAttachment?.uri ? (
                     <Image
@@ -341,7 +344,7 @@ export const TaskEditImagePreviewModal = ({
                 ) : (
                     <Text style={[styles.modalLabel, { color: tc.secondaryText }]}>{t('attachments.missing')}</Text>
                 )}
-            </Pressable>
+            </MoeModalPanel>
         </Pressable>
-    </Modal>
+    </MoeModal>
 );

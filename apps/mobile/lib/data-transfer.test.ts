@@ -2,6 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_IMPORT_SOURCE_LIMITS, getBackupSourceFileDiagnostic, MAX_BACKUP_SOURCE_BYTES, type AppData } from '@mindwtr/core';
 import type { ParsedTodoistProject } from '@mindwtr/core/todoist-import';
 
+import {
+  createMobileRecoverySnapshot,
+  exportCurrentDataBackup,
+  importTodoistData,
+  inspectBackupDocument,
+  inspectMindwtrCsvDocument,
+  listLocalDataSnapshots,
+  restoreLocalDataSnapshot,
+} from './data-transfer';
+
 const emptyData: AppData = {
   tasks: [],
   projects: [],
@@ -14,6 +24,8 @@ const emptyData: AppData = {
 const storageMocks = vi.hoisted(() => ({
   getData: vi.fn(),
   saveData: vi.fn(),
+  isReadOnlySnapshot: vi.fn(),
+  getRecoveryState: vi.fn(),
 }));
 
 const storeStateRef = vi.hoisted(() => ({
@@ -55,6 +67,8 @@ vi.mock('@mindwtr/core', async () => {
 vi.mock('expo-document-picker', () => ({
   getDocumentAsync: vi.fn(),
 }));
+
+vi.mock('expo-sharing', () => ({ isAvailableAsync: async () => true, shareAsync: vi.fn() }));
 
 vi.mock('./file-system', () => ({
   StorageAccessFramework: null,
@@ -119,6 +133,8 @@ vi.mock('./storage-adapter', () => ({
   mobileStorage: {
     getData: storageMocks.getData,
     saveData: storageMocks.saveData,
+    isReadOnlySnapshot: storageMocks.isReadOnlySnapshot,
+    getRecoveryState: storageMocks.getRecoveryState,
   },
 }));
 
@@ -126,15 +142,6 @@ vi.mock('./app-log', () => ({
   logError: logMocks.logError,
   logInfo: logMocks.logInfo,
 }));
-
-import {
-  createMobileRecoverySnapshot,
-  importTodoistData,
-  inspectBackupDocument,
-  inspectMindwtrCsvDocument,
-  listLocalDataSnapshots,
-  restoreLocalDataSnapshot,
-} from './data-transfer';
 
 const parsedProjects: ParsedTodoistProject[] = [{
   name: 'Todoist',
@@ -152,6 +159,13 @@ const SNAPSHOT_FILE_NAME_PATTERN =
   /^data\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}\.\d{3}(?:\.\d+)?\.snapshot\.json$/u;
 
 describe('mobile data transfer', () => {
+  it('lets the system localize the share sheet while preserving backup compatibility', async () => {
+    const sharing = await import('expo-sharing');
+    await exportCurrentDataBackup(emptyData);
+    expect(sharing.shareAsync).toHaveBeenCalledWith(expect.stringMatching(/\.json$/), {
+      UTI: 'public.json', mimeType: 'application/json',
+    });
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     fileSystemMocks.fileContents.clear();
@@ -167,6 +181,63 @@ describe('mobile data transfer', () => {
     coreMocks.useTaskStoreGetState.mockImplementation(() => storeStateRef.current);
     storageMocks.getData.mockResolvedValue(emptyData);
     storageMocks.saveData.mockResolvedValue(undefined);
+    storageMocks.isReadOnlySnapshot.mockReturnValue(false);
+    storageMocks.getRecoveryState.mockReturnValue({ generation: 0, readOnly: false });
+  });
+
+  it.each(['read-only source', 'recovered during read', 'database refuses commit'])(
+    'preserves five existing snapshots after five failed imports: %s', async (failure) => {
+      for (let i = 1; i <= 5; i += 1) {
+        fileSystemMocks.fileContents.set(`file://document/snapshots/data.2026-01-0${i}T00-00-00.000.snapshot.json`, `original ${i}`);
+      }
+      const originals = new Map(fileSystemMocks.fileContents);
+      let generation = 0;
+      storageMocks.getRecoveryState.mockImplementation(() => ({ generation, readOnly: false }));
+      storageMocks.isReadOnlySnapshot.mockImplementation((data) => failure === 'read-only source' && data === emptyData);
+      storageMocks.getData.mockImplementation(async () => {
+        if (failure === 'recovered during read') generation += 2;
+        return emptyData;
+      });
+      storageMocks.saveData.mockRejectedValue(new Error('write blocked'));
+      for (let i = 0; i < 5; i += 1) await expect(importTodoistData(parsedProjects)).rejects.toThrow();
+      expect(fileSystemMocks.fileContents).toEqual(originals);
+      if (failure !== 'database refuses commit') {
+        expect(storageMocks.saveData).not.toHaveBeenCalled();
+        expect(fileSystemMocks.fileWrites).toHaveLength(0);
+      }
+    },
+  );
+
+  it('refuses a manual recovery snapshot made from a read-only view', async () => {
+    storageMocks.isReadOnlySnapshot.mockReturnValue(true);
+    await expect(createMobileRecoverySnapshot()).rejects.toThrow();
+    expect(fileSystemMocks.fileWrites).toHaveLength(0);
+  });
+
+  it('keeps the five committed recovery points when an import is interrupted and the app restarts', async () => {
+    const prefix = 'file://document/snapshots/';
+    const originals = Array.from({ length: 5 }, (_, i) => `data.2026-01-0${i + 1}T00-00-00.000.snapshot.json`);
+    for (const name of originals) fileSystemMocks.fileContents.set(prefix + name, JSON.stringify(emptyData));
+    const { saveCurrentDataSnapshot } = await import('./recovery-snapshot');
+    const before = { ...emptyData, tasks: [{
+      id: 'before-import', title: 'Before import', status: 'next' as const, tags: [], contexts: [],
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+    }] };
+    const interrupted = await saveCurrentDataSnapshot(before, true);
+
+    // Files survive a process restart. The in-memory transfer and its commit outcome do not.
+    vi.resetModules();
+    const restarted = await import('./data-transfer');
+    const visible = await restarted.listLocalDataSnapshots();
+    expect(visible).toEqual(expect.arrayContaining([...originals, interrupted]));
+    await restarted.restoreLocalDataSnapshot(interrupted);
+    expect(storageMocks.saveData).toHaveBeenCalledWith(expect.objectContaining({
+      tasks: expect.arrayContaining([expect.objectContaining({ id: 'before-import' })]),
+    }));
+    await restarted.createMobileRecoverySnapshot();
+    const afterCommit = await restarted.listLocalDataSnapshots();
+    expect(afterCommit).toEqual(expect.arrayContaining([...originals.slice(1), interrupted]));
+    expect(afterCommit).not.toContain(originals[0]);
   });
 
   it('aborts Todoist import without creating a snapshot when local data changes', async () => {

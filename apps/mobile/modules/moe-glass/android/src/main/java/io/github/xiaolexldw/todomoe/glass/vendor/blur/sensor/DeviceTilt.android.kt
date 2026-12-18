@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlin.math.abs
 
 // Todo Moe visibility bridge; disabling preserves the last gravity value.
 internal val LocalDeviceTiltEnabled = staticCompositionLocalOf { true }
@@ -68,6 +69,14 @@ fun rememberDeviceTilt(smoothing: Float = 0.15f): State<DeviceTilt> {
                     smoothGravityX += (gravityX - smoothGravityX) * smoothing
                     smoothGravityY += (gravityY - smoothGravityY) * smoothing
                 }
+                // Ignore stationary sensor noise. Compare to the last published
+                // direction so slow, intentional motion still accumulates.
+                val last = tilt.value
+                if (abs(last.gravityX - smoothGravityX) < 0.003f &&
+                    abs(last.gravityY - smoothGravityY) < 0.003f &&
+                    abs(last.pitch - smoothPitch) < 0.003f &&
+                    abs(last.roll - smoothRoll) < 0.003f
+                ) return
                 tilt.value = DeviceTilt(
                     pitch = smoothPitch,
                     roll = smoothRoll,

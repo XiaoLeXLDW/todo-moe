@@ -1,96 +1,135 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Animated, AppState, Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withSpring, withTiming, type AnimatedRef, type EntryExitAnimationFunction } from 'react-native-reanimated';
+import { Check } from 'lucide-react-native';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
 import type { ThemeColors } from '../hooks/use-theme-colors';
 import { useMoePreferences } from './preferences';
-import { resolveMoeCompletionMotion } from './completion-motion';
-import Reanimated, { type AnimatedRef } from 'react-native-reanimated';
+import { cubicRelease, resolveMoeCompletionMotion } from './completion-motion';
+import { requestMotionFrames } from './frame-rate';
+import { MOE_VISUAL } from './visual-system';
 import { MoeCompletionCheck } from './MoeCompletionCheck';
-import { MoeCompletionParticles } from './MoeCompletionParticles';
+import type { RecurringReset } from './completion';
+import { MoeCompletionParticles, useMoeParticleRegistry } from './MoeCompletionParticles';
 
-export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurementRef, particleFeedback = 'local' }: {
+export function MoeCheckButton({ checked, disabled, label, onPress, tc, measurementRef, particleFeedback = 'local', checkExit, reset }: {
   checked: boolean; disabled: boolean; label: string; onPress: () => void; tc: ThemeColors;
   measurementRef?: AnimatedRef<View>;
   particleFeedback?: 'local' | 'host';
+  checkExit?: EntryExitAnimationFunction;
+  reset?: RecurringReset;
 }) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const mark = useRef(new Animated.Value(checked ? 1 : 0)).current;
-  const emphasis = useRef(new Animated.Value(1)).current;
-  const fragments = useRef(new Animated.Value(1)).current;
+  const scale = useSharedValue(1);
+  const owner = useId();
+  const registry = useMoeParticleRegistry();
   const [bursting, setBursting] = useState(false);
+  const expiry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const previous = useRef(checked);
   const pressedValue = useRef<boolean | null>(null);
   const preferences = useMoePreferences();
   const reduced = useReducedMotion();
-  useEffect(() => {
-    const motion = resolveMoeCompletionMotion(preferences.motion, reduced);
-    scale.stopAnimation();
-    mark.stopAnimation();
-    emphasis.stopAnimation();
-    emphasis.setValue(1);
-    fragments.stopAnimation(); fragments.setValue(1); setBursting(false);
+  const motion = resolveMoeCompletionMotion(preferences.motion, reduced);
+  const { particles, particleMs, reduced: simple } = motion;
+  const style = useAnimatedStyle(() => simple
+    ? { opacity: scale.value }
+    : { transform: [{ scale: scale.value }] }, [scale, simple]);
+  useLayoutEffect(() => {
     const changed = previous.current !== checked;
     previous.current = checked;
-    if (!checked || !changed || motion.reduced || AppState.currentState !== 'active') {
-      scale.setValue(1);
-      mark.setValue(checked ? 1 : 0);
+    if (!checked && changed && particleFeedback === 'local') registry?.cancelOwner(owner);
+    scale.value = 1;
+    if (!changed || !checked || !particles || particleFeedback === 'host' || AppState.currentState !== 'active') {
+      setBursting(false);
       return;
     }
-    scale.setValue(1);
-    if (checked) emphasis.setValue(0);
-    if (checked && motion.particles && particleFeedback === 'local') { fragments.setValue(0); setBursting(true); }
-    let current = true;
-    const animation = Animated.parallel([
-      Animated.timing(fragments, { toValue: 1, duration: motion.particleMs, easing: value => value, useNativeDriver: true }),
-      Animated.timing(mark, { toValue: checked ? 1 : 0, duration: motion.checkMs, easing: value => value, useNativeDriver: false }),
-      Animated.timing(emphasis, { toValue: 1, duration: motion.checkMs, easing: value => value, useNativeDriver: true }),
-    ]);
-    animation.start(result => { if (current && result?.finished) setBursting(false); });
-    return () => { current = false; animation.stop(); };
-  }, [checked, preferences.motion, reduced, scale, mark, emphasis, fragments, particleFeedback]);
+    setBursting(true);
+    const timer = setTimeout(() => setBursting(false), particleMs);
+    expiry.current = timer;
+    return () => clearTimeout(timer);
+  }, [checked, particles, particleMs, particleFeedback, reduced, scale, registry, owner]);
   useEffect(() => {
     const subscription = AppState.addEventListener('change', state => {
       if (state === 'active') return;
-      scale.stopAnimation(); mark.stopAnimation();
-      emphasis.stopAnimation(); emphasis.setValue(1);
-      fragments.stopAnimation(); fragments.setValue(1); setBursting(false);
-      scale.setValue(1); mark.setValue(previous.current ? 1 : 0);
+      pressedValue.current = null;
+      scale.value = 1;
+      clearTimeout(expiry.current);
+      setBursting(false);
     });
-    return () => { subscription.remove(); scale.stopAnimation(); mark.stopAnimation(); emphasis.stopAnimation(); fragments.stopAnimation(); };
-  }, [scale, mark, emphasis, fragments]);
-  const motion = resolveMoeCompletionMotion(preferences.motion, reduced);
+    return () => { subscription.remove(); cancelAnimation(scale); };
+  }, [scale]);
   const release = () => {
-    const completedDuringPress = pressedValue.current !== null && pressedValue.current !== previous.current;
+    if (pressedValue.current === null) return;
+    const completedDuringPress = pressedValue.current !== previous.current;
     pressedValue.current = null;
-    // Pressability may deliver onPressOut after React has started the completion
-    // group. Releasing the original press must not interrupt that confirmation.
-    if (completedDuringPress) return;
-    scale.stopAnimation();
-    if (motion.reduced) scale.setValue(1);
-    else Animated.spring(scale, { toValue: 1, ...motion.spring, useNativeDriver: true }).start();
+    // Android can deliver press-out after the check has already taken over.
+    if (completedDuringPress || disabled) { scale.value = 1; return; }
+    if (!motion.reduced) requestMotionFrames(300);
+    scale.value = motion.reduced ? 1 : withSpring(1, motion.spring);
   };
   return (
-    <Pressable accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} accessibilityLabel={label} disabled={disabled}
+    <Pressable unstable_pressDelay={0} accessibilityRole="checkbox" accessibilityState={{ checked, disabled }} accessibilityLabel={label} disabled={disabled}
       onPressIn={() => {
+        if (disabled) return;
         pressedValue.current = checked;
-        if (disabled || motion.reduced) return;
-        scale.stopAnimation();
-        Animated.timing(scale, { toValue: motion.pressedScale, duration: motion.pressMs, useNativeDriver: true }).start();
+        if (motion.reduced) { scale.value = .68; return; }
+        requestMotionFrames(150);
+        scale.value = withTiming(motion.pressedScale, { duration: motion.pressMs, easing: cubicRelease });
       }}
       onPressOut={release}
-      onPress={(event) => { event.stopPropagation(); if (!disabled) onPress(); }} style={styles.target}>
-      {checked && bursting && motion.particles ? <View pointerEvents="none" style={styles.particleOrigin}>
-        <MoeCompletionParticles progress={fragments} color={tc.success} secondaryColor={tc.tint} profile={motion.particleProfile} />
+      onPress={(event) => { event?.stopPropagation?.(); release(); if (!disabled) onPress(); }} style={styles.target}>
+      {checked && bursting && particles ? <View pointerEvents="none" style={styles.particleOrigin}>
+        <MoeCompletionParticles owner={owner} durationMs={particleMs} color={tc.success} secondaryColor={tc.tint} profile={motion.particleProfile} />
       </View> : null}
-      <Animated.View style={{ transform: [{ scale }] }}>
-        <Reanimated.View ref={measurementRef} collapsable={false} style={styles.checkFrame}>
+      <Animated.View style={style}>
+        <Animated.View ref={measurementRef} collapsable={false} style={styles.checkFrame}>
           <View pointerEvents="none" style={[styles.outline, { borderColor: checked ? tc.success : tc.secondaryText }]} />
-          {/* Checked state owns visibility. An interrupted SVG/opacity animation
-              must never leave the old glyph visible after Undo or reset. */}
-          {checked ? <MoeCompletionCheck reveal={mark} emphasis={emphasis} motion={motion} color={tc.success} foreground={tc.onTint} /> : null}
-        </Reanimated.View>
+          {checkExit && <Animated.View collapsable={false} pointerEvents="none" accessible={false}
+            importantForAccessibility="no-hide-descendants" exiting={checkExit}
+            style={[styles.departure, { backgroundColor: tc.success }]}>
+            <View style={[styles.tick, { borderColor: tc.onTint }]} />
+          </Animated.View>}
+          {checked || reset ? <MoeCompletionCheck animate={!reset && !previous.current && AppState.currentState === 'active'}
+            releasing={reset?.releasing}
+            motion={motion} color={tc.success} foreground={tc.onTint} /> : null}
+        </Animated.View>
       </Animated.View>
     </Pressable>
   );
 }
-const styles = StyleSheet.create({ target: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', marginLeft: -10, marginRight: 2, overflow: 'visible' }, particleOrigin: { position: 'absolute', left: '50%', top: '50%', overflow: 'visible' }, checkFrame: { width: 24, height: 24 }, outline: { ...StyleSheet.absoluteFillObject, borderRadius: 9, borderWidth: 1.8 } });
+
+export function MoeSelectionIndicator({ selected, visible, reduced, tc }: {
+  selected: boolean; visible: boolean; reduced: boolean; tc: ThemeColors;
+}) {
+  const mark = useSharedValue(reduced ? Number(selected) : 0);
+  const style = useAnimatedStyle(() => ({
+    opacity: Math.min(1, Math.max(0, mark.value)), transform: reduced ? [] : [{ scale: mark.value }],
+  }), [mark, reduced]);
+  useEffect(() => {
+    if (!reduced && visible) requestMotionFrames(300);
+    mark.value = reduced || !visible ? Number(selected)
+      : withSpring(Number(selected), MOE_VISUAL.motion.controlSpring);
+    return () => cancelAnimation(mark);
+  }, [mark, reduced, selected, visible]);
+  return (
+    <View style={styles.target} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
+      {visible && (
+        <View style={styles.checkFrame}>
+          <View style={[styles.outline, { borderColor: selected ? tc.tint : tc.secondaryText, backgroundColor: selected ? tc.tint : 'transparent' }]} />
+          <Animated.View style={[styles.selectionMark, style]}>
+            <Check size={16} strokeWidth={2.8} color={tc.onTint} />
+          </Animated.View>
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  target: { width: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center', marginLeft: -10, marginRight: 2, overflow: 'visible' },
+  particleOrigin: { zIndex: 1, position: 'absolute', left: '50%', top: '50%', overflow: 'visible' },
+  checkFrame: { width: 24, height: 24 },
+  outline: { ...StyleSheet.absoluteFillObject, borderRadius: 9, borderWidth: 1.8 },
+  departure: { ...StyleSheet.absoluteFillObject, borderRadius: 9, opacity: 0, alignItems: 'center', justifyContent: 'center' },
+  tick: { width: 13, height: 8, borderBottomWidth: 2.7, borderLeftWidth: 2.7, marginTop: -3, transform: [{ rotate: '-45deg' }] },
+  selectionMark: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+});

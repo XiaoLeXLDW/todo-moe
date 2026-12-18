@@ -1,7 +1,39 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as nodeCrypto from 'node:crypto';
 import { argon2id } from '@noble/hashes/argon2.js';
-import type { AppData } from '@mindwtr/core';
+import {
+  decryptSyncArtifact,
+  deriveSyncKeyMaterial,
+  inspectSyncArtifact,
+  SyncEncryptionRemoteVersionUnavailableError,
+  SyncEncryptionTerminalError,
+  runChangeSyncEncryptionPassphraseOverRemote,
+  runDisableSyncEncryptionOverRemote,
+  runEnableSyncEncryptionOverRemote,
+  SYNC_REMOTE_MUTATION_FENCE_NAME,
+  type AppData,
+} from '@mindwtr/core';
+import {
+  openAttachmentBytesFromDownload,
+  sealAttachmentBytesForUpload,
+} from './attachment-sync-backends/common';
+import {
+  mobileSyncCryptoPrimitives,
+  setSyncCryptoNativeModuleForTests,
+  type SyncCryptoNativeModule,
+} from './sync-crypto-native';
+import {
+  __resetSyncEncryptionStateForTests,
+  SyncEncryptionNoKeyError,
+  SyncEncryptionStateUnavailableError,
+  syncEncryptionKeyCache,
+  syncEncryptionLocalState,
+} from './sync-encryption-state';
+import { __syncEncryptionServiceTestUtils } from './sync-encryption-service';
+import { __resetSecureSecretStoreForTests } from './secure-secret-store';
+import { classifySyncFailure } from './sync-service-utils';
+import { forceRefreshDropboxAccessToken, getValidDropboxAccessToken } from './dropbox-auth';
+import { logInfo } from './app-log';
 
 const asyncStorage = vi.hoisted(() => new Map<string, string>());
 vi.mock('@react-native-async-storage/async-storage', () => ({
@@ -23,39 +55,6 @@ vi.mock('./dropbox-auth', () => ({
   getValidDropboxAccessToken: vi.fn(async () => 'token'),
   forceRefreshDropboxAccessToken: vi.fn(async () => 'token'),
 }));
-
-import {
-  decryptSyncArtifact,
-  deriveSyncKeyMaterial,
-  encryptSyncArtifact,
-  inspectSyncArtifact,
-  SyncEncryptionRemoteVersionUnavailableError,
-  SyncEncryptionTerminalError,
-  runChangeSyncEncryptionPassphraseOverRemote,
-  runDisableSyncEncryptionOverRemote,
-  runEnableSyncEncryptionOverRemote,
-  SYNC_REMOTE_MUTATION_FENCE_NAME,
-} from '@mindwtr/core';
-import {
-  openAttachmentBytesFromDownload,
-  sealAttachmentBytesForUpload,
-} from './attachment-sync-backends/common';
-import {
-  mobileSyncCryptoPrimitives,
-  setSyncCryptoNativeModuleForTests,
-  type SyncCryptoNativeModule,
-} from './sync-crypto-native';
-import {
-  __resetSyncEncryptionStateForTests,
-  syncEncryptionKeyCache,
-  syncEncryptionLocalState,
-} from './sync-encryption-state';
-import { __syncEncryptionServiceTestUtils } from './sync-encryption-service';
-import { __resetSecureSecretStoreForTests } from './secure-secret-store';
-import { classifySyncFailure } from './sync-service-utils';
-import { SyncEncryptionNoKeyError, SyncEncryptionStateUnavailableError } from './sync-encryption-state';
-import { forceRefreshDropboxAccessToken, getValidDropboxAccessToken } from './dropbox-auth';
-import { logInfo } from './app-log';
 
 const nodeQuickCrypto: SyncCryptoNativeModule = {
   argon2: (_algorithm, params, callback) => {

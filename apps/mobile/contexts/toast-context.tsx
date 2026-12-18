@@ -1,20 +1,30 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-    Animated,
-    Easing,
+    AccessibilityInfo,
+    AppState,
     PanResponder,
+    Platform,
     StyleSheet,
     Text,
     View,
     type GestureResponderEvent,
     type PanResponderGestureState,
 } from 'react-native';
+import Animated, {
+    cancelAnimation, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming, type SharedValue,
+} from 'react-native-reanimated';
+import { cubicRelease } from '@/moe/completion-motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { NavigationContext } from '@react-navigation/native';
 
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { MOE_VISUAL } from '@/moe/visual-system';
+import { ToastDockProvider, useToastDockHeight } from '@/moe/ToastDock';
+import { requestMotionFrames } from '@/moe/frame-rate';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { logError } from '@/lib/app-log';
 import { AppPressable } from '@/components/app-pressable';
+import { useLanguage } from '@/contexts/language-context';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'error';
 
@@ -46,9 +56,9 @@ type ToastRenderState = {
     toast: ToastState | null;
     interactionBlocked: boolean;
     runToastAction: (toastId: number) => Promise<void>;
-    opacity: Animated.Value;
-    translateX: Animated.Value;
-    translateY: Animated.Value;
+    opacity: SharedValue<number>;
+    translateX: SharedValue<number>;
+    translateY: SharedValue<number>;
     panHandlers: ReturnType<typeof PanResponder.create>['panHandlers'];
     showToast: (options: ToastOptions) => void;
     dismissToast: () => void;
@@ -91,6 +101,7 @@ const getToastSwipeExitTranslateX = (gestureState: PanResponderGestureState): nu
 };
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+    const { t } = useLanguage();
     const [queue, setQueue] = useState<ToastState[]>([]);
     const [interactionBlocked, setInteractionBlocked] = useState(false);
     // Lift the root overlay above a persistent bottom bar (the tab bar) so an
@@ -102,21 +113,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const [viewportStack, setViewportStack] = useState<{ id: number; active: boolean }[]>([]);
     const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const queueAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const opacity = useRef(new Animated.Value(0)).current;
-    const translateX = useRef(new Animated.Value(0)).current;
-    const translateY = useRef(new Animated.Value(18)).current;
+    const opacity = useSharedValue(0);
+    const translateX = useSharedValue(0);
+    const translateY = useSharedValue(18);
+    const reduced = useReducedMotion();
+    const quiet = useRef(reduced);
+    quiet.current = reduced;
     const nextToastId = useRef(1);
     const isDismissingRef = useRef(false);
     const queueRef = useRef<ToastState[]>([]);
     const activeToastRef = useRef<ToastState | null>(null);
     const claimedActionIdRef = useRef<number | null>(null);
     const latestReplaceIdRef = useRef(new Map<string, number>());
+    const announcedActions = useRef(new WeakSet<ToastState>());
     const toast = queue[0] ?? null;
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         queueRef.current = queue;
-        activeToastRef.current = toast;
-    }, [queue, toast]);
+    }, [queue]);
 
     const clearTimer = useCallback(() => {
         if (!timerRef.current) return;
@@ -141,33 +155,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         isDismissingRef.current = true;
         setInteractionBlocked(true);
         let handled = false;
-        Animated.parallel([
-            Animated.timing(opacity, {
-                toValue: 0,
-                duration: 150,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: true,
-            }),
-            Animated.timing(translateY, {
-                toValue: 18,
-                duration: 180,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: true,
-            }),
-            Animated.timing(translateX, {
-                toValue: exitTranslateX,
-                duration: 180,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: true,
-            }),
-        ]).start(() => {
+        const finish = () => {
             if (handled || activeToastRef.current?.id !== dismissedId) return;
             handled = true;
             const advanceQueue = () => {
                 if (activeToastRef.current?.id !== dismissedId) return;
                 activeToastRef.current = null;
                 isDismissingRef.current = false;
-                translateX.setValue(0);
+                translateX.value = 0;
                 setQueue((current) => current[0]?.id === dismissedId ? current.slice(1) : current);
             };
             if (queueRef.current.length > 1) {
@@ -178,23 +173,29 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 return;
             }
             advanceQueue();
+        };
+        if (quiet.current || AppState.currentState !== 'active') {
+            finish();
+            return;
+        }
+        requestMotionFrames(164);
+        const exit = { duration: 164, easing: cubicRelease };
+        translateY.value = withTiming(14, exit);
+        translateX.value = withTiming(exitTranslateX, exit);
+        opacity.value = withTiming(0, exit, finished => {
+            if (finished) runOnJS(finish)();
         });
     }, [clearQueueAdvanceTimer, clearTimer, opacity, translateX, translateY]);
 
     const resetToastSwipeOffset = useCallback(() => {
-        Animated.timing(translateX, {
-            toValue: 0,
-            duration: 140,
-            easing: Easing.out(Easing.quad),
-            useNativeDriver: true,
-        }).start();
+        translateX.value = quiet.current ? 0 : withTiming(0, { duration: 140, easing: cubicRelease });
     }, [translateX]);
 
     const panResponder = useMemo(() => PanResponder.create({
         onMoveShouldSetPanResponder: shouldStartToastSwipe,
         onMoveShouldSetPanResponderCapture: shouldStartToastSwipe,
         onPanResponderMove: (_event, gestureState) => {
-            translateX.setValue(gestureState.dx);
+            if (!quiet.current) translateX.value = gestureState.dx;
         },
         onPanResponderRelease: (_event, gestureState) => {
             const exitTranslateX = getToastSwipeExitTranslateX(gestureState);
@@ -265,52 +266,67 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             void logError(error, { scope: 'toast', extra: { message: 'Toast action failed' } });
             dismissToast(0, toastId);
             showToast({
-                title: 'Action failed',
-                message: error instanceof Error && error.message.trim() ? error.message : 'Please try again.',
+                title: t('common.error'),
+                message: error instanceof Error && error.message.trim() ? error.message : t('settings.feedback.actionFailed'),
                 tone: 'error',
             });
         }
-    }, [dismissToast, showToast]);
+    }, [dismissToast, showToast, t]);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
+        const previous = activeToastRef.current;
+        activeToastRef.current = toast;
         if (!toast) return undefined;
+        const replacing = toast.replaceKey && previous?.replaceKey === toast.replaceKey && !isDismissingRef.current;
         isDismissingRef.current = false;
         setInteractionBlocked(false);
 
-        opacity.stopAnimation();
-        translateX.stopAnimation();
-        translateY.stopAnimation();
-        opacity.setValue(0);
-        translateX.setValue(0);
-        translateY.setValue(18);
+        clearQueueAdvanceTimer();
+        translateX.value = 0;
+        if (quiet.current || AppState.currentState !== 'active') {
+            opacity.value = 1;
+            translateY.value = 0;
+        } else if (!replacing) {
+            // A newer action in the same slot inherits the live entrance,
+            // including its velocity. Only its timeout and callback change.
+            requestMotionFrames(320);
+            opacity.value = withTiming(1, { duration: 160, easing: cubicRelease });
+            translateY.value = withSpring(0, MOE_VISUAL.motion.sheetSpring);
+        }
 
-        Animated.parallel([
-            Animated.timing(opacity, {
-                toValue: 1,
-                duration: 180,
-                easing: Easing.out(Easing.cubic),
-                useNativeDriver: true,
-            }),
-            Animated.timing(translateY, {
-                toValue: 0,
-                duration: 220,
-                easing: Easing.out(Easing.cubic),
-                useNativeDriver: true,
-            }),
-        ]).start();
+        if (toast.actionLabel && !announcedActions.current.has(toast)) {
+            announcedActions.current.add(toast);
+            if (Platform.OS === 'ios' || Platform.OS === 'android') {
+                AccessibilityInfo.announceForAccessibility([toast.title, toast.message, toast.actionLabel].filter(Boolean).join('. '));
+            }
+        }
 
-        timerRef.current = setTimeout(() => {
-            dismissToast();
-        }, toast.durationMs ?? TOAST_DEFAULT_DURATION_MS);
+        let cancelled = false;
+        const duration = toast.durationMs ?? TOAST_DEFAULT_DURATION_MS;
+        const startTimer = (milliseconds: number) => {
+            if (cancelled || isDismissingRef.current) return;
+            timerRef.current = setTimeout(() => dismissToast(0, toast.id), milliseconds);
+        };
+        if (Platform.OS === 'android' && toast.actionLabel) {
+            AccessibilityInfo.getRecommendedTimeoutMillis(duration)
+                .then((recommended) => startTimer(Math.max(duration, recommended)), () => startTimer(duration));
+        } else {
+            startTimer(duration);
+        }
+        return () => {
+            cancelled = true;
+            clearTimer();
+        };
+    }, [clearQueueAdvanceTimer, clearTimer, dismissToast, opacity, toast, translateX, translateY]);
 
-        return clearTimer;
-    }, [clearTimer, dismissToast, opacity, toast, translateX, translateY]);
-
-    useEffect(() => () => {
+    useLayoutEffect(() => () => {
         clearTimer();
         clearQueueAdvanceTimer();
         activeToastRef.current = null;
-    }, [clearQueueAdvanceTimer, clearTimer]);
+        cancelAnimation(opacity);
+        cancelAnimation(translateX);
+        cancelAnimation(translateY);
+    }, [clearQueueAdvanceTimer, clearTimer, opacity, translateX, translateY]);
 
     const value = useMemo<ToastContextValue>(() => ({
         showToast,
@@ -354,8 +370,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     return (
         <ToastContext.Provider value={value}>
             <ToastRenderContext.Provider value={renderState}>
-                {children}
-                {topViewportId === null && <ToastOverlay respectBottomOffset />}
+                <ToastDockProvider>
+                    {children}
+                    {topViewportId === null && <ToastOverlay respectBottomOffset />}
+                </ToastDockProvider>
             </ToastRenderContext.Provider>
         </ToastContext.Provider>
     );
@@ -365,11 +383,23 @@ function ToastOverlay({ respectBottomOffset = false }: { respectBottomOffset?: b
     const renderState = useContext(ToastRenderContext);
     const insets = useSafeAreaInsets();
     const tc = useThemeColors();
+    const reduced = useReducedMotion();
+    const dock = useToastDockHeight();
+    const opacity = renderState?.opacity;
+    const translateX = renderState?.translateX;
+    const translateY = renderState?.translateY;
+    const motion = useAnimatedStyle(() => {
+        const y = translateY?.value ?? 0;
+        return {
+            opacity: opacity?.value ?? 0,
+            transform: reduced ? [] : [{ translateX: translateX?.value ?? 0 }, { translateY: y }, { scale: 1 - y / 360 }],
+        };
+    });
     if (!renderState?.toast) return null;
-    const { toast, opacity, translateX, translateY, panHandlers, interactionBlocked, runToastAction } = renderState;
+    const { toast, panHandlers, interactionBlocked, runToastAction } = renderState;
     // The registered offset (tab bar height) already contains the bottom safe
     // area; modal viewports have no tab bar, so they keep the plain inset.
-    const bottomOffset = respectBottomOffset ? renderState.bottomOffset : 0;
+    const bottomOffset = Math.max(dock, respectBottomOffset ? renderState.bottomOffset : 0);
     const paddingBottom = bottomOffset > 0
         ? bottomOffset + 12
         : Math.max(insets.bottom, 16) + 16;
@@ -402,9 +432,8 @@ function ToastOverlay({ respectBottomOffset = false }: { respectBottomOffset?: b
                         {
                             backgroundColor: tc.cardBg,
                             borderColor: tc.border,
-                            opacity,
-                            transform: [{ translateX }, { translateY }],
                         },
+                        motion,
                     ]}
                 >
                     <View style={[styles.accent, { backgroundColor: accentColor }]} />
@@ -424,9 +453,9 @@ function ToastOverlay({ respectBottomOffset = false }: { respectBottomOffset?: b
                             disabled={interactionBlocked}
                             accessibilityState={{ disabled: interactionBlocked }}
                             onPress={() => runToastAction(toast.id)}
-                            style={styles.actionButton}
+                            style={[styles.actionButton, { backgroundColor: tc.tint + '21' }]}
                         >
-                            <Text style={[styles.actionLabel, { color: accentColor }]}>
+                            <Text style={[styles.actionLabel, { color: tc.tint }]}>
                                 {toast.actionLabel}
                             </Text>
                         </AppPressable>
@@ -479,11 +508,14 @@ export function ToastViewport() {
 export function useToastBottomOffset(offset: number) {
     const renderState = useContext(ToastRenderContext);
     const setBottomOffset = renderState?.setBottomOffset;
+    const navigation = useContext(NavigationContext);
     useEffect(() => {
         if (!setBottomOffset) return undefined;
-        setBottomOffset(offset);
-        return () => setBottomOffset(0);
-    }, [offset, setBottomOffset]);
+        setBottomOffset(navigation?.isFocused() === false ? 0 : offset);
+        const focus = navigation?.addListener('focus', () => setBottomOffset(offset));
+        const blur = navigation?.addListener('blur', () => setBottomOffset(0));
+        return () => { focus?.(); blur?.(); setBottomOffset(0); };
+    }, [navigation, offset, setBottomOffset]);
 }
 
 export function useToast(): ToastContextValue {
@@ -505,7 +537,7 @@ const styles = StyleSheet.create({
         width: '100%',
         maxWidth: 520,
         minHeight: 56,
-        borderRadius: 18,
+        borderRadius: 22,
         borderWidth: 1,
         paddingVertical: 14,
         paddingLeft: 16,
@@ -537,6 +569,7 @@ const styles = StyleSheet.create({
         lineHeight: 18,
     },
     actionButton: {
+        borderRadius: 22,
         marginLeft: 12,
         minWidth: 44,
         minHeight: 44,

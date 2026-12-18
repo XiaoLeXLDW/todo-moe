@@ -1,6 +1,7 @@
+import { AppPressable } from '@/components/app-pressable';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { Check, ChevronDown, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -25,7 +27,7 @@ import {
   tFallback,
 } from '@mindwtr/core';
 
-export function MobileAreaSwitcher() {
+export function MobileAreaSwitcher({ maxWidth = 160 }: { maxWidth?: number } = {}) {
   const { t } = useLanguage();
   const { showToast } = useToast();
   const tc = useThemeColors();
@@ -49,7 +51,7 @@ export function MobileAreaSwitcher() {
     id === AREA_FILTER_NONE ? t('projects.noArea') : areaById.get(id)?.name ?? t('projects.noArea')
   ), [areaById, t]);
 
-  // The same composition desktop's sidebar filter uses. Too long for a 160pt
+  // The same composition desktop's sidebar filter uses. Too long for a compact
   // trigger, so it goes to the screen reader and the sheet header instead —
   // those are the two places with room to say which areas are in and which are out.
   const summaryLabel = useMemo(() => {
@@ -105,17 +107,16 @@ export function MobileAreaSwitcher() {
 
   return (
     <>
-      <Pressable
+      <AppPressable unstable_pressDelay={0}
         accessibilityLabel={`${t('projects.areaFilter')}: ${summaryLabel}`}
         accessibilityRole="button"
+        accessibilityState={{ expanded: visible }}
         onPress={() => setVisible(true)}
-        style={({ pressed }) => [
-          styles.trigger,
-          pressed ? styles.triggerPressed : null,
-        ]}
+        style={[styles.trigger, { maxWidth }]}
       >
         <CompactText
           numberOfLines={1}
+          ellipsizeMode="tail"
           style={[
             styles.triggerText,
             { color: isDefaultScope ? tc.secondaryText : tc.tint },
@@ -124,22 +125,21 @@ export function MobileAreaSwitcher() {
           {triggerLabel}
         </CompactText>
         <ChevronDown color={isDefaultScope ? tc.secondaryText : tc.tint} size={13} strokeWidth={2.1} />
-      </Pressable>
+      </AppPressable>
 
-      <Modal
-        animationType="fade"
+      <MoeModal
         onRequestClose={() => setVisible(false)}
         transparent
         visible={visible}
       >
         <View style={styles.modalRoot}>
-          <Pressable
+          <Pressable unstable_pressDelay={0}
             accessibilityLabel={t('common.close')}
             accessibilityRole="button"
             onPress={() => setVisible(false)}
             style={styles.backdrop}
           />
-          <View
+          <MoeModalPanel sheet
             style={[
               styles.sheet,
               {
@@ -165,7 +165,7 @@ export function MobileAreaSwitcher() {
               contentContainerStyle={styles.sheetContent}
               showsVerticalScrollIndicator={false}
             >
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityState={{ selected: isDefaultScope }}
                 onPress={() => setAreaFilter({ included: [], excluded: [] })}
@@ -191,7 +191,7 @@ export function MobileAreaSwitcher() {
                 const isExcluded = resolvedAreaFilter.excluded.includes(option.id);
                 const tone = isExcluded ? tc.danger : isIncluded ? tc.tint : null;
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity delayPressIn={0}
                     key={option.id}
                     accessibilityLabel={isExcluded ? `${option.label} (${excludedLabel})` : option.label}
                     // Three states can't ride a boolean, and `selected` alone
@@ -226,25 +226,25 @@ export function MobileAreaSwitcher() {
                 );
               })}
             </ScrollView>
-          </View>
+          </MoeModalPanel>
         </View>
-      </Modal>
+      </MoeModal>
     </>
   );
 }
 
 const styles = StyleSheet.create({
   trigger: {
-    maxWidth: 160,
+    borderRadius: MOE_VISUAL.pillRadius,
+    justifyContent: 'center',
+    flexShrink: 1,
+    minWidth: 48,
     minHeight: 48,
     paddingHorizontal: 6,
     paddingVertical: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-  },
-  triggerPressed: {
-    opacity: 0.72,
   },
   triggerText: {
     flexShrink: 1,
@@ -262,8 +262,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: MOE_VISUAL.panelRadius,
+    borderTopRightRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     borderBottomWidth: 0,
     paddingHorizontal: 16,

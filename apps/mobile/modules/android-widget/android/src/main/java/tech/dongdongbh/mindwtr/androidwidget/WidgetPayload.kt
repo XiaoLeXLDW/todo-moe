@@ -141,7 +141,10 @@ data class WidgetPayload(
 
   companion object {
     const val DEFAULT_FOCUS_URI = "todomoe:///focus"
-    fun schemeForPackage(packageName: String): String = if (packageName.endsWith(".dev")) "todomoe-dev" else "todomoe"
+    fun schemeForPackage(packageName: String): String {
+      val suffix = if (packageName.endsWith(".dev")) "-dev" else ""
+      return "todomoe$suffix"
+    }
     const val MAX_ITEMS = 50
 
     val EMPTY = WidgetPayload(

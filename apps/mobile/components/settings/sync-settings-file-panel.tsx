@@ -41,7 +41,7 @@ export function SyncFileBackendPanel({
             </View>
 
             <Text style={[styles.sectionTitle, { color: tc.text, marginTop: 16 }]}>{t('settings.syncSettings')}</Text>
-            <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                 <View style={styles.settingRow}>
                     <View style={styles.settingInfo}>
                         <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.syncFolderLocation')}</Text>
@@ -49,11 +49,11 @@ export function SyncFileBackendPanel({
                             {syncPath ? syncPath.split('/').pop() : t('common.notSet')}
                         </Text>
                     </View>
-                    <TouchableOpacity onPress={onSelectFolder}>
-                        <Text style={styles.linkText}>{t('settings.selectFolder')}</Text>
+                    <TouchableOpacity delayPressIn={0} onPress={onSelectFolder}>
+                        <Text style={[styles.linkText, { color: tc.tint }]}>{t('settings.selectFolder')}</Text>
                     </TouchableOpacity>
                 </View>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={onSync}
                     disabled={isSyncing || !syncPath}

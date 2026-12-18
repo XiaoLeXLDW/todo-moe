@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => {
   const modalPropsSpy = vi.fn();
 
   return {
+    included: [] as string[],
+    setAreaFilter: vi.fn(),
     batchDeleteTasks,
     batchMoveTasks,
     batchUpdateTasks,
@@ -127,7 +129,8 @@ vi.mock('@/hooks/use-theme-colors', () => {
 vi.mock('@/hooks/use-mobile-area-filter', () => ({
   useMobileAreaFilter: () => ({
     areaById: new Map(mocks.storeState.areas.map((area) => [area.id, area])),
-    resolvedAreaFilter: { included: [], excluded: [] },
+    resolvedAreaFilter: { included: mocks.included, excluded: [] },
+    setAreaFilter: mocks.setAreaFilter,
     sortedAreas: mocks.storeState.areas,
   }),
 }));
@@ -242,9 +245,39 @@ const pressButtonWithLabel = (tree: ReactTestRenderer, label: string) => {
 describe('ReviewScreen bulk organize', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.included = [];
     mocks.storeState.areas = [makeArea('area-work', 'Work')];
     mocks.storeState.projects = [];
     mocks.storeState.tasks = [makeTask('task-1', 'Loose next action')];
+  });
+
+  it('offers a reset only when the review overview has actionable items in other folders', () => {
+    mocks.included = ['area-work'];
+    let tree!: ReactTestRenderer;
+    act(() => { tree = create(<ReviewScreen />); });
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Show all areas' }).props.onPress());
+    expect(mocks.setAreaFilter).toHaveBeenCalledWith({ included: [], excluded: [] });
+    mocks.storeState.tasks = [makeTask('done', 'Finished', { status: 'done' })];
+    act(() => tree.update(<ReviewScreen />));
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all areas' })).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it.each(['Unassigned', 'Single actions'])('removes hidden selections when collapsing %s', (prefix) => {
+    let tree!: ReactTestRenderer;
+    act(() => { tree = create(<ReviewScreen />); });
+    pressButtonWithLabel(tree, 'Expand areas');
+    pressButtonWithLabel(tree, 'Expand projects');
+    const row = tree.root.findByType('SwipeableTaskItem' as unknown as React.ElementType);
+    act(() => row.props.onLongPressAction(row.props.task));
+    const organizeButtons = () => tree.root.findAllByType(TouchableOpacity)
+      .filter((item) => flattenText(item.props.children).includes('Organize'));
+    expect(organizeButtons()).toHaveLength(1);
+    const heading = tree.root.findAll((item) => item.props.accessibilityLabel?.startsWith(prefix))[0];
+    act(() => heading.props.onPress());
+    expect(organizeButtons()).toHaveLength(0);
+    expect(mocks.batchDeleteTasks).not.toHaveBeenCalled();
+    act(() => tree.unmount());
   });
 
   it('bulk-applies an area from the review selection organize modal', async () => {

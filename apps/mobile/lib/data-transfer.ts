@@ -1,14 +1,13 @@
 import { Buffer } from 'buffer';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from './file-system';
-import { Directory, File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 import {
     addBreadcrumb,
     assertBackupSourceFileSize,
     assertImportSourceFileSize,
     BackupSourceFileError,
-    countActiveRecords,
     createBackupFileName,
     flushPendingSave,
     isSandboxMode,
@@ -52,16 +51,18 @@ import { serializeMindwtrCsv } from '@mindwtr/core/mindwtr-csv-export';
 import { buildTaskNotesExportZip } from '@mindwtr/core/tasknotes-export';
 import { logError, logInfo } from './app-log';
 import {
-    createMobileRecoverySnapshot,
+    getRecoverySnapshotFile,
     getLocalChangeAt,
     getSnapshotDirectory,
     listSnapshotEntries,
     pruneSnapshots,
     saveCurrentDataSnapshot,
+    settleRecoverySnapshot,
     SNAPSHOT_FILE_PATTERN,
     toCountExtra,
 } from './recovery-snapshot';
 import { mobileStorage } from './storage-adapter';
+import { captureMobileStorageReadGuard } from './storage-read-guard';
 
 const StorageAccessFramework = FileSystem.StorageAccessFramework;
 
@@ -176,6 +177,7 @@ const logStaleDataTransfer = ({
 };
 
 const mobileDataTransferBoundaries = (): Omit<DataTransferBoundaries, 'createRecoverySnapshot'> => ({
+    captureReadGuard: captureMobileStorageReadGuard,
     flushPendingSave,
     getCurrentChangeAt: getLocalChangeAt,
     readCurrentData: () => mobileStorage.getData(),
@@ -190,7 +192,8 @@ const mobileDataTransferBoundaries = (): Omit<DataTransferBoundaries, 'createRec
 
 const mobileBoundaries: DataTransferBoundaries = {
     ...mobileDataTransferBoundaries(),
-    createRecoverySnapshot: saveCurrentDataSnapshot,
+    createRecoverySnapshot: (data) => saveCurrentDataSnapshot(data, true),
+    settleRecoverySnapshot,
 };
 
 const mobileLog = { logInfo, logError };
@@ -422,7 +425,7 @@ export const restoreLocalDataSnapshot = async (snapshotName: string): Promise<vo
     if (!directory || !SNAPSHOT_FILE_PATTERN.test(snapshotName)) {
       throw new Error('Invalid snapshot file name.');
     }
-    const file = new File(`${directory.uri}/${snapshotName}`);
+    const file = getRecoverySnapshotFile(directory, snapshotName);
     if (!file.exists) {
         throw new Error('Snapshot file not found.');
     }
@@ -527,7 +530,6 @@ export const exportCurrentDataBackup = async (data: AppData, format: 'json' | 'c
         await Sharing.shareAsync(fileUri, {
             UTI: isTaskNotes ? 'public.zip-archive' : isCsv ? 'public.comma-separated-values-text' : 'public.json',
             mimeType,
-            dialogTitle: 'Export Mindwtr Backup',
         });
         void logInfo('Backup export complete', {
             scope: 'transfer',

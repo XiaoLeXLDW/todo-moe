@@ -5,7 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
-import { isSandboxMode, parseInlineMarkdown, parseMarkdownReferenceHref, shallow, tFallback, useTaskStore, type Project, type Task } from '@mindwtr/core';
+import { isSandboxMode, parseInlineMarkdown, parseMarkdownReferenceHref, tFallback, useTaskStore } from '@mindwtr/core';
 import { useLanguage } from '@/contexts/language-context';
 import { openProjectScreen, openTaskScreen } from '@/lib/task-meta-navigation';
 
@@ -44,86 +44,60 @@ function isSafeLink(href: string): boolean {
   return /^https?:\/\//i.test(href) || /^mailto:/i.test(href) || /^tel:/i.test(href);
 }
 
-type MarkdownRenderOptions = {
-  resolveTask: (id: string) => { title: string; projectId?: string } | null;
-  resolveProject: (id: string) => { title: string } | null;
-  deletedTaskLabel: string;
-  deletedProjectLabel: string;
-  copyCodeLabel: string;
-  openExternalLink: (href: string) => void;
-};
-
-type MarkdownLinkLookup = {
-  tasksById: Map<string, Task>;
-  projectsById: Map<string, Project>;
-};
-
-function createMarkdownLinkLookup(tasks: readonly Task[], projects: readonly Project[]): MarkdownLinkLookup {
-  const tasksById = new Map<string, Task>();
-  const projectsById = new Map<string, Project>();
-
-  tasks.forEach((task) => {
-    if (!task.deletedAt) tasksById.set(task.id, task);
-  });
-  projects.forEach((project) => {
-    if (!project.deletedAt) projectsById.set(project.id, project);
-  });
-
-  return { tasksById, projectsById };
+// Only an internal link depends on task data. A checklist can contain many
+// ordinary labels, none of which should subscribe to or index the workspace.
+function MarkdownReference({ reference, text, tc }: {
+  reference: NonNullable<ReturnType<typeof parseMarkdownReferenceHref>>;
+  text: string;
+  tc: ThemeColors;
+}) {
+  const { t } = useLanguage();
+  const { entityType, id } = reference;
+  const target = useTaskStore(state => (
+    entityType === 'task' ? state._tasksById.get(id) : state._projectsById.get(id)
+  ));
+  if (!target || target.deletedAt) {
+    const label = entityType === 'task'
+      ? tFallback(t, 'markdown.referenceDeletedTask', 'deleted task')
+      : tFallback(t, 'markdown.referenceDeletedProject', 'deleted project');
+    return (
+      <Text style={[styles.deletedLink, { color: tc.secondaryText }]}>
+        <Text style={styles.struckText}>{text}</Text>
+        <Text>{' (' + label + ')'}</Text>
+      </Text>
+    );
+  }
+  return (
+    <Text
+      style={[styles.link, { color: tc.tint }]}
+      onPress={() => entityType === 'project'
+        ? openProjectScreen(id)
+        : openTaskScreen(id, 'projectId' in target ? target.projectId : undefined)}
+    >
+      {text}
+    </Text>
+  );
 }
 
-function useMarkdownRenderOptions(): MarkdownRenderOptions {
+function ExternalLink({ href, text, tc }: { href: string; text: string; tc: ThemeColors }) {
   const { t } = useLanguage();
-  const { tasks, projects } = useTaskStore((state) => ({
-    tasks: state._allTasks,
-    projects: state._allProjects,
-  }), shallow);
-  const { tasksById, projectsById } = React.useMemo(
-    () => createMarkdownLinkLookup(tasks, projects),
-    [tasks, projects],
-  );
-  const deletedTaskLabel = tFallback(t, 'markdown.referenceDeletedTask', 'deleted task');
-  const deletedProjectLabel = tFallback(t, 'markdown.referenceDeletedProject', 'deleted project');
-  const copyCodeLabel = tFallback(t, 'markdown.copyCode', 'Copy code');
-  const openExternalLink = React.useCallback((href: string) => {
+  const open = () => {
     if (isSandboxMode()) {
       Alert.alert(t('common.notice'), t('sandbox.unavailable'));
       return;
     }
     void Linking.openURL(href);
-  }, [t]);
-  const resolveTask = React.useCallback((id: string) => {
-    const task = tasksById.get(id);
-    if (!task) return null;
-    return {
-      title: task.title,
-      projectId: task.projectId,
-    };
-  }, [tasksById]);
-  const resolveProject = React.useCallback((id: string) => {
-    const project = projectsById.get(id);
-    if (!project) return null;
-    return {
-      title: project.title,
-    };
-  }, [projectsById]);
-
-  return {
-    resolveTask,
-    resolveProject,
-    deletedTaskLabel,
-    deletedProjectLabel,
-    copyCodeLabel,
-    openExternalLink,
   };
+  return <Text style={[styles.link, { color: tc.tint }]} onPress={open}>{text}</Text>;
 }
 
 function renderInline(
   text: string,
   tc: ThemeColors,
   keyPrefix: string,
-  options: MarkdownRenderOptions,
-): React.ReactNode[] {
+): React.ReactNode {
+  // Every inline delimiter and every supported URI scheme contains one of these.
+  if (!/[*_~`[:]/.test(text)) return text;
   const nodes: (string | React.ReactElement | null)[] = parseInlineMarkdown(text).map((token, index) => {
     if (token.type === 'text') return token.text;
     if (token.type === 'code') {
@@ -161,56 +135,11 @@ function renderInline(
     }
     if (token.type === 'link') {
       const reference = parseMarkdownReferenceHref(token.href);
-      if (reference?.entityType === 'project') {
-        const project = options.resolveProject(reference.id);
-        if (!project) {
-          return (
-            <Text key={`${keyPrefix}-deleted-project-${index}`} style={[styles.deletedLink, { color: tc.secondaryText }]}>
-              <Text style={styles.struckText}>{token.text}</Text>
-              <Text>{` (${options.deletedProjectLabel})`}</Text>
-            </Text>
-          );
-        }
-        return (
-          <Text
-            key={`${keyPrefix}-project-${index}`}
-            style={[styles.link, { color: tc.tint }]}
-            onPress={() => openProjectScreen(reference.id)}
-          >
-            {token.text}
-          </Text>
-        );
-      }
-      if (reference?.entityType === 'task') {
-        const task = options.resolveTask(reference.id);
-        if (!task) {
-          return (
-            <Text key={`${keyPrefix}-deleted-task-${index}`} style={[styles.deletedLink, { color: tc.secondaryText }]}>
-              <Text style={styles.struckText}>{token.text}</Text>
-              <Text>{` (${options.deletedTaskLabel})`}</Text>
-            </Text>
-          );
-        }
-        return (
-          <Text
-            key={`${keyPrefix}-task-${index}`}
-            style={[styles.link, { color: tc.tint }]}
-            onPress={() => openTaskScreen(reference.id, task.projectId)}
-          >
-            {token.text}
-          </Text>
-        );
+      if (reference) {
+        return <MarkdownReference key={keyPrefix + '-ref-' + index} reference={reference} text={token.text} tc={tc} />;
       }
       if (isSafeLink(token.href)) {
-        return (
-          <Text
-            key={`${keyPrefix}-link-${index}`}
-            style={[styles.link, { color: tc.tint }]}
-            onPress={() => options.openExternalLink(token.href)}
-          >
-            {token.text}
-          </Text>
-        );
+        return <ExternalLink key={keyPrefix + '-link-' + index} href={token.href} text={token.text} tc={tc} />;
       }
       return token.text;
     }
@@ -232,14 +161,13 @@ export function MarkdownInlineText({
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
 }) {
-  const renderOptions = useMarkdownRenderOptions();
   const directionStyle: TextStyle | undefined = direction
     ? { writingDirection: direction, textAlign: direction === 'rtl' ? 'right' : 'left' }
     : undefined;
 
   return (
     <Text style={[style, directionStyle]} numberOfLines={numberOfLines}>
-      {renderInline(markdown || '', tc, 'inline', renderOptions)}
+      {renderInline(markdown || '', tc, 'inline')}
     </Text>
   );
 }
@@ -255,13 +183,13 @@ export function MarkdownText({
   direction?: 'ltr' | 'rtl';
   selectable?: boolean;
 }) {
-  const renderOptions = useMarkdownRenderOptions();
   const source = (markdown || '').replace(/\r\n/g, '\n');
   const lines = source.split('\n');
   const directionStyle: TextStyle | undefined = direction
     ? { writingDirection: direction, textAlign: direction === 'rtl' ? 'right' : 'left' }
     : undefined;
-  const { copyCodeLabel } = renderOptions;
+  const { t } = useLanguage();
+  const copyCodeLabel = tFallback(t, 'markdown.copyCode', 'Copy code');
 
   const blocks: React.ReactNode[] = [];
   let i = 0;
@@ -296,7 +224,7 @@ export function MarkdownText({
             directionStyle,
           ]}
         >
-          {renderInline(text, tc, `h-${i}`, renderOptions)}
+          {renderInline(text, tc, `h-${i}`)}
         </Text>
       );
       i += 1;
@@ -328,7 +256,7 @@ export function MarkdownText({
           key={`code-${start}`}
           style={[styles.codeBlock, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
         >
-          <Pressable
+          <Pressable unstable_pressDelay={0}
             accessibilityRole="button"
             accessibilityLabel={copyCodeLabel}
             hitSlop={8}
@@ -369,7 +297,7 @@ export function MarkdownText({
                 {item.checked ? '☑' : '☐'}
               </Text>
               <Text selectable={selectable} style={[styles.paragraph, styles.taskListText, { color: tc.text }, directionStyle]}>
-                {renderInline(item.text, tc, `task-li-${start}-${idx}`, renderOptions)}
+                {renderInline(item.text, tc, `task-li-${start}-${idx}`)}
               </Text>
             </View>
           ))}
@@ -397,7 +325,7 @@ export function MarkdownText({
                 {item.marker}
               </Text>
               <Text selectable={selectable} style={[styles.paragraph, styles.listItemText, { color: tc.text }, directionStyle]}>
-                {renderInline(item.text, tc, `li-${start}-${idx}`, renderOptions)}
+                {renderInline(item.text, tc, `li-${start}-${idx}`)}
               </Text>
             </View>
           ))}
@@ -424,7 +352,7 @@ export function MarkdownText({
                 {item.marker}
               </Text>
               <Text selectable={selectable} style={[styles.paragraph, styles.listItemText, { color: tc.text }, directionStyle]}>
-                {renderInline(item.text, tc, `oli-${start}-${idx}`, renderOptions)}
+                {renderInline(item.text, tc, `oli-${start}-${idx}`)}
               </Text>
             </View>
           ))}
@@ -442,7 +370,7 @@ export function MarkdownText({
     if (text) {
       blocks.push(
         <Text key={`p-${i}`} selectable={selectable} style={[styles.paragraph, { color: tc.text }, directionStyle]}>
-          {renderInline(text, tc, `p-${i}`, renderOptions)}
+          {renderInline(text, tc, `p-${i}`)}
         </Text>
       );
     }

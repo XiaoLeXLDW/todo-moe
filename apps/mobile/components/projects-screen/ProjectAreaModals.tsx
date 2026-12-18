@@ -1,5 +1,7 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { Ban } from 'lucide-react-native';
 import { tFallback, type Area, type Project } from '@mindwtr/core';
 
@@ -24,7 +26,6 @@ type ProjectAreaModalsProps = {
     standalone?: boolean;
     addArea: (name: string, options: { color: string }) => void | Promise<unknown>;
     areaListMaxHeight: number;
-    areaManagerListMaxHeight: number;
     areaUsage: Map<string, number>;
     colors: readonly string[];
     expandedAreaColorId: string | null;
@@ -57,7 +58,6 @@ export function ProjectAreaModals({
     standalone = false,
     addArea,
     areaListMaxHeight,
-    areaManagerListMaxHeight,
     areaUsage,
     colors,
     expandedAreaColorId,
@@ -100,6 +100,12 @@ export function ProjectAreaModals({
         };
     }
     const keyboardInset = useAndroidKeyboardInset(showAreaManager);
+    const managerScrollRef = React.useRef<ScrollView>(null);
+    const nameInputRef = React.useRef<TextInput>(null);
+    const editorTop = React.useRef<number | null>(null);
+    const scrollToEditor = () => {
+        if (editorTop.current !== null) managerScrollRef.current?.scrollTo({ y: editorTop.current, animated: true });
+    };
     const [editingAreaId, setEditingAreaId] = React.useState<string | null>(null);
     const [saving, setSaving] = React.useState(false);
     const [saveError, setSaveError] = React.useState('');
@@ -182,22 +188,21 @@ export function ProjectAreaModals({
 
     return (
         <>
-            <Modal
+            <MoeModal
                 visible={showAreaPicker}
                 transparent
-                animationType="fade"
                 presentationStyle={overlayModalPresentation}
                 onRequestClose={() => onSetShowAreaPicker(false)}
             >
-                <Pressable style={styles.overlay} onPress={() => onSetShowAreaPicker(false)}>
-                    <Pressable
+                <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={() => onSetShowAreaPicker(false)}>
+                    <MoeModalPanel pressable
                         style={styles.pickerFrame}
                         onPress={(event) => event.stopPropagation()}
                     >
-                        <MoeGlassPanel active={showAreaPicker} cornerRadius={14}
+                        <MoeGlassPanel active={showAreaPicker} cornerRadius={MOE_VISUAL.panelRadius}
                             style={[styles.pickerCard, { borderColor: tc.border, maxHeight: pickerCardMaxHeight }]}>
                         <Text style={[styles.linkModalTitle, { color: tc.text }]}>{t('projects.areaLabel')}</Text>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             style={[styles.pickerRow, { borderColor: tc.border }]}
                             onPress={() => {
                                 if (!selectedProject || !getLiveMutableProject(selectedProject.id)) {
@@ -212,7 +217,7 @@ export function ProjectAreaModals({
                         >
                             <Text style={[styles.pickerRowText, { color: tc.secondaryText }]}>+ {t('projects.areaLabel')}</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             style={[styles.pickerRow, { borderColor: tc.border }]}
                             onPress={async () => {
                                 if (await setProjectArea(undefined)) onSetShowAreaPicker(false);
@@ -222,7 +227,7 @@ export function ProjectAreaModals({
                         </TouchableOpacity>
                         <ScrollView style={{ maxHeight: areaListMaxHeight }}>
                             {sortedAreas.map((area) => (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={area.id}
                                     style={[styles.pickerRow, { borderColor: tc.border }]}
                                     onPress={async () => {
@@ -235,34 +240,39 @@ export function ProjectAreaModals({
                             ))}
                         </ScrollView>
                         </MoeGlassPanel>
-                    </Pressable>
+                    </MoeModalPanel>
                 </Pressable>
-            </Modal>
+            </MoeModal>
 
-            <Modal
+            <MoeModal
                 visible={showAreaManager}
                 transparent
-                animationType="fade"
                 presentationStyle={overlayModalPresentation}
                 onRequestClose={saving ? () => undefined : onCloseAreaManager}
             >
-                <Pressable
+                <Pressable unstable_pressDelay={0}
                     style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
                     onPress={saving ? undefined : onCloseAreaManager}
                 >
-                    <Pressable
-                        style={styles.pickerFrame}
+                    <MoeModalPanel pressable
+                        style={[styles.pickerFrame, styles.areaManagerFrame]}
                         onPress={(event) => event.stopPropagation()}
                     >
-                        <MoeGlassPanel active={showAreaManager} cornerRadius={14}
-                            style={[styles.pickerCard, { borderColor: tc.border, maxHeight: pickerCardMaxHeight }]}>
+                        <MoeGlassPanel active={showAreaManager} cornerRadius={MOE_VISUAL.panelRadius}
+                            style={[styles.pickerCard, styles.areaManagerCard, { borderColor: tc.border, maxHeight: pickerCardMaxHeight }]}>
+                        <ScrollView
+                            ref={managerScrollRef}
+                            onLayout={() => { if (editingAreaId && nameInputRef.current?.isFocused()) scrollToEditor(); }}
+                            keyboardShouldPersistTaps="handled"
+                            contentContainerStyle={styles.areaManagerForm}
+                        >
                         <View style={styles.areaManagerHeader}>
                             <Text style={[styles.linkModalTitle, styles.areaManagerTitle, { color: tc.text }]}>{t('projects.areaLabel')}</Text>
                             {sortedAreas.length > 0 ? <View style={styles.areaSortButtons}>
-                                <TouchableOpacity onPress={sortAreasByName} style={[styles.areaSortButton, { borderColor: tc.border }]}>
+                                <TouchableOpacity delayPressIn={0} onPress={sortAreasByName} style={[styles.areaSortButton, { borderColor: tc.border }]}>
                                     <Text style={[styles.areaSortText, { color: tc.secondaryText }]}>{t('projects.sortByName')}</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity onPress={sortAreasByColor} style={[styles.areaSortButton, { borderColor: tc.border }]}>
+                                <TouchableOpacity delayPressIn={0} onPress={sortAreasByColor} style={[styles.areaSortButton, { borderColor: tc.border }]}>
                                     <Text style={[styles.areaSortText, { color: tc.secondaryText }]}>{t('projects.sortByColor')}</Text>
                                 </TouchableOpacity>
                             </View> : null}
@@ -270,12 +280,7 @@ export function ProjectAreaModals({
                         {sortedAreas.length === 0 ? (
                             <Text style={[styles.helperText, { color: tc.secondaryText }]}>{t('projects.noArea')}</Text>
                         ) : (
-                            <ScrollView
-                                style={{ maxHeight: areaManagerListMaxHeight, minHeight: 120 }}
-                                contentContainerStyle={[styles.areaManagerList, { flexGrow: 1 }]}
-                                showsVerticalScrollIndicator
-                                nestedScrollEnabled
-                            >
+                            <View style={styles.areaManagerList}>
                                 {sortedAreas.map((area) => {
                                     const inUse = (areaUsage.get(area.id) || 0) > 0;
                                     const isExpanded = expandedAreaColorId === area.id;
@@ -287,7 +292,7 @@ export function ProjectAreaModals({
                                                     <Text style={[styles.areaManagerText, { color: tc.text }]} numberOfLines={2}>{area.name}</Text>
                                                 </View>
                                                 <View style={styles.areaManagerActions}>
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         accessibilityRole="button"
                                                         accessibilityLabel={`${t('projects.renameArea')}: ${area.name}`}
                                                         disabled={saving}
@@ -296,18 +301,20 @@ export function ProjectAreaModals({
                                                             setSaveError('');
                                                             onSetNewAreaName(area.name);
                                                             onSetNewAreaColor(area.color || colors[0] || '#3b82f6');
+                                                            nameInputRef.current?.focus();
+                                                            scrollToEditor();
                                                         }}
                                                         style={styles.areaRenameButton}
                                                     >
                                                         <Text style={{ color: tc.tint }}>{t('common.edit')}</Text>
                                                     </TouchableOpacity>
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         onPress={() => onSetExpandedAreaColorId(isExpanded ? null : area.id)}
                                                         style={[styles.colorToggleButton, { borderColor: tc.border }]}
                                                     >
                                                         <View style={[styles.colorOption, { backgroundColor: area.color || tc.tint }]} />
                                                     </TouchableOpacity>
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         disabled={inUse}
                                                         onPress={() => {
                                                             if (inUse) {
@@ -330,16 +337,12 @@ export function ProjectAreaModals({
                                             </View>
                                             {isExpanded ? (
                                                 <View style={styles.areaColorPickerRow}>
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         accessibilityLabel={tFallback(t, 'projects.colorNone', 'None')}
                                                         style={[
                                                             styles.colorOption,
                                                             styles.colorOptionNone,
                                                             { borderColor: tc.border },
-                                                            // Not styles.colorOptionSelected (#000 border) — invisible
-                                                            // against this button's transparent fill in dark theme.
-                                                            // The color swatches below stay visible on #000 because
-                                                            // they have a solid fill; this one needs a theme token.
                                                             !area.color && { borderColor: tc.tint },
                                                         ]}
                                                         onPress={() => {
@@ -350,12 +353,12 @@ export function ProjectAreaModals({
                                                         <Ban size={16} color={tc.secondaryText} />
                                                     </TouchableOpacity>
                                                     {colors.map((color) => (
-                                                        <TouchableOpacity
+                                                        <TouchableOpacity delayPressIn={0}
                                                             key={`${area.id}-${color}`}
                                                             style={[
                                                                 styles.colorOption,
                                                                 { backgroundColor: color },
-                                                                (area.color || tc.tint) === color && styles.colorOptionSelected,
+                                                                (area.color || tc.tint) === color && { borderColor: tc.text },
                                                             ]}
                                                             onPress={() => {
                                                                 void updateArea(area.id, { color });
@@ -368,13 +371,19 @@ export function ProjectAreaModals({
                                         </View>
                                     );
                                 })}
-                            </ScrollView>
+                            </View>
                         )}
-                        <View style={[styles.areaEditorSection, { borderColor: tc.border }]}>
+                        <View
+                            style={[styles.areaEditorSection, { borderColor: tc.border }]}
+                            onLayout={({ nativeEvent }) => {
+                                editorTop.current = nativeEvent.layout.y;
+                                if (editingAreaId && nameInputRef.current?.isFocused()) scrollToEditor();
+                            }}
+                        >
                             <View style={styles.areaEditorHeading}>
                                 <Text style={{ color: tc.text, fontWeight: '600' }}>{editingAreaId ? t('projects.renameArea') : t('areas.new')}</Text>
                                 {editingAreaId ? (
-                                    <TouchableOpacity disabled={saving} onPress={() => {
+                                    <TouchableOpacity delayPressIn={0} disabled={saving} onPress={() => {
                                         setEditingAreaId(null);
                                         setSaveError('');
                                         onSetNewAreaName('');
@@ -384,6 +393,7 @@ export function ProjectAreaModals({
                                 ) : null}
                             </View>
                             <TextInput
+                                ref={nameInputRef}
                                 value={newAreaName}
                                 editable={!saving}
                                 onChangeText={onSetNewAreaName}
@@ -394,22 +404,22 @@ export function ProjectAreaModals({
                             {saveError ? <Text accessibilityLiveRegion="polite" style={{ color: tc.danger ?? tc.text }}>{saveError}</Text> : null}
                             <View style={styles.colorPicker}>
                                 {colors.map((color) => (
-                                    <TouchableOpacity
+                                    <TouchableOpacity delayPressIn={0}
                                         key={color}
                                         style={[
                                             styles.colorOption,
                                             { backgroundColor: color },
-                                            newAreaColor === color && styles.colorOptionSelected,
+                                            newAreaColor === color && { borderColor: tc.text },
                                         ]}
                                         onPress={() => onSetNewAreaColor(color)}
                                     />
                                 ))}
                             </View>
                             <View style={styles.linkModalButtons}>
-                                <TouchableOpacity onPress={onCloseAreaManager} disabled={saving} style={styles.linkModalButton}>
+                                <TouchableOpacity delayPressIn={0} onPress={onCloseAreaManager} disabled={saving} style={styles.linkModalButton}>
                                     <Text style={[styles.linkModalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     onPress={saveArea}
                                     disabled={saving || !newAreaName.trim()}
                                     accessibilityState={{ busy: saving, disabled: saving || !newAreaName.trim() }}
@@ -419,10 +429,11 @@ export function ProjectAreaModals({
                                 </TouchableOpacity>
                             </View>
                         </View>
+                        </ScrollView>
                         </MoeGlassPanel>
-                    </Pressable>
+                    </MoeModalPanel>
                 </Pressable>
-            </Modal>
+            </MoeModal>
         </>
     );
 }

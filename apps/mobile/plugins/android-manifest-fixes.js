@@ -23,8 +23,6 @@ const PERMISSIONS_TO_REMOVE = [
   'com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE',
 ];
 const isFossBuild = process.env.FOSS_BUILD === '1' || process.env.FOSS_BUILD === 'true';
-const androidProfileableEnabled =
-    process.env.ANDROID_PROFILEABLE === '1' || process.env.ANDROID_PROFILEABLE === 'true';
 
 const ensureArray = (target, key) => {
   if (!Array.isArray(target[key])) {
@@ -93,6 +91,7 @@ const ensureContextAutomationReceiver = (application) => {
 
   receiver.$['android:name'] = CONTEXT_AUTOMATION_RECEIVER;
   receiver.$['android:exported'] = 'true';
+  receiver.$['android:enabled'] = 'false';
   ensureContextIntentFilters(receiver);
 };
 
@@ -144,7 +143,7 @@ const ensureBackupRules = (application) => {
   application.$['android:dataExtractionRules'] = DATA_EXTRACTION_RULES_RESOURCE;
 };
 
-const setProfileable = (application, enabled = androidProfileableEnabled) => {
+const setProfileable = (application, enabled) => {
     if (enabled) {
         application.profileable = [
             {
@@ -192,7 +191,8 @@ module.exports = function withAndroidManifestFixes(config) {
     if (!application.$) {
         application.$ = {};
     }
-    setProfileable(application);
+    setProfileable(application, config.extra?.todoMoe?.channel === 'development'
+      && ['1', 'true'].includes(process.env.ANDROID_PROFILEABLE));
     ensureBackupRules(application);
     application.$['android:resizeableActivity'] = 'true';
     // WebDAV sync allows HTTP only for localhost, private IPs, and local hostnames in app code.

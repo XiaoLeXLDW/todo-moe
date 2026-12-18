@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
 
 import { styles } from '../inbox-processing-modal.styles';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -16,13 +17,13 @@ export function InboxSuggestionList({ suggestions, onSelect, tc }: Props) {
   return (
     <View style={[styles.tokenSuggestionsContainer, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
       {suggestions.map((name) => (
-        <TouchableOpacity
+        <AppPressable
           key={name}
           style={styles.tokenSuggestionChip}
           onPress={() => onSelect(name)}
         >
           <Text style={[styles.tokenSuggestionText, { color: tc.text }]}>{name}</Text>
-        </TouchableOpacity>
+        </AppPressable>
       ))}
     </View>
   );

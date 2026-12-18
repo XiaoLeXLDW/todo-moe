@@ -1,6 +1,11 @@
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Alert } from 'react-native';
+import { applyMindwtrCsvImport, BackupSourceFileError, formatI18nTemplate, parseImportSource } from '@mindwtr/core';
+import { mobileUiTranslation } from '@/moe/ui-text';
+import * as dataTransfer from '@/lib/data-transfer';
+import { useSyncSettingsBackupActions } from './use-sync-settings-backup-actions';
 
 const appLogMocks = vi.hoisted(() => ({
     clearLog: vi.fn(),
@@ -62,12 +67,6 @@ vi.mock('@/lib/data-transfer', () => ({
     restoreLocalDataSnapshot: vi.fn(),
 }));
 
-import { Alert } from 'react-native';
-import { BackupSourceFileError } from '@mindwtr/core';
-
-import * as dataTransfer from '@/lib/data-transfer';
-import { useSyncSettingsBackupActions } from './use-sync-settings-backup-actions';
-
 type HookResult = ReturnType<typeof useSyncSettingsBackupActions>;
 
 describe('useSyncSettingsBackupActions', () => {
@@ -86,7 +85,7 @@ describe('useSyncSettingsBackupActions', () => {
             showSettingsWarning,
             showToast,
             t: (key: string) => key,
-            tr: (key: string) => key,
+            tr: (key, values) => formatI18nTemplate(mobileUiTranslation(key, 'zh') ?? key, values ?? {}),
             updateSettings: vi.fn().mockResolvedValue(undefined),
         });
         return null;
@@ -126,6 +125,9 @@ describe('useSyncSettingsBackupActions', () => {
         });
 
         await latest?.handleRestoreRecoverySnapshot('data.second.snapshot.json');
+        expect(vi.mocked(Alert.alert).mock.calls[0][1]).toContain('导入前的快照可能为空');
+        expect(vi.mocked(Alert.alert).mock.calls[0][1]).toContain('不会另存当前数据');
+        expect(dataTransfer.restoreLocalDataSnapshot).not.toHaveBeenCalled();
         const [, , buttons] = vi.mocked(Alert.alert).mock.calls[0] as [string, string, Array<{ onPress?: () => Promise<void> }>];
         await act(async () => {
             await buttons[1].onPress?.();
@@ -143,8 +145,101 @@ describe('useSyncSettingsBackupActions', () => {
         });
 
         const snapshotName = 'data.2026-08-09T12-34-05.123.1.snapshot.json';
-        expect(latest?.formatRecoverySnapshotLabel(snapshotName)).not.toBe(snapshotName);
+        expect(latest?.formatRecoverySnapshotLabel(snapshotName)).toMatch(/:\d\d:05\.123 #1$/);
+        expect(latest?.formatRecoverySnapshotLabel(snapshotName.replace('.1.snapshot', '.2.snapshot'))).toMatch(/ #2$/);
+        expect(latest?.formatRecoverySnapshotLabel(snapshotName.replace('T12', 'T99'))).toContain('T99');
         expect(latest?.formatRecoverySnapshotLabel('unrecognized.snapshot.json')).toBe('unrecognized.snapshot.json');
+    });
+
+    it.each([0, 1])('explains completed and deleted CSV duplicates with %i new tasks and keeps Undo guarded', async (added) => {
+        const fileName = '项目.csv';
+        const original = 'Title,ID\nFirst,one\nSecond,two';
+        const initial = parseImportSource('mindwtr-csv', { fileName, text: original });
+        const current = applyMindwtrCsvImport(coreMocks.getInMemoryAppDataSnapshot(), initial.parsedData!).data;
+        current.tasks[0].status = 'done';
+        current.tasks[1].deletedAt = '2026-08-12T00:00:00Z';
+        const parsed = parseImportSource('mindwtr-csv', { fileName, text: added ? original + '\nThird,three' : original });
+        const result = applyMindwtrCsvImport(current, parsed.parsedData!);
+        expect(result.importedTaskCount).toBe(added);
+        const snapshotName = 'data.2026-08-13T10-00-00.020.snapshot.json';
+        vi.mocked(dataTransfer.pickMindwtrCsvDocument).mockResolvedValueOnce({ fileName, uri: 'file://example.csv' });
+        vi.mocked(dataTransfer.inspectMindwtrCsvDocument).mockResolvedValueOnce(parsed);
+        vi.mocked(dataTransfer.importMindwtrCsvData).mockResolvedValueOnce({ result, snapshotName });
+        await act(async () => { create(<Harness />); });
+        await latest!.handleImportMindwtrCsv();
+        const calls = vi.mocked(Alert.alert).mock.calls;
+        expect(dataTransfer.importMindwtrCsvData).not.toHaveBeenCalled();
+        await act(async () => { calls[0][2]![1].onPress?.(); });
+        const [, message, buttons] = calls[1];
+        expect(message).toContain(`新增 ${added} 个任务，跳过 2 个`);
+        expect(message).toContain('相同 ID');
+        expect(message).toContain('已完成');
+        expect(message).toContain('回收站');
+        expect(message).toContain('其中 1 个任务已在本机删除');
+        expect(message).toContain('永久删除的任务不会重新导入');
+        expect(message).toContain('完整替换本机数据');
+        expect(message).not.toMatch(/skippedExistingRecords|adjustedRecords|already imported/);
+        expect(showToast).not.toHaveBeenCalled();
+        expect(buttons![0].text).toBe('settings.undoImport');
+        await act(async () => { buttons![0].onPress?.(); });
+        expect(dataTransfer.restoreLocalDataSnapshot).not.toHaveBeenCalled();
+        expect(calls[2][2]![1].style).toBe('destructive');
+        await act(async () => { await calls[2][2]![1].onPress?.(); });
+        expect(dataTransfer.restoreLocalDataSnapshot).toHaveBeenCalledWith(snapshotName);
+    });
+
+    it.each([
+        ['Dgt', dataTransfer.pickDgtDocument, dataTransfer.inspectDgtDocument, dataTransfer.importDgtData],
+        ['TickTick', dataTransfer.pickTickTickDocument, dataTransfer.inspectTickTickDocument, dataTransfer.importTickTickData],
+        ['OmniFocus', dataTransfer.pickOmniFocusDocument, dataTransfer.inspectOmniFocusDocument, dataTransfer.importOmniFocusData],
+        ['Todoist', dataTransfer.pickTodoistDocument, dataTransfer.inspectTodoistDocument, dataTransfer.importTodoistData],
+        ['MindwtrCsv', dataTransfer.pickMindwtrCsvDocument, dataTransfer.inspectMindwtrCsvDocument, dataTransfer.importMindwtrCsvData],
+    ] as const)(
+        'reports partial imports from %s without attributing a skipped list to a task ID', async (source, pick, inspect, execute) => {
+            vi.mocked(pick).mockResolvedValueOnce({ fileName: 'x', uri: 'file://x' });
+            vi.mocked(inspect).mockResolvedValueOnce({
+                valid: true, parsedData: {}, parsedProjects: [],
+                preview: { taskCount: 5, projects: [], warnings: [] },
+            } as never);
+            vi.mocked(execute).mockResolvedValueOnce({
+                snapshotName: 'snapshot', result: { importedTaskCount: 3, warnings: ['1 unsupported repeat rule'] },
+            } as never);
+            await act(async () => { create(<Harness />); });
+            await latest![`handleImport${source}`]();
+            const calls = vi.mocked(Alert.alert).mock.calls;
+            if (source === 'Todoist') expect(calls[0][1]).toContain('下一步');
+            if (source === 'TickTick') expect(calls[0][1]).toContain('保留完成状态');
+            await act(async () => { calls[0][2]![1].onPress?.(); });
+            expect(calls[1][1]).toContain('新增 3 个任务，跳过 2 个');
+            expect(calls[1][1]).toContain(source === 'Todoist' ? '相同 ID 的 Todoist 清单' : '相同 ID 的任务');
+            expect(calls[1][1]).toContain('settings.importDiagnostics.unsupportedRecurrence');
+            expect(showSettingsErrorToast).not.toHaveBeenCalled();
+        },
+    );
+
+    it.each([false, true])('distinguishes a normal CSV success from legacy row moves (%s)', async (moved) => {
+        vi.mocked(dataTransfer.pickMindwtrCsvDocument).mockResolvedValueOnce({ fileName: 'x', uri: 'file://x' });
+        vi.mocked(dataTransfer.inspectMindwtrCsvDocument).mockResolvedValueOnce({
+            valid: true, parsedData: {}, preview: { taskCount: 1, projects: [], warnings: [] },
+        } as never);
+        vi.mocked(dataTransfer.importMindwtrCsvData).mockResolvedValueOnce({
+            snapshotName: 'snapshot', result: {
+                importedTaskCount: moved ? 0 : 1,
+                warnings: moved ? ['1 previously imported task was moved to match its CSV container.'] : [],
+            },
+        } as never);
+        await act(async () => { create(<Harness />); });
+        await latest!.handleImportMindwtrCsv();
+        const calls = vi.mocked(Alert.alert).mock.calls;
+        await act(async () => { calls[0][2]![1].onPress?.(); });
+        if (moved) {
+            expect(calls[1][1]).toContain('跳过 0 个');
+            expect(calls[1][1]).toContain('调整 1 个已有任务');
+            expect(calls[1][1]).not.toContain('相同 ID');
+        } else {
+            expect(calls).toHaveLength(1);
+            expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'success', actionLabel: 'settings.undoImport' }));
+        }
     });
 
     it('exports the authoritative in-memory snapshot at press time', async () => {

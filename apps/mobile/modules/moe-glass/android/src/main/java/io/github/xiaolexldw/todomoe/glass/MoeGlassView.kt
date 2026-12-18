@@ -19,7 +19,6 @@ import android.graphics.Shader
 import android.os.Build
 import android.util.Log
 import android.view.View
-import android.view.ViewTreeObserver
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
 import kotlin.math.ceil
@@ -35,6 +34,9 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
   private var dark = false
   private var reducedMotion = false
   private var samplingEnabled = true
+  private var retainBackdrop = false
+  private val frameRate = MotionFrameRate(this)
+  private val releaseHidden = Runnable { if (!samplingEnabled && !retainBackdrop) releaseBuffer() }
   private var cornerRadiusDp = 28f
   private var surfaceTint = Color.rgb(248, 247, 253)
   private var fallbackSurface = Color.rgb(248, 247, 253)
@@ -54,9 +56,7 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
   private var fallbackLogged = false
   // Keep newer framework classes out of fields verified on older Android.
   private var effectNode: Any? = null
-  private val sourceLeases = mutableListOf<Any>()
-  private var capturedSources: List<Pair<Long, List<Float>>> = emptyList()
-  private var capturedGeometry: List<Float> = emptyList()
+  private var sources: Any? = null
   private var runtimeShader: Any? = null
   private var effectDirty = true
   private var sampleScale = 1f
@@ -70,19 +70,7 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
   private val clip = Path()
   private val glassToScreen = Matrix()
   private val screenToGlass = Matrix()
-  private val sourceToScreen = Matrix()
   private val sourceToGlass = Matrix()
-  private val transformValues = FloatArray(9)
-  private val observers = mutableListOf<ViewTreeObserver>()
-  private val preDraw = ViewTreeObserver.OnPreDrawListener {
-    if (canSample()) {
-      // Shared source generations exclude this glass's dirty ancestry. Optical
-      // animation can update the effect without re-recording the backdrop.
-      if (captureBackground()) invalidate()
-    }
-    true
-  }
-
   init {
     setWillNotDraw(false)
     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -97,13 +85,13 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
     failed = false
     liquidFailed = false
     releaseBuffer()
-    updateObservers()
+    updateSources()
     invalidate()
   }
   fun setDark(value: Boolean) {
     if (dark == value) return
     dark = value
-    if (Build.VERSION.SDK_INT >= 31) sourceLeases.forEach { (it as HardwareBackdropScene.Lease).scene.invalidateSource() }
+    if (Build.VERSION.SDK_INT >= 31) (sources as? BackdropSources)?.invalidateSource()
     lensRimDirty = true
     effectDirty = true
     invalidate()
@@ -112,6 +100,7 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
     if (reducedMotion == value) return
     reducedMotion = value
     releaseBuffer()
+    updateSources()
     invalidate()
   }
   fun setCornerRadius(value: Double) {
@@ -129,15 +118,28 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
     lensRimDirty = true
     effectDirty = true
     // UI-thread animatedProps update only optics. No JS capture or native timer.
-    if (mode == "liquid" && !reducedMotion && Build.VERSION.SDK_INT >= 33) invalidate()
+    if (mode == "liquid" && !reducedMotion && Build.VERSION.SDK_INT >= 33) {
+      if (next.enabled && canSample()) frameRate.pulse() else frameRate.release()
+      invalidate()
+    }
   }
   fun setSamplingEnabled(value: Boolean) {
     if (samplingEnabled == value) return
     samplingEnabled = value
-    if (Build.VERSION.SDK_INT >= 31) sourceLeases.forEach { (it as HardwareBackdropScene.Lease).setActive(value) }
-    updateObservers()
-    // Retain the recorded backdrop for keyboard-driven opacity/translation exit.
+    if (!value && isAttachedToWindow) frameRate.release()
+    updateHiddenRelease()
+    updateSources()
     invalidate()
+  }
+  fun setRetainBackdrop(value: Boolean) {
+    if (retainBackdrop == value) return
+    retainBackdrop = value
+    updateHiddenRelease()
+  }
+  private fun updateHiddenRelease() {
+    // Expo can deliver the two props in either order.
+    removeCallbacks(releaseHidden)
+    if (!samplingEnabled && !retainBackdrop && isAttachedToWindow) postDelayed(releaseHidden, 240L)
   }
   private fun color(value: String, fallback: Int) = try { Color.parseColor(value) } catch (_: IllegalArgumentException) { fallback }
   private fun unit(value: Double, fallback: Float) = if (value.isFinite()) value.coerceIn(0.0, 1.0).toFloat() else fallback
@@ -146,8 +148,8 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
   fun setFallbackSurface(value: String) { val next = color(value, fallbackSurface); if (next != fallbackSurface) { fallbackSurface = next; invalidate() } }
   fun setBorderColor(value: String) { val next = color(value, borderColor); if (next != borderColor) { borderColor = next; invalidate() } }
   fun setTintOpacity(value: Double) { val next = unit(value, tintOpacity); if (next != tintOpacity) { tintOpacity = next; invalidate() } }
-  fun setBlurDp(value: Double) { val next = dp(value, blurDp, 40.0); if (next != blurDp) { blurDp = next; effectDirty = true; invalidate() } }
-  fun setRefractionDp(value: Double) { val next = dp(value, refractionDp, 48.0); if (next != refractionDp) { refractionDp = next; effectDirty = true; releaseBuffer(); invalidate() } }
+  fun setBlurDp(value: Double) { val next = dp(value, blurDp, 40.0); if (next != blurDp) { blurDp = next; effectDirty = true; updateSources(); invalidate() } }
+  fun setRefractionDp(value: Double) { val next = dp(value, refractionDp, 48.0); if (next != refractionDp) { refractionDp = next; effectDirty = true; releaseBuffer(); updateSources(); invalidate() } }
   fun setThickness(value: Double) { val next = unit(value, thickness); if (next != thickness) { thickness = next; effectDirty = true; invalidate() } }
   fun setHighlight(value: Double) { val next = unit(value, highlight); if (next != highlight) { highlight = next; lensRimDirty = true; effectDirty = true; invalidate() } }
   fun setInnerShadow(value: Double) { val next = unit(value, innerShadow); if (next != innerShadow) { innerShadow = next; effectDirty = true; invalidate() } }
@@ -163,53 +165,43 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
     Log.w("MoeGlass", reason)
   }
 
-  /** A dialog root does not contain the Activity behind its window. Composite
-   * Activity first, then this dialog's foreground, in a common screen space.
-   * Other windows, SurfaceView/video and compositor-only dim layers are excluded. */
-  private fun captureRoots(): List<View> {
-    val ownRoot = rootView
-    val activityRoot = appContext.currentActivity?.window?.decorView
-    return if (activityRoot != null && activityRoot !== ownRoot && activityRoot.isAttachedToWindow) {
-      listOf(activityRoot, ownRoot)
-    } else listOf(ownRoot)
-  }
-  private fun removeObservers() {
-    observers.forEach { if (it.isAlive) it.removeOnPreDrawListener(preDraw) }
-    observers.clear()
-  }
-  private fun updateObservers() {
-    removeObservers()
-    if (!isAttachedToWindow || !samplingEnabled || mode == "off" || windowVisibility != View.VISIBLE) return
-    captureRoots().forEach { root ->
-      val observer = root.viewTreeObserver
-      if (observers.none { it === observer }) {
-        observer.addOnPreDrawListener(preDraw)
-        observers.add(observer)
-      }
-    }
+  private fun paddingPx() = max(8f, refractionDp + blurDp + 8f).coerceAtMost(64f) * resources.displayMetrics.density
+
+  private fun updateSources() {
+    if (Build.VERSION.SDK_INT < 31) return
+    val enabled = canSample()
+    if (!enabled && sources == null) return
+    val current = sources as? BackdropSources ?: BackdropSources(this) {
+      if (canSample() && captureBackground()) invalidate()
+    }.also { sources = it }
+    current.update(enabled, appContext.currentActivity?.window?.decorView, paddingPx())
   }
 
+  override fun onVisibilityAggregated(isVisible: Boolean) {
+    super.onVisibilityAggregated(isVisible)
+    updateSources()
+  }
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     // Mark even in Off mode, before any hardware source records these parents.
     if (Build.VERSION.SDK_INT >= 31) HardwareBackdropScene.markGlassAncestors(this)
-    updateObservers()
+    updateSources()
   }
   override fun onDetachedFromWindow() {
-    removeObservers()
+    removeCallbacks(releaseHidden)
     releaseBuffer()
     super.onDetachedFromWindow()
   }
   override fun onWindowVisibilityChanged(visibility: Int) {
     super.onWindowVisibilityChanged(visibility)
     if (visibility != View.VISIBLE) releaseBuffer()
-    updateObservers()
+    updateSources()
   }
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     releaseBuffer()
     updateClip()
-    updateObservers()
+    updateSources()
     invalidate()
   }
   // ExpoView is a LinearLayout, but RN/Yoga owns these child frames.
@@ -221,6 +213,7 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
     super.onSizeChanged(w, h, oldw, oldh)
     releaseBuffer()
     updateClip()
+    updateSources()
   }
   private fun updateClip() {
     bounds.set(0f, 0f, width.toFloat(), height.toFloat())
@@ -229,13 +222,12 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
     clip.addRoundRect(bounds, radius, radius, Path.Direction.CW)
   }
   private fun releaseBuffer() {
+    frameRate.dispose()
     if (Build.VERSION.SDK_INT >= 31) {
       (effectNode as? RenderNode)?.discardDisplayList()
-      sourceLeases.forEach { (it as HardwareBackdropScene.Lease).release() }
+      (sources as? BackdropSources)?.release()
     }
-    sourceLeases.clear()
-    capturedSources = emptyList()
-    capturedGeometry = emptyList()
+    sources = null
     effectNode = null
     runtimeShader = null
     lensRimPaint.shader = null
@@ -247,11 +239,11 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
   private fun captureBackground(): Boolean {
     if (!canSample()) return false
     try {
-      HardwareBackdropScene.markGlassAncestors(this)
-      val density = resources.displayMetrics.density
-      // Outer 24dp refraction + the moving 14dp lens need samples outside the
-      // visible shape. Padding also keeps the 12dp soft blur off the clamp edge.
-      val padding = max(8f, refractionDp + blurDp + 8f).coerceAtMost(64f) * density
+      val current = sources as? BackdropSources ?: return false
+      check(!current.failed) { "Hardware backdrop source unavailable" }
+      val frames = current.leases
+      for (i in frames.indices) if (frames[i].node == null) return false
+      val padding = paddingPx()
       val paddedWidth = width + padding * 2f
       val paddedHeight = height + padding * 2f
       val maxScale = if (mode == "liquid") 0.25f else 0.35f
@@ -264,50 +256,23 @@ class MoeGlassView(context: Context, appContext: AppContext) : ExpoView(context,
       glassToScreen.reset()
       transformMatrixToGlobal(glassToScreen)
       if (!glassToScreen.invert(screenToGlass)) return false
-      val roots = captureRoots().filter { it !== this && it.isShown }
-      if (roots.isEmpty()) return false
-      val previousLeases = sourceLeases.map { it as HardwareBackdropScene.Lease }
-      if (previousLeases.size != roots.size || roots.indices.any { !previousLeases[it].scene.owns(roots[it]) }) {
-        previousLeases.forEach { it.release() }
-        sourceLeases.clear()
-        roots.forEach { root ->
-          sourceLeases.add(HardwareBackdropScene.acquire(root) {
-            if (canSample() && captureBackground()) invalidate()
-          })
-        }
-        capturedSources = emptyList()
-      }
-      val frames = sourceLeases.map { (it as HardwareBackdropScene.Lease).scene.currentFrame() ?: return false }
-      val transforms = roots.map { root ->
-        sourceToScreen.reset()
-        root.transformMatrixToGlobal(sourceToScreen)
-        sourceToGlass.setConcat(screenToGlass, sourceToScreen)
-        Matrix(sourceToGlass)
-      }
-      val sources = frames.indices.map { index ->
-        transforms[index].getValues(transformValues)
-        frames[index].version to transformValues.toList()
-      }
-      val geometry = listOf(width.toFloat(), height.toFloat(), scale, padding, if (dark) 1f else 0f)
-      val oldNode = effectNode as? RenderNode
-      if (oldNode?.hasDisplayList() == true && sources == capturedSources && geometry == capturedGeometry) return false
-      val node = oldNode ?: RenderNode("TodoMoeGlass").also { effectNode = it }
+      val node = (effectNode as? RenderNode) ?: RenderNode("TodoMoeGlass").also { effectNode = it }
       node.setPosition(0, 0, bw, bh)
       val target = node.beginRecording(bw, bh)
       try {
         target.drawColor(fallbackSurface)
-        frames.indices.forEach { index ->
+        target.scale(scale, scale)
+        target.translate(padding, padding)
+        for (i in frames.indices) {
+          val frame = frames[i]
           val count = target.save()
           try {
-            target.scale(scale, scale)
-            target.translate(padding, padding)
-            target.concat(transforms[index])
-            target.drawRenderNode(frames[index].node)
+            sourceToGlass.setConcat(screenToGlass, frame.rootToScreen)
+            target.concat(sourceToGlass)
+            target.drawRenderNode(checkNotNull(frame.node))
           } finally { target.restoreToCount(count) }
         }
       } finally { node.endRecording() }
-      capturedSources = sources
-      capturedGeometry = geometry
       return true
     } catch (_: RuntimeException) {
       noteFallback("Hardware backdrop recording failed; using a solid surface.")

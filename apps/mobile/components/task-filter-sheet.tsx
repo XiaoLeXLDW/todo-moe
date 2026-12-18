@@ -1,5 +1,10 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { MoeModal, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
+import { useSheetDismissGesture } from '@/moe/useSheetDismissGesture';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import {
   formatTimeEstimateLabel,
   tFallback,
@@ -76,7 +81,7 @@ export function FilterChip({
     styles.filterChip,
     isAdvanced ? styles.filterChipAdvanced : null,
     {
-      backgroundColor: isAdvanced || isExcluded ? themeColors.filterBg : selected ? themeColors.tint : themeColors.filterBg,
+      backgroundColor: !onPress && !isAdvanced && !isExcluded && selected ? themeColors.tint : themeColors.filterBg,
       borderColor: isAdvanced ? themeColors.tint : isExcluded ? themeColors.danger : selected ? themeColors.tint : themeColors.border,
     },
   ];
@@ -121,6 +126,7 @@ export function FilterChip({
       onPress={() => { moeHaptic('selectionTick'); onPress(); }}
       style={chipStyle}
     >
+      <MoeChoiceHighlight selected={!isExcluded && selected} color={themeColors.tint} radius={styles.filterChip.borderRadius} />
       {leading}
       {chipText}
     </AppPressable>
@@ -154,7 +160,15 @@ type TaskFilterSheetProps = {
   overlay?: React.ReactNode;
 };
 
-export function TaskFilterSheet({
+export function TaskFilterSheet(props: TaskFilterSheetProps) {
+  return (
+    <MoeModalPresence visible={props.visible}>
+      <ActiveTaskFilterSheet {...props} />
+    </MoeModalPresence>
+  );
+}
+
+function ActiveTaskFilterSheet({
   visible,
   onClose,
   selections,
@@ -165,6 +179,10 @@ export function TaskFilterSheet({
   topContent,
   overlay,
 }: TaskFilterSheetProps) {
+  const reduced = useReducedMotion();
+  const drag = useSheetDismissGesture({
+    enabled: visible && !overlay, presented: true, reduced, onDismiss: onClose,
+  });
   const resolveText = (key: string, fallback: string) => tFallback(t, key, fallback);
   const { visibility } = options;
   const projectOptions = options.projects ?? [];
@@ -179,16 +197,15 @@ export function TaskFilterSheet({
       <Text style={[styles.matchModeLabel, { color: themeColors.secondaryText }]}>{label}</Text>
       <View style={[styles.matchModeControl, { borderColor: themeColors.border, backgroundColor: themeColors.filterBg }]}>
         {(['any', 'all'] as const).map((option) => (
-          <TouchableOpacity
+          <AppPressable
             key={option}
             accessibilityRole="button"
             accessibilityState={{ selected: mode === option }}
-            onPress={() => selections.setMatchMode(kind, option)}
-            style={[
-              styles.matchModeButton,
-              { backgroundColor: mode === option ? themeColors.tint : 'transparent' },
-            ]}
+            onPress={() => { moeHaptic('selectionTick'); selections.setMatchMode(kind, option); }}
+            scaleOnPress={false}
+            style={styles.matchModeButton}
           >
+            <MoeChoiceHighlight selected={mode === option} color={themeColors.tint} radius={styles.matchModeButton.borderRadius} />
             <Text
               style={[
                 styles.matchModeButtonText,
@@ -197,15 +214,14 @@ export function TaskFilterSheet({
             >
               {option === 'any' ? resolveText('filters.matchAny', 'Any') : resolveText('common.all', 'All')}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         ))}
       </View>
     </View>
   );
 
   return (
-    <Modal
-      animationType="fade"
+    <MoeModal
       accessibilityViewIsModal
       transparent
       visible={visible}
@@ -214,42 +230,44 @@ export function TaskFilterSheet({
       {overlay ?? (
       <View style={styles.sheetRoot}>
         <Pressable
+          unstable_pressDelay={0}
           accessibilityRole="button"
           accessibilityLabel={resolveText('common.close', 'Close')}
           onPress={onClose}
           style={styles.sheetBackdrop}
         />
-        <View
+        <MoeModalPanel sheet dragOffset={drag.offset} onLayout={drag.onLayout}
           accessibilityLabel={resolveText('filters.label', 'Filters')}
           style={[styles.sheet, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}
         >
-          <View style={styles.sheetHeader}>
+          <View testID="task-filter-header" style={styles.sheetHeader} {...drag.panHandlers}>
             <Text style={[styles.sheetTitle, { color: themeColors.text }]}>
               {resolveText('filters.label', 'Filters')}
             </Text>
             <View style={styles.sheetHeaderActions}>
               {headerActions}
               {selections.hasActive ? (
-                <TouchableOpacity accessibilityRole="button" onPress={selections.clear} style={styles.sheetTextButton}>
+                <AppPressable accessibilityRole="button" onPress={selections.clear} style={styles.sheetTextButton}>
                   <Text style={[styles.sheetTextButtonText, { color: themeColors.tint }]}>
                     {resolveText('filters.clear', 'Clear')}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
               ) : null}
-              <TouchableOpacity
+              <AppPressable
                 accessibilityRole="button"
                 accessibilityLabel={resolveText('common.close', 'Close')}
                 onPress={onClose}
                 style={styles.sheetIconButton}
               >
                 <X size={18} color={themeColors.secondaryText} />
-              </TouchableOpacity>
+              </AppPressable>
             </View>
           </View>
 
           <ScrollView
             style={styles.sheetScroll}
             contentContainerStyle={styles.sheetContent}
+            keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
             {selections.view === 'list' ? (
@@ -396,13 +414,13 @@ export function TaskFilterSheet({
               </>
             ) : null}
           </ScrollView>
-        </View>
+        </MoeModalPanel>
       </View>
       )}
       {/* Confirms raised by the host screen while this sheet is up would
           otherwise never reach the screen on iOS (#940). */}
       <ThemedAlertHost />
-    </Modal>
+    </MoeModal>
   );
 }
 
@@ -416,8 +434,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: MOE_VISUAL.panelRadius,
+    borderTopRightRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     borderBottomWidth: 0,
     paddingHorizontal: 16,
@@ -442,6 +460,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sheetTextButton: {
+    alignItems: 'center',
+    borderRadius: MOE_VISUAL.pillRadius,
     minHeight: 44,
     justifyContent: 'center',
     paddingHorizontal: 10,
@@ -454,7 +474,7 @@ const styles = StyleSheet.create({
   sheetIconButton: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: MOE_VISUAL.pillRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -479,7 +499,7 @@ const styles = StyleSheet.create({
   sheetInput: {
     minHeight: 44,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     fontSize: 15,
   },
@@ -533,6 +553,7 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
   },
   filterChipAction: {
+    borderRadius: MOE_VISUAL.pillRadius,
     width: 28,
     height: 28,
     alignItems: 'center',

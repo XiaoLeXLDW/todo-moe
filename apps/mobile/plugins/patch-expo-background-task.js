@@ -75,6 +75,15 @@ const RUNNING_GUARD = `    // Keep a worker that is already RUNNING - it is the 
 
 `;
 
+// This module already uses ReactBuildConfig.DEBUG for its testing API.
+// Preserve failure reports while keeping routine worker traces out of Logcat.
+const guardBackgroundTaskDiagnostics = (source) => source.replace(
+  /^([ \t]*)(Log\.[di]\(TAG, (.+)\))[ \t]*$/gm,
+  (_, indent, call, message) => message.includes('failed with error')
+    ? indent + call.replace('Log.d(', 'Log.w(')
+    : indent + 'if (com.facebook.react.common.build.ReactBuildConfig.DEBUG) ' + call
+);
+
 const applyRunningWorkerGuard = (original) => {
   let next = original;
   if (!next.includes(APPLIED_MARKER) && next.includes(STOP_ANCHOR)) {
@@ -83,7 +92,7 @@ const applyRunningWorkerGuard = (original) => {
   if (!next.includes(WORK_INFO_MARKER) && next.includes(WORK_INFO_ANCHOR)) {
     next = next.replace(WORK_INFO_ANCHOR, WORK_INFO_PATCHED);
   }
-  return next;
+  return guardBackgroundTaskDiagnostics(next);
 };
 
 const isFullyPatched = (source) =>
@@ -99,6 +108,13 @@ const patchSchedulerSource = (projectRoot) => {
     if (next !== original) {
       fs.writeFileSync(candidate, next);
       console.log(`[patch-expo-background-task] patched ${candidate}`);
+    }
+    for (const name of ['BackgroundTaskConsumer.kt', 'BackgroundTaskWork.kt', 'BackgroundTaskModule.kt']) {
+      const sibling = path.join(path.dirname(candidate), name);
+      if (!fs.existsSync(sibling)) continue;
+      const source = fs.readFileSync(sibling, 'utf8');
+      const guarded = guardBackgroundTaskDiagnostics(source);
+      if (source !== guarded) fs.writeFileSync(sibling, guarded);
     }
     satisfied = true;
   }

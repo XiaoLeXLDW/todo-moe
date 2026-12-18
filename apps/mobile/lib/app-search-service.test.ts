@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+    armAppSearchIndexing,
+    disarmAppSearchIndexing,
+    enableAppSearchIndexing,
+    isAppSearchIndexingArmed,
+    runFullAppSearchReindex,
+    syncAppSearchIndexingWithPreference,
+    wipeAppSearchIndex,
+} from './app-search-service';
+
 type Listener = (state: any, prevState: any) => void;
 
 const listeners = vi.hoisted(() => [] as Listener[]);
@@ -42,16 +52,6 @@ vi.mock('./app-search-preference', () => ({
     isAppSearchSupported,
     readAppSearchIndexingEnabled,
 }));
-
-import {
-    armAppSearchIndexing,
-    disarmAppSearchIndexing,
-    enableAppSearchIndexing,
-    isAppSearchIndexingArmed,
-    runFullAppSearchReindex,
-    syncAppSearchIndexingWithPreference,
-    wipeAppSearchIndex,
-} from './app-search-service';
 
 const now = '2026-08-10T00:00:00.000Z';
 const task = (overrides: Record<string, unknown> = {}) => ({

@@ -2,7 +2,16 @@ const fs = require('fs');
 const path = require('path');
 const { withDangerousMod } = require('@expo/config-plugins');
 
-const buildStartupTraceSource = (packageName) => `package ${packageName}
+// MainActivity also installs notification and capture handlers. Keep those
+// entry points when switching a generated project from Dev to Stable.
+const buildStartupTraceSource = (packageName, development) => !development ? `package ${packageName}
+
+@Suppress("UNUSED_PARAMETER")
+fun startupMark(phase: String, extra: String? = null) = Unit
+
+@Suppress("UNUSED_PARAMETER")
+inline fun <T> startupSection(phase: String, block: () -> T): T = block()
+` : `package ${packageName}
 
 import android.os.SystemClock
 import android.os.Trace
@@ -412,7 +421,7 @@ module.exports = function withAndroidStartupTrace(config) {
       if (!packageName) {
         return cfg;
       }
-      const startupTraceSource = buildStartupTraceSource(packageName);
+      const startupTraceSource = buildStartupTraceSource(packageName, cfg.extra?.todoMoe?.channel === 'development');
       const packageDir = packageName.replace(/\./g, path.sep);
       const sourceDir = path.join(
         cfg.modRequest.platformProjectRoot,

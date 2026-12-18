@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -51,7 +52,7 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
           ) : (
             <Text style={[styles.sectionTitle, { color: tc.text }]} numberOfLines={1}>{section.title}</Text>
           )}
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={`${tFallback(t, 'projects.moveUp', 'Move up')}: ${section.title}`}
             disabled={index === 0}
@@ -61,7 +62,7 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
           >
             <Ionicons name="chevron-up" size={18} color={tc.secondaryText} />
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={`${tFallback(t, 'projects.moveDown', 'Move down')}: ${section.title}`}
             disabled={index === sorted.length - 1}
@@ -72,11 +73,11 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
             <Ionicons name="chevron-down" size={18} color={tc.secondaryText} />
           </TouchableOpacity>
           {renamingId === section.id ? (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={t('common.save')} onPress={saveRename} style={styles.iconButton}>
+            <TouchableOpacity delayPressIn={0} accessibilityRole="button" accessibilityLabel={t('common.save')} onPress={saveRename} style={styles.iconButton}>
               <Ionicons name="checkmark" size={18} color={tc.tint} />
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               accessibilityRole="button"
               accessibilityLabel={`${tFallback(t, 'viewSections.rename', 'Rename section')}: ${section.title}`}
               onPress={() => {
@@ -88,7 +89,7 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
               <Ionicons name="pencil-outline" size={18} color={tc.secondaryText} />
             </TouchableOpacity>
           )}
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={`${t('common.delete')}: ${section.title}`}
             onPress={() => onDelete(section.id)}
@@ -105,7 +106,7 @@ export function SomedaySectionManager({ definitions, onChange, onDelete, t, them
 const styles = StyleSheet.create({
   disabled: { opacity: 0.35 },
   iconButton: { alignItems: 'center', justifyContent: 'center', minHeight: 44, minWidth: 36 },
-  input: { borderRadius: 8, borderWidth: 1, flex: 1, fontSize: 14, paddingHorizontal: 10, paddingVertical: 7 },
+  input: { borderRadius: MOE_VISUAL.fieldRadius, borderWidth: 1, flex: 1, fontSize: 14, paddingHorizontal: 10, paddingVertical: 7 },
   row: { alignItems: 'center', borderBottomWidth: 1, flexDirection: 'row', gap: 4, minHeight: 52, paddingHorizontal: 12 },
   sectionTitle: { flex: 1, fontSize: 14, fontWeight: '500' },
 });

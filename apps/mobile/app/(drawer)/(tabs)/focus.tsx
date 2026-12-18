@@ -1,3 +1,7 @@
+import { AppPressable } from '@/components/app-pressable';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { useTabTaskStore } from '@/moe/use-tab-task-store';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { useStartupScreenReady } from '@/hooks/use-startup-screen-ready';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
@@ -8,15 +12,13 @@ import {
   StyleSheet,
   Pressable,
   ScrollView,
-  Modal,
   TouchableOpacity,
   TextInput,
   Alert,
-  LayoutAnimation,
   Platform,
   RefreshControl,
-  UIManager,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import * as Haptics from '@/moe/haptics';
 import { useLocalSearchParams } from 'expo-router';
@@ -45,9 +47,10 @@ import {
   splitTodayTasksByStartTime,
   sortTasksBySavedPreference,
   translateWithFallback,
-  useTaskStore,
   getAdvancedReviewDate,
   isTaskActionable,
+  isAreaFilterSelectionActive,
+  isTaskInActiveProject,
   isDueForReview,
   safeFormatDate,
   safeParseDate,
@@ -61,7 +64,10 @@ import {
   type SavedFilter,
   type SortField,
 } from '@mindwtr/core';
-import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
+import { SwipeableTaskItem, type SwipeableTaskItemRowContext, type TaskRowActions } from '@/components/swipeable-task-item';
+import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
+import { MOE_TAB_BOTTOM_PADDING } from '@/moe/tab-insets';
+import { requestMotionFrames } from '@/moe/frame-rate';
 import { MoeCompletionCell } from '@/moe/MoeCompletionCell';
 import { useMoeCompletionFeedbackActive } from '@/moe/MoeCompletionFeedback';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
@@ -75,10 +81,10 @@ import { CompactText } from '@/components/compact-text';
 import { useTheme } from '../../../contexts/theme-context';
 import { useLanguage } from '../../../contexts/language-context';
 import { useToast } from '../../../contexts/toast-context';
-import { addHardwareBackPressListener } from '@/lib/hardware-back';
+import { useFocusedBackHandler } from '@/components/use-focused-back-handler';
 import { buildFocusTaskSections, DEFAULT_FOCUS_SORT_BY, deriveFocusTaskLists } from '@/lib/focus-sections';
 import { setFocusWidgetFilter } from '@/lib/focus-widget-filter';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import type { TaskEditTab } from '@/components/task-edit/use-task-edit-state';
 import { useFutureStartRevealTick, useLocalDayKey } from '@/hooks/use-local-day-key';
 import { PomodoroPanel } from '@/components/pomodoro-panel';
@@ -96,6 +102,8 @@ import { projectMatchesAreaFilterSelection } from '@mindwtr/core';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import {
   buildFocusListLayoutFrames,
+  focusItemIdentity,
+  focusItemKey,
   focusItemLayoutKey,
   focusSectionHeaderLayoutKey,
   reconcileFocusListMeasuredHeights,
@@ -116,7 +124,6 @@ const FOCUS_REORDER_ITEM_HEIGHT = 80;
 const FOCUS_LIST_INITIAL_RENDER_COUNT = 12;
 const FOCUS_LIST_BATCH_RENDER_COUNT = 12;
 const FOCUS_LIST_WINDOW_SIZE = 5;
-const FOCUS_LIST_BOTTOM_CLEARANCE = 150;
 const DEFAULT_EXPANDED_SECTIONS = {
   focus: true,
   schedule: true,
@@ -125,17 +132,6 @@ const DEFAULT_EXPANDED_SECTIONS = {
   reviewDue: true,
   reviewProjects: true,
 };
-
-const isFabricEnabled = Boolean((globalThis as { nativeFabricUIManager?: unknown }).nativeFabricUIManager);
-
-if (Platform.OS === 'android' && !isFabricEnabled && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
-
-function animateFocusReorderLayout() {
-  const preset = LayoutAnimation?.Presets?.easeInEaseOut;
-  if (preset) LayoutAnimation.configureNext(preset);
-}
 
 type FocusExpandedSections = typeof DEFAULT_EXPANDED_SECTIONS;
 
@@ -149,7 +145,7 @@ type FocusFilterChip = {
 type FocusSectionType = 'focus' | 'schedule' | 'next' | 'upcoming' | 'reviewDue' | 'reviewProjects';
 
 type FocusListItem =
-  | { type: 'task'; task: Task; grouped?: boolean }
+  | { type: 'task'; task: Task; groupId?: string }
   | { type: 'project'; project: Project }
   | { type: 'groupHeader'; id: string; title: string; count: number; muted?: boolean; dotColor?: string };
 
@@ -235,10 +231,17 @@ export default function FocusScreen() {
   const onStartupLayout = useStartupScreenReady('focus');
   const { taskId, openToken, taskTab } = useLocalSearchParams<{ taskId?: string; openToken?: string; taskTab?: string }>();
   const insets = useSafeAreaInsets();
-  const { tasks, projects, sections: projectSections, areas, settings, updateTask, deleteTask, reorderFocusedTasks, updateSettings, highlightTaskId, setHighlightTask } = useTaskStore((state) => ({
+  const {
+    tasks, projects, sections: projectSections, areas, settings, updateTask, deleteTask, reorderFocusedTasks,
+    updateSettings, highlightTaskId, setHighlightTask, sectionById, getFocusedCount, addTask, restoreTask,
+  } = useTabTaskStore((state) => ({
     tasks: state.tasks,
     projects: state.projects,
     sections: state.sections,
+    sectionById: state._sectionsById,
+    getFocusedCount: state.getFocusedCount,
+    addTask: state.addTask,
+    restoreTask: state.restoreTask,
     areas: state.areas,
     settings: state.settings,
     updateTask: state.updateTask,
@@ -255,10 +258,7 @@ export default function FocusScreen() {
   const filledButton = useFilledButtonColors();
   const pullSync = useManualPullSync();
   const localDayKey = useLocalDayKey();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
-  const [taskModalDefaultTab, setTaskModalDefaultTab] = useState<TaskEditTab>('view');
-  const [taskModalOpenKey, setTaskModalOpenKey] = useState('manual');
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [filtersVisible, setFiltersVisible] = useState(false);
   const [deferPickerTask, setDeferPickerTask] = useState<Task | null>(null);
   const [deferPickerDate, setDeferPickerDate] = useState<Date>(() => getStartDateOffset(1));
@@ -282,10 +282,22 @@ export default function FocusScreen() {
   const focusReorderPositionRef = useRef<number | null>(null);
   const { priorities: prioritiesEnabled, timeEstimates: timeEstimatesEnabled, pomodoro: pomodoroEnabled } = resolveFeatureFlags(settings);
   const focusTaskLimit = normalizeFocusTaskLimit(settings?.gtd?.focusTaskLimit);
+  const focusedCount = getFocusedCount();
+  const timeSpentEnabled = pomodoroEnabled && settings?.gtd?.pomodoro?.linkTask === true;
+  const showTaskAge = settings?.appearance?.showTaskAge === true;
+  // Share the store projection across sections. A checklist write changes the
+  // task array, but an unchanged sibling can retain all of its row props.
+  const rowContext = useMemo<SwipeableTaskItemRowContext>(() => ({
+    addTask, updateTask, restoreTask, projects, sectionById, areas, focusedCount, focusTaskLimit,
+    prioritiesEnabled, timeEstimatesEnabled, timeSpentEnabled, showTaskAge,
+  }), [
+    addTask, updateTask, restoreTask, projects, sectionById, areas, focusedCount, focusTaskLimit,
+    prioritiesEnabled, timeEstimatesEnabled, timeSpentEnabled, showTaskAge,
+  ]);
   const upcomingFocusBlockedLabel = getFocusStarBlockedText(t, { blockedReason: 'deferred' }, focusTaskLimit)
     ?? undefined;
   const focusGroupBy = normalizeFocusGroupBy(settings?.gtd?.focusGroupBy);
-  const { areaById, projectById, resolvedAreaFilter, visibleTasks } = useVisibleTaskContext();
+  const { areaById, projectById, resolvedAreaFilter, setAreaFilter, visibleTasks } = useVisibleTaskContext();
   const visibleProjects = useMemo(() => (
     projects.filter((project) => !project.deletedAt && projectMatchesAreaFilterSelection(project, resolvedAreaFilter, areaById))
   ), [projects, resolvedAreaFilter, areaById]);
@@ -792,11 +804,8 @@ export default function FocusScreen() {
     if (!task) return;
     lastOpenedFromNotificationRef.current = openKey;
     setHighlightTask(task.id);
-    setTaskModalDefaultTab(nextTaskTab);
-    setTaskModalOpenKey(`route:${openKey}`);
-    setEditingTask(task);
-    setIsModalVisible(true);
-  }, [openToken, setHighlightTask, taskId, taskTab, tasks]);
+    openTaskEditor(task, undefined, nextTaskTab);
+  }, [openTaskEditor, openToken, setHighlightTask, taskId, taskTab, tasks]);
 
   useEffect(() => {
     if (!highlightTaskId) return;
@@ -925,20 +934,20 @@ export default function FocusScreen() {
     && focusedTasks.length > 0;
 
   const enterFocusReorder = useCallback(() => {
-    animateFocusReorderLayout();
+    if (!reducedMotion) requestMotionFrames(200);
     setFocusReorderDraft(focusedTasks);
     focusReorderPositionRef.current = null;
     setFocusReorderPosition(null);
     setShowFocusReorderHint(true);
     setFocusReorderMode(true);
-  }, [focusedTasks]);
+  }, [focusedTasks, reducedMotion]);
 
   const exitFocusReorder = useCallback(() => {
-    animateFocusReorderLayout();
+    if (!reducedMotion) requestMotionFrames(200);
     focusReorderPositionRef.current = null;
     setFocusReorderPosition(null);
     setFocusReorderMode(false);
-  }, []);
+  }, [reducedMotion]);
 
   const handleFocusReorderDragBegin = useCallback((index: number) => {
     focusReorderPositionRef.current = index;
@@ -962,14 +971,7 @@ export default function FocusScreen() {
     void Promise.resolve(reorderFocusedTasks(data.map((task) => task.id))).catch(() => {});
   }, [reorderFocusedTasks]);
 
-  useEffect(() => {
-    if (!focusReorderMode) return undefined;
-    const subscription = addHardwareBackPressListener(() => {
-      exitFocusReorder();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [exitFocusReorder, focusReorderMode]);
+  useFocusedBackHandler(focusReorderMode, exitFocusReorder);
 
   // Reorder mode owns the whole screen; if the section empties or a non-default
   // sort takes over while it is open, drop back to the normal list.
@@ -1025,8 +1027,8 @@ export default function FocusScreen() {
   const sections = useMemo<FocusSection[]>(() => {
     if (!focusViewStateHydrated) return [];
 
-    const buildTaskItems = (items: Task[], grouped = false): FocusListItem[] => (
-      items.map((task) => ({ type: 'task' as const, task, grouped }))
+    const buildTaskItems = (items: Task[], groupId?: string): FocusListItem[] => (
+      items.map((task) => ({ type: 'task' as const, task, groupId }))
     );
     const buildProjectItems = (items: Project[]): FocusListItem[] => (
       items.map((project) => ({ type: 'project' as const, project }))
@@ -1044,7 +1046,7 @@ export default function FocusScreen() {
               count: scheduleByStartTime.laterToday.length,
               muted: true,
             },
-            ...buildTaskItems(scheduleByStartTime.laterToday, true),
+            ...buildTaskItems(scheduleByStartTime.laterToday, 'focus:schedule:later-today'),
           ]
           : []),
       ];
@@ -1072,7 +1074,7 @@ export default function FocusScreen() {
             muted: group.muted,
             dotColor: group.dotColor,
           },
-          ...buildTaskItems(group.tasks, true),
+          ...buildTaskItems(group.tasks, group.key),
         ]);
     };
     // Same buckets, order and titles as the widget (lib/focus-sections.ts).
@@ -1156,6 +1158,7 @@ export default function FocusScreen() {
   // mixed row heights (group headers vs task rows) make Android's scroll
   // corrections oscillate at the bottom of the list (#826).
   const focusItemHeightsRef = useRef<Record<string, number>>({});
+  const expandedChecklistRows = useRef(new Set<string>());
   const [focusLayoutVersion, setFocusLayoutVersion] = useState(0);
   const registerFocusItemHeight = useCallback((itemKey: string, height: number) => {
     const rounded = Math.round(height);
@@ -1173,11 +1176,15 @@ export default function FocusScreen() {
     wasPullRefreshingRef.current = pullSync.refreshing;
   }, [pullSync.refreshing]);
   useEffect(() => {
-    const { heights, changed } = reconcileFocusListMeasuredHeights(
+    const { heights, changed, activeKeyByIdentity } = reconcileFocusListMeasuredHeights(
       sections,
       firstVisibleSectionType,
       focusItemHeightsRef.current,
     );
+    // Virtualized cells can unmount while their data still belongs to this screen.
+    for (const rowKey of expandedChecklistRows.current) {
+      if (!activeKeyByIdentity.has(rowKey)) expandedChecklistRows.current.delete(rowKey);
+    }
     if (changed) {
       focusItemHeightsRef.current = heights;
       setFocusLayoutVersion((prev) => prev + 1);
@@ -1203,6 +1210,45 @@ export default function FocusScreen() {
     };
   }, [focusItemLayouts]);
   const hasTasks = focusedTasks.length > 0 || schedule.length > 0 || nextActions.length > 0 || upcoming.length > 0 || reviewDue.length > 0 || reviewDueProjects.length > 0;
+  // Only probe an empty, filtered screen. Inbox items, distant starts and
+  // blocked sequential tasks are not evidence that clearing a filter will help.
+  const emptyReset = useMemo(() => {
+    const areaFiltered = isAreaFilterSelectionActive(resolvedAreaFilter);
+    if (hasTasks || completionFeedbackActive || (!areaFiltered && !hasFilters)) return null;
+    void localDayKey;
+    void futureStartTick;
+    const now = new Date();
+    if (hasFilters && tasks.some(task => task.isFocusedToday && isTaskActionable(task))) return 'local';
+    const hasFocusRows = (pool: Task[], scopedProjects: typeof projects) => {
+      if (!pool.length) return false;
+      const sequential = scopedProjects.filter(project => project.isSequential && !project.deletedAt);
+      const lists = deriveFocusTaskLists({
+        now,
+        focusedPool: [],
+        baseActiveTasks: pool,
+        filteredActiveTasks: pool.filter(task => shouldShowTaskForStart(task, { now, granularity: 'time' })),
+        scheduleCandidates: pool.filter(task => shouldShowTaskForStart(task, { now })),
+        upcomingCandidates: getUpcomingDeferredTasks(pool, { now }).map(entry => entry.task),
+        projects,
+        sections: projectSections,
+        sequentialProjectIds: new Set(sequential.map(project => project.id)),
+        sequentialWithinSectionProjectIds: new Set(sequential.filter(project => project.sequentialScope === 'section').map(project => project.id)),
+        // Existence only. Skip the default sort and deadline boost calculation.
+        sortBy: 'title',
+        sortBySavedPerspective: items => items,
+        prioritiesEnabled,
+      });
+      return Boolean(lists.nextActions.length || lists.schedule.length || lists.upcoming.length || lists.reviewDue.length);
+    };
+    if (hasFilters && hasFocusRows(baseActiveTasks, visibleProjects)) return 'local';
+    if (!areaFiltered) return null;
+    if (projects.some(project => !project.deletedAt && project.status !== 'archived' && isDueForReview(project.reviewAt, now))) {
+      return 'area';
+    }
+    const allActive = tasks.filter(task => !task.deletedAt && isTaskActionable(task) && isTaskInActiveProject(task, projectById));
+    return hasFocusRows(allActive, projects) ? 'area' : null;
+  }, [baseActiveTasks, completionFeedbackActive, futureStartTick, hasFilters, hasTasks, localDayKey, prioritiesEnabled,
+    projectById, projectSections, projects, resolvedAreaFilter, tasks, visibleProjects]);
   const activeFilterCount = selections.activeCount;
   // Criteria an applied saved filter carries that no picker can express; they
   // are removed from the saved filter itself rather than from the selections.
@@ -1246,20 +1292,13 @@ export default function FocusScreen() {
     return Array.from(byId.values());
   }, [focusedTasks, schedule, nextActions, reviewDue]);
 
-  const onEdit = useCallback((task: Task) => {
-    setTaskModalDefaultTab('view');
-    setTaskModalOpenKey(`manual:${task.id}`);
-    setEditingTask(task);
-    setIsModalVisible(true);
-  }, []);
-
   // One object for every row, so a store write does not hand each row a fresh
   // set of arrows and re-render the whole visible list (#766).
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: onEdit,
-    changeStatus: (task, status) => updateTask(task.id, { status }),
+    edit: openTaskEditor,
+    changeStatus: (task, status) => updateTask(task.id, { status }, { captureUpdatedTask: true }),
     remove: (task) => deleteTask(task.id),
-  }), [deleteTask, onEdit, updateTask]);
+  }), [deleteTask, openTaskEditor, updateTask]);
 
   const onSaveTask = useCallback((taskId: string, updates: Partial<Task>) => {
     // Returned, not swallowed: the editor reports a failed save from this result.
@@ -1267,6 +1306,7 @@ export default function FocusScreen() {
   }, [updateTask]);
 
   const toggleSection = useCallback((sectionType: FocusSectionType) => {
+    if (!reducedMotion) requestMotionFrames(320);
     didToggleSectionRef.current = true;
     setExpandedSections((current) => {
       const next = {
@@ -1276,8 +1316,9 @@ export default function FocusScreen() {
       AsyncStorage.setItem(FOCUS_VIEW_STATE_STORAGE_KEY, serializeFocusViewState(next, showDetails)).catch(() => {});
       return next;
     });
-  }, [showDetails]);
+  }, [reducedMotion, showDetails]);
   const toggleOtherSections = useCallback(() => {
+    if (!reducedMotion) requestMotionFrames(320);
     didToggleSectionRef.current = true;
     const expanded = !collapseOtherSections;
     setExpandedSections(() => {
@@ -1292,7 +1333,7 @@ export default function FocusScreen() {
       AsyncStorage.setItem(FOCUS_VIEW_STATE_STORAGE_KEY, serializeFocusViewState(next, showDetails)).catch(() => {});
       return next;
     });
-  }, [collapseOtherSections, showDetails]);
+  }, [collapseOtherSections, reducedMotion, showDetails]);
   const toggleShowDetails = useCallback(() => {
     didToggleDetailsRef.current = true;
     setShowDetails((current) => {
@@ -1345,7 +1386,7 @@ export default function FocusScreen() {
           accessible
           accessibilityRole="header"
           accessibilityLabel={`${item.title} ${item.count}`}
-          style={styles.contextGroupHeader}
+          style={[styles.contextGroupHeader, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
         >
           <View
             style={[
@@ -1371,7 +1412,7 @@ export default function FocusScreen() {
     if (item.type === 'project') {
       const project = item.project;
       return measureRow(
-        <TouchableOpacity
+        <AppPressable unstable_pressDelay={0}
           accessibilityRole="button"
           accessibilityLabel={`${resolveText('common.open', 'Open')} ${project.title}`}
           onPress={() => openProjectScreen(project.id)}
@@ -1403,7 +1444,7 @@ export default function FocusScreen() {
               {safeFormatDate(project.reviewAt, 'P')}
             </Text>
           ) : null}
-        </TouchableOpacity>
+        </AppPressable>
       );
     }
 
@@ -1431,11 +1472,14 @@ export default function FocusScreen() {
         collapsable={false}
         style={[
           styles.itemWrapper,
-          item.grouped ? [styles.contextGroupTaskWrapper, { borderLeftColor: tc.border }] : null,
+          item.groupId ? [styles.contextGroupTaskWrapper, { borderLeftColor: tc.border }] : null,
         ]}
       >
         <SwipeableTaskItem
           task={item.task}
+          rowContext={rowContext}
+          checklistRowKey={focusItemIdentity(section.type, item)}
+          expandedChecklistRows={expandedChecklistRows.current}
           isDark={isDark}
           tc={tc}
           actions={rowActions}
@@ -1498,7 +1542,7 @@ export default function FocusScreen() {
     return (
       <View style={[styles.reorderRow, { height: FOCUS_REORDER_ITEM_HEIGHT }]}>
         <ScaleDecorator activeScale={1.025}>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={positionLabel}
             accessibilityHint={reorderHint}
@@ -1554,12 +1598,12 @@ export default function FocusScreen() {
     resolveText,
     tc,
   ]);
-  const listBottomPadding = FOCUS_LIST_BOTTOM_CLEARANCE + Math.max(0, insets.bottom);
+  const listBottomPadding = MOE_TAB_BOTTOM_PADDING + Math.max(0, insets.bottom);
 
   return (
     <View onLayout={onStartupLayout} style={[styles.container, { backgroundColor: tc.bg }]}>
       {focusReorderMode ? (
-        <View style={styles.reorderContainer}>
+        <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(160)} style={styles.reorderContainer}>
           <View style={[styles.reorderHeader, { borderBottomColor: tc.border }]}>
             <CompactText
               style={[styles.reorderTitle, { color: tc.text }]}
@@ -1567,7 +1611,7 @@ export default function FocusScreen() {
             >
               {t('agenda.todaysFocus') ?? "Today's Focus"}
             </CompactText>
-            <TouchableOpacity
+            <AppPressable unstable_pressDelay={0}
               accessibilityRole="button"
               accessibilityLabel={resolveText('common.done', 'Done')}
               onPress={exitFocusReorder}
@@ -1577,7 +1621,7 @@ export default function FocusScreen() {
               <Text style={[styles.reorderDoneText, { color: filledButton.textColor ?? tc.onTint }]}>
                 {resolveText('common.done', 'Done')}
               </Text>
-            </TouchableOpacity>
+            </AppPressable>
           </View>
           <DraggableFlatList
             testID="focus-reorder-list"
@@ -1606,13 +1650,14 @@ export default function FocusScreen() {
               </Text>
             ) : null}
           />
-        </View>
+        </Animated.View>
       ) : (
       <SectionList
+        onScrollBeginDrag={closeOpenSwipe}
         CellRendererComponent={MoeCompletionCell}
         sections={hasTasks ? sections : []}
         extraData={focusListVersion}
-        keyExtractor={(item) => item.type === 'task' ? item.task.id : item.type === 'project' ? `project:${item.project.id}` : item.id}
+        keyExtractor={focusItemKey}
         stickySectionHeadersEnabled={false}
         getItemLayout={getFocusItemLayout}
         initialNumToRender={FOCUS_LIST_INITIAL_RENDER_COUNT}
@@ -1653,7 +1698,7 @@ export default function FocusScreen() {
                 </Text>
               </View>
               <View style={styles.headerActions}>
-                <Pressable
+                <AppPressable unstable_pressDelay={0}
                   accessibilityLabel={collapseOtherSections
                     ? resolveText('agenda.collapseOtherSections', 'Focus only')
                     : resolveText('agenda.expandOtherSections', 'Expand sections')}
@@ -1661,42 +1706,27 @@ export default function FocusScreen() {
                   accessibilityState={{ disabled: !canToggleOtherSections }}
                   disabled={!canToggleOtherSections}
                   onPress={toggleOtherSections}
-                  style={({ pressed }) => [
-                    styles.filterButton,
-                    {
-                      opacity: !canToggleOtherSections ? 0.4 : pressed ? 0.78 : 1,
-                    },
-                  ]}
+                  style={[styles.filterButton, !canToggleOtherSections && { opacity: 0.4 }]}
                 >
                   {collapseOtherSections
                     ? <ChevronsUp size={20} color={tc.secondaryText} />
                     : <ChevronsDown size={20} color={tc.secondaryText} />}
-                </Pressable>
-                <Pressable
+                </AppPressable>
+                <AppPressable unstable_pressDelay={0}
                   accessibilityLabel={showDetails
                     ? resolveText('list.hideDetails', 'Hide details')
                     : resolveText('list.showDetails', 'Show details')}
                   accessibilityRole="button"
                   onPress={toggleShowDetails}
-                  style={({ pressed }) => [
-                    styles.filterButton,
-                    {
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}
+                  style={styles.filterButton}
                 >
                   <List size={20} color={showDetails ? tc.tint : tc.secondaryText} />
-                </Pressable>
-                <Pressable
+                </AppPressable>
+                <AppPressable unstable_pressDelay={0}
                   accessibilityLabel={resolveText('filters.label', 'Filters')}
                   accessibilityRole="button"
                   onPress={() => setFiltersVisible(true)}
-                  style={({ pressed }) => [
-                    styles.filterButton,
-                    {
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}
+                  style={styles.filterButton}
                 >
                   <SlidersHorizontal size={20} color={hasFilters ? tc.tint : tc.secondaryText} />
                   {hasFilters ? (
@@ -1706,7 +1736,7 @@ export default function FocusScreen() {
                       </Text>
                     </View>
                   ) : null}
-                </Pressable>
+                </AppPressable>
               </View>
             </View>
             {savedFocusFilters.length > 0 ? (
@@ -1716,7 +1746,7 @@ export default function FocusScreen() {
                 contentContainerStyle={styles.savedFiltersRow}
                 style={styles.savedFiltersScroller}
               >
-                <TouchableOpacity
+                <AppPressable unstable_pressDelay={0}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isDefaultPerspective }}
                   onPress={clearFilters}
@@ -1731,12 +1761,12 @@ export default function FocusScreen() {
                   <Text style={[styles.savedFilterChipText, { color: isDefaultPerspective ? tc.onTint : tc.text }]}>
                     {resolveText('common.all', 'All')}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
                 {savedFocusFilters.map((filter) => {
                   const selected = selections.activeSavedFilterId === filter.id;
                   return (
                     <View key={filter.id} style={styles.savedFilterChipGroup}>
-                      <TouchableOpacity
+                      <AppPressable unstable_pressDelay={0}
                         accessibilityRole="button"
                         accessibilityState={{ selected }}
                         onPress={() => applySavedFocusFilter(filter)}
@@ -1755,9 +1785,9 @@ export default function FocusScreen() {
                         >
                           {filter.icon ? `${filter.icon} ` : ''}{filter.name}
                         </CompactText>
-                      </TouchableOpacity>
+                      </AppPressable>
                       {selected ? (
-                        <TouchableOpacity
+                        <AppPressable unstable_pressDelay={0}
                           accessibilityRole="button"
                           accessibilityLabel={`${resolveText('common.delete', 'Delete')} ${resolveText('savedFilters.label', 'saved filter')} ${filter.name}`}
                           onPress={() => confirmDeleteSavedFilter(filter)}
@@ -1767,7 +1797,7 @@ export default function FocusScreen() {
                           ]}
                         >
                           <X size={14} color={tc.onTint} />
-                        </TouchableOpacity>
+                        </AppPressable>
                       ) : null}
                     </View>
                   );
@@ -1782,11 +1812,11 @@ export default function FocusScreen() {
                 style={styles.activeChipsScroller}
               >
                 {activeFilterChips.map((chip) => renderFilterChip(chip.label, true, chip.onPress, chip.id, chip.variant))}
-                <TouchableOpacity onPress={clearFilters} style={styles.clearFiltersButton}>
+                <AppPressable unstable_pressDelay={0} onPress={clearFilters} style={styles.clearFiltersButton}>
                   <Text style={[styles.clearFiltersText, { color: tc.secondaryText }]}>
                     {resolveText('filters.clear', 'Clear')}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
               </ScrollView>
             ) : null}
           </View>
@@ -1801,7 +1831,7 @@ export default function FocusScreen() {
               )}
             >
             <View style={styles.sectionHeaderRow}>
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
               accessibilityRole="button"
               accessibilityLabel={section.title}
               accessibilityState={{ expanded: section.expanded }}
@@ -1812,9 +1842,7 @@ export default function FocusScreen() {
                 section.type === firstVisibleSectionType ? styles.firstSectionHeader : null,
               ]}
             >
-              <Text style={[styles.sectionChevron, { color: tc.secondaryText }]}>
-                {section.expanded ? '▾' : '▸'}
-              </Text>
+              <MoeSectionChevron collapsed={!section.expanded} size={15} color={tc.secondaryText} reduced={reducedMotion} />
               <CompactText
                 style={[styles.sectionTitle, { color: tc.secondaryText }]}
                 numberOfLines={2}
@@ -1826,9 +1854,9 @@ export default function FocusScreen() {
               >
                 ({section.totalCount})
               </CompactText>
-            </Pressable>
+            </AppPressable>
             {section.type === 'focus' && canReorderFocus ? (
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityLabel={resolveText('projects.reorderTasks', 'Reorder')}
                 accessibilityHint="Opens a focused screen for reordering these tasks"
@@ -1849,7 +1877,13 @@ export default function FocusScreen() {
           ) : null
         )}
         renderItem={renderItem}
-        ListEmptyComponent={!hasTasks && !completionFeedbackActive ? (
+        ListEmptyComponent={emptyReset ? (
+          <FilteredEmptyState
+            setAreaFilter={emptyReset === 'area' ? setAreaFilter : undefined}
+            clearFilters={hasFilters ? clearFilters : undefined}
+            detail={activeFilterChips.slice(0, 3).map(chip => chip.label).join(', ')}
+          />
+        ) : !hasTasks && !completionFeedbackActive ? (
           <Animated.View entering={reducedMotion ? undefined : FadeIn.duration(MOE_VISUAL.motion.settleMs)} style={styles.emptyState}>
             <CompactText
               style={[styles.emptyTitle, { color: tc.text }]}
@@ -1888,7 +1922,7 @@ export default function FocusScreen() {
         themeColors={tc}
         t={t}
         headerActions={canSaveFocusPerspective ? (
-          <TouchableOpacity
+          <AppPressable unstable_pressDelay={0}
             accessibilityRole="button"
             onPress={openSaveFilterDialog}
             style={styles.sheetSaveButton}
@@ -1897,7 +1931,7 @@ export default function FocusScreen() {
             <Text style={[styles.sheetTextButtonText, { color: tc.tint }]}>
               {resolveText('savedFilters.save', 'Save')}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         ) : null}
         topContent={(
           <>
@@ -1942,7 +1976,7 @@ export default function FocusScreen() {
             ? [styles.dialogRoot, { paddingBottom: saveFilterKeyboardInset }]
             : styles.dialogRoot}
           >
-            <Pressable
+            <Pressable unstable_pressDelay={0}
               accessibilityRole="button"
               accessibilityLabel={resolveText('common.cancel', 'Cancel')}
               onPress={() => setSaveFilterDialogVisible(false)}
@@ -1963,7 +1997,7 @@ export default function FocusScreen() {
                 onSubmitEditing={saveCurrentFilter}
               />
               <View style={styles.dialogActions}>
-                <TouchableOpacity
+                <AppPressable unstable_pressDelay={0}
                   accessibilityRole="button"
                   onPress={() => setSaveFilterDialogVisible(false)}
                   style={styles.dialogButton}
@@ -1971,8 +2005,8 @@ export default function FocusScreen() {
                   <Text style={[styles.dialogButtonText, { color: tc.secondaryText }]}>
                     {resolveText('common.cancel', 'Cancel')}
                   </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
+                </AppPressable>
+                <AppPressable unstable_pressDelay={0}
                   accessibilityRole="button"
                   onPress={saveCurrentFilter}
                   disabled={!saveFilterName.trim()}
@@ -1985,33 +2019,32 @@ export default function FocusScreen() {
                   <Text style={[styles.dialogButtonText, { color: saveFilterName.trim() ? (filledButton.textColor ?? tc.onTint) : tc.secondaryText }]}>
                     {resolveText('common.save', 'Save')}
                   </Text>
-                </TouchableOpacity>
+                </AppPressable>
               </View>
             </View>
           </View>
         ) : undefined}
       />
       {deferPickerTask && Platform.OS === 'ios' ? (
-        <Modal
-          animationType="fade"
+        <MoeModal
           transparent
           visible
           onRequestClose={closeDeferDatePicker}
         >
           <View style={styles.sheetRoot}>
-            <Pressable
+            <Pressable unstable_pressDelay={0}
               accessibilityRole="button"
               accessibilityLabel={resolveText('common.cancel', 'Cancel')}
               onPress={closeDeferDatePicker}
               style={styles.sheetBackdrop}
             />
-            <View style={[styles.sheet, styles.deferPickerSheet, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+            <MoeModalPanel sheet style={[styles.sheet, styles.deferPickerSheet, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
               <View style={styles.sheetHeader}>
                 <Text style={[styles.sheetTitle, { color: tc.text }]}>
                   {resolveText('review.startTime', 'Defer until')}
                 </Text>
                 <View style={styles.sheetHeaderActions}>
-                  <TouchableOpacity
+                  <AppPressable unstable_pressDelay={0}
                     accessibilityRole="button"
                     onPress={closeDeferDatePicker}
                     style={styles.sheetTextButton}
@@ -2019,8 +2052,8 @@ export default function FocusScreen() {
                     <Text style={[styles.sheetTextButtonText, { color: tc.secondaryText }]}>
                       {resolveText('common.cancel', 'Cancel')}
                     </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
+                  </AppPressable>
+                  <AppPressable unstable_pressDelay={0}
                     accessibilityRole="button"
                     onPress={confirmPickedDeferDate}
                     style={styles.sheetTextButton}
@@ -2028,7 +2061,7 @@ export default function FocusScreen() {
                     <Text style={[styles.sheetTextButtonText, { color: tc.tint }]}>
                       {resolveText('common.done', 'Done')}
                     </Text>
-                  </TouchableOpacity>
+                  </AppPressable>
                 </View>
               </View>
               <Text
@@ -2048,9 +2081,9 @@ export default function FocusScreen() {
                 display="inline"
                 onChange={handleDeferDateChange}
               />
-            </View>
+            </MoeModalPanel>
           </View>
-        </Modal>
+        </MoeModal>
       ) : null}
       {deferPickerTask && Platform.OS !== 'ios' ? (
         <DateTimePicker
@@ -2061,13 +2094,10 @@ export default function FocusScreen() {
           onChange={handleDeferDateChange}
         />
       ) : null}
-      <TaskEditModal
-        key={taskModalOpenKey}
-        visible={isModalVisible}
-        task={editingTask}
-        onClose={() => setIsModalVisible(false)}
+      <TaskEditModalHost
+        editorRef={editorRef}
         onSave={onSaveTask}
-        defaultTab={taskModalDefaultTab}
+        defaultTab="view"
         onProjectNavigate={openProjectScreen}
         onContextNavigate={openContextsScreen}
         onTagNavigate={openContextsScreen}
@@ -2084,7 +2114,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MOE_VISUAL.contentMaxWidth,
     alignSelf: 'center',
-    paddingHorizontal: 12,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     paddingBottom: 110,
   },
   header: {
@@ -2184,8 +2214,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   clearFiltersButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 8,
+    paddingHorizontal: 10,
     minHeight: 44,
   },
   clearFiltersText: {
@@ -2206,6 +2238,9 @@ const styles = StyleSheet.create({
   },
   sectionHeaderPressable: {
     flex: 1,
+    borderRadius: MOE_VISUAL.controlRadius,
+    paddingHorizontal: 8,
+    marginHorizontal: -8,
   },
   sectionHeader: {
     flexDirection: 'row',
@@ -2219,7 +2254,7 @@ const styles = StyleSheet.create({
   },
   focusReorderToggle: {
     minHeight: 36,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -2238,7 +2273,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 12,
-    paddingHorizontal: 12,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     paddingVertical: 12,
     borderBottomWidth: 1,
   },
@@ -2265,7 +2300,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   reorderListContent: {
-    paddingHorizontal: 12,
+    paddingHorizontal: MOE_VISUAL.pageGutter,
     paddingTop: 8,
   },
   reorderRow: {
@@ -2278,7 +2313,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     paddingLeft: 14,
     overflow: 'hidden',
     minHeight: 68,
@@ -2339,23 +2374,19 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 1,
   },
-  sectionChevron: {
-    fontSize: 12,
-    width: 14,
-    textAlign: 'center',
-  },
   sectionCount: {
     fontSize: 12,
     fontWeight: '600',
   },
   contextGroupHeader: {
+    borderRadius: 16, borderWidth: StyleSheet.hairlineWidth,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     marginTop: 10,
     marginBottom: 6,
-    paddingHorizontal: 4,
-    paddingTop: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
   },
   contextGroupDot: {
     width: 8,
@@ -2389,7 +2420,7 @@ const styles = StyleSheet.create({
   projectReviewCard: {
     minHeight: 72,
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.cardRadius,
     paddingHorizontal: 14,
     paddingVertical: 12,
     marginBottom: 8,
@@ -2453,8 +2484,8 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.35)',
   },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: MOE_VISUAL.panelRadius,
+    borderTopRightRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     borderBottomWidth: 0,
     paddingHorizontal: 16,
@@ -2487,12 +2518,16 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   sheetTextButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
     minHeight: 44,
     justifyContent: 'center',
     paddingHorizontal: 10,
     paddingVertical: 8,
   },
   sheetSaveButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    justifyContent: 'center',
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2524,7 +2559,7 @@ const styles = StyleSheet.create({
   dialog: {
     width: '100%',
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: MOE_VISUAL.panelRadius,
     padding: 16,
   },
   dialogTitle: {
@@ -2535,7 +2570,7 @@ const styles = StyleSheet.create({
   dialogInput: {
     minHeight: 44,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     fontSize: 15,
   },
@@ -2550,7 +2585,7 @@ const styles = StyleSheet.create({
     minWidth: 72,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 12,
   },
   dialogPrimaryButton: {

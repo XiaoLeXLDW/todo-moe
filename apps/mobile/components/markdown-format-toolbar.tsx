@@ -394,7 +394,7 @@ export function MarkdownFormatToolbar({
                 onMomentumScrollEnd={() => guardScrollPress(80)}
             >
                 {MARKDOWN_TOOLBAR_ACTIONS.map((action) => (
-                    <Pressable
+                    <Pressable unstable_pressDelay={0}
                         key={action.id}
                         focusable={false}
                         onPressIn={() => {
@@ -422,7 +422,7 @@ export function MarkdownFormatToolbar({
             <View style={styles.trailingActions}>
                 <View style={[styles.divider, { backgroundColor: tc.border }]} />
 
-                <Pressable
+                <Pressable unstable_pressDelay={0}
                     focusable={false}
                     onPressIn={() => {
                         onInteractionStart?.();

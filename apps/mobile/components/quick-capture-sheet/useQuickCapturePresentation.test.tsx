@@ -1,11 +1,12 @@
 import React from 'react';
-import { Animated, AppState, type AppStateStatus } from 'react-native';
+import * as Reanimated from 'react-native-reanimated';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useQuickCapturePresentation } from './useQuickCapturePresentation';
 
 const listeners = new Set<(state: AppStateStatus) => void>();
-const runs: { toValue: number; finish?: (result: { finished: boolean }) => void; stop: ReturnType<typeof vi.fn> }[] = [];
+const runs: { finish: (finished: boolean) => void }[] = [];
 let current: ReturnType<typeof useQuickCapturePresentation>;
 let tree: ReactTestRenderer;
 function Harness({ visible, reduced = false, hidden }: { visible: boolean; reduced?: boolean; hidden: () => void }) {
@@ -17,13 +18,36 @@ beforeEach(() => {
   vi.spyOn(AppState, 'addEventListener').mockImplementation(((_, callback) => {
     listeners.add(callback); return { remove: () => listeners.delete(callback) };
   }) as typeof AppState.addEventListener);
-  vi.spyOn(Animated, 'timing').mockImplementation(((_value, options) => {
-    const run = { toValue: options.toValue as number, finish: undefined as ((result: { finished: boolean }) => void) | undefined, stop: vi.fn() };
-    runs.push(run);
-    return { start: (finish: typeof run.finish) => { run.finish = finish; }, stop: run.stop, reset: vi.fn() };
-  }) as typeof Animated.timing);
+  vi.spyOn(Reanimated, 'withTiming').mockImplementation((value, _options, callback) => {
+    runs.push({ finish: (finished) => callback?.(finished) });
+    return value;
+  });
 });
 afterEach(() => { act(() => tree?.unmount()); expect(listeners.size).toBe(0); vi.restoreAllMocks(); });
+
+it('holds the Android entry pose until the first frame after onShow and recovers from a missing event', () => {
+  const previous = Platform.OS;
+  vi.stubEnv('NODE_ENV', 'production');
+  vi.useFakeTimers();
+  Object.assign(Platform, { OS: 'android' });
+  try {
+    const hidden = vi.fn();
+    act(() => { tree = create(<Harness visible hidden={hidden} />); });
+    expect(current.progress.value).toBe(0);
+    act(() => current.onShow());
+    expect(current.progress.value).toBe(0);
+    act(() => { vi.advanceTimersByTime(20); });
+    expect(current.progress.value).toBe(1);
+    act(() => tree.unmount());
+    act(() => { tree = create(<Harness visible hidden={hidden} />); });
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(current.progress.value).toBe(1);
+  } finally {
+    Object.assign(Platform, { OS: previous });
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  }
+});
 
 it('retains the same modal until visual exit finishes and only then clears its draft', () => {
   const hidden = vi.fn();
@@ -31,7 +55,7 @@ it('retains the same modal until visual exit finishes and only then clears its d
   expect(current.presented).toBe(true); expect(current.samplingEnabled).toBe(true);
   act(() => tree.update(<Harness visible={false} hidden={hidden} />));
   expect(current.presented).toBe(true); expect(current.samplingEnabled).toBe(false); expect(hidden).not.toHaveBeenCalled();
-  act(() => runs.at(-1)?.finish?.({ finished: true }));
+  act(() => runs.at(-1)?.finish(true));
   expect(current.presented).toBe(false); expect(hidden).toHaveBeenCalledOnce();
 });
 
@@ -41,8 +65,26 @@ it('a stopped old exit cannot hide or clear a rapidly reopened draft', () => {
   act(() => tree.update(<Harness visible={false} hidden={hidden} />));
   const oldExit = runs.at(-1)!;
   act(() => tree.update(<Harness visible hidden={hidden} />));
-  act(() => oldExit.finish?.({ finished: true }));
-  expect(oldExit.stop).toHaveBeenCalled(); expect(current.presented).toBe(true); expect(hidden).not.toHaveBeenCalled();
+  act(() => oldExit.finish(true));
+  expect(current.progress.value).toBe(1); expect(current.presented).toBe(true); expect(hidden).not.toHaveBeenCalled();
+});
+
+it('releases the native capture window once if a closing animation is interrupted', () => {
+  vi.useFakeTimers();
+  try {
+    const hidden = vi.fn();
+    act(() => { tree = create(<Harness visible hidden={hidden} />); });
+    act(() => tree.update(<Harness visible={false} hidden={hidden} />));
+    const interrupted = runs.at(-1)!;
+    act(() => interrupted.finish(false));
+    expect(current.presented).toBe(true);
+    act(() => { vi.advanceTimersByTime(325); });
+    expect(current.presented).toBe(false);
+    act(() => interrupted.finish(true));
+    expect(hidden).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('reduced motion and background settle presentation without pending cleanup callbacks', () => {

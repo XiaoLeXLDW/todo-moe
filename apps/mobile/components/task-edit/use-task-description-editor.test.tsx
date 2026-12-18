@@ -22,14 +22,17 @@ const task: Task = {
 
 function DescriptionEditorHarness({
   expose,
+  sessionId,
 }: {
   expose: React.MutableRefObject<HarnessApi | null>;
+  sessionId?: number;
 }) {
   const [descriptionDraft, setDescriptionDraft] = React.useState('');
   const descriptionDraftRef = React.useRef(descriptionDraft);
   const descriptionDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const editor = useTaskDescriptionEditor({
     task,
+    sessionId,
     descriptionDraft,
     descriptionDraftRef,
     setDescriptionDraft,
@@ -51,6 +54,32 @@ function DescriptionEditorHarness({
 describe('useTaskDescriptionEditor', () => {
   afterEach(() => {
     useTaskStore.setState({ settings: {} });
+    vi.useRealTimers();
+  });
+
+  it('does not commit a selection reset or refocus a new session from an old IME retry', () => {
+    vi.useFakeTimers();
+    const expose = React.createRef<HarnessApi | null>();
+    const onRender = vi.fn();
+    const render = (sessionId: number) => (
+      <React.Profiler id="description" onRender={onRender}>
+        <DescriptionEditorHarness expose={expose} sessionId={sessionId} />
+      </React.Profiler>
+    );
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(render(1)); });
+    expect(onRender).toHaveBeenCalledOnce();
+    act(() => expose.current!.editor.handleDescriptionChange('('));
+    expect(expose.current!.editor.descriptionUndoDepth).toBe(1);
+    onRender.mockClear();
+    act(() => tree.update(render(2)));
+    const focus = vi.fn();
+    expose.current!.editor.descriptionInputRef.current = { focus } as any;
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(focus).not.toHaveBeenCalled();
+    expect(expose.current!.editor.descriptionUndoDepth).toBe(0);
+    expect(onRender).toHaveBeenCalledOnce();
+    act(() => tree.unmount());
   });
 
   it('keeps inline Android description pairs through repeated stale native changes', () => {

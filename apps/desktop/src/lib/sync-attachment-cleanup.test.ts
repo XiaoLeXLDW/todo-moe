@@ -175,11 +175,14 @@ describe('desktop attachment cleanup freshness', () => {
     });
 
     it('bounds remote cleanup and resumes the retained queue on the next pass', async () => {
-        const pendingRemoteDeletes = Array.from({ length: 26 }, (_, index) => ({
+        // Keep all retries inside the 30-day retention window on both passes.
+        const now = Date.now();
+        const queueSize = 26;
+        const pendingRemoteDeletes = Array.from({ length: queueSize }, (_, index) => ({
             cloudKey: `attachments/orphan-${index + 1}.pdf`,
             title: `orphan-${index + 1}.pdf`,
             attempts: 2,
-            lastErrorAt: `2026-08-${String(index + 1).padStart(2, '0')}T00:00:00.000Z`,
+            lastErrorAt: new Date(now - (queueSize - index) * 86_400_000).toISOString(),
         }));
         const appData: AppData = {
             ...buildData(),

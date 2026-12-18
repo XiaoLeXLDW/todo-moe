@@ -100,38 +100,34 @@ describe('undoTaskCompletion', () => {
         expect(getTask('t3')?.isFocusedToday ?? false).toBe(false);
     });
 
-    it('rejects when restoring the previous status returns a failure', async () => {
-        const moveTask = vi.spyOn(useTaskStore.getState(), 'moveTask').mockResolvedValue({
-            success: false,
-            error: 'Could not restore status',
+    it('rejects an old shortcut after the task was moved elsewhere', async () => {
+        useTaskStore.setState({
+            _allTasks: [makeTask('t4', { status: 'waiting' })],
         });
-
-        try {
-            await expect(undoTaskCompletion('t4', 'next', false)).rejects.toThrow('Could not restore status');
-        } finally {
-            moveTask.mockRestore();
-        }
+        await expect(undoTaskCompletion('t4', 'next', false)).rejects.toThrow('undo is no longer available');
+        expect(getTask('t4')?.status).toBe('waiting');
     });
 
-    it('rejects when restoring the Today star returns a failure', async () => {
+    it('keeps the completed task unchanged when restoring its status and Today star fails', async () => {
         useTaskStore.setState({
             _allTasks: [makeTask('t5', { status: 'done' })],
             settings: { gtd: { focusTaskLimit: 3 } },
         });
         const state = useTaskStore.getState();
-        const moveTask = vi.spyOn(state, 'moveTask').mockResolvedValue({ success: true });
-        const updateTask = vi.spyOn(state, 'updateTask').mockResolvedValue({
+        const batch = vi.spyOn(state, 'batchUpdateTasks').mockResolvedValue({
             success: false,
             error: 'Could not restore focus',
         });
 
         try {
             await expect(undoTaskCompletion('t5', 'next', true)).rejects.toThrow('Could not restore focus');
-            expect(moveTask).toHaveBeenCalledWith('t5', 'next');
-            expect(updateTask).toHaveBeenCalledWith('t5', { isFocusedToday: true });
+            expect(batch).toHaveBeenCalledWith([
+                { id: 't5', updates: expect.objectContaining({ status: 'next', isFocusedToday: true }) },
+            ]);
+            expect(getTask('t5')?.status).toBe('done');
+            expect(getTask('t5')?.isFocusedToday).toBeFalsy();
         } finally {
-            moveTask.mockRestore();
-            updateTask.mockRestore();
+            batch.mockRestore();
         }
     });
 });

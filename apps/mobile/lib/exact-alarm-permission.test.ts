@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  __exactAlarmTestUtils,
+  canScheduleExactAlarms,
+  isExactAlarmPermissionRelevant,
+  openExactAlarmSettings,
+  refreshExactAlarmPermission,
+} from './exact-alarm-permission';
+
 const { mockPlatform, mockNativeModules, mockReschedule, mockStartActivityAsync } = vi.hoisted(() => ({
   mockPlatform: { OS: 'android' as string, Version: 34 as number | string },
   mockNativeModules: { RNAlarmNotification: {} as Record<string, unknown> },
@@ -22,14 +30,6 @@ vi.mock('expo-intent-launcher', () => ({
   startActivityAsync: mockStartActivityAsync,
   ActivityAction: { REQUEST_SCHEDULE_EXACT_ALARM: 'android.settings.REQUEST_SCHEDULE_EXACT_ALARM' },
 }));
-
-import {
-  __exactAlarmTestUtils,
-  canScheduleExactAlarms,
-  isExactAlarmPermissionRelevant,
-  openExactAlarmSettings,
-  refreshExactAlarmPermission,
-} from './exact-alarm-permission';
 
 const setNativeAnswer = (answer: boolean | (() => Promise<boolean>)) => {
   mockNativeModules.RNAlarmNotification = {
@@ -92,6 +92,14 @@ describe('canScheduleExactAlarms', () => {
 });
 
 describe('refreshExactAlarmPermission', () => {
+  it('keeps an unreadable Android status unknown and does not treat a bridge error as a grant', async () => {
+    setNativeAnswer(false);
+    await refreshExactAlarmPermission();
+    setNativeAnswer(async () => { throw new Error('Alarm service unavailable'); });
+    await expect(refreshExactAlarmPermission()).resolves.toBeNull();
+    expect(mockReschedule).not.toHaveBeenCalled();
+  });
+
   it('rebuilds the scheduled alarms once when the state flips from denied to allowed', async () => {
     setNativeAnswer(false);
     await expect(refreshExactAlarmPermission()).resolves.toBe(false);

@@ -36,6 +36,7 @@ export type WeekdayButton = {
 };
 
 export type TaskEditFieldRendererProps = {
+    opening?: boolean;
     fieldId: TaskEditorFieldId;
     addFileAttachment: () => void | Promise<void>;
     addImageAttachment: () => void | Promise<void>;

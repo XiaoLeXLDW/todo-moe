@@ -37,6 +37,7 @@ type SharedIntentFile = {
 
 type UseRootLayoutExternalCaptureParams = {
     dataReady: boolean;
+    canonicalDataReady?: boolean;
     disabled?: boolean;
     hasShareIntent: boolean;
     incomingUrl: string | null;
@@ -234,6 +235,7 @@ function resolveEntityOpenPath(kind: EntityOpenKind, id: string): { pathname: st
 
 export function useRootLayoutExternalCapture({
     dataReady,
+    canonicalDataReady = dataReady,
     disabled = false,
     hasShareIntent,
     incomingUrl,
@@ -263,9 +265,9 @@ export function useRootLayoutExternalCapture({
     // there is no dedicated root-layout-startup file in this task's scope.
     // No-op (and no AsyncStorage read) when unsupported or off.
     useEffect(() => {
-        if (disabled) return;
+        if (disabled || !canonicalDataReady) return;
         void syncAppSearchIndexingWithPreference();
-    }, [disabled]);
+    }, [canonicalDataReady, disabled]);
 
     const openCaptureConfirmation = useCallback((payload: ShortcutCapturePayload) => {
         const tags = normalizeShortcutTags(payload.tags);

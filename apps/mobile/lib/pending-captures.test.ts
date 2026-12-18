@@ -393,6 +393,25 @@ describe('ingestPendingCaptures', () => {
             .toBeLessThan(appLogMocks.logInfo.mock.invocationCallOrder[0]);
     });
 
+    it('uses the native text capture UUID only once across a queue cleanup retry', async () => {
+        const id = 'aaaaaaaa-1111-4111-8111-111111111111';
+        const initial: AppData = { tasks: [], projects: [], areas: [], sections: [], people: [], settings: { deviceId: 'test' } };
+        let saved = initial;
+        setStorageAdapter({ getData: async () => saved, saveData: async (snapshot) => { saved = snapshot; } });
+        useTaskStore.setState(useTaskStore.getInitialState());
+        await useTaskStore.getState().fetchData();
+        oneFile(`${id}.json`, { id, title: 'Dictated text', source: 'android-quick-capture' });
+        fileSystemMocks.deleteAsync.mockRejectedValueOnce(new Error('queue cleanup interrupted'));
+        const deps = {
+            ...useTaskStore.getState(),
+            getTasks: () => useTaskStore.getState()._allTasks,
+            flushPendingSave: flushCorePendingSave,
+        };
+        expect(await ingestPendingCaptures(deps)).toBe(0);
+        expect(await ingestPendingCaptures(deps)).toBe(1);
+        expect(saved.tasks.map((entry) => [entry.id, entry.title])).toEqual([[id, 'Dictated text']]);
+    });
+
     it('retains an Android automation capture when the durable Inbox save fails', async () => {
         oneFile('automation.json', {
             id: 'automation-1',

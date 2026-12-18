@@ -1,10 +1,12 @@
 import React from 'react';
 import renderer from 'react-test-renderer';
-import { Alert, Text } from 'react-native';
+import { Alert, StyleSheet, Text } from 'react-native';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProjectRow } from './ProjectRow';
 import { MoeSwipeActionsTrack } from '@/moe/MoeSwipeActionsTrack';
+import { customTheme } from '@/moe/themes';
+import { expectSwipeButtonContrast } from '@/tests/swipe-button-contrast';
 
 const hapticsMocks = vi.hoisted(() => ({
   impactAsync: vi.fn().mockResolvedValue(undefined),
@@ -35,7 +37,7 @@ vi.mock('@/components/app-pressable', () => ({
 vi.mock('react-native-gesture-handler', () => ({
   Swipeable: React.forwardRef(function SwipeableMock({ children, renderLeftActions, renderRightActions, ...props }: any, ref: any) {
     React.useImperativeHandle(ref, () => ({ close: () => undefined }));
-    const animated = { interpolate: (config: unknown) => ({ config }) };
+    const animated = { addListener: vi.fn(), removeListener: vi.fn(), interpolate: (config: unknown) => ({ config }) };
     return React.createElement(
       'Swipeable',
       props,
@@ -60,6 +62,7 @@ const tc = {
   secondaryText: '#94a3b8',
   text: '#f8fafc',
   tint: '#3b82f6',
+  onTint: '#000000',
 };
 
 const statusPalette = {
@@ -93,17 +96,18 @@ describe('ProjectRow', () => {
     });
 
     const swipeable = tree.root.find((node) => (node.type as unknown) === 'Swipeable');
-    expect(swipeable.props.friction).toBe(1.25);
+    expect(swipeable.props.friction).toBe(1);
     expect(swipeable.props.leftThreshold).toBeUndefined();
     expect(swipeable.props.rightThreshold).toBe(72);
     expect(swipeable.props.dragOffsetFromLeftEdge).toBeUndefined();
-    expect(swipeable.props.dragOffsetFromRightEdge).toBe(28);
+    expect(swipeable.props.dragOffsetFromRightEdge).toBe(12);
     expect(swipeable.props.overshootLeft).toBeUndefined();
     expect(swipeable.props.overshootRight).toBe(false);
   });
 
-  it('uses a 12px hitSlop and triggers selection haptics when focusing a project', () => {
+  it('opens from the whole rounded card and isolates its circular focus action', () => {
     const onToggleProjectFocus = vi.fn();
+    const onOpenProject = vi.fn();
 
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
@@ -116,22 +120,32 @@ describe('ProjectRow', () => {
           t={(key) => key}
           onDeleteProject={vi.fn()}
           onDuplicateProject={vi.fn()}
-          onOpenProject={vi.fn()}
+          onOpenProject={onOpenProject}
           onToggleProjectFocus={onToggleProjectFocus}
         />,
       );
     });
 
     const focusButton = tree.root.find((node) => node.props.testID === 'project-row-focus-project-1');
-
+    const card = tree.root.findByProps({ accessibilityLabel: `${project.title}, 0 common.tasks` });
+    expect(StyleSheet.flatten(card.props.style)).toMatchObject({ borderRadius: 18, padding: 16, backgroundColor: tc.cardBg });
+    expect(card.findByProps({ testID: focusButton.props.testID })).toBe(focusButton);
+    expect(StyleSheet.flatten(focusButton.props.style)).toMatchObject({
+      width: 38, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+    });
     expect(focusButton.props.hitSlop).toEqual({ top: 12, bottom: 12, left: 12, right: 12 });
 
+    const stopPropagation = vi.fn();
     renderer.act(() => {
-      focusButton.props.onPress();
+      focusButton.props.onPress({ stopPropagation });
     });
 
+    expect(stopPropagation).toHaveBeenCalledOnce();
+    expect(onOpenProject).not.toHaveBeenCalled();
     expect(hapticsMocks.selectionAsync).toHaveBeenCalledTimes(1);
     expect(onToggleProjectFocus).toHaveBeenCalledWith('project-1');
+    renderer.act(() => card.props.onPress());
+    expect(onOpenProject).toHaveBeenCalledWith(project);
   });
 
   it('shows the project task count from the precomputed summary', () => {
@@ -214,14 +228,15 @@ describe('ProjectRow', () => {
     expect(onDeleteProject).toHaveBeenCalledWith('project-1');
   });
 
-  it('reveals duplicate and delete together through the shared task-row action track', () => {
+  it.each(['#FFFFFF', '#6750A4'])('reveals legible duplicate and delete actions with dark accent %s', (accent) => {
     const onDuplicateProject = vi.fn();
+    const theme = customTheme(accent, true);
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
       tree = renderer.create(
         <ProjectRow
           project={project}
-          tc={tc}
+          tc={theme}
           focusedCount={0}
           statusPalette={statusPalette as any}
           t={(key) => ({ 'projects.duplicate': 'Duplicate' }[key] ?? key)}
@@ -239,6 +254,8 @@ describe('ProjectRow', () => {
 
     expect(duplicateButton.props.accessibilityLabel).toBe('Duplicate');
     expect(deleteButton.props.accessibilityLabel).toBe('common.delete');
+    expectSwipeButtonContrast(duplicateButton, 'Copy', theme.onTint);
+    expectSwipeButtonContrast(deleteButton, 'Trash2');
 
     renderer.act(() => {
       duplicateButton.props.onPress();

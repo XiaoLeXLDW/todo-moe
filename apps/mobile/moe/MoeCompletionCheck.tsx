@@ -1,45 +1,83 @@
-import React from 'react';
-import { Animated, StyleSheet } from 'react-native';
+import React, { useLayoutEffect, useState } from 'react';
+import { AppState, StyleSheet } from 'react-native';
+import Animated, {
+  cancelAnimation, Easing, interpolate, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming, type SharedValue,
+} from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
-import type { resolveMoeCompletionMotion } from './completion-motion';
+import { checkImpactScale, cubicRelease, type resolveMoeCompletionMotion } from './completion-motion';
+import { requestMotionFrames } from './frame-rate';
+import { RESET_MORPH_MS } from './completion';
 
-// Lightweight render hosts omit the native wrapper; Android always uses it.
-const AnimatedPath = (typeof Animated.createAnimatedComponent === 'function'
-  ? Animated.createAnimatedComponent(Path) : Path) as Animated.AnimatedComponent<typeof Path>;
+const AnimatedPath = Animated.createAnimatedComponent(Path);
 
-/** One check, shared by the retained row and its departing snapshot. */
-export function MoeCompletionCheck({ reveal, emphasis, motion, color, foreground, size = 24 }: {
-  reveal: Animated.Value;
-  emphasis: Animated.Value;
+export function checkDashOffset(progress: number, maximal: boolean) {
+  'worklet';
+  const reveal = cubicRelease(progress);
+  return 17 * (1 - Math.min(1, Math.max(0, maximal ? (reveal - .04) / .26 : reveal / .85)));
+}
+
+/** The same silhouette follows either the task or the checklist's own UI clock. */
+export function MoeCheckStroke({ progress, maximal, reduced, size, foreground, strokeWidth = 2.7 }: {
+  progress: SharedValue<number>;
+  maximal: boolean;
+  reduced: boolean;
+  size: number;
+  foreground: string;
+  strokeWidth?: number;
+}) {
+  const stroke = useAnimatedProps(() => ({
+    strokeDashoffset: reduced ? 0 : checkDashOffset(progress.value, maximal),
+  }), [progress, reduced, maximal]);
+  return <Svg width={size} height={size} viewBox="0 0 24 24">
+    <AnimatedPath d="M 6.5 12.3 L 10.2 16 L 17.8 8.3" fill="none" stroke={foreground}
+      strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round"
+      strokeDasharray="17 17" animatedProps={stroke} />
+  </Svg>;
+}
+
+/** One UI clock drives the silhouette, spring and SVG stroke. Mounted only
+ * while checked, so Undo removes the entire mark even mid-stroke. */
+export function MoeCompletionCheck({ animate = true, motion, color, foreground, size = 24, releasing = false }: {
+  animate?: boolean;
   motion: ReturnType<typeof resolveMoeCompletionMotion>;
   color: string;
   foreground: string;
   size?: number;
+  releasing?: boolean;
 }) {
-  const maximal = !motion.reduced && motion.particleProfile === 'maximal';
+  const { reduced, pressedScale, completedScale, checkMs } = motion;
+  const maximal = motion.particleProfile === 'maximal';
+  const [play] = useState(animate && !reduced);
+  const progress = useSharedValue(play ? 0 : 1);
+  useLayoutEffect(() => {
+    if (releasing && !reduced) {
+      progress.value = withTiming(0, { duration: RESET_MORPH_MS, easing: Easing.linear });
+      return;
+    }
+    if (!play || reduced) { progress.value = 1; return; }
+    requestMotionFrames(checkMs);
+    progress.value = withTiming(1, { duration: checkMs, easing: Easing.linear });
+    const listener = AppState.addEventListener('change', state => {
+      if (state !== 'active') progress.value = 1;
+    });
+    return () => { listener.remove(); cancelAnimation(progress); };
+  }, [checkMs, play, progress, reduced, releasing]);
+  const style = useAnimatedStyle(() => {
+    if (reduced) return { opacity: 1, transform: [{ scale: 1 }, { rotate: '0deg' }] };
+    const t = progress.value;
+    if (releasing) return { opacity: t, transform: [{ scale: .68 + .32 * t }, { rotate: '0deg' }] };
+    return {
+      opacity: Math.min(1, cubicRelease(t) / (maximal ? .035 : .12)),
+      transform: [
+        { scale: checkImpactScale(t, pressedScale, completedScale) },
+        { rotate: `${maximal ? interpolate(t, [0, .14, .36, .56, 1], [0, -10, 4, -1, 0]) : 0}deg` },
+      ],
+    };
+  }, [reduced, maximal, pressedScale, completedScale, progress, releasing]);
   return <Animated.View pointerEvents="none" accessible={false} accessibilityElementsHidden
     importantForAccessibility="no-hide-descendants"
-    style={[styles.check, { width: size, height: size,
-      transform: [{ scale: emphasis.interpolate(maximal ? {
-        inputRange: [0, 0.2, 0.36, 0.72, 0.88, 1],
-        outputRange: [motion.pressedScale, motion.completedScale, 2.3, 1.75, 1.08, 1],
-      } : { inputRange: [0, 0.38, 0.76, 1],
-        outputRange: [motion.pressedScale, motion.completedScale, motion.reduced ? 1 : 0.97, 1] }) }],
-    }]}>
-    {/* Keep JS-driven SVG reveal separate from the native-driven spring scale. */}
-    <Animated.View style={{ ...StyleSheet.absoluteFillObject, borderRadius: size * 0.375, backgroundColor: color,
-      opacity: reveal.interpolate(maximal
-        ? { inputRange: [0, 0.035, 0.15, 1], outputRange: [0, 1, 1, 1] }
-        : { inputRange: [0, 0.12, 1], outputRange: [0, 1, 1] }) }}>
-    <Svg width={size} height={size} viewBox="0 0 24 24">
-      <AnimatedPath d="M 6.5 12.3 L 10.2 16 L 17.8 8.3" fill="none" stroke={foreground}
-        strokeWidth={2.7} strokeLinecap="round" strokeLinejoin="round"
-        strokeDasharray="17 17"
-        strokeDashoffset={reveal.interpolate(maximal
-          ? { inputRange: [0, 0.04, 0.3, 1], outputRange: [17, 17, 0, 0] }
-          : { inputRange: [0, 0.85, 1], outputRange: [17, 0, 0] })} />
-    </Svg>
-    </Animated.View>
+    style={[styles.check, { width: size, height: size, borderRadius: size * .375, backgroundColor: color }, style]}>
+    <MoeCheckStroke {...{ progress, maximal, reduced, size, foreground }} />
   </Animated.View>;
 }
 

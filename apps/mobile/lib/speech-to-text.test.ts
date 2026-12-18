@@ -1,5 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  ensureWhisperModelPathForConfigAsync,
+  prepareAudioForLocalWhisper,
+  resolveWhisperModelPathForConfigAsync,
+  processAudioCapture,
+  REMOTE_SPEECH_TO_TEXT_FOSS_ERROR,
+  resolveSpeechToTextRuntimeSettings,
+  startWhisperRealtimeCapture,
+} from './speech-to-text';
+
 const fileSystemMock = vi.hoisted(() => ({
   bytes: vi.fn(),
   existingUris: null as Set<string> | null,
@@ -170,16 +180,6 @@ vi.mock('./app-log', () => appLogMock);
 vi.mock('whisper.rn/src/index', () => whisperMock);
 vi.mock('whisper.rn/realtime-transcription/adapters/AudioPcmStreamAdapter.js', () => ({}));
 vi.mock('whisper.rn/realtime-transcription/index.js', () => ({}));
-
-import {
-  ensureWhisperModelPathForConfigAsync,
-  prepareAudioForLocalWhisper,
-  resolveWhisperModelPathForConfigAsync,
-  processAudioCapture,
-  REMOTE_SPEECH_TO_TEXT_FOSS_ERROR,
-  resolveSpeechToTextRuntimeSettings,
-  startWhisperRealtimeCapture,
-} from './speech-to-text';
 
 const makePcmWav = ({
   sampleRate = 16000,

@@ -1,5 +1,7 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { Database, Download, RefreshCw, X } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -36,14 +38,13 @@ export function MobileOnboardingFlow({
   const stackFooter = fontScale >= 1.5;
 
   return (
-    <Modal
-      animationType="fade"
+    <MoeModal
       transparent
       visible={isOpen}
       onRequestClose={() => { if (!busy) onSkip(); }}
     >
       <SafeAreaView style={styles.overlay}>
-        <View style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+        <MoeModalPanel style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
           <ScrollView bounces={false}>
             <View style={[styles.header, { borderBottomColor: tc.border }]}>
               <View style={styles.headerText}>
@@ -54,7 +55,7 @@ export function MobileOnboardingFlow({
               </View>
             </View>
             <View style={styles.body}>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               accessibilityRole="button"
               accessibilityState={{ busy, disabled: busy }}
               activeOpacity={0.82}
@@ -105,7 +106,7 @@ export function MobileOnboardingFlow({
               <Text style={[styles.footerText, stackFooter ? styles.footerTextStacked : null, { color: tc.secondaryText }]}>
                 {t('onboarding.footer')}
               </Text>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: busy }}
                 disabled={busy}
@@ -117,7 +118,7 @@ export function MobileOnboardingFlow({
             </View>
           </ScrollView>
 
-          <Pressable
+          <Pressable unstable_pressDelay={0}
             accessibilityLabel={t('onboarding.skip')}
             accessibilityRole="button"
             accessibilityState={{ disabled: busy }}
@@ -131,9 +132,9 @@ export function MobileOnboardingFlow({
           >
             <X color={tc.secondaryText} size={22} strokeWidth={2.2} />
           </Pressable>
-        </View>
+        </MoeModalPanel>
       </SafeAreaView>
-    </Modal>
+    </MoeModal>
   );
 }
 
@@ -153,7 +154,7 @@ function OnboardingOption({
   const tc = useThemeColors();
 
   return (
-    <TouchableOpacity
+    <TouchableOpacity delayPressIn={0}
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled === true }}
       activeOpacity={0.78}
@@ -188,7 +189,7 @@ const styles = StyleSheet.create({
   card: {
     width: '100%',
     maxHeight: '92%',
-    borderRadius: 16,
+    borderRadius: MOE_VISUAL.cardRadius,
     borderWidth: 1,
     overflow: 'hidden',
   },
@@ -226,7 +227,7 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   option: {
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     flexDirection: 'row',
     gap: 14,
@@ -272,7 +273,7 @@ const styles = StyleSheet.create({
     opacity: 0.84,
   },
   errorBox: {
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.cardRadius,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,

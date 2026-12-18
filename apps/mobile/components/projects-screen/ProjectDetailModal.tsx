@@ -1,19 +1,18 @@
+import { mobileLabel } from '@/moe/ui-text';
+import { AppPressable } from '@/components/app-pressable';
 import React from 'react';
 import {
     Alert,
     type FlatList,
     Keyboard,
-    Modal,
     KeyboardAvoidingView,
-    type NativeScrollEvent,
-    type NativeSyntheticEvent,
     Platform,
     ScrollView,
     Text,
     TextInput,
-    TouchableOpacity,
     View,
 } from 'react-native';
+import { MoeModal, MoeModalContent, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -44,6 +43,7 @@ import { MoeCelebration } from '@/moe/MoeCelebration';
 import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 import { MoeFolderIcon } from '@/moe/MoeFolderIcon';
 import { MoeGlassPanel } from '@/moe/glass/MoeGlassPanel';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { useLanguage } from '../../contexts/language-context';
 import { KeyboardAccessoryHost } from '../../components/keyboard-accessory-host';
 import { ToastViewport } from '../../contexts/toast-context';
@@ -179,6 +179,12 @@ function ProjectSectionManagerModal({
         setSaveError('');
     }, []);
 
+    const handleBack = () => {
+        if (savePendingRef.current) return;
+        if (showEditor) closeEditor();
+        else onClose();
+    };
+
     const saveSection = React.useCallback(async () => {
         if (!canMutateProject() || savePendingRef.current) return;
         const title = draft.trim();
@@ -223,15 +229,21 @@ function ProjectSectionManagerModal({
                 {
                     text: deleteLabel,
                     style: 'destructive',
-                    onPress: () => {
+                    onPress: async () => {
                         if (!canMutateProject()) return;
-                        void Promise.resolve(deleteSection(section.id));
-                        if (editingSectionId === section.id) closeEditor();
+                        const session = saveSessionRef.current;
+                        const outcome = await settleStoreAction(() => deleteSection(section.id));
+                        if (session !== saveSessionRef.current) return;
+                        if (!outcome.ok) {
+                            Alert.alert(sectionTitle, mobileLabel(t, 'mobile.section.deleteFailed'));
+                        } else {
+                            setEditingSectionId(current => current === section.id ? null : current);
+                        }
                     },
                 },
             ],
         );
-    }, [canMutateProject, cancelLabel, closeEditor, deleteConfirm, deleteLabel, deleteSection, editingSectionId, sectionTitle]);
+    }, [canMutateProject, cancelLabel, deleteConfirm, deleteLabel, deleteSection, sectionTitle, t]);
 
     const moveSection = React.useCallback((sectionId: string, offset: -1 | 1) => {
         if (!canMutateProject()) return;
@@ -250,34 +262,36 @@ function ProjectSectionManagerModal({
     }, [canMutateProject, projectId, reorderSections, sectionReorderFailed, sectionTitle, sections]);
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
-            onRequestClose={onClose}
+            onRequestClose={handleBack}
             accessibilityViewIsModal
         >
             <View style={styles.overlay}>
-                <MoeGlassPanel active={visible} cornerRadius={12} style={[styles.sectionManagerCard, { borderColor: tc.border }]}>
+                <MoeModalPanel style={[styles.pickerFrame, { maxHeight: '82%' }]}>
+                <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.sectionManagerCard, { maxHeight: '100%', borderColor: tc.border }]}>
                     <View style={styles.sectionManagerHeader}>
                         <Text style={[styles.sectionManagerTitle, { color: tc.text }]} accessibilityRole="header">
                             {sectionTitle}
                         </Text>
-                        <TouchableOpacity
+                        <AppPressable unstable_pressDelay={0}
                             accessibilityRole="button"
                             accessibilityLabel={cancelLabel}
-                            onPress={onClose}
+                            onPress={handleBack}
+                            disabled={saving}
                             style={styles.sectionManagerCloseButton}
                         >
                             <Ionicons name="close" size={20} color={tc.secondaryText} />
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
 
                     {canManage ? (
-                        <TouchableOpacity
+                        <AppPressable unstable_pressDelay={0}
                             accessibilityRole="button"
                             accessibilityLabel={addSectionLabel}
                             onPress={openCreate}
+                            disabled={saving}
                             style={[styles.sectionManagerAddButton, { backgroundColor: filledButton.backgroundColor, borderColor: filledButton.backgroundColor }]}
                             testID="project-section-add-button"
                         >
@@ -285,7 +299,7 @@ function ProjectSectionManagerModal({
                             <Text style={[styles.sectionManagerAddButtonText, { color: filledButton.textColor ?? tc.onTint }]} numberOfLines={1}>
                                 {addSectionLabel}
                             </Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     ) : null}
 
                     {showEditor ? (
@@ -295,6 +309,7 @@ function ProjectSectionManagerModal({
                             </Text>
                             <TextInput
                                 value={draft}
+                                editable={!saving}
                                 onChangeText={setDraft}
                                 placeholder={sectionPlaceholder}
                                 placeholderTextColor={tc.secondaryText}
@@ -310,15 +325,17 @@ function ProjectSectionManagerModal({
                                 </Text>
                             ) : null}
                             <View style={styles.sectionEditorActions}>
-                                <TouchableOpacity
+                                <AppPressable unstable_pressDelay={0}
                                     accessibilityRole="button"
                                     accessibilityLabel={cancelLabel}
                                     onPress={closeEditor}
+                                    disabled={saving}
+                                    hitSlop={6}
                                     style={[styles.smallButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                 >
                                     <Text style={[styles.smallButtonText, { color: tc.secondaryText }]}>{cancelLabel}</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity
+                                </AppPressable>
+                                <AppPressable unstable_pressDelay={0}
                                     accessibilityRole="button"
                                     accessibilityLabel={saveLabel}
                                     disabled={!draft.trim() || saving}
@@ -331,7 +348,7 @@ function ProjectSectionManagerModal({
                                     testID="project-section-save-button"
                                 >
                                     <Text style={[styles.linkModalButtonText, { color: filledButton.textColor ?? tc.onTint }]}>{saveLabel}</Text>
-                                </TouchableOpacity>
+                                </AppPressable>
                             </View>
                         </View>
                     ) : null}
@@ -342,6 +359,7 @@ function ProjectSectionManagerModal({
                         </View>
                     ) : (
                         <ScrollView
+                            keyboardShouldPersistTaps="handled"
                             style={[styles.sectionManagerList, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
                             contentContainerStyle={styles.sectionManagerListContent}
                         >
@@ -362,11 +380,11 @@ function ProjectSectionManagerModal({
                                         {canManage ? (
                                             <View style={styles.sectionManagerRowActions}>
                                                 <View style={styles.sectionManagerOrderButtons}>
-                                                    <TouchableOpacity
+                                                    <AppPressable unstable_pressDelay={0}
                                                         accessibilityRole="button"
                                                         accessibilityLabel={`${moveUpLabel}: ${section.title}`}
-                                                        accessibilityState={{ disabled: !canMoveUp }}
-                                                        disabled={!canMoveUp}
+                                                        accessibilityState={{ disabled: saving || !canMoveUp }}
+                                                        disabled={saving || !canMoveUp}
                                                         onPress={() => moveSection(section.id, -1)}
                                                         style={[
                                                             styles.sectionManagerIconButton,
@@ -376,12 +394,12 @@ function ProjectSectionManagerModal({
                                                         testID={`project-section-move-up-${section.id}`}
                                                     >
                                                         <Ionicons name="chevron-up" size={16} color={tc.secondaryText} />
-                                                    </TouchableOpacity>
-                                                    <TouchableOpacity
+                                                    </AppPressable>
+                                                    <AppPressable unstable_pressDelay={0}
                                                         accessibilityRole="button"
                                                         accessibilityLabel={`${moveDownLabel}: ${section.title}`}
-                                                        accessibilityState={{ disabled: !canMoveDown }}
-                                                        disabled={!canMoveDown}
+                                                        accessibilityState={{ disabled: saving || !canMoveDown }}
+                                                        disabled={saving || !canMoveDown}
                                                         onPress={() => moveSection(section.id, 1)}
                                                         style={[
                                                             styles.sectionManagerIconButton,
@@ -391,26 +409,30 @@ function ProjectSectionManagerModal({
                                                         testID={`project-section-move-down-${section.id}`}
                                                     >
                                                         <Ionicons name="chevron-down" size={16} color={tc.secondaryText} />
-                                                    </TouchableOpacity>
+                                                    </AppPressable>
                                                 </View>
-                                                <TouchableOpacity
+                                                <AppPressable unstable_pressDelay={0}
                                                     accessibilityRole="button"
                                                     accessibilityLabel={`${editLabel}: ${section.title}`}
                                                     onPress={() => openEdit(section)}
+                                                    disabled={saving}
+                                                    hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
                                                     style={[styles.smallButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                                     testID={`project-section-edit-${section.id}`}
                                                 >
                                                     <Text style={[styles.smallButtonText, { color: tc.tint }]}>{editLabel}</Text>
-                                                </TouchableOpacity>
-                                                <TouchableOpacity
+                                                </AppPressable>
+                                                <AppPressable unstable_pressDelay={0}
                                                     accessibilityRole="button"
                                                     accessibilityLabel={`${deleteLabel}: ${section.title}`}
                                                     onPress={() => confirmDeleteSection(section)}
+                                                    disabled={saving}
+                                                    hitSlop={{ top: 6, bottom: 6, left: 0, right: 0 }}
                                                     style={[styles.smallButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                                     testID={`project-section-delete-${section.id}`}
                                                 >
                                                     <Text style={[styles.smallButtonText, { color: tc.danger }]}>{deleteLabel}</Text>
-                                                </TouchableOpacity>
+                                                </AppPressable>
                                             </View>
                                         ) : null}
                                     </View>
@@ -419,10 +441,11 @@ function ProjectSectionManagerModal({
                         </ScrollView>
                     )}
                 </MoeGlassPanel>
+                </MoeModalPanel>
             </View>
             {/* Its own delete/reorder confirms fire while this sheet is up (#940). */}
             <ThemedAlertHost />
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -466,34 +489,35 @@ function ProjectOptionsModal({
     tc: ThemeColors;
 }) {
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
             accessibilityViewIsModal
         >
             <View style={styles.overlay}>
-                <MoeGlassPanel active={visible} cornerRadius={14} style={[styles.projectOptionsCard, { borderColor: tc.border }]}>
+                <MoeModalPanel style={styles.pickerFrame}>
+                <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.projectOptionsCard, { borderColor: tc.border }]}>
                     <View style={styles.projectOptionsHeader}>
                         <Text style={[styles.projectOptionsTitle, { color: tc.text }]} accessibilityRole="header">
                             {title}
                         </Text>
-                        <TouchableOpacity
+                        <AppPressable unstable_pressDelay={0}
                             accessibilityRole="button"
                             accessibilityLabel={closeLabel}
                             onPress={onClose}
                             style={styles.sectionManagerCloseButton}
                         >
                             <Ionicons name="close" size={20} color={tc.secondaryText} />
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
                     <View style={[styles.projectOptionsList, { borderColor: tc.border }]}>
                         {children}
                     </View>
                 </MoeGlassPanel>
+                </MoeModalPanel>
             </View>
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -525,12 +549,13 @@ function ProjectOptionRow({
     const iconColor = tone === 'danger' ? tc.danger : selected ? tc.tint : tc.secondaryText;
     const labelColor = tone === 'danger' ? tc.danger : tc.text;
     return (
-        <TouchableOpacity
+        <AppPressable unstable_pressDelay={0}
             accessibilityHint={accessibilityHint}
             accessibilityRole="button"
             accessibilityState={{ selected, disabled }}
             disabled={disabled}
             onPress={onPress}
+            pressShape="bleed"
             style={[styles.projectOptionsRow, { borderBottomColor: tc.border }, disabled ? styles.projectOptionsRowDisabled : null]}
             testID={testID}
         >
@@ -551,11 +576,51 @@ function ProjectOptionRow({
                 </Text>
             ) : null}
             {selected ? <Ionicons name="checkmark" size={18} color={tc.tint} /> : null}
-        </TouchableOpacity>
+        </AppPressable>
     );
 }
 
-export function ProjectDetailModal({
+export function ProjectDetailModal(props: ProjectDetailModalProps) {
+    // Persisted device-locally so the choice survives app restarts, matching
+    // desktop's localStorage-backed toggle (#1030). Global, like desktop —
+    // per-project memory stays a possible follow-up.
+    const [showCompletedTasks, setShowCompletedTasksState] = React.useState(false);
+    const showCompletedTouchedRef = React.useRef(false);
+    React.useEffect(() => {
+        let active = true;
+        void AsyncStorage.getItem(PROJECT_SHOW_COMPLETED_STORAGE_KEY).then((raw) => {
+            if (active && !showCompletedTouchedRef.current && raw === 'true') {
+                setShowCompletedTasksState(true);
+            }
+        }).catch(() => undefined);
+        return () => {
+            active = false;
+        };
+    }, []);
+    const setShowCompletedTasks = React.useCallback((value: React.SetStateAction<boolean>) => {
+        showCompletedTouchedRef.current = true;
+        setShowCompletedTasksState((current) => {
+            const next = typeof value === 'function' ? value(current) : value;
+            void AsyncStorage.setItem(PROJECT_SHOW_COMPLETED_STORAGE_KEY, String(next)).catch(() => undefined);
+            return next;
+        });
+    }, []);
+
+    // Pending writes must still see dismissal while the outgoing UI stays intact.
+    const selectedProjectRef = React.useRef(props.project);
+    selectedProjectRef.current = props.project;
+    const detail = <ProjectDetailSession {...props} selectedProjectRef={selectedProjectRef} showCompletedTasks={showCompletedTasks} setShowCompletedTasks={setShowCompletedTasks} />;
+    // iOS owns onDismiss. Android only needs a workspace while the sheet is
+    // present (including its exit), without reloading preferences on each open.
+    return Platform.OS === 'android'
+        ? <MoeModalPresence visible={props.project !== null} freezeOnExit>{detail}</MoeModalPresence>
+        : detail;
+}
+
+function ProjectDetailSession({
+    selectedProjectRef,
+    showCompletedTasks,
+    setShowCompletedTasks,
     onGettingStartedAction,
     onDismiss,
     areaName,
@@ -574,7 +639,11 @@ export function ProjectDetailModal({
     sections: selectedProjectSections = [],
     taskSortBy: storedProjectTaskSortBy,
     tasks: selectedProjectTasks,
-}: ProjectDetailModalProps) {
+}: ProjectDetailModalProps & {
+    selectedProjectRef: React.RefObject<Project | null>;
+    showCompletedTasks: boolean;
+    setShowCompletedTasks: React.Dispatch<React.SetStateAction<boolean>>;
+}) {
     const { t } = useLanguage();
     const tc = useThemeColors();
     const insets = useSafeAreaInsets();
@@ -598,8 +667,6 @@ export function ProjectDetailModal({
         settings: state.settings,
         allProjects: state._allProjects,
     }), shallow);
-    const selectedProjectRef = React.useRef(selectedProject);
-    selectedProjectRef.current = selectedProject;
     const liveSelectedProject = allProjects?.find((project) => project.id === selectedProject?.id);
     const liveSelectedProjectStatus = liveSelectedProject?.status;
     const isArchivedProject = selectedProject?.status === 'archived' || liveSelectedProjectStatus === 'archived';
@@ -610,7 +677,7 @@ export function ProjectDetailModal({
         if (!current) return null;
         const stored = useTaskStore.getState()._allProjects?.find((project) => project.id === current.id);
         return !stored || stored.deletedAt ? null : stored;
-    }, []);
+    }, [selectedProjectRef]);
     const getMutableSelectedProject = React.useCallback(() => {
         const current = getLiveSelectedProject();
         if (!current || current.status === 'archived' || isArchivedProjectRef.current) return null;
@@ -637,7 +704,7 @@ export function ProjectDetailModal({
         const next = updates.status === 'archived' ? live : { ...live, ...updates };
         onProjectChange(next);
         return next;
-    }, [getLiveSelectedProject, getMutableSelectedProject, onProjectChange, t, updateProject]);
+    }, [getLiveSelectedProject, getMutableSelectedProject, onProjectChange, selectedProjectRef, t, updateProject]);
     const [projectTitleDraft, setProjectTitleDraft] = React.useState(selectedProject?.title ?? '');
     const projectTitleDraftRef = React.useRef(projectTitleDraft);
     const projectTitleFocusedRef = React.useRef(false);
@@ -678,7 +745,7 @@ export function ProjectDetailModal({
         } finally {
             if (projectTitleSaveRef.current === title) projectTitleSaveRef.current = null;
         }
-    }, [getMutableSelectedProject, updateMutableSelectedProject]);
+    }, [getMutableSelectedProject, selectedProjectRef, updateMutableSelectedProject]);
     // A stored 'timeEstimate' project sort reverts to default order while the
     // feature is off — list, sort sheet and label all read this one value (#1107).
     const projectTaskSortBy = resolveTaskSortByForFeatures(storedProjectTaskSortBy, settings);
@@ -713,7 +780,7 @@ export function ProjectDetailModal({
         setLinkModalVisible,
     } = attachments;
     const overlayVisible = selectedProject !== null;
-    const [nativeModalShown, setNativeModalShown] = React.useState(false);
+    const [modalEntered, setModalEntered] = React.useState(false);
     const presentationStyle: ProjectDetailPresentationStyle = Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen';
     const statusPalette = buildProjectStatusPalette(tc);
     const modalHeaderStyle = [styles.modalHeader, {
@@ -726,30 +793,6 @@ export function ProjectDetailModal({
     const [showStartDatePicker, setShowStartDatePicker] = React.useState(false);
     const [showDueDatePicker, setShowDueDatePicker] = React.useState(false);
     const [showReviewPicker, setShowReviewPicker] = React.useState(false);
-    // Persisted device-locally so the choice survives app restarts, matching
-    // desktop's localStorage-backed toggle (#1030). Global, like desktop —
-    // per-project memory stays a possible follow-up.
-    const [showCompletedTasks, setShowCompletedTasksState] = React.useState(false);
-    const showCompletedTouchedRef = React.useRef(false);
-    React.useEffect(() => {
-        let active = true;
-        void AsyncStorage.getItem(PROJECT_SHOW_COMPLETED_STORAGE_KEY).then((raw) => {
-            if (active && !showCompletedTouchedRef.current && raw === 'true') {
-                setShowCompletedTasksState(true);
-            }
-        }).catch(() => undefined);
-        return () => {
-            active = false;
-        };
-    }, []);
-    const setShowCompletedTasks = React.useCallback((value: React.SetStateAction<boolean>) => {
-        showCompletedTouchedRef.current = true;
-        setShowCompletedTasksState((current) => {
-            const next = typeof value === 'function' ? value(current) : value;
-            void AsyncStorage.setItem(PROJECT_SHOW_COMPLETED_STORAGE_KEY, String(next)).catch(() => undefined);
-            return next;
-        });
-    }, []);
     const [projectTaskReorderMode, setProjectTaskReorderMode] = React.useState(false);
     const [projectTaskFilterOpenSignal, setProjectTaskFilterOpenSignal] = React.useState(0);
     const [projectTaskFilterActiveCount, setProjectTaskFilterActiveCount] = React.useState(0);
@@ -758,14 +801,8 @@ export function ProjectDetailModal({
     const [projectActionsVisible, setProjectActionsVisible] = React.useState(false);
     const [projectTaskBulkBarProps, setProjectTaskBulkBarProps] = React.useState<TaskListBulkBarProps | null>(null);
     const [sectionManagerVisible, setSectionManagerVisible] = React.useState(false);
-    const celebrationActive = overlayVisible && nativeModalShown
-        && !showStatusMenu && !showStartDatePicker && !showDueDatePicker && !showReviewPicker
-        && !projectSortModalVisible && !projectViewOptionsVisible && !projectActionsVisible
-        && !sectionManagerVisible && !notesFullscreen && !attachments.linkModalVisible && !attachments.imagePreviewAttachment;
+    const celebrationActive = overlayVisible && modalEntered;
     const projectDetailListRef = React.useRef<FlatList | null>(null);
-    const projectDetailScrollOffsetRef = React.useRef(0);
-    const pendingProjectDetailScrollRestoreRef = React.useRef<number | null>(null);
-    const projectTaskBulkBarPropsRef = React.useRef<TaskListBulkBarProps | null>(null);
     const [projectDetailKeyboardBottomInset, setProjectDetailKeyboardBottomInset] = React.useState(0);
     const safeAreaEdges = getProjectDetailModalSafeAreaEdges(presentationStyle);
     const taskListProject = selectedProject && isArchivedProject && selectedProject.status !== 'archived'
@@ -773,9 +810,6 @@ export function ProjectDetailModal({
         : selectedProject;
     const taskListOptions = getProjectDetailTaskListOptions(taskListProject, showCompletedTasks);
     const canManageProjectSections = !isArchivedProject;
-    // Reorder mode always renders one self-scrolling DraggableFlatList (section
-    // headers are fixed rows inside it), so it owns the scroll for every project.
-    const projectReorderOwnsScroll = projectTaskReorderMode;
     const showCompletedLabel = showCompletedTasks
         ? tFallback(t, 'common.hideCompleted', 'Hide completed')
         : tFallback(t, 'common.showCompleted', 'Show completed');
@@ -843,21 +877,7 @@ export function ProjectDetailModal({
         []
     );
     const handleProjectBulkBarPropsChange = React.useCallback((props: TaskListBulkBarProps | null) => {
-        if (isArchivedProjectRef.current && props) {
-            projectTaskBulkBarPropsRef.current = null;
-            setProjectTaskBulkBarProps(null);
-            return;
-        }
-        const hadBulkBar = projectTaskBulkBarPropsRef.current !== null;
-        const hasBulkBar = props !== null;
-        if (hadBulkBar !== hasBulkBar && projectDetailScrollOffsetRef.current > 0) {
-            pendingProjectDetailScrollRestoreRef.current = projectDetailScrollOffsetRef.current;
-        }
-        projectTaskBulkBarPropsRef.current = props;
-        setProjectTaskBulkBarProps(props);
-    }, []);
-    const handleProjectListScroll = React.useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-        projectDetailScrollOffsetRef.current = event.nativeEvent.contentOffset.y;
+        setProjectTaskBulkBarProps(isArchivedProjectRef.current ? null : props);
     }, []);
     const openProjectTaskSort = React.useCallback(() => {
         if (!getMutableSelectedProject()) return;
@@ -911,7 +931,7 @@ export function ProjectDetailModal({
     const projectViewOptionsActive = sortIsActive || showCompletedTasks || projectTaskReorderMode;
     const projectTaskPinnedToolbar = selectedProject ? (
         <View style={[styles.projectTaskPinnedToolbar, { borderBottomColor: tc.border }]}>
-            <TouchableOpacity
+            <AppPressable unstable_pressDelay={0}
                 accessibilityLabel={projectTaskFilterActiveCount > 0 ? `${filterButtonLabel}: ${projectTaskFilterActiveCount}` : filterButtonLabel}
                 accessibilityRole="button"
                 onPress={openProjectTaskFilters}
@@ -939,8 +959,8 @@ export function ProjectDetailModal({
                         </View>
                     ) : null}
                 </View>
-            </TouchableOpacity>
-            <TouchableOpacity
+            </AppPressable>
+            <AppPressable unstable_pressDelay={0}
                 accessibilityLabel={moreOptionsLabel}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: projectViewOptionsVisible, selected: projectViewOptionsActive }}
@@ -962,10 +982,10 @@ export function ProjectDetailModal({
                         color={projectViewOptionsActive ? tc.tint : tc.secondaryText}
                     />
                 </View>
-            </TouchableOpacity>
+            </AppPressable>
             <View style={styles.projectTaskPinnedSpacer} />
             {taskListOptions.allowAdd ? (
-                <TouchableOpacity
+                <AppPressable unstable_pressDelay={0}
                     accessibilityLabel={addProjectTaskLabel}
                     accessibilityRole="button"
                     onPress={openProjectQuickAdd}
@@ -977,15 +997,17 @@ export function ProjectDetailModal({
                     testID="project-add-task-button"
                 >
                     <Ionicons name="add" size={24} color={filledButton.textColor ?? tc.onTint} />
-                </TouchableOpacity>
+                </AppPressable>
             ) : null}
         </View>
     ) : null;
     const projectTaskSelectionBulkBar = !isArchivedProject && projectTaskBulkBarProps ? (
-        <View testID="project-task-selection-bulk-bar">
-            <TaskListBulkBar {...projectTaskBulkBarProps} />
-        </View>
+        <TaskListBulkBar {...projectTaskBulkBarProps} insideSafeArea testID="project-task-selection-bulk-bar" />
     ) : null;
+    // Android dispatches Back directly to a Modal, bypassing BackHandler.
+    const handleProjectBack = !isArchivedProject && projectTaskBulkBarProps
+        ? projectTaskBulkBarProps.onExitSelectionMode
+        : onClose;
     const setSelectedProjectSequentialScope = (sequentialScope: Project['sequentialScope']) => {
         void updateMutableSelectedProject({ sequentialScope });
     };
@@ -1072,65 +1094,14 @@ export function ProjectDetailModal({
         onOpenTagPicker();
     };
 
-    const restoreProjectDetailScrollOffset = React.useCallback((offsetY: number) => {
-        if (!Number.isFinite(offsetY) || offsetY <= 0) return;
-        const scrollToOffset = () => {
-            projectDetailListRef.current?.scrollToOffset({ offset: offsetY, animated: false });
-        };
-        scrollToOffset();
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(scrollToOffset);
-        }
-        // A freshly mounted list clamps the jump until enough rows render, and
-        // each clamped jump renders more — keep retrying briefly, stopping as
-        // soon as the list reaches (or the user scrolls past) the target.
-        let attempts = 0;
-        const retry = () => {
-            if (projectDetailScrollOffsetRef.current >= offsetY - 1) return;
-            scrollToOffset();
-            attempts += 1;
-            if (attempts < 5) setTimeout(retry, 250);
-        };
-        setTimeout(retry, 250);
-    }, []);
-
-    // Exiting reorder mode is handled inside TaskList: it scrolls the
-    // remounted task FlatList to the region the reorder view was showing.
-    // Restoring the pre-reorder offset here instead yanked the viewport away
-    // from where the dragged task just landed (#784). Only the saved offset is
-    // reset — the list mounts at 0 and mounting fires no scroll event, so a
-    // stale value would leak into the next bulk-bar restore.
-    const prevProjectReorderOwnsScrollRef = React.useRef(projectReorderOwnsScroll);
-    React.useLayoutEffect(() => {
-        const wasReordering = prevProjectReorderOwnsScrollRef.current;
-        prevProjectReorderOwnsScrollRef.current = projectReorderOwnsScroll;
-        if (wasReordering && !projectReorderOwnsScroll) {
-            projectDetailScrollOffsetRef.current = 0;
-        }
-    }, [projectReorderOwnsScroll]);
-
-    React.useLayoutEffect(() => {
-        const offsetY = pendingProjectDetailScrollRestoreRef.current;
-        if (offsetY === null) return;
-        pendingProjectDetailScrollRestoreRef.current = null;
-        if (projectReorderOwnsScroll) return;
-        restoreProjectDetailScrollOffset(offsetY);
-    }, [projectReorderOwnsScroll, projectTaskBulkBarProps, restoreProjectDetailScrollOffset]);
-
-    const resetProjectDetailScroll = React.useCallback(() => {
-        projectDetailScrollOffsetRef.current = 0;
-        pendingProjectDetailScrollRestoreRef.current = null;
-        projectDetailListRef.current?.scrollToOffset({ offset: 0, animated: false });
-    }, []);
-
     React.useEffect(() => {
-        resetProjectDetailScroll();
-    }, [resetProjectDetailScroll, selectedProject?.id]);
+        projectDetailListRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }, [selectedProject?.id]);
 
     // Opening the modal, closing it, or swapping the open project all start from
     // a collapsed details panel with every menu and picker shut.
     React.useEffect(() => {
-        if (!overlayVisible) setNativeModalShown(false);
+        if (!overlayVisible) setModalEntered(false);
         setProjectTaskReorderMode(false);
         setSectionManagerVisible(false);
         setProjectViewOptionsVisible(false);
@@ -1157,9 +1128,9 @@ export function ProjectDetailModal({
 
     React.useEffect(() => {
         if (!isArchivedProject || !liveSelectedProject) return;
-        if (selectedProjectRef.current?.status === 'archived') return;
+        if (selectedProjectRef.current?.id !== liveSelectedProject.id || selectedProjectRef.current.status === 'archived') return;
         onProjectChange(liveSelectedProject);
-    }, [isArchivedProject, liveSelectedProject, onProjectChange]);
+    }, [isArchivedProject, liveSelectedProject, onProjectChange, selectedProjectRef]);
 
     React.useEffect(() => {
         if (Platform.OS !== 'android') return;
@@ -1187,7 +1158,7 @@ export function ProjectDetailModal({
             {onGettingStartedAction && isGettingStartedProject(selectedProject, selectedProjectTasks ?? []) && (
                 <GettingStartedActions onAction={onGettingStartedAction} />
             )}
-                                <TouchableOpacity
+                                <AppPressable unstable_pressDelay={0}
                                     style={[styles.detailsToggle, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                     onPress={() => setShowProjectMeta((prev) => !prev)}
                                     accessibilityRole="button"
@@ -1213,14 +1184,14 @@ export function ProjectDetailModal({
                                             {projectDetailsSummary}
                                         </Text>
                                     ) : null}
-                                </TouchableOpacity>
+                                </AppPressable>
 
                                 {showProjectMeta && (
                                     <>
                                         <View style={[styles.reviewContainer, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                                             <View style={styles.reviewLabelRow}>
                                                 <Text style={[styles.reviewLabel, { color: tc.text }]}>{t('projects.statusLabel')}</Text>
-                                                <TouchableOpacity
+                                                <AppPressable unstable_pressDelay={0}
                                                     onPress={() => setShowStatusMenu((prev) => !prev)}
                                                     disabled={isArchivedProject}
                                                     accessibilityRole="button"
@@ -1239,7 +1210,7 @@ export function ProjectDetailModal({
                                                         {projectStatusLabel}
                                                     </Text>
                                                     <Text style={[styles.statusPickerText, { color: statusPalette[projectDisplayStatus ?? 'archived']?.text ?? tc.text }]}>▾</Text>
-                                                </TouchableOpacity>
+                                                </AppPressable>
                                             </View>
                                             {showStatusMenu && (
                                                 <View style={[styles.statusMenu, { backgroundColor: tc.inputBg, borderColor: tc.border, marginHorizontal: 0, marginTop: 8, marginBottom: 0 }]}>
@@ -1247,9 +1218,10 @@ export function ProjectDetailModal({
                                                         const isActive = selectedProject.status === status;
                                                         const palette = statusPalette[status];
                                                         return (
-                                                            <TouchableOpacity
+                                                            <AppPressable unstable_pressDelay={0}
                                                                 key={status}
                                                                 onPress={() => handleSetProjectStatus(status)}
+                                                                pressShape="bleed"
                                                                 style={[styles.statusMenuItem, isActive && { backgroundColor: tc.filterBg }]}
                                                                 testID={`project-status-menu-item-${status}`}
                                                             >
@@ -1261,7 +1233,7 @@ export function ProjectDetailModal({
                                                                             ? t('status.waiting')
                                                                             : t('status.someday')}
                                                                 </Text>
-                                                            </TouchableOpacity>
+                                                            </AppPressable>
                                                         );
                                                     })}
                                                 </View>
@@ -1270,7 +1242,7 @@ export function ProjectDetailModal({
                                             <View style={[styles.reviewLabelRow, styles.projectSettingsRowSpacing]}>
                                                 <Text style={[styles.reviewLabel, { color: tc.text }]}>{projectTypeLabel}</Text>
                                                 <View style={styles.projectTypeControls}>
-                                                    <TouchableOpacity
+                                                    <AppPressable unstable_pressDelay={0}
                                                         accessibilityRole="button"
                                                         onPress={() => {
                                                             updateMutableSelectedProject({ isSequential: !selectedProjectRef.current?.isSequential });
@@ -1297,8 +1269,8 @@ export function ProjectDetailModal({
                                                                 ? tFallback(t, 'projects.sequential', 'Sequential')
                                                                 : tFallback(t, 'projects.parallel', 'Parallel')}
                                                         </Text>
-                                                    </TouchableOpacity>
-                                                    <TouchableOpacity
+                                                    </AppPressable>
+                                                    <AppPressable unstable_pressDelay={0}
                                                         accessibilityLabel={projectTypeHelpLabel}
                                                         accessibilityRole="button"
                                                         onPress={showProjectTypeHelp}
@@ -1309,7 +1281,7 @@ export function ProjectDetailModal({
                                                         ]}
                                                     >
                                                         <Ionicons name="help-circle-outline" size={17} color={tc.secondaryText} />
-                                                    </TouchableOpacity>
+                                                    </AppPressable>
                                                 </View>
                                             </View>
                                         </View>
@@ -1318,7 +1290,7 @@ export function ProjectDetailModal({
                                             <View style={[styles.reviewContainer, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                                                 <View style={styles.reviewLabelRow}>
                                                     <Text style={[styles.reviewLabel, { color: tc.text }]}>{sequentialScopeLabel}</Text>
-                                                    <TouchableOpacity
+                                                    <AppPressable unstable_pressDelay={0}
                                                         accessibilityLabel={sequentialScopeHelpLabel}
                                                         accessibilityRole="button"
                                                         onPress={showSequentialScopeHelp}
@@ -1329,13 +1301,13 @@ export function ProjectDetailModal({
                                                         ]}
                                                     >
                                                         <Ionicons name="help-circle-outline" size={17} color={tc.secondaryText} />
-                                                    </TouchableOpacity>
+                                                    </AppPressable>
                                                 </View>
                                                 <View style={styles.sequentialScopeOptions}>
                                                     {(['project', 'section'] as const).map((scope) => {
                                                         const selected = resolvedSequentialScope === scope;
                                                         return (
-                                                            <TouchableOpacity
+                                                            <AppPressable unstable_pressDelay={0}
                                                                 key={scope}
                                                                 accessibilityRole="button"
                                                                 onPress={() => setSelectedProjectSequentialScope(scope)}
@@ -1360,7 +1332,7 @@ export function ProjectDetailModal({
                                                                         ? sequentialWithinSectionsLabel
                                                                         : sequentialAcrossSectionsLabel}
                                                                 </Text>
-                                                            </TouchableOpacity>
+                                                            </AppPressable>
                                                         );
                                                     })}
                                                 </View>
@@ -1371,7 +1343,7 @@ export function ProjectDetailModal({
                                             <View style={styles.reviewLabelRow}>
                                                 <Text style={[styles.reviewLabel, { color: tc.text }]}>{projectSectionsLabel}</Text>
                                                 {(canManageProjectSections || selectedProjectSections.length > 0) ? (
-                                                    <TouchableOpacity
+                                                    <AppPressable unstable_pressDelay={0}
                                                         accessibilityRole="button"
                                                         accessibilityLabel={selectedProjectSections.length > 0
                                                             ? tFallback(t, 'settings.manage', 'Manage')
@@ -1385,7 +1357,7 @@ export function ProjectDetailModal({
                                                                 ? tFallback(t, 'settings.manage', 'Manage')
                                                                 : tFallback(t, 'projects.addSection', 'Add Section')}
                                                         </Text>
-                                                    </TouchableOpacity>
+                                                    </AppPressable>
                                                 ) : null}
                                             </View>
                                             {selectedProjectSections.length > 0 ? (
@@ -1407,7 +1379,7 @@ export function ProjectDetailModal({
                                         <View style={[styles.reviewContainer, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                                             <View style={styles.projectMetadataRow}>
                                                 <Text style={[styles.reviewLabel, { color: tc.text }]}>{t('projects.areaLabel')}</Text>
-                                                <TouchableOpacity
+                                                <AppPressable unstable_pressDelay={0}
                                                     style={[styles.projectMetadataValueButton, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                                                     onPress={openAreaPicker}
                                                     disabled={isArchivedProject}
@@ -1419,11 +1391,11 @@ export function ProjectDetailModal({
                                                     <Text style={[styles.projectMetadataValueText, { color: tc.text }]} numberOfLines={1}>
                                                         {areaName}
                                                     </Text>
-                                                </TouchableOpacity>
+                                                </AppPressable>
                                             </View>
                                             <View style={[styles.projectMetadataRow, styles.projectMetadataRowDivider, { borderTopColor: tc.border }]}>
                                                 <Text style={[styles.reviewLabel, { color: tc.text }]}>{t('taskEdit.tagsLabel')}</Text>
-                                                <TouchableOpacity
+                                                <AppPressable unstable_pressDelay={0}
                                                     style={[styles.projectMetadataValueButton, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                                                     onPress={openTagPicker}
                                                     disabled={isArchivedProject}
@@ -1435,13 +1407,13 @@ export function ProjectDetailModal({
                                                     <Text style={[styles.projectMetadataValueText, { color: tc.text }]} numberOfLines={1}>
                                                         {selectedProject.tagIds?.length ? selectedProject.tagIds.join(', ') : t('common.none')}
                                                     </Text>
-                                                </TouchableOpacity>
+                                                </AppPressable>
                                             </View>
                                         </View>
 
                                         <View style={[styles.notesContainer, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                                             <View style={styles.notesHeaderRow}>
-                                                <TouchableOpacity
+                                                <AppPressable unstable_pressDelay={0}
                                                     style={[styles.notesHeader, { flex: 1 }]}
                                                     onPress={() => {
                                                         setNotesExpanded(!notesExpanded);
@@ -1451,10 +1423,10 @@ export function ProjectDetailModal({
                                                     <Text style={[styles.notesTitle, { color: tc.text }]}>
                                                         {notesExpanded ? '▾' : '▸'} {t('project.notes')}
                                                     </Text>
-                                                </TouchableOpacity>
+                                                </AppPressable>
                                                 {notesExpanded && (
                                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                                                        <TouchableOpacity
+                                                        <AppPressable unstable_pressDelay={0}
                                                             onPress={() => setShowNotesPreview((value) => !value)}
                                                             disabled={isArchivedProject}
                                                             accessibilityRole="button"
@@ -1465,18 +1437,19 @@ export function ProjectDetailModal({
                                                             <Text style={[styles.smallButtonText, { color: tc.tint }]}>
                                                                 {showNotesPreview ? t('markdown.edit') : t('markdown.preview')}
                                                             </Text>
-                                                        </TouchableOpacity>
-                                                        <TouchableOpacity
+                                                        </AppPressable>
+                                                        <AppPressable unstable_pressDelay={0}
                                                             onPress={() => setNotesFullscreen(true)}
                                                             accessibilityRole="button"
                                                             accessibilityLabel={t('markdown.expand')}
-                                                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                                                            style={styles.projectMetadataClearButton}
+                                                            hitSlop={4}
                                                             disabled={isArchivedProject}
                                                             accessibilityHint={isArchivedProject ? t('projects.reactivate') : undefined}
                                                             accessibilityState={{ disabled: isArchivedProject }}
                                                         >
                                                             <Ionicons name="expand-outline" size={20} color={tc.tint} />
-                                                        </TouchableOpacity>
+                                                        </AppPressable>
                                                     </View>
                                                 )}
                                             </View>
@@ -1539,7 +1512,7 @@ export function ProjectDetailModal({
                                             <View style={styles.attachmentsHeader}>
                                                 <Text style={[styles.attachmentsTitle, { color: tc.text }]}>{t('attachments.title')}</Text>
                                                 <View style={styles.attachmentsActions}>
-                                                    <TouchableOpacity
+                                                    <AppPressable unstable_pressDelay={0}
                                                         onPress={addProjectFileAttachment}
                                                         disabled={isArchivedProject}
                                                         accessibilityRole="button"
@@ -1548,8 +1521,8 @@ export function ProjectDetailModal({
                                                         style={[styles.smallButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                                     >
                                                         <Text style={[styles.smallButtonText, { color: tc.tint }]}>{t('attachments.addFile')}</Text>
-                                                    </TouchableOpacity>
-                                                    <TouchableOpacity
+                                                    </AppPressable>
+                                                    <AppPressable unstable_pressDelay={0}
                                                         onPress={() => {
                                                             if (isArchivedProject) return;
                                                             setLinkModalVisible(true);
@@ -1562,7 +1535,7 @@ export function ProjectDetailModal({
                                                         style={[styles.smallButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                                                     >
                                                         <Text style={[styles.smallButtonText, { color: tc.tint }]}>{t('attachments.addLink')}</Text>
-                                                    </TouchableOpacity>
+                                                    </AppPressable>
                                                 </View>
                                             </View>
                                             {((selectedProject.attachments || []) as Attachment[]).filter((attachment) => !attachment.deletedAt).length > 0 ? (
@@ -1576,7 +1549,7 @@ export function ProjectDetailModal({
                                                             const isDownloading = attachment.localStatus === 'downloading';
                                                             return (
                                                                 <View key={attachment.id} style={[styles.attachmentRow, { borderBottomColor: tc.border }]}>
-                                                                    <TouchableOpacity
+                                                                    <AppPressable unstable_pressDelay={0}
                                                                         style={styles.attachmentTitleWrap}
                                                                         onPress={() => openAttachment(attachment)}
                                                                         disabled={isDownloading}
@@ -1585,23 +1558,24 @@ export function ProjectDetailModal({
                                                                             {getAttachmentDisplayTitle(attachment)}
                                                                         </Text>
                                                                         <AttachmentProgressIndicator attachmentId={attachment.id} />
-                                                                    </TouchableOpacity>
+                                                                    </AppPressable>
                                                                     {isDownloading ? (
                                                                         <Text style={[styles.attachmentStatus, { color: tc.secondaryText }]}>
                                                                             {t('common.loading')}
                                                                         </Text>
                                                                     ) : canDownload ? (
-                                                                        <TouchableOpacity onPress={() => downloadAttachment(attachment)}>
+                                                                        <AppPressable style={styles.attachmentAction} onPress={() => downloadAttachment(attachment)}>
                                                                             <Text style={[styles.attachmentDownload, { color: tc.tint }]}>
                                                                                 {t('attachments.download')}
                                                                             </Text>
-                                                                        </TouchableOpacity>
+                                                                        </AppPressable>
                                                                     ) : isMissing ? (
                                                                         <Text style={[styles.attachmentStatus, { color: tc.secondaryText }]}>
                                                                             {t('attachments.missing')}
                                                                         </Text>
                                                                     ) : null}
-                                                                    <TouchableOpacity
+                                                                    <AppPressable unstable_pressDelay={0}
+                                                                        style={styles.attachmentAction}
                                                                         onPress={() => {
                                                                             if (!isArchivedProject) removeProjectAttachment(attachment.id);
                                                                         }}
@@ -1613,7 +1587,7 @@ export function ProjectDetailModal({
                                                                         <Text style={[styles.attachmentRemove, { color: tc.secondaryText }]}>
                                                                             {t('attachments.remove')}
                                                                         </Text>
-                                                                    </TouchableOpacity>
+                                                                    </AppPressable>
                                                                 </View>
                                                             );
                                                         })}
@@ -1625,7 +1599,7 @@ export function ProjectDetailModal({
                                             <View style={styles.projectMetadataRow}>
                                                 <Text style={[styles.reviewLabel, { color: tc.text }]}>{tFallback(t, 'taskEdit.startDateLabel', 'Start Date')}</Text>
                                                 <View style={styles.projectMetadataControls}>
-                                                    <TouchableOpacity
+                                                    <AppPressable unstable_pressDelay={0}
                                                         style={[styles.projectMetadataValueButton, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                                                         onPress={() => setShowStartDatePicker(true)}
                                                         disabled={isArchivedProject}
@@ -1637,9 +1611,9 @@ export function ProjectDetailModal({
                                                         <Text style={[styles.projectMetadataValueText, { color: tc.text }]} numberOfLines={1}>
                                                             {formatProjectDate(selectedProject.startDate, t('common.notSet'))}
                                                         </Text>
-                                                    </TouchableOpacity>
+                                                    </AppPressable>
                                                     {!!selectedProject.startDate ? (
-                                                        <TouchableOpacity
+                                                        <AppPressable unstable_pressDelay={0}
                                                             accessibilityRole="button"
                                                             accessibilityLabel={`${t('common.clear')} ${tFallback(t, 'taskEdit.startDateLabel', 'Start Date')}`}
                                                             style={styles.projectMetadataClearButton}
@@ -1651,7 +1625,7 @@ export function ProjectDetailModal({
                                                             accessibilityState={{ disabled: isArchivedProject }}
                                                         >
                                                             <Ionicons name="close-circle-outline" size={19} color={tc.secondaryText} />
-                                                        </TouchableOpacity>
+                                                        </AppPressable>
                                                     ) : null}
                                                 </View>
                                             </View>
@@ -1660,9 +1634,9 @@ export function ProjectDetailModal({
                                                     value={safeParseDate(selectedProject.startDate) ?? new Date()}
                                                     mode="date"
                                                     display="default"
-                                                    onChange={(_, date) => {
+                                                    onChange={(event, date) => {
                                                         setShowStartDatePicker(false);
-                                                        if (date) {
+                                                        if (event.type === 'set' && date) {
                                                             updateMutableSelectedProject({ startDate: safeFormatDate(date, 'yyyy-MM-dd') });
                                                         }
                                                     }}
@@ -1671,7 +1645,7 @@ export function ProjectDetailModal({
                                             <View style={[styles.projectMetadataRow, styles.projectMetadataRowDivider, { borderTopColor: tc.border }]}>
                                                 <Text style={[styles.reviewLabel, { color: tc.text }]}>{tFallback(t, 'taskEdit.dueDateLabel', 'Due Date')}</Text>
                                                 <View style={styles.projectMetadataControls}>
-                                                    <TouchableOpacity
+                                                    <AppPressable unstable_pressDelay={0}
                                                         style={[styles.projectMetadataValueButton, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                                                         onPress={() => setShowDueDatePicker(true)}
                                                         disabled={isArchivedProject}
@@ -1683,9 +1657,9 @@ export function ProjectDetailModal({
                                                         <Text style={[styles.projectMetadataValueText, { color: tc.text }]} numberOfLines={1}>
                                                             {formatProjectDate(selectedProject.dueDate, t('common.notSet'))}
                                                         </Text>
-                                                    </TouchableOpacity>
+                                                    </AppPressable>
                                                     {!!selectedProject.dueDate ? (
-                                                        <TouchableOpacity
+                                                        <AppPressable unstable_pressDelay={0}
                                                             accessibilityRole="button"
                                                             accessibilityLabel={`${t('common.clear')} ${tFallback(t, 'taskEdit.dueDateLabel', 'Due Date')}`}
                                                             style={styles.projectMetadataClearButton}
@@ -1697,7 +1671,7 @@ export function ProjectDetailModal({
                                                             accessibilityState={{ disabled: isArchivedProject }}
                                                         >
                                                             <Ionicons name="close-circle-outline" size={19} color={tc.secondaryText} />
-                                                        </TouchableOpacity>
+                                                        </AppPressable>
                                                     ) : null}
                                                 </View>
                                             </View>
@@ -1706,9 +1680,9 @@ export function ProjectDetailModal({
                                                     value={safeParseDate(selectedProject.dueDate) ?? new Date()}
                                                     mode="date"
                                                     display="default"
-                                                    onChange={(_, date) => {
+                                                    onChange={(event, date) => {
                                                         setShowDueDatePicker(false);
-                                                        if (date) {
+                                                        if (event.type === 'set' && date) {
                                                             updateMutableSelectedProject({ dueDate: safeFormatDate(date, 'yyyy-MM-dd') });
                                                         }
                                                     }}
@@ -1717,7 +1691,7 @@ export function ProjectDetailModal({
                                             <View style={[styles.projectMetadataRow, styles.projectMetadataRowDivider, { borderTopColor: tc.border }]}>
                                                 <Text style={[styles.reviewLabel, { color: tc.text }]}>{tFallback(t, 'projects.reviewAt', 'Review Date')}</Text>
                                                 <View style={styles.projectMetadataControls}>
-                                                    <TouchableOpacity
+                                                    <AppPressable unstable_pressDelay={0}
                                                         style={[styles.projectMetadataValueButton, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
                                                         onPress={() => setShowReviewPicker(true)}
                                                         disabled={isArchivedProject}
@@ -1729,9 +1703,9 @@ export function ProjectDetailModal({
                                                         <Text style={[styles.projectMetadataValueText, { color: tc.text }]} numberOfLines={1}>
                                                             {formatProjectDate(selectedProject.reviewAt, t('common.notSet'))}
                                                         </Text>
-                                                    </TouchableOpacity>
+                                                    </AppPressable>
                                                     {!!selectedProject.reviewAt ? (
-                                                        <TouchableOpacity
+                                                        <AppPressable unstable_pressDelay={0}
                                                             accessibilityRole="button"
                                                             accessibilityLabel={`${t('common.clear')} ${tFallback(t, 'projects.reviewAt', 'Review Date')}`}
                                                             style={styles.projectMetadataClearButton}
@@ -1743,7 +1717,7 @@ export function ProjectDetailModal({
                                                             accessibilityState={{ disabled: isArchivedProject }}
                                                         >
                                                             <Ionicons name="close-circle-outline" size={19} color={tc.secondaryText} />
-                                                        </TouchableOpacity>
+                                                        </AppPressable>
                                                     ) : null}
                                                 </View>
                                             </View>
@@ -1752,9 +1726,9 @@ export function ProjectDetailModal({
                                                     value={new Date(selectedProject.reviewAt || Date.now())}
                                                     mode="date"
                                                     display="default"
-                                                    onChange={(_, date) => {
+                                                    onChange={(event, date) => {
                                                         setShowReviewPicker(false);
-                                                        if (date) {
+                                                        if (event.type === 'set' && date) {
                                                             const iso = date.toISOString();
                                                             updateMutableSelectedProject({ reviewAt: iso });
                                                         }
@@ -1768,22 +1742,24 @@ export function ProjectDetailModal({
     ) : null;
 
     return (
-        <Modal
+        <MoeModal
             visible={overlayVisible}
-            onShow={() => {
-                if (selectedProject && selectedProjectRef.current?.id === selectedProject.id) setNativeModalShown(true);
+            live
+            onDidEnter={() => {
+                if (selectedProject && selectedProjectRef.current?.id === selectedProject.id) setModalEntered(true);
             }}
-            animationType="slide"
+            page
             presentationStyle={presentationStyle}
             transparent={false}
             allowSwipeDismissal
-            onRequestClose={onClose}
+            onRequestClose={handleProjectBack}
             onDismiss={onDismiss}
         >
             {/* Android Modal content needs its own gesture root; the screen root does not cover Modal.
                 https://docs.swmansion.com/react-native-gesture-handler/docs/fundamentals/installation/#android */}
             <GestureHandlerRootView style={{ flex: 1 }}>
                 <MoeCompletionFeedbackHost active={overlayVisible} scopeKey={selectedProject?.id ?? ''}>
+                <MoeModalContent visible={overlayVisible}>
                 <KeyboardAccessoryHost backgroundColor={tc.bg}>
                     <SafeAreaView style={[styles.projectDetailRoot, { backgroundColor: tc.bg }]} edges={safeAreaEdges}>
                         <SandboxWorkspaceCue />
@@ -1791,15 +1767,15 @@ export function ProjectDetailModal({
                             <>
                                 <MoeGlassPanel active={overlayVisible} cornerRadius={0} style={styles.projectOperationLayer}>
                                 <View style={modalHeaderStyle}>
-                                    <TouchableOpacity
-                                        onPress={onClose}
+                                    <AppPressable unstable_pressDelay={0}
+                                        onPress={handleProjectBack}
                                         style={styles.backButton}
                                         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                                         accessibilityRole="button"
                                         accessibilityLabel={tFallback(t, 'common.back', 'Back')}
                                     >
                                         <Ionicons name="chevron-back" size={24} color={tc.tint} />
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                     <TextInput
                                         style={[styles.modalTitle, { color: tc.text, marginLeft: 8, flex: 1 }]}
                                         value={projectTitleDraft}
@@ -1822,7 +1798,7 @@ export function ProjectDetailModal({
                                         }}
                                         returnKeyType="done"
                                     />
-                                    <TouchableOpacity
+                                    <AppPressable unstable_pressDelay={0}
                                         accessibilityRole="button"
                                         accessibilityLabel={projectActionsLabel}
                                         accessibilityState={{ expanded: projectActionsVisible }}
@@ -1832,28 +1808,27 @@ export function ProjectDetailModal({
                                         testID="project-actions-menu-button"
                                     >
                                         <Ionicons name="ellipsis-horizontal" size={20} color={tc.secondaryText} />
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                 </View>
                                 <View style={styles.projectContainerPath}>
-                                    <TouchableOpacity onPress={openAreaPicker} disabled={isArchivedProject}
+                                    <AppPressable unstable_pressDelay={0} onPress={openAreaPicker} disabled={isArchivedProject}
                                         accessibilityRole="button" accessibilityLabel={`${t('projects.areaLabel')}: ${areaName}`}
                                         accessibilityState={{ disabled: isArchivedProject }}
                                         style={[styles.projectContainerChip, { borderColor: tc.border, backgroundColor: tc.filterBg }]}>
                                         <MoeFolderIcon icon={areaIcon} color={tc.secondaryText} />
                                         <Text style={[styles.projectContainerText, { color: tc.text }]} numberOfLines={2}>{areaName}</Text>
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                     {canManageProjectSections || selectedProjectSections.length > 0 ? (
-                                        <TouchableOpacity onPress={() => setSectionManagerVisible(true)} accessibilityRole="button"
+                                        <AppPressable unstable_pressDelay={0} onPress={() => setSectionManagerVisible(true)} accessibilityRole="button"
                                             accessibilityLabel={projectSectionsLabel}
                                             style={[styles.projectContainerChip, { borderColor: tc.border, backgroundColor: tc.filterBg }]}>
                                             <Text style={{ color: tc.tint }}>{projectSectionsLabel} · {selectedProjectSections.length}</Text>
                                             <Ionicons name="chevron-forward" size={14} color={tc.tint} />
-                                        </TouchableOpacity>
+                                        </AppPressable>
                                     ) : null}
                                 </View>
                                 {projectTaskPinnedToolbar}
                                 </MoeGlassPanel>
-                                {projectTaskSelectionBulkBar}
                                 <ProjectDetailScrollFrame backgroundColor={tc.bg}>
                                 {projectTaskReorderMode ? projectDetailListHeader : null}
 
@@ -1869,28 +1844,31 @@ export function ProjectDetailModal({
                                         onReorderModeChange={handleProjectTaskReorderModeChange}
                                         listHeaderComponent={projectTaskReorderMode ? null : projectDetailListHeader}
                                         listRef={projectDetailListRef}
-                                        onListScroll={handleProjectListScroll}
                                         contentPaddingBottom={projectDetailKeyboardBottomInset > 0 ? projectDetailKeyboardBottomInset + 12 : 12}
                                         onBulkBarPropsChange={handleProjectBulkBarPropsChange}
                                         filterOpenSignal={projectTaskFilterOpenSignal}
                                         onFilterStateChange={handleProjectFilterStateChange}
                                     />
                                 </View>
+                                {projectTaskSelectionBulkBar}
                                 </ProjectDetailScrollFrame>
-                                <TaskListSortModal
+                                <MoeModalPresence>
+                                {projectSortModalVisible && <TaskListSortModal
                                     onClose={() => setProjectSortModalVisible(false)}
                                     onSelect={handleProjectTaskSortSelect}
                                     sortBy={projectTaskSortBy}
                                     sortOptions={PROJECT_TASK_SORT_OPTIONS}
                                     t={t}
                                     themeColors={tc}
-                                    visible={projectSortModalVisible}
-                                />
-                                <ProjectOptionsModal
+                                    visible
+                                />}
+                                </MoeModalPresence>
+                                <MoeModalPresence>
+                                {projectViewOptionsVisible && <ProjectOptionsModal
                                     closeLabel={closeLabel}
                                     onClose={() => setProjectViewOptionsVisible(false)}
                                     title={moreOptionsLabel}
-                                    visible={projectViewOptionsVisible}
+                                    visible
                                     tc={tc}
                                 >
                                     <ProjectOptionRow
@@ -1941,12 +1919,14 @@ export function ProjectDetailModal({
                                             tc={tc}
                                         />
                                     ) : null}
-                                </ProjectOptionsModal>
-                                <ProjectOptionsModal
+                                </ProjectOptionsModal>}
+                                </MoeModalPresence>
+                                <MoeModalPresence>
+                                {projectActionsVisible && <ProjectOptionsModal
                                     closeLabel={closeLabel}
                                     onClose={() => setProjectActionsVisible(false)}
                                     title={projectActionsLabel}
-                                    visible={projectActionsVisible}
+                                    visible
                                     tc={tc}
                                 >
                                     <ProjectOptionRow
@@ -2013,7 +1993,9 @@ export function ProjectDetailModal({
                                         tone="danger"
                                         tc={tc}
                                     />
-                                </ProjectOptionsModal>
+                                </ProjectOptionsModal>}
+                                </MoeModalPresence>
+                                <MoeModalPresence visible={sectionManagerVisible}>
                                 <ProjectSectionManagerModal
                                     addSection={addSection}
                                     canManage={canManageProjectSections}
@@ -2027,6 +2009,8 @@ export function ProjectDetailModal({
                                     updateSection={updateSection}
                                     visible={sectionManagerVisible}
                                 />
+                                </MoeModalPresence>
+                                <MoeModalPresence visible={!isArchivedProject && notesFullscreen} freezeOnExit>
                                 <ExpandedMarkdownEditor
                                     isOpen={!isArchivedProject && notesFullscreen}
                                     onClose={() => setNotesFullscreen(false)}
@@ -2045,17 +2029,19 @@ export function ProjectDetailModal({
                                     onUndo={handleSelectedProjectNotesUndo}
                                     onApplyAction={handleSelectedProjectNotesApplyAction}
                                 />
+                                </MoeModalPresence>
                             </>
                         ) : null}
                     </SafeAreaView>
                 </KeyboardAccessoryHost>
-                <MoeCelebration active={Boolean(celebrationActive)} projectId={selectedProject?.id} />
+                </MoeModalContent>
+                {celebrationActive && <MoeCelebration active projectId={selectedProject?.id} />}
                 </MoeCompletionFeedbackHost>
                 <ToastViewport />
                 {/* Last child so the alert covers the header and the toasts (#940). */}
-                <ThemedAlertHost />
+                {Platform.OS !== 'android' && <ThemedAlertHost />}
             </GestureHandlerRootView>
-        </Modal>
+        </MoeModal>
     );
 }
 

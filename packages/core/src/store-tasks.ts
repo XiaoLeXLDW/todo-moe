@@ -7,7 +7,7 @@ import {
 import type { AppData, PendingRemoteAttachmentDelete, Section, Task, TaskStatus } from './types';
 import type { StorageAdapter, TaskQueryOptions } from './storage';
 import { taskMatchesQuery } from './task-query';
-import type { StoreActionResult, TaskStore } from './store-types';
+import { TASK_UNDO_EXPIRED, type StoreActionResult, type TaskCompletionReceipt, type TaskStore } from './store-types';
 import {
     applyTaskProjectReactivationTransition,
     applyTaskUpdates,
@@ -29,6 +29,8 @@ import {
     type ProjectOrderReserver,
 } from './store-helpers';
 import { logInfo, logWarn } from './logger';
+import { syncedAttachmentMetadata } from './synced-attachment-metadata';
+import { isDeepJsonEqual } from './sync-helpers';
 import {
     isTaskActionable,
     isTaskCancelled,
@@ -56,6 +58,59 @@ import {
 } from './tombstone-compaction';
 
 const SLOW_TASK_UPDATE_LOG_THRESHOLD_MS = 500;
+
+// Legacy desktop callbacks retain only the task id. A sync reload may replace
+// its JS object even when only an attachment's independent revision changed.
+type CompletionEntry = Pick<Task, 'rev' | 'revBy'> & { receipt: TaskCompletionReceipt };
+const completions = new WeakMap<StorageAdapter, Map<string, CompletionEntry>>();
+// Only a real reopen can authorize restoring completed history without creating
+// a new occurrence. Dropping the caller's write result also drops both snapshots.
+const reopenedCompletions = new WeakMap<StoreActionResult, { storage: StorageAdapter; before: Task; after: Task }>();
+export function hasRecordedTaskCompletion(taskId: string, storage: StorageAdapter): boolean {
+    return completions.get(storage)?.has(taskId) ?? false;
+}
+
+export function getRecurringCompletionReceipt(task: Task | undefined, storage: StorageAdapter) {
+    if (!task || task.status !== 'done' || task.deletedAt) return;
+    const entry = completions.get(storage)?.get(task.id);
+    if (entry && entry.receipt.completedAt === task.completedAt && entry.rev === task.rev && entry.revBy === task.revBy) {
+        return entry.receipt;
+    }
+}
+
+const recordCompletion = (storage: StorageAdapter, previous: Task, task: Task, successor: Task | null, updates: Partial<Task>) => {
+    let entries = completions.get(storage);
+    if (task.status !== 'done' || task.deletedAt || !task.completedAt) {
+        entries?.delete(task.id);
+        return;
+    }
+    if (previous.status === 'done') {
+        const receipt = getRecurringCompletionReceipt(previous, storage);
+        if (receipt && previous.completedAt === task.completedAt) entries?.set(task.id, { rev: task.rev, revBy: task.revBy, receipt });
+        return;
+    }
+    if (!entries) {
+        entries = new Map();
+        completions.set(storage, entries);
+    }
+    const receipt: TaskCompletionReceipt = {
+        taskId: task.id,
+        completedAt: task.completedAt,
+        rev: task.rev,
+        revBy: task.revBy,
+        before: { status: previous.status, isFocusedToday: previous.isFocusedToday, focusOrder: previous.focusOrder },
+    };
+    const changes = (Object.keys(updates) as (keyof Task)[]).filter((field) =>
+        !['status', 'isFocusedToday', 'focusOrder', 'completedAt', 'rev', 'revBy', 'updatedAt'].includes(field)
+        && !isDeepJsonEqual(previous[field], task[field]));
+    if (changes.length) receipt.changes = changes.map((field) => ({ field, previous: previous[field], applied: task[field] }));
+    if (successor) {
+        const { id, status, rev, revBy, updatedAt } = successor;
+        receipt.successor = { id, status, rev, revBy, updatedAt, attachments: successor.attachments?.map(syncedAttachmentMetadata) };
+    }
+    entries.set(task.id, { rev: task.rev, revBy: task.revBy, receipt });
+    return receipt;
+};
 
 const collectAttachmentCloudKeysForTasks = (tasks: readonly Task[]): Set<string> => {
     const cloudKeys = new Set<string>();
@@ -639,13 +694,20 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
      * @param id Task ID
      * @param updates Properties to update
      */
-    updateTask: async (id: string, updates: Partial<Task>) => {
+    updateTask: async (id, updates, options) => {
         const updateStartedAt = Date.now();
         const changeAt = Date.now();
         const now = new Date().toISOString();
         const currentState = get();
         const existingTask = currentState._tasksById.get(id);
+        const reopenResult = options?.restoreReopenedCompletion;
+        const reopen = reopenResult && reopenedCompletions.get(reopenResult);
+        if (reopenResult && (!reopen || reopen.storage !== getStorage() || reopen.before.id !== id
+            || options.expectedTask !== reopen.after || Object.keys(updates).length !== 0)) {
+            return actionFail(TASK_UNDO_EXPIRED);
+        }
         if (!existingTask) {
+            if (options?.expectedTask) return actionFail(TASK_UNDO_EXPIRED);
             const message = 'Task not found';
             logWarn('updateTask skipped: task not found', {
                 scope: 'store',
@@ -668,7 +730,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             [{ task: existingTask, updates }],
             currentState,
         );
-        if (optimisticRetryProjectIds.length > 0) {
+        if (optimisticRetryProjectIds.length > 0 && !options?.expectedTask) {
             try {
                 await get().persistSnapshot();
                 await flushPendingSave();
@@ -706,6 +768,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
         let snapshot: AppData | null = null;
         const incrementalPersistence: {
             task?: Task;
+            completion?: TaskCompletionReceipt;
             hasRecurringFollowUp: boolean;
             mintedDeviceId: boolean;
             reactivatedProjectIds: string[];
@@ -723,7 +786,9 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             set((state) => {
                 const producerStartedAt = Date.now();
                 const oldTask = state._tasksById.get(id);
-                if (!oldTask) {
+                // A document replacement can arrive after the UI checks its receipt.
+                // Compare inside the same store write that restores the prior fields.
+                if (!oldTask || (options?.expectedTask && !isDeepJsonEqual(oldTask, options.expectedTask))) {
                     setProducerMs = Date.now() - producerStartedAt;
                     return state;
                 }
@@ -733,11 +798,9 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                     revBy: deviceState.deviceId,
                 };
 
-                const { updatedTask, nextRecurringTask } = applyTaskUpdates(
-                    oldTask,
-                    { ...preparedUpdates.updates, ...revisionPatch },
-                    now
-                );
+                const { updatedTask, nextRecurringTask } = reopen
+                    ? { updatedTask: { ...reopen.before, ...revisionPatch, updatedAt: now }, nextRecurringTask: null }
+                    : applyTaskUpdates(oldTask, { ...preparedUpdates.updates, ...revisionPatch }, now);
                 const stampedNextRecurringTask = stampNewRecurringFollowUp(
                     nextRecurringTask,
                     deviceState.deviceId,
@@ -750,6 +813,9 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                 const recurringFollowUpTask = findExistingRecurringFollowUp(state._allTasks, stampedNextRecurringTask, oldTask.id)
                     ? null
                     : stampedNextRecurringTask;
+                if (!reopen) {
+                    incrementalPersistence.completion = recordCompletion(getStorage(), oldTask, updatedTask, recurringFollowUpTask, preparedUpdates.updates);
+                }
                 incrementalPersistence.task = updatedTask;
                 incrementalPersistence.hasRecurringFollowUp = recurringFollowUpTask !== null;
                 incrementalPersistence.mintedDeviceId = deviceState.updated;
@@ -785,6 +851,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
         } finally {
             if (notifyProfilingEnabled) notifyProfile = endNotifyProfile();
         }
+        if (options?.expectedTask && !incrementalPersistence.task) return actionFail(TASK_UNDO_EXPIRED);
         const setStateMs = Date.now() - setStateStartedAt;
         const persistenceStartedAt = Date.now();
         const storage = getStorage();
@@ -864,7 +931,18 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             }
             logTaskProjectReactivationSaved(incrementalPersistence.reactivatedProjectIds.length);
         }
-        return actionOk();
+        const { completion } = incrementalPersistence;
+        const result = actionOk(completion ? { completion, ...(existingTask.recurrence ? { recurringCompletion: completion } : {}) } : undefined);
+        if (reopenResult) reopenedCompletions.delete(reopenResult);
+        if (options?.captureUpdatedTask) {
+            result.updatedTask = incrementalPersistence.task;
+            if (result.updatedTask && existingTask.status === 'done' && !existingTask.deletedAt
+                && !isTaskFinished(result.updatedTask) && Object.keys(updates).length === 1 && updates.status
+                && !incrementalPersistence.reactivatedProjectIds.length) {
+                reopenedCompletions.set(result, { storage, before: existingTask, after: result.updatedTask });
+            }
+        }
+        return result;
     },
 
     /** Archive a task as cancelled without completing or advancing recurrence. */
@@ -1414,7 +1492,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
     /**
      * Batch update tasks in a single save cycle.
      */
-    batchUpdateTasks: async (updatesList: Array<{ id: string; updates: Partial<Task> }>) => {
+    batchUpdateTasks: async (updatesList) => {
         if (updatesList.length === 0) return actionOk();
         const hasInvalidCancellationTimestamp = updatesList.some(({ updates }) => (
             hasOwnField(updates, 'cancelledAt')
@@ -1441,6 +1519,9 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
             const message = `Duplicate task ids in batch update: ${duplicateTaskIds.join(', ')}`;
             set({ error: message });
             return actionFail(message);
+        }
+        if (updatesList.some(({ id, expectedTask }) => expectedTask && !isDeepJsonEqual(state._tasksById.get(id), expectedTask))) {
+            return actionFail(TASK_UNDO_EXPIRED);
         }
         const existingTaskIds = new Set(state._tasksById.keys());
         const missingIds = Array.from(new Set(
@@ -1527,6 +1608,7 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                 // Guard before the call: its arguments copy the whole collection,
                 // and evaluating them once per updated task made "select all ->
                 // move" quadratic even though almost nothing recurs.
+                let createdSuccessor: Task | null = null;
                 if (stampedNextRecurringTask) {
                     const duplicateFollowUp = findExistingRecurringFollowUp(
                         [...newAllTasksBase, ...nextRecurringTasks],
@@ -1534,9 +1616,11 @@ export const createTaskActions = ({ set, get, getStorage, debouncedSave, flushPe
                         task.id
                     );
                     if (!duplicateFollowUp) {
+                        createdSuccessor = stampedNextRecurringTask;
                         nextRecurringTasks.push(stampedNextRecurringTask);
                     }
                 }
+                recordCompletion(getStorage(), task, updatedTask, createdSuccessor, adjustedUpdates);
                 newAllTasksBase[index] = updatedTask;
             }
 

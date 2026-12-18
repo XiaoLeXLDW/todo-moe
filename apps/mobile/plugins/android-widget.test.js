@@ -9,7 +9,6 @@ const { compactWidgetLocales, compactWidgetValuesDirectory } = require('./androi
 
 const {
   ACTIVITY_NAME,
-  CAPTURE_ACTION,
   CAPTURE_RECEIVER_NAME,
   CONFIGURE_ACTIVITY_NAME,
   SERVICE_NAME,
@@ -148,7 +147,7 @@ describe('android-widget', () => {
       'intent-filter': [{ action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }] }],
       'meta-data': [{ $: { 'android:name': 'android.appwidget.provider', 'android:resource': '@xml/mindwtr_compact_widget_info' } }],
     }, {
-      $: { 'android:name': 'tech.dongdongbh.mindwtr.androidwidget.QuickCaptureWidgetProvider', 'android:label': 'Mindwtr Dev quick capture', 'android:exported': 'true' },
+      $: { 'android:name': 'tech.dongdongbh.mindwtr.androidwidget.QuickCaptureWidgetProvider', 'android:label': '@string/mindwtr_quick_capture_widget_label', 'android:exported': 'true' },
       'intent-filter': [{ action: [{ $: { 'android:name': 'android.appwidget.action.APPWIDGET_UPDATE' } }] }],
       'meta-data': [{ $: { 'android:name': 'android.appwidget.provider', 'android:resource': '@xml/mindwtr_quick_capture_widget_info' } }],
     }, {
@@ -157,7 +156,7 @@ describe('android-widget', () => {
       'meta-data': [{ $: { 'android:name': 'android.appwidget.provider', 'android:resource': '@xml/mindwtr_legacy_tasks_widget_info' } }],
     }, {
       $: { 'android:name': CAPTURE_RECEIVER_NAME, 'android:exported': 'true' },
-      'intent-filter': [{ action: [{ $: { 'android:name': CAPTURE_ACTION } }] }],
+      'intent-filter': [{ action: [{ $: { 'android:name': 'tech.dongdongbh.mindwtr.dev.action.CAPTURE' } }] }],
     }]);
     expect(application.service).toEqual([{
       $: { 'android:name': SERVICE_NAME, 'android:permission': 'android.permission.BIND_REMOTEVIEWS', 'android:exported': 'false' },

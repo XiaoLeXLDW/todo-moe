@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
 import { UserRound } from 'lucide-react-native';
 
 import { styles } from '../inbox-processing-modal.styles';
@@ -79,12 +80,12 @@ export function InboxExecutionSection({
           tc={tc}
         />
       )}
-      <TouchableOpacity
+      <AppPressable
         style={[styles.buttonSecondary, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
         onPress={handleSendDelegateRequest}
       >
         <Text style={[styles.buttonText, { color: tc.text }]}>{t('process.delegateSendRequest')}</Text>
-      </TouchableOpacity>
+      </AppPressable>
     </View>
   );
 }

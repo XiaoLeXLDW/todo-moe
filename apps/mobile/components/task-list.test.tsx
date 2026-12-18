@@ -3,6 +3,8 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppSettings, Area, Project, Task } from '@mindwtr/core';
 import { MoeCompletionFeedbackHost, useMoeCompletionFeedback } from '../moe/MoeCompletionFeedback';
+import { TaskList } from './task-list';
+import { useTaskListSelection } from './use-task-list-selection';
 
 const addTaskMock = vi.hoisted(() => vi.fn());
 const updateTaskMock = vi.hoisted(() => vi.fn());
@@ -11,10 +13,12 @@ const taskEditModalPropsSpy = vi.hoisted(() => vi.fn());
 const bulkOrganizeModalPropsSpy = vi.hoisted(() => vi.fn());
 const taskListHeaderPropsSpy = vi.hoisted(() => vi.fn());
 const flatListPropsSpy = vi.hoisted(() => vi.fn());
+const flatListCommit = vi.hoisted(() => vi.fn());
 const flatListScrollToIndexMock = vi.hoisted(() => vi.fn());
 const flatListScrollToOffsetMock = vi.hoisted(() => vi.fn());
 const rowRenderSpy = vi.hoisted(() => vi.fn());
 const showToastMock = vi.hoisted(() => vi.fn());
+const setAreaFilter = vi.hoisted(() => vi.fn());
 const mobileAreaFilterState = vi.hoisted(() => ({
   current: {
     areaById: new Map<string, Area>(),
@@ -104,7 +108,7 @@ const storeState = vi.hoisted(() => ({
   setHighlightTask: setHighlightTaskMock,
 }));
 
-vi.mock('react-native', () => ({
+vi.mock('react-native', async (original) => ({
   Animated: {
     View: ({ children, ...props }: any) => React.createElement('Animated.View', props, children),
     Value: class {
@@ -124,7 +128,7 @@ vi.mock('react-native', () => ({
       scrollToIndex: flatListScrollToIndexMock,
       scrollToOffset: flatListScrollToOffsetMock,
     }));
-    return React.createElement(
+    const list = React.createElement(
       'FlatList',
       null,
       typeof ListHeaderComponent === 'function' ? React.createElement(ListHeaderComponent) : ListHeaderComponent,
@@ -132,6 +136,7 @@ vi.mock('react-native', () => ({
         ? data.map((item: unknown, index: number) => renderItem?.({ item, index }))
         : (typeof ListEmptyComponent === 'function' ? React.createElement(ListEmptyComponent) : ListEmptyComponent),
     );
+    return <React.Profiler id="task-list" onRender={flatListCommit}>{list}</React.Profiler>;
   }),
   Modal: ({ children, visible, ...props }: any) => (visible ? React.createElement('Modal', props, children) : null),
   // The save/add paths open a performance diagnostic, which reads Platform.OS.
@@ -139,7 +144,7 @@ vi.mock('react-native', () => ({
   Pressable: ({ children, onPress, ...props }: any) => React.createElement('Pressable', { ...props, onPress }, children),
   RefreshControl: () => null,
   ScrollView: ({ children, ...props }: any) => React.createElement('ScrollView', props, children),
-  StyleSheet: { create: (styles: unknown) => styles },
+  StyleSheet: (await original<typeof import('react-native')>()).StyleSheet,
   Text: ({ children, ...props }: any) => React.createElement('Text', props, children),
   // TokenPickerModal's search field.
   TextInput: () => React.createElement('TextInput'),
@@ -268,7 +273,7 @@ vi.mock('@/hooks/use-reduced-motion', () => ({
 }));
 
 vi.mock('@/hooks/use-mobile-area-filter', () => ({
-  useMobileAreaFilter: () => mobileAreaFilterState.current,
+  useMobileAreaFilter: () => ({ ...mobileAreaFilterState.current, setAreaFilter }),
 }));
 
 vi.mock('@/contexts/toast-context', () => ({
@@ -294,12 +299,13 @@ vi.mock('@/lib/task-meta-navigation', () => ({
 }));
 
 vi.mock('../lib/app-log', () => ({
+  isLoggingEnabled: () => false,
   logError: vi.fn(),
   logInfo: vi.fn(),
 }));
 
 vi.mock('./use-task-list-selection', () => ({
-  useTaskListSelection: () => taskListSelectionState.current,
+  useTaskListSelection: vi.fn(() => taskListSelectionState.current),
   usePruneSelectionToVisible: () => undefined,
 }));
 
@@ -362,8 +368,6 @@ vi.mock('./task-list/TaskListSortModal', () => ({
 vi.mock('./task-list/TaskListTagModal', () => ({
   TaskListTagModal: () => null,
 }));
-
-import { TaskList } from './task-list';
 
 const latestHeaderProps = () => taskListHeaderPropsSpy.mock.calls.at(-1)?.[0];
 
@@ -439,6 +443,50 @@ describe('TaskList', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it.each([320, 740])('preserves the Inbox anchor at %i and reclaims dock padding when its normal range fits', async (offset) => {
+    const { useTaskListSelection: realSelection } = await vi.importActual<typeof import('./use-task-list-selection')>('./use-task-list-selection');
+    await vi.mocked(useTaskListSelection).withImplementation(realSelection, async () => {
+      const task = makeTask('inbox-anchor', 'Hold this row', { status: 'inbox', projectId: undefined });
+      const listRef = React.createRef<any>();
+      let tree!: ReturnType<typeof create>;
+      await act(async () => {
+        tree = create(<TaskList statusFilter="inbox" title="Inbox" taskSource={[task]} listRef={listRef} enableBulkActions enableInboxBulkOrganize />);
+      });
+      const list = tree.root.findByType('FlatList' as never);
+      const row = tree.root.findByType('SwipeableTaskItem' as never);
+      const listProps = () => flatListPropsSpy.mock.calls.at(-1)?.[0];
+      const normalStyle = listProps().contentContainerStyle;
+      listRef.current.scrollToOffset({ offset: 320, animated: false });
+      flatListScrollToOffsetMock.mockClear();
+      act(() => row.props.actions.toggleSelect(task));
+      const dock = tree.root.findByType('TaskListBulkBar' as never);
+      expect(row.props.selectionMode).toBe(true);
+      expect(dock.props.selectedCount).toBe(1);
+      expect(dock.props.onOpenOrganize).toBeTypeOf('function');
+      expect(flatListPropsSpy.mock.calls.at(-1)?.[0].itemLayoutAnimation).toBeUndefined();
+      act(() => dock.props.onClearanceChange(188));
+      const selectedStyle = listProps().contentContainerStyle;
+      const scroll = (y: number) => listProps().onScroll({ nativeEvent: {
+        contentOffset: { y }, contentSize: { height: 1188 }, layoutMeasurement: { height: 400 },
+      } });
+      act(() => scroll(offset));
+      act(() => dock.props.onExitSelectionMode());
+      expect(tree.root.findAllByType('TaskListBulkBar' as never)).toHaveLength(0);
+      if (offset > 612) {
+        expect(listProps().contentContainerStyle).toBe(selectedStyle);
+        act(() => scroll(613));
+        expect(listProps().contentContainerStyle).toBe(selectedStyle);
+        act(() => scroll(612)); // 1188 - 400 - (188 - 12) is the unpadded range's end.
+      }
+      expect(listProps().contentContainerStyle).toBe(normalStyle);
+      expect(listProps().onScroll).toBeUndefined();
+      expect(tree.root.findByType('FlatList' as never)).toBe(list);
+      expect(flatListScrollToIndexMock).not.toHaveBeenCalled();
+      expect(flatListScrollToOffsetMock).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
   });
 
   it('shows a References pile below the project list, including tag-matched references (#1000)', async () => {
@@ -618,6 +666,19 @@ describe('TaskList', () => {
     act(() => {
       tree.unmount();
     });
+  });
+
+  it.each(['done', 'inbox', 'reference'] as const)('offers all folders only for hidden %s rows', async status => {
+    mobileAreaFilterState.current.resolvedAreaFilter = { included: ['work'], excluded: [] };
+    setAreaFilter.mockClear();
+    const render = (tasks: Task[]) => <TaskList statusFilter={status} taskSource={tasks} title="Test" />;
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(render([makeTask('one', 'Hidden', { status })])); });
+    act(() => tree.root.findByProps({ accessibilityLabel: 'Show all areas' }).props.onPress());
+    expect(setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+    act(() => tree.update(render([makeTask('other', 'Different bucket', { status: 'someday' })])));
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all areas' })).toHaveLength(0);
+    act(() => tree.unmount());
   });
 
   it('folds a grouping heading, dropping its rows from the list data', async () => {
@@ -863,6 +924,33 @@ describe('TaskList', () => {
     });
   });
 
+  it.each([
+    ['view', undefined],
+    ['task', undefined],
+    ['view', 'checklist'],
+  ] as const)('isolates editor open and close from FlatList for %s / %s', async (defaultTab, initialSection) => {
+    const task = makeTask('isolated', 'Edit this task');
+    storeState.tasks = storeState._allTasks = [task];
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(
+        <TaskList statusFilter="next" title="Next" taskSource={[task]} showHeader={false} defaultEditTab={defaultTab} />,
+      );
+    });
+    const row = tree.root.findByType('SwipeableTaskItem' as unknown as React.ElementType);
+    expect(flatListCommit).toHaveBeenCalled();
+    flatListCommit.mockClear();
+    flatListPropsSpy.mockClear();
+    act(() => row.props.actions.edit(task, initialSection));
+    const editor = taskEditModalPropsSpy.mock.calls.at(-1)?.[0];
+    expect(editor).toMatchObject({ visible: true, task, defaultTab, initialSection });
+    act(() => editor.onClose());
+    expect(tree.root.findAllByType('TaskEditModal' as unknown as React.ElementType)).toHaveLength(0);
+    expect(flatListCommit).not.toHaveBeenCalled();
+    expect(flatListPropsSpy).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
   // The editor owns its draft lifecycle, so the list must return the store
   // result and leave the session open when persistence refuses the write.
   it('hands the store result back to the editor so a failed save can surface', async () => {
@@ -907,7 +995,7 @@ describe('TaskList', () => {
     expect(saveResult).toEqual({ success: true });
     expect(updateTaskMock).toHaveBeenCalledTimes(2);
     act(() => retainedEditor.onClose());
-    expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0].visible).toBe(false);
+    expect(tree.root.findAllByType('TaskEditModal' as unknown as React.ElementType)).toHaveLength(0);
 
     act(() => {
       tree.unmount();
@@ -937,11 +1025,13 @@ describe('TaskList', () => {
     });
 
     const rows = tree.root.findAllByType('SwipeableTaskItem' as unknown as React.ElementType);
-    act(() => rows[0].props.actions.edit(firstTask));
+    act(() => rows[0].props.actions.edit(firstTask, 'checklist'));
     const firstEditor = taskEditModalPropsSpy.mock.calls.at(-1)?.[0];
+    expect(firstEditor.initialSection).toBe('checklist');
     const pendingSave = firstEditor.onSave(firstTask.id, { title: 'Review launch notes v2' });
     act(() => firstEditor.onClose());
     act(() => rows[1].props.actions.edit(secondTask));
+    expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0].initialSection).toBeUndefined();
     expect(taskEditModalPropsSpy.mock.calls.at(-1)?.[0]).toEqual(expect.objectContaining({
       visible: true,
       task: secondTask,

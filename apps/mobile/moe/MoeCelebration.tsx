@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, AppState } from 'react-native';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useLanguage } from '../contexts/language-context';
 import { useThemeColors } from '../hooks/use-theme-colors';
@@ -8,80 +8,62 @@ import { useMoePreferences } from './preferences';
 import { subscribeListCompleted, type ListCompletedEvent } from './completion';
 import { resolveMoeCompletionMotion } from './completion-motion';
 
-import { MoeCelebrationVisual } from './MoeCelebrationVisual';
-import { MoeCelebrationLayer, MoeCelebrationStage } from './MoeCelebrationLayer';
+import { MoeCelebrationVisual, useListBurst } from './MoeCelebrationVisual';
+import { useMoeParticleRegistry } from './MoeCompletionParticles';
+import { MoeCelebrationLayer, MoeCelebrationStage, useMoeCelebrationScope } from './MoeCelebrationLayer';
 
 export function MoeCelebration({ active, projectId }: { active?: boolean; projectId?: string } = {}) {
   const [event, setEvent] = useState<ListCompletedEvent | null>(null);
   const preferences = useMoePreferences();
   const reduced = useReducedMotion();
   const focused = useIsFocused();
-  // A native Modal owns its presentation lifecycle; Activity blur describes
-  // the window behind it. The tab instance keeps the original Activity gate.
+  const scope = useMoeCelebrationScope();
   const hostActive = active ?? focused;
-  const ownsModalLifecycle = active !== undefined;
   const tc = useThemeColors();
   const { language } = useLanguage();
-  const progress = useRef(new Animated.Value(1)).current;
-  const disposeCurrent = useRef<() => void>(() => {});
-  const expiresAt = useRef(0);
-  const appWindowFocused = useRef(AppState.currentState === 'active');
   const motion = resolveMoeCompletionMotion(preferences.motion, reduced);
+  const owner = useId();
+  const registry = useMoeParticleRegistry();
+  const burst = useListBurst(motion, tc, owner);
+  const current = useRef<number | undefined>(undefined);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const clearCurrent = useCallback(() => {
-    disposeCurrent.current();
+    clearTimeout(timer.current);
+    current.current = undefined;
     setEvent(null);
   }, []);
-  useEffect(() => subscribeListCompleted((next) => {
-    if (next && projectId !== undefined && next.projectId !== projectId) return;
-    disposeCurrent.current();
-    if (next && AppState.currentState === 'active' && (ownsModalLifecycle || appWindowFocused.current) && hostActive && preferences.celebration) {
-      expiresAt.current = Date.now() + motion.celebrationMs;
-      setEvent({ ...next });
-    } else setEvent(null);
-  }), [hostActive, ownsModalLifecycle, preferences.celebration, projectId, motion.celebrationMs]);
-  useEffect(() => {
-    if (!event || !preferences.celebration || !hostActive || (projectId !== undefined && event.projectId !== projectId)) return;
-    const remainingMs = Math.max(0, expiresAt.current - Date.now());
-    progress.setValue(motion.reduced ? 1 : 1 - remainingMs / motion.celebrationMs);
-    const animation = motion.reduced ? null : Animated.timing(progress, {
-      toValue: 1, duration: remainingMs, easing: value => value, useNativeDriver: true,
-    });
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      if (!cancelled) setEvent(current => current === event ? null : current);
-    }, remainingMs);
-    const dispose = () => {
-      if (cancelled) return;
-      cancelled = true;
-      clearTimeout(timer);
-      animation?.stop();
-      progress.stopAnimation();
-    };
-    disposeCurrent.current = dispose;
-    // Visibility belongs to this event's timer; native animation callbacks can
-    // arrive after stop and must never dismiss a newer completion.
-    animation?.start();
-    return dispose;
-  }, [event, hostActive, motion.reduced, motion.celebrationMs, preferences.celebration, progress, projectId]);
-  useEffect(() => {
-    if (!hostActive || !preferences.celebration) clearCurrent();
-  }, [hostActive, preferences.celebration, clearCurrent]);
-  useEffect(() => { clearCurrent(); }, [projectId, clearCurrent]);
+  useLayoutEffect(() => {
+    if (!hostActive || !preferences.celebration) return;
+    return subscribeListCompleted((next, canceledId) => {
+      if (!next) {
+        if (canceledId !== undefined) registry?.cancelOperation(canceledId);
+        else registry?.cancelOwner(owner);
+        if (canceledId === undefined || current.current === canceledId) clearCurrent();
+        return;
+      }
+      if (AppState.currentState !== 'active') return;
+      clearTimeout(timer.current);
+      burst(next.operationId);
+      current.current = next.operationId;
+      setEvent(next);
+      timer.current = setTimeout(() => {
+        if (current.current === next.operationId) clearCurrent();
+      }, motion.celebrationMs);
+    }, { projectId, modal: active !== undefined });
+  }, [active, burst, clearCurrent, hostActive, motion.celebrationMs, owner, preferences.celebration, projectId, registry]);
+  useLayoutEffect(() => {
+    clearCurrent();
+    return () => { clearTimeout(timer.current); registry?.cancelOwner(owner); };
+  }, [scope, projectId, hostActive, preferences.celebration, clearCurrent, registry, owner]);
   useEffect(() => {
     const change = AppState.addEventListener('change', state => {
-      appWindowFocused.current = state === 'active';
       if (state !== 'active') clearCurrent();
     });
-    const blur = AppState.addEventListener('blur', () => {
-      appWindowFocused.current = false;
-      clearCurrent();
-    });
-    const focus = AppState.addEventListener('focus', () => { appWindowFocused.current = true; });
-    return () => { change.remove(); blur.remove(); focus.remove(); };
+    return () => change.remove();
   }, [clearCurrent]);
   if (!event || !preferences.celebration || !hostActive || (projectId !== undefined && event.projectId !== projectId)) return null;
   return <MoeCelebrationLayer><MoeCelebrationStage>
-    <MoeCelebrationVisual progress={progress} motion={motion} tc={tc}
+    <MoeCelebrationVisual key={event.operationId} seed={event.operationId} operationId={event.operationId} motion={motion} tc={tc}
       label={language.startsWith('zh') ? '✓ 清单已完成' : '✓ List completed'} title={event.title} />
   </MoeCelebrationStage></MoeCelebrationLayer>;
 }

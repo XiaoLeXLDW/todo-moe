@@ -1,5 +1,8 @@
+import { AppPressable } from '@/components/app-pressable';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { normalizeTimeSpentMinutes, tFallback } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -73,9 +76,9 @@ export function CompletedAtPicker({
     }
 
     return (
-        <Modal visible transparent animationType="fade" onRequestClose={onCancel} accessibilityViewIsModal>
-            <Pressable style={styles.overlay} onPress={onCancel}>
-                <Pressable
+        <MoeModal visible transparent onRequestClose={onCancel} accessibilityViewIsModal>
+            <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={onCancel}>
+                <MoeModalPanel pressable
                     style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={(event) => event.stopPropagation()}
                 >
@@ -117,7 +120,7 @@ export function CompletedAtPicker({
                         </>
                     ) : null}
                     <View style={styles.actions}>
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                             onPress={onCancel}
                             accessibilityRole="button"
                             accessibilityLabel={tFallback(t, 'common.cancel', 'Cancel')}
@@ -126,8 +129,8 @@ export function CompletedAtPicker({
                             <Text style={[styles.actionText, { color: tc.secondaryText }]}>
                                 {tFallback(t, 'common.cancel', 'Cancel')}
                             </Text>
-                        </Pressable>
-                        <Pressable
+                        </AppPressable>
+                        <AppPressable unstable_pressDelay={0}
                             onPress={() => onConfirm(
                                 draft.toISOString(),
                                 showTimeSpent
@@ -141,11 +144,11 @@ export function CompletedAtPicker({
                             <Text style={[styles.actionText, { color: tc.tint }]}>
                                 {tFallback(t, 'common.save', 'Save')}
                             </Text>
-                        </Pressable>
+                        </AppPressable>
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -160,7 +163,7 @@ const styles = StyleSheet.create({
     card: {
         width: '100%',
         maxWidth: 360,
-        borderRadius: 16,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         padding: 16,
     },
@@ -182,7 +185,7 @@ const styles = StyleSheet.create({
     },
     input: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         fontSize: 16,
@@ -194,6 +197,10 @@ const styles = StyleSheet.create({
         marginTop: 8,
     },
     actionButton: {
+        minHeight: 44,
+        justifyContent: 'center',
+        alignItems: 'center',
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingVertical: 8,
         paddingHorizontal: 12,
     },

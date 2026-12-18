@@ -3,11 +3,7 @@ import {
   AppState,
   Keyboard,
   Platform,
-  Pressable,
-  Text,
   TextInput,
-  TouchableOpacity,
-  View,
   useWindowDimensions,
 } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
@@ -44,6 +40,7 @@ import {
   type CaptureAssemblyInput,
   type CaptureSessionId,
   type CaptureTransactionOptions,
+  type Project,
   type Task,
   type TaskPriority,
   useTaskStore,
@@ -59,20 +56,21 @@ import { useKeyboardInset } from '../lib/use-android-keyboard-inset';
 import { logError, logWarn } from '../lib/app-log';
 import { showInvalidDateCommandToast } from '@/lib/quick-add-toast';
 import { createMobileRecoverySnapshot } from '../lib/recovery-snapshot';
+import { getHydratedCaptureArea, getPendingCaptureContext, type StartupCaptureContext } from '../lib/startup-capture-context';
 import { openTaskScreen } from '@/lib/task-meta-navigation';
 import {
   buildCaptureExtra,
   normalizeContextToken,
   parseContextQueryTokens,
 } from './quick-capture-sheet.utils';
-import { styles } from './quick-capture-sheet/quick-capture-sheet.styles';
+import { QuickCaptureConfirmation } from './quick-capture-sheet/QuickCaptureConfirmation';
 import { QuickAddPreview } from './QuickAddPreview';
 import { QuickCaptureSheetBody } from './quick-capture-sheet/QuickCaptureSheetBody';
 import { QuickCaptureSheetPickers } from './quick-capture-sheet/QuickCaptureSheetPickers';
 import { useQuickCaptureAudio } from './use-quick-capture-audio';
 import { useAndroidQuickCaptureExpand } from './quick-capture-sheet/useAndroidQuickCaptureExpand';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
-import { animateMoeListMutation } from '../moe/motion';
+import { captureWithMotion } from '../moe/motion';
 import { moeHaptic } from '../moe/haptics';
 import { captureDraftFingerprint, hasCaptureDraftChanges } from './quick-capture-sheet/capture-draft';
 
@@ -105,54 +103,6 @@ const resolveInitialContextTokens = (contexts?: string[]): string[] => (
     )
   )
 );
-
-// Rendered in the sheet's own overlay layer, alongside the pickers, so the
-// confirm is plain React inside the already-presented modal rather than a
-// second native presentation stacked on top of it (#940).
-function BulkQuickAddConfirm({
-  cancelLabel,
-  confirmLabel,
-  message,
-  onCancel,
-  onConfirm,
-  tc,
-  title,
-}: {
-  cancelLabel: string;
-  confirmLabel: string;
-  message: string;
-  onCancel: () => void;
-  onConfirm: () => void;
-  tc: { border: string; cardBg: string; secondaryText: string; text: string; tint: string };
-  title: string;
-}) {
-  return (
-    <View
-      style={styles.overlay}
-      accessibilityViewIsModal
-      importantForAccessibility="yes"
-    >
-      <Pressable
-        style={styles.overlayBackdrop}
-        onPress={onCancel}
-        accessibilityRole="button"
-        accessibilityLabel={cancelLabel}
-      />
-      <View style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
-        <Text style={[styles.pickerTitle, { color: tc.text }]} accessibilityRole="header">{title}</Text>
-        <Text style={[styles.bulkConfirmMessage, { color: tc.secondaryText }]}>{message}</Text>
-        <View style={styles.bulkConfirmActions}>
-          <TouchableOpacity onPress={onCancel} style={styles.bulkConfirmButton} accessibilityRole="button">
-            <Text style={[styles.pickerRowText, { color: tc.secondaryText }]}>{cancelLabel}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={onConfirm} style={styles.bulkConfirmButton} accessibilityRole="button">
-            <Text style={[styles.pickerRowText, { color: tc.tint }]}>{confirmLabel}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </View>
-  );
-}
 
 export function QuickCaptureSheet({
   visible,
@@ -230,6 +180,9 @@ export function QuickCaptureSheet({
   const [resumeTitleFocusSession, setResumeTitleFocusSession] = useState<CaptureSessionId | null>(null);
   const draftBaselineRef = useRef('');
   const reducedMotion = useReducedMotion();
+  const addCapturedTask = useCallback<typeof addTask>((...args) =>
+    captureWithMotion(reducedMotion, () => useTaskStore.getState()._allTasks, () => addTask(...args)),
+  [addTask, reducedMotion]);
   const [saving, setSaving] = useState(false);
   // Refreshed by resetDraftState — which runs on open AND after each capture in
   // an "Add another" burst, so a context/tag/person created by one capture is
@@ -238,7 +191,7 @@ export function QuickCaptureSheet({
   // session (see loadContextOptions). The preview and the save read this one
   // object, so they cannot disagree. A background sync landing mid-draft leaves
   // it one capture stale — accepted, to keep the scan off the keystroke path.
-  const [quickAddParseOptions, setQuickAddParseOptions] = useState(readQuickAddParseOptions);
+  const [quickAddParseOptions, setQuickAddParseOptions] = useState<ReturnType<typeof readQuickAddParseOptions>>();
   // Note (task description) captured from the expanded More panel (#1118).
   const [noteValue, setNoteValue] = useState('');
   const [pendingBulkLines, setPendingBulkLines] = useState<string[] | null>(null);
@@ -257,7 +210,9 @@ export function QuickCaptureSheet({
   const [projectId, setProjectId] = useState<string | null>(null);
   const [showProjectPicker, setShowProjectPicker] = useState(false);
   const [projectQuery, setProjectQuery] = useState('');
-  const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
+  // Undefined follows the hydrated default. Null records an explicit "no folder".
+  const [areaChoice, setSelectedAreaId] = useState<string | null | undefined>(undefined);
+  const selectedAreaId = areaChoice === undefined ? defaultAreaId : areaChoice;
   const [showAreaPicker, setShowAreaPicker] = useState(false);
   const [areaQuery, setAreaQuery] = useState('');
   const [priority, setPriority] = useState<TaskPriority | null>(null);
@@ -269,6 +224,7 @@ export function QuickCaptureSheet({
   // native IME overlap; subtracting Activity keyboard coordinates would double-lift it.
   const overlayKeyboardInset = useKeyboardInset(visible && Platform.OS === 'ios');
   const [addAnother, setAddAnother] = useState(false);
+  const addAnotherTouched = useRef(false);
   const [focusNewTask, setFocusNewTask] = useState(false);
   const projectsRef = useRef(projects);
   const contextOptionsLoadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -464,13 +420,13 @@ export function QuickCaptureSheet({
       ? initialProps.projectId
       : null;
     setProjectId(initialProjectId);
-    const initialAreaId = initialProjectId ? null : (initialProps?.areaId ?? defaultAreaId);
+    const initialAreaId = initialProjectId ? null : initialProps?.areaId;
     setSelectedAreaId(initialAreaId);
     draftBaselineRef.current = captureDraftFingerprint({
       dueDate: initialProps?.dueDate ? safeParseDate(initialProps.dueDate) : null,
       dueDateHasTime: Boolean(initialProps?.dueDate && hasTimeComponent(initialProps.dueDate)),
       startTime: initialProps?.startTime ? safeParseDate(initialProps.startTime) : null,
-      contextTags: initialContextTokens, projectId: initialProjectId, selectedAreaId: initialAreaId,
+      contextTags: initialContextTokens, projectId: initialProjectId, selectedAreaId: initialAreaId ?? null,
       priority: (initialProps?.priority as TaskPriority) ?? null, focusNewTask: Boolean(initialProps?.isFocusedToday),
     });
     setProjectQuery('');
@@ -487,7 +443,7 @@ export function QuickCaptureSheet({
     setPendingStartDate(null);
     setFocusNewTask(Boolean(initialProps?.isFocusedToday));
     setAddAnother(Boolean(options?.keepAddAnother));
-  }, [clearAndroidOptionsExpand, clearContextOptionsLoad, defaultAreaId, initialProps, initialValue]);
+  }, [clearAndroidOptionsExpand, clearContextOptionsLoad, initialProps, initialValue]);
 
   useEffect(() => () => {
     const session = activeSubmissionSessionRef.current;
@@ -507,7 +463,13 @@ export function QuickCaptureSheet({
       setSaving(false);
       return;
     }
-    activeSubmissionSessionRef.current = submissionCoordinatorRef.current.beginSession();
+    const session = submissionCoordinatorRef.current.beginSession();
+    activeSubmissionSessionRef.current = session;
+    // Keep the input intact while updating the names/tags recognized by a
+    // sheet that stays open across the initial storage read.
+    void getPendingCaptureContext()?.then((context) => {
+      if (activeSubmissionSessionRef.current === session) setQuickAddParseOptions(context.parseOptions);
+    }, () => {});
     setSaving(false);
   }, [openRequestId, visible]);
 
@@ -517,8 +479,10 @@ export function QuickCaptureSheet({
     // The "Add another" switch is a sticky device preference: capture bursts
     // (Enter chains into the next task) should survive closing the sheet
     // instead of resetting to one-shot mode every open (#819).
+    const session = activeSubmissionSessionRef.current;
+    addAnotherTouched.current = false;
     void readQuickCaptureAddAnother().then((stored) => {
-      if (stored) setAddAnother(true);
+      if (stored && !addAnotherTouched.current && activeSubmissionSessionRef.current === session) setAddAnother(true);
     });
     if (autoRecord) return;
     clearInitialFocusTimer();
@@ -563,25 +527,46 @@ export function QuickCaptureSheet({
     );
   }, [areas, previewOverrides, projects, quickAddParseOptions, t, value]);
 
-  const buildCaptureRequestForInput = useCallback((
+  const buildCaptureRequestForInput = useCallback(async (
     inputValue: string,
     fallbackTitle: string,
     extraProps?: Partial<Task>,
-    currentProjects = projects,
-  ): { input: CaptureAssemblyInput; options: CaptureTransactionOptions } => {
+    projectList?: Project[],
+    context?: StartupCaptureContext,
+  ): Promise<{ input: CaptureAssemblyInput; options: CaptureTransactionOptions }> => {
+    const pending = !context && getPendingCaptureContext();
+    if (pending) context = await pending;
+    const currentProjects = projectList ?? context?.projects ?? projects;
     const trimmed = inputValue.trim();
     const parsed = trimmed
-      ? parseQuickAdd(trimmed, currentProjects, new Date(), areas, quickAddParseOptions)
+      ? parseQuickAdd(trimmed, currentProjects, new Date(), context?.areas ?? areas, context?.parseOptions ?? quickAddParseOptions)
       : { title: '', props: {}, projectTitle: undefined, detectedDate: undefined, invalidDateCommands: undefined };
 
+    // Picker values are seeded on open. Do not merge a cleared preset back
+    // over the visible draft. Explicit commands typed into the title still
+    // go through the core parser, and "Add another" retains its own defaults.
+    const defaults = initialProps && { ...initialProps };
+    if (defaults) {
+      if (defaults.projectId && defaults.projectId !== projectId) {
+        delete defaults.projectId;
+        delete defaults.sectionId;
+      }
+      delete defaults.areaId;
+      delete defaults.contexts;
+      if (!pickedDueDate) delete defaults.dueDate;
+      if (!priority) delete defaults.priority;
+      if (!focusNewTask) delete defaults.isFocusedToday;
+    }
     const input: CaptureAssemblyInput = {
       parsed,
       rawInput: trimmed,
       fallbackTitle,
       projects: currentProjects,
-      initialProps,
+      initialProps: defaults,
       extraProps,
-      selectedAreaId,
+      selectedAreaId: areaChoice === undefined && context
+        ? getHydratedCaptureArea(context.settings, context.areas)
+        : selectedAreaId,
       starNewTask: focusNewTask && canFocusNewTask,
       suppressDetectedDate,
     };
@@ -607,10 +592,10 @@ export function QuickCaptureSheet({
       },
     };
     return { input, options };
-  }, [areas, canFocusNewTask, contextTags, focusNewTask, initialProps, noteValue, pickedDueDate, prioritiesEnabled, priority, projectId, projects, quickAddParseOptions, selectedAreaId, startTime, suppressDetectedDate]);
+  }, [areaChoice, areas, canFocusNewTask, contextTags, focusNewTask, initialProps, noteValue, pickedDueDate, prioritiesEnabled, priority, projectId, projects, quickAddParseOptions, selectedAreaId, startTime, suppressDetectedDate]);
 
   const buildTaskPropsForInput = useCallback(async (inputValue: string, fallbackTitle: string, extraProps?: Partial<Task>) => {
-    const request = buildCaptureRequestForInput(inputValue, fallbackTitle, extraProps);
+    const request = await buildCaptureRequestForInput(inputValue, fallbackTitle, extraProps);
     const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
     if (!prepared.success) {
       return {
@@ -647,7 +632,7 @@ export function QuickCaptureSheet({
     setContextQuery('');
     setShowContextPicker(false);
     setProjectId(null);
-    setSelectedAreaId(defaultAreaId);
+    setSelectedAreaId(undefined);
     setPriority(null);
     setProjectQuery('');
     setShowProjectPicker(false);
@@ -662,7 +647,7 @@ export function QuickCaptureSheet({
     setPendingStartDate(null);
     setAddAnother(false);
     setFocusNewTask(false);
-  }, [clearAndroidOptionsExpand, clearContextOptionsLoad, defaultAreaId]);
+  }, [clearAndroidOptionsExpand, clearContextOptionsLoad]);
 
   const finalizeClose = useCallback(() => {
     const session = activeSubmissionSessionRef.current;
@@ -693,7 +678,7 @@ export function QuickCaptureSheet({
     startRecording,
     stopRecording,
   } = useQuickCaptureAudio({
-    addTask,
+    addTask: addCapturedTask,
     autoRecord,
     buildTaskProps,
     getActiveSubmissionSession,
@@ -718,16 +703,17 @@ export function QuickCaptureSheet({
 
   const handleClose = useCallback(() => {
     const session = activeSubmissionSessionRef.current;
-    if (recordingBusy || (session !== null && submissionCoordinatorRef.current.isSubmitting(session))) return;
+    if (recordingBusy || (session !== null && submissionCoordinatorRef.current.isSubmitting(session))) return false;
     clearInitialFocusTimer();
     clearContextOptionsLoad();
     contextOptionsRequestRef.current += 1;
     const dirty = recording || hasCaptureDraftChanges(value, noteValue, {
-      dueDate, dueDateHasTime, startTime, contextTags, projectId, selectedAreaId, priority, focusNewTask,
+      dueDate, dueDateHasTime, startTime, contextTags, projectId, selectedAreaId: areaChoice ?? null, priority, focusNewTask,
     }, draftBaselineRef.current);
-    if (dirty) { setDiscardDraftSession(session); return; }
+    if (dirty) { setDiscardDraftSession(session); return false; }
     discardDraft();
-  }, [clearContextOptionsLoad, clearInitialFocusTimer, contextTags, discardDraft, dueDate, dueDateHasTime, focusNewTask, noteValue, priority, projectId, recording, recordingBusy, selectedAreaId, startTime, value]);
+    return true;
+  }, [areaChoice, clearContextOptionsLoad, clearInitialFocusTimer, contextTags, discardDraft, dueDate, dueDateHasTime, focusNewTask, noteValue, priority, projectId, recording, recordingBusy, startTime, value]);
 
   const cancelDiscardDraft = useCallback(() => {
     // The callback belongs to the confirmation's opening session, not whichever
@@ -767,67 +753,88 @@ export function QuickCaptureSheet({
     return `${preview}${suffix}`;
   }, [t]);
 
-  const createTaskFromInput = useCallback(async (inputValue: string) => {
-    const request = buildCaptureRequestForInput(inputValue, inputValue.trim());
+  const showSaveFailure = useCallback((session: CaptureSessionId, bulk: boolean) => {
+    if (!submissionCoordinatorRef.current.isCurrent(session)) return;
+    showToast({
+      title: t('common.notice'),
+      message: bulk
+        ? tFallback(t, 'quickAdd.bulkCreateError', 'Could not create all tasks.')
+        : tFallback(t, 'calendar.saveFailed', 'Could not save task.'),
+      tone: 'warning',
+      durationMs: 4200,
+    });
+  }, [showToast, t]);
+
+  const createTaskFromInput = useCallback(async (inputValue: string, session: CaptureSessionId) => {
+    const request = await buildCaptureRequestForInput(inputValue, inputValue.trim());
     const result = await executeCaptureTransaction(
       request.input,
-      { addProject, addTask: (title, props) => { animateMoeListMutation(reducedMotion); return addTask(title, props); } },
+      { addProject, addTask: addCapturedTask },
       request.options,
     );
+    if (!submissionCoordinatorRef.current.isCurrent(session)) return null;
     if (!result.success && result.reason === 'invalid-date-command') {
       showInvalidDateCommandToast(showToast, t, result.invalidDateCommands);
       return null;
     }
-    if (!result.success) return null;
-    moeHaptic();
+    if (!result.success) {
+      showSaveFailure(session, false);
+      return null;
+    }
     return {
       createdTaskId: result.createdTaskId ?? null,
       props: result.props,
     };
-  }, [addProject, addTask, buildCaptureRequestForInput, reducedMotion, showToast, t]);
+  }, [addCapturedTask, addProject, buildCaptureRequestForInput, showSaveFailure, showToast, t]);
 
   const createBulkTasks = useCallback(async (lines: string[]) => {
     const session = activeSubmissionSessionRef.current;
     if (session === null || !submissionCoordinatorRef.current.tryBeginSubmission(session)) return;
+    moeHaptic('selectionTick');
     setSaving(true);
     try {
+      const pending = getPendingCaptureContext();
+      const context = pending ? await pending : undefined;
       try {
         if (!isSandboxMode()) await createMobileRecoverySnapshot();
       } catch (error) {
         logCaptureError('Failed to create a recovery snapshot before bulk capture', error);
-        showToast({
-          title: t('common.notice'),
-          message: tFallback(t, 'quickAdd.bulkCreateError', 'Could not create all tasks.'),
-          tone: 'warning',
-          durationMs: 4200,
-        });
+        showSaveFailure(session, true);
         return;
       }
       if (!submissionCoordinatorRef.current.isCurrent(session)) return;
-      const taskInputs: Array<{ title: string; initialProps: Partial<Task> }> = [];
-      let currentProjects = projects;
+      const taskInputs: { title: string; initialProps: Partial<Task> }[] = [];
+      let currentProjects = context?.projects ?? projects;
       for (const line of lines) {
-        const request = buildCaptureRequestForInput(line, line.trim(), undefined, currentProjects);
+        const request = await buildCaptureRequestForInput(line, line.trim(), undefined, currentProjects, context);
         const prepared = await prepareCaptureTask(request.input, { addProject }, request.options);
         if (!submissionCoordinatorRef.current.isCurrent(session)) return;
         if (!prepared.success && prepared.reason === 'invalid-date-command') {
           showInvalidDateCommandToast(showToast, t, prepared.invalidDateCommands);
           return;
         }
-        if (!prepared.success) return;
+        if (!prepared.success) {
+          showSaveFailure(session, true);
+          return;
+        }
         taskInputs.push({ title: prepared.title, initialProps: prepared.props });
         if (prepared.createdProject) currentProjects = [...currentProjects, prepared.createdProject];
       }
-      const result = await addTasks(taskInputs);
+      const result = await captureWithMotion(reducedMotion, () => useTaskStore.getState()._allTasks, () => addTasks(taskInputs));
       if (!submissionCoordinatorRef.current.isCurrent(session)) return;
-      if (result && typeof result === 'object' && result.success === false) return;
+      if (result && typeof result === 'object' && result.success === false) {
+        showSaveFailure(session, true);
+        return;
+      }
       finalizeClose();
+    } catch {
+      showSaveFailure(session, true);
     } finally {
       if (submissionCoordinatorRef.current.finishSubmission(session)) {
         setSaving(false);
       }
     }
-  }, [addProject, addTasks, buildCaptureRequestForInput, finalizeClose, projects, showToast, t]);
+  }, [addProject, addTasks, buildCaptureRequestForInput, finalizeClose, projects, reducedMotion, showSaveFailure, showToast, t]);
 
   // Confirm inside this sheet rather than through Alert. The sheet is a native
   // Modal, and an alert raised while it is presented is a second native
@@ -858,9 +865,13 @@ export function QuickCaptureSheet({
     }
     const session = activeSubmissionSessionRef.current;
     if (session === null || !submissionCoordinatorRef.current.tryBeginSubmission(session)) return;
+    moeHaptic('selectionTick');
     setSaving(true);
     try {
-      const result = await createTaskFromInput(value.trim());
+      const result = await createTaskFromInput(value.trim(), session).catch(() => {
+        showSaveFailure(session, false);
+        return null;
+      });
       if (!submissionCoordinatorRef.current.isCurrent(session) || !result) return;
 
       if (openAfterSave) {
@@ -882,7 +893,7 @@ export function QuickCaptureSheet({
       // closes. Global captures with no project preset skip this, and "Add
       // another" bursts never highlight mid-typing under the open sheet — only
       // this final close does (#916).
-      if (initialProps?.projectId && result.createdTaskId) {
+      if (initialProps?.projectId && initialProps.projectId === result.props.projectId && result.createdTaskId) {
         setHighlightTask(result.createdTaskId);
       }
 
@@ -892,7 +903,7 @@ export function QuickCaptureSheet({
         setSaving(false);
       }
     }
-  }, [addAnother, confirmBulkQuickAdd, createTaskFromInput, finalizeClose, initialProps?.projectId, resetDraftState, setHighlightTask, value]);
+  }, [addAnother, confirmBulkQuickAdd, createTaskFromInput, finalizeClose, initialProps?.projectId, resetDraftState, setHighlightTask, showSaveFailure, value]);
 
   const selectedProject = projectId ? projects.find((project) => project.id === projectId) : null;
   const dueLabel = dueDate ? safeFormatDate(dueDate, dueDateHasTime ? 'Pp' : 'P') : t('taskEdit.dueDateLabel');
@@ -936,41 +947,6 @@ export function QuickCaptureSheet({
     setShowDueTimePicker(true);
   }, [dueDate]);
 
-  const handleDueDateChange = useCallback((event: { type: string }, selectedDate?: Date) => {
-    if (event.type === 'dismissed') {
-      setShowDatePicker(false);
-      return;
-    }
-    if (Platform.OS !== 'ios') {
-      setShowDatePicker(false);
-    }
-    if (selectedDate) {
-      const next = new Date(selectedDate);
-      if (dueDateHasTime && dueDate) {
-        next.setHours(dueDate.getHours(), dueDate.getMinutes(), 0, 0);
-      } else {
-        next.setHours(0, 0, 0, 0);
-      }
-      setDueDate(next);
-    }
-  }, [dueDate, dueDateHasTime]);
-
-  const handleDueTimeChange = useCallback((event: { type: string }, selectedDate?: Date) => {
-    if (event.type === 'dismissed') {
-      setShowDueTimePicker(false);
-      return;
-    }
-    if (!selectedDate) return;
-    if (Platform.OS !== 'ios') {
-      setShowDueTimePicker(false);
-    }
-    const base = dueDate ?? new Date();
-    const combined = new Date(base);
-    combined.setHours(selectedDate.getHours(), selectedDate.getMinutes(), 0, 0);
-    setDueDate(combined);
-    setDueDateHasTime(true);
-  }, [dueDate]);
-
   const resetDueDate = useCallback(() => {
     setDueDate(null);
     setDueDateHasTime(false);
@@ -988,6 +964,43 @@ export function QuickCaptureSheet({
       return next;
     });
   }, []);
+
+  const handleDueDateChange = useCallback((event: { type: string }, selectedDate?: Date) => {
+    if (event.type === 'neutralButtonPressed') return resetDueDate();
+    if (event.type === 'dismissed') {
+      setShowDatePicker(false);
+      return;
+    }
+    if (Platform.OS !== 'ios') {
+      setShowDatePicker(false);
+    }
+    if (selectedDate) {
+      const next = new Date(selectedDate);
+      if (dueDateHasTime && dueDate) {
+        next.setHours(dueDate.getHours(), dueDate.getMinutes(), 0, 0);
+      } else {
+        next.setHours(0, 0, 0, 0);
+      }
+      setDueDate(next);
+    }
+  }, [dueDate, dueDateHasTime, resetDueDate]);
+
+  const handleDueTimeChange = useCallback((event: { type: string }, selectedDate?: Date) => {
+    if (event.type === 'neutralButtonPressed') return resetDueTime();
+    if (event.type === 'dismissed') {
+      setShowDueTimePicker(false);
+      return;
+    }
+    if (!selectedDate) return;
+    if (Platform.OS !== 'ios') {
+      setShowDueTimePicker(false);
+    }
+    const base = dueDate ?? new Date();
+    const combined = new Date(base);
+    combined.setHours(selectedDate.getHours(), selectedDate.getMinutes(), 0, 0);
+    setDueDate(combined);
+    setDueDateHasTime(true);
+  }, [dueDate, resetDueTime]);
 
   const handleQuickDueDateSelect = useCallback((date: Date | null) => {
     if (!date) {
@@ -1148,7 +1161,9 @@ export function QuickCaptureSheet({
     }
   }, [confirmBulkQuickAdd, showToast, t]);
 
-  const pickerProps = {
+  const showOverlay = showProjectPicker || showAreaPicker || showContextPicker || showPriorityPicker;
+  const showDateLayer = showDatePicker || showDueTimePicker || Boolean(startPickerMode);
+  const pickerProps = showOverlay || showDateLayer ? {
     areaQuery,
     filteredAreas,
     contextInputRef,
@@ -1156,6 +1171,7 @@ export function QuickCaptureSheet({
     contextQuery,
     contextTags,
     dueDate,
+    dueDateHasTime,
     filteredContexts,
     filteredProjects,
     projectAreas: areas,
@@ -1206,7 +1222,7 @@ export function QuickCaptureSheet({
     startTime,
     t,
     tc,
-  };
+  } : null;
 
   return (
     <>
@@ -1217,7 +1233,7 @@ export function QuickCaptureSheet({
         dueDate={dueDate}
         dueLabel={dueLabel}
         dueTimeLabel={dueTimeLabel}
-        contentAccessibilityHidden={Boolean(pendingBulkLines) || discardDraftOpen}
+        contentAccessibilityHidden={Boolean(pendingBulkLines) || discardDraftOpen || showOverlay}
         onDidHide={() => { resetState(); onDidHide?.(); }}
         dark={tokens.isDark}
         handleClose={handleClose}
@@ -1260,10 +1276,12 @@ export function QuickCaptureSheet({
         onResetPriority={() => setPriority(null)}
         onResetProject={() => {
           setProjectId(null);
-          setSelectedAreaId(defaultAreaId);
+          setSelectedAreaId(undefined);
         }}
         onToggleOptions={handleToggleOptions}
         onToggleAddAnother={(next) => {
+          addAnotherTouched.current = true;
+          moeHaptic('selectionTick');
           setAddAnother(next);
           void writeQuickCaptureAddAnother(next);
         }}
@@ -1278,6 +1296,7 @@ export function QuickCaptureSheet({
             });
             return;
           }
+          moeHaptic('selectionTick');
           setFocusNewTask((current) => !current);
         }}
         onToggleRecording={handleToggleRecording}
@@ -1303,9 +1322,11 @@ export function QuickCaptureSheet({
         value={value}
         visible={visible}
       >
-        <QuickCaptureSheetPickers {...pickerProps} pickerLayer="overlay" overlayKeyboardInset={overlayKeyboardInset} />
+        {showOverlay && pickerProps && (
+          <QuickCaptureSheetPickers {...pickerProps} pickerLayer="overlay" overlayKeyboardInset={overlayKeyboardInset} />
+        )}
         {discardDraftOpen ? (
-          <BulkQuickAddConfirm
+          <QuickCaptureConfirmation
             cancelLabel={t('common.cancel')}
             confirmLabel={tFallback(t, 'common.discard', 'Discard')}
             message={tFallback(t, 'taskEdit.discardChangesDesc', 'Your changes will be lost if you leave now.')}
@@ -1316,7 +1337,7 @@ export function QuickCaptureSheet({
           />
         ) : null}
         {pendingBulkLines ? (
-          <BulkQuickAddConfirm
+          <QuickCaptureConfirmation
             cancelLabel={t('common.cancel')}
             confirmLabel={tFallback(t, 'quickAdd.bulkConfirmCreate', 'Create tasks')}
             message={formatBulkConfirmMessage(pendingBulkLines)}
@@ -1327,7 +1348,7 @@ export function QuickCaptureSheet({
           />
         ) : null}
       </QuickCaptureSheetBody>
-      <QuickCaptureSheetPickers {...pickerProps} pickerLayer="date" />
+      {showDateLayer && pickerProps && <QuickCaptureSheetPickers {...pickerProps} pickerLayer="date" />}
     </>
   );
 }

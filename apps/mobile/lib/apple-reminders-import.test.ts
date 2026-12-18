@@ -1,5 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  APPLE_REMINDERS_IMPORT_SETTINGS_KEY,
+  getAppleReminderLists,
+  importAppleRemindersIntoInbox,
+  loadAppleRemindersImportSettings,
+  requestAppleRemindersPermission,
+} from './apple-reminders-import';
+
 const {
   mockGetItem,
   mockSetItem,
@@ -42,14 +50,6 @@ vi.mock('expo-calendar', () => ({
   getRemindersPermissionsAsync: mockGetRemindersPermissionsAsync,
   requestRemindersPermissionsAsync: mockRequestRemindersPermissionsAsync,
 }));
-
-import {
-  APPLE_REMINDERS_IMPORT_SETTINGS_KEY,
-  getAppleReminderLists,
-  importAppleRemindersIntoInbox,
-  loadAppleRemindersImportSettings,
-  requestAppleRemindersPermission,
-} from './apple-reminders-import';
 
 describe('apple-reminders-import', () => {
   beforeEach(() => {

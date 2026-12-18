@@ -7,7 +7,9 @@ import { TaskListView, type TaskListViewProps } from './task-list-view';
 
 vi.mock('../hooks/use-reduced-motion', () => ({ useReducedMotion: () => false }));
 
-vi.mock('react-native', () => ({
+vi.mock('expo-modules-core', () => ({ requireOptionalNativeModule: () => null }));
+vi.mock('react-native', async (importOriginal) => ({
+  Platform: { OS: 'android', Version: 37 },
   Animated: {
     createAnimatedComponent: (component: unknown) => component,
   },
@@ -20,7 +22,7 @@ vi.mock('react-native', () => ({
       : (typeof ListEmptyComponent === 'function' ? React.createElement(ListEmptyComponent) : ListEmptyComponent),
     typeof ListFooterComponent === 'function' ? React.createElement(ListFooterComponent) : ListFooterComponent,
   ),
-  StyleSheet: { create: (styles: unknown) => styles },
+  StyleSheet: (await importOriginal<typeof import('react-native')>()).StyleSheet,
   Text: ({ children, ...props }: any) => React.createElement('Text', props, children),
   View: ({ children, ...props }: any) => React.createElement('View', props, children),
 }));
@@ -230,6 +232,24 @@ describe('TaskListView', () => {
     const bulkBars = shown.root.findAllByType('TaskListBulkBar' as never);
     expect(bulkBars).toHaveLength(1);
     expect(bulkBars[0].props.statusOptions).toEqual(['next', 'someday']);
+  });
+
+  it('releases the waiting-list dock clearance at the original bottom inset after a near-end dismissal', () => {
+    const normalStyle = [{ padding: 16 }, { paddingBottom: 40 }];
+    const tree = renderView({ selection: makeSelection({ selectionMode: true }), contentContainerStyle: normalStyle });
+    const list = () => tree.root.findByType('FlatList' as never);
+    const props = tree.root.findByType(TaskListView).props as TaskListViewProps;
+    const scroll = (y: number) => list().props.onScroll({ nativeEvent: {
+      contentOffset: { y }, contentSize: { height: 1000 }, layoutMeasurement: { height: 400 },
+    } });
+    act(() => tree.root.findByType('TaskListBulkBar' as never).props.onClearanceChange(160));
+    act(() => scroll(590));
+    act(() => tree.update(<TaskListView {...props} selection={makeSelection()} />));
+    expect(list().props.contentContainerStyle).toEqual([normalStyle, { paddingBottom: 160 }]);
+    act(() => scroll(480)); // The original 40dp bottom padding is part of the scroll range.
+    expect(list().props.contentContainerStyle).toBe(normalStyle);
+    expect(list().props.onScroll).toBeUndefined();
+    act(() => tree.unmount());
   });
 
   it('renders the empty-state slot when there are no tasks', () => {

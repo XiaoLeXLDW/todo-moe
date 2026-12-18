@@ -1,3 +1,4 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
 import React, { useCallback, useMemo, useRef } from 'react';
 import { FlatList, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import type { Task, TaskStatus, ViewSectionTaskGroup } from '@mindwtr/core';
@@ -8,6 +9,7 @@ import { SwipeableTaskItem, type SwipeableTaskItemRowContext, type TaskRowAction
 import { TASK_LIST_WINDOWING_PROPS } from './task-list-windowing';
 import Animated from 'react-native-reanimated';
 import { useMoeCompletionListLayout } from '../moe/MoeCompletionRow';
+import { useSelectionDockPadding } from '../moe/use-selection-dock-padding';
 import { TaskListBulkBar } from './task-list/TaskListBulkBar';
 import { TaskListTagModal } from './task-list/TaskListTagModal';
 import type { useTaskListSelection } from './use-task-list-selection';
@@ -32,7 +34,7 @@ export interface TaskListViewProps {
   t: (key: string) => string;
 
   /** Row interaction handlers. */
-  onPressTask: (task: Task) => void;
+  onPressTask: TaskRowActions['edit'];
   onChangeTaskStatus: (task: Task, status: TaskStatus) => void | Promise<unknown>;
   onDeleteTask: (task: Task) => void | Promise<unknown>;
   highlightTaskId?: string | null;
@@ -103,6 +105,9 @@ export function TaskListView({
     toggleRangeSelectMode,
     toggleMultiSelect,
   } = selection;
+  const baseStyle = StyleSheet.flatten(contentContainerStyle);
+  const normalPadding = Number(baseStyle?.paddingBottom ?? baseStyle?.paddingVertical ?? baseStyle?.padding) || 0;
+  const { paddingBottom, setClearance, onScroll } = useSelectionDockPadding(selectionMode, normalPadding);
 
   const visibleTaskIds = useMemo(() => tasks.map((task) => task.id), [tasks]);
   const rows = useMemo<TaskListViewRow[]>(() => {
@@ -133,7 +138,7 @@ export function TaskListView({
     visibleTaskIds,
   };
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: (task) => rowActionSourcesRef.current.onPressTask(task),
+    edit: (...args) => rowActionSourcesRef.current.onPressTask(...args),
     changeStatus: (task, status) => rowActionSourcesRef.current.onChangeTaskStatus(task, status),
     remove: (task) => rowActionSourcesRef.current.onDeleteTask(task),
     toggleSelect: (task) => {
@@ -183,9 +188,27 @@ export function TaskListView({
   ]);
 
   return (
-    <>
+    <View style={styles.list}>
+      <Animated.FlatList
+        onScrollBeginDrag={closeOpenSwipe}
+        itemLayoutAnimation={selectionMode ? undefined : completionListLayout}
+        data={rows}
+        renderItem={renderTask}
+        keyExtractor={(item) => item.kind === 'heading' ? item.id : item.task.id}
+        style={listStyle ?? styles.list}
+        contentContainerStyle={paddingBottom > normalPadding ? [contentContainerStyle, { paddingBottom }] : contentContainerStyle}
+        onScroll={onScroll}
+        scrollEventThrottle={onScroll ? 16 : undefined}
+        {...TASK_LIST_WINDOWING_PROPS}
+        showsVerticalScrollIndicator={false}
+        ListHeaderComponent={ListHeaderComponent}
+        ListFooterComponent={ListFooterComponent}
+        ListEmptyComponent={ListEmptyComponent}
+      />
+
       {selectionMode ? (
         <TaskListBulkBar
+          onClearanceChange={setClearance}
           bulkActionLabel={bulkActionLabel}
           bulkActionLoading={bulkActionLoading}
           handleBatchDelete={handleBatchDelete}
@@ -202,20 +225,6 @@ export function TaskListView({
         />
       ) : null}
 
-      <Animated.FlatList
-        itemLayoutAnimation={completionListLayout}
-        data={rows}
-        renderItem={renderTask}
-        keyExtractor={(item) => item.kind === 'heading' ? item.id : item.task.id}
-        style={listStyle ?? styles.list}
-        contentContainerStyle={contentContainerStyle}
-        {...TASK_LIST_WINDOWING_PROPS}
-        showsVerticalScrollIndicator={false}
-        ListHeaderComponent={ListHeaderComponent}
-        ListFooterComponent={ListFooterComponent}
-        ListEmptyComponent={ListEmptyComponent}
-      />
-
       <TaskListTagModal
         onChangeTag={setTagInput}
         onClose={() => {
@@ -228,7 +237,7 @@ export function TaskListView({
         themeColors={themeColors}
         visible={tagModalVisible}
       />
-    </>
+    </View>
   );
 }
 

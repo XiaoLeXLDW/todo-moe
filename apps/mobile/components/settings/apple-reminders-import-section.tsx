@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import type { StoreActionResult, Task } from '@mindwtr/core';
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -222,8 +223,8 @@ export function AppleRemindersImportSection({
       <Text style={[styles.sectionTitle, { color: tc.text, marginTop: 24 }]}>
         {tr('settings.appleRemindersImport.appleReminders')}
       </Text>
-      <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
-        <TouchableOpacity
+      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+        <TouchableOpacity delayPressIn={0}
           accessibilityRole="button"
           disabled={busy}
           onPress={openListPicker}
@@ -260,7 +261,7 @@ export function AppleRemindersImportSection({
             value={deleteImportedReminders}
           />
         </View>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           accessibilityRole="button"
           disabled={busy}
           onPress={() => void importReminders()}
@@ -280,20 +281,19 @@ export function AppleRemindersImportSection({
           {importing && <ActivityIndicator size="small" color={tc.tint} />}
         </TouchableOpacity>
       </View>
-      <Modal
-        animationType="fade"
+      <MoeModal
         onRequestClose={() => setPickerOpen(false)}
         transparent
         visible={pickerOpen}
       >
-        <Pressable style={styles.pickerOverlay} onPress={() => setPickerOpen(false)}>
-          <Pressable style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+        <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setPickerOpen(false)}>
+          <MoeModalPanel pressable style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
             <Text style={[styles.pickerTitle, { color: tc.text }]}>
               {tr('settings.appleRemindersImport.chooseCaptureList')}
             </Text>
             <ScrollView style={styles.pickerList} contentContainerStyle={styles.pickerListContent}>
               {lists.map((list) => (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   key={list.id}
                   accessibilityRole="button"
                   disabled={busy}
@@ -316,9 +316,9 @@ export function AppleRemindersImportSection({
                 </TouchableOpacity>
               ))}
             </ScrollView>
-          </Pressable>
+          </MoeModalPanel>
         </Pressable>
-      </Modal>
+      </MoeModal>
     </>
   );
 }

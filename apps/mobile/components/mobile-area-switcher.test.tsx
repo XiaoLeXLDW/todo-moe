@@ -15,11 +15,11 @@ vi.mock('lucide-react-native', () => ({
   X: () => null,
 }));
 
-vi.mock('react-native', () => ({
+vi.mock('react-native', async (importOriginal) => ({
+  ...await importOriginal<typeof import('react-native')>(),
   Modal: ({ children, ...props }: any) => React.createElement('Modal', props, children),
   Pressable: ({ children, ...props }: any) => React.createElement('Pressable', props, children),
   ScrollView: ({ children, ...props }: any) => React.createElement('ScrollView', props, children),
-  StyleSheet: { create: (styles: unknown) => styles, absoluteFillObject: {} },
   Text: ({ children, ...props }: any) => React.createElement('Text', props, children),
   TouchableOpacity: ({ children, ...props }: any) => React.createElement('TouchableOpacity', props, children),
   View: ({ children, ...props }: any) => React.createElement('View', props, children),
@@ -37,6 +37,7 @@ vi.mock('../contexts/toast-context', () => ({
   useToast: () => ({ showToast: vi.fn() }),
 }));
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 vi.mock('@/hooks/use-theme-colors', () => ({
   useThemeColors: () => ({ border: '#334155', cardBg: '#111827', danger: '#ef4444', secondaryText: '#94a3b8', text: '#f8fafc', tint: '#38bdf8' }),
 }));
@@ -63,6 +64,9 @@ const renderSwitcher = () => {
   act(() => {
     tree = create(<MobileAreaSwitcher />);
   });
+  const trigger = tree.root.findAll((node) => String(node.type) === 'Pressable'
+    && String(node.props.accessibilityLabel ?? '').startsWith('projects.areaFilter'))[0];
+  act(() => trigger.props.onPress());
   return tree;
 };
 

@@ -29,7 +29,7 @@ describe('task-edit-modal pager sync', () => {
         expect(scrollTo).toHaveBeenCalledWith({ x: 412, animated: false });
     });
 
-    it('falls back to getNode scrollTo when needed', () => {
+    it('falls back to getNode without jumping ahead of the native scroll animation', () => {
         const setValue = vi.fn();
         const scrollTo = vi.fn();
 
@@ -40,7 +40,7 @@ describe('task-edit-modal pager sync', () => {
             scrollNode: { getNode: () => ({ scrollTo }) },
         });
 
-        expect(setValue).toHaveBeenCalledWith(0);
+        expect(setValue).not.toHaveBeenCalled();
         expect(scrollTo).toHaveBeenCalledWith({ x: 0, animated: true });
     });
 

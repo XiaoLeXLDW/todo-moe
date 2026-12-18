@@ -49,7 +49,7 @@ export function SyncActivityIndicator() {
     }
 
     return (
-        <Pressable
+        <Pressable unstable_pressDelay={0}
             accessibilityLabel={copy.accessibilityLabel}
             accessibilityRole="button"
             hitSlop={8}

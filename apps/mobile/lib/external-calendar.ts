@@ -312,7 +312,7 @@ function createLinkedAbortSignal(
         return { signal, cleanup: () => undefined };
     }
     const controller = new AbortController();
-    const cleanups: Array<() => void> = [];
+    const cleanups: (() => void)[] = [];
     const abortWith = (reason: unknown, fallbackMessage: string) => {
         if (controller.signal.aborted) return;
         controller.abort(reason instanceof Error ? reason : createAbortError(fallbackMessage));

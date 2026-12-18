@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { StyleSheet } from 'react-native';
 
 export const expandedMarkdownEditorStyles = StyleSheet.create({
@@ -20,10 +21,11 @@ export const expandedMarkdownEditorStyles = StyleSheet.create({
         paddingHorizontal: 76,
     },
     closeButton: {
+        borderRadius: MOE_VISUAL.pillRadius,
         position: 'absolute',
         left: 16,
-        top: 8,
-        bottom: 8,
+        top: 6,
+        height: 44,
         width: 44,
         alignItems: 'center',
         justifyContent: 'center',
@@ -31,10 +33,10 @@ export const expandedMarkdownEditorStyles = StyleSheet.create({
     modeButton: {
         position: 'absolute',
         right: 16,
-        top: 11,
-        bottom: 11,
+        top: 8,
+        height: 40,
         width: 40,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.pillRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -52,7 +54,7 @@ export const expandedMarkdownEditorStyles = StyleSheet.create({
     editorInput: {
         flex: 1,
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.fieldRadius,
         padding: 16,
         fontSize: 16,
         lineHeight: 24,
@@ -68,7 +70,7 @@ export const expandedMarkdownEditorStyles = StyleSheet.create({
     previewSurface: {
         flexGrow: 1,
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.cardRadius,
         padding: 16,
     },
 });

@@ -13,6 +13,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.MutatorMutex
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
@@ -30,7 +31,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.util.fastFirstOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -63,6 +64,8 @@ internal class DampedDragAnimation(
     private val scaleYAnimation = Animatable(initialScale, 0.001f)
 
     private val mutatorMutex = MutatorMutex()
+    private val dragging = mutableStateOf(false)
+    private var releaseJob: Job? = null
 
     private val velocityTracker = VelocityTracker()
 
@@ -71,26 +74,33 @@ internal class DampedDragAnimation(
     private fun nowMillis(): Long = startMark.elapsedNow().inWholeMilliseconds
 
     val value: Float get() = valueAnimation.value
-    val targetValue: Float get() = valueAnimation.targetValue
+    // Several pointer events may arrive before animateTo starts its next frame.
+    // Accumulate input immediately so the release sees the last delta as well.
+    var targetValue: Float = initialValue
+        private set
+    val isRunning: Boolean get() = dragging.value || valueAnimation.isRunning ||
+        velocityAnimation.isRunning || pressProgressAnimation.isRunning ||
+        scaleXAnimation.isRunning || scaleYAnimation.isRunning
     val pressProgress: Float get() = pressProgressAnimation.value
     val scaleX: Float get() = scaleXAnimation.value
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = velocityAnimation.value
 
-    val modifier: Modifier = Modifier.pointerInput(Unit) {
+    val modifier: Modifier = Modifier.pointerInput(this) {
         inspectDragGestures(
             onDragStart = { down ->
+                dragging.value = true
                 onDragStarted(down.position)
                 press()
             },
             onDragEnd = { change ->
+                dragging.value = false
                 change.consume()
                 onDragStopped()
-                release()
             },
             onDragCancel = {
+                dragging.value = false
                 onDragCancelled()
-                release()
             },
         ) { change, dragAmount ->
             val isInside = canDrag(change.position)
@@ -102,7 +112,8 @@ internal class DampedDragAnimation(
         }
     }
 
-    fun press() {
+    private fun press() {
+        releaseJob?.cancel()
         velocityTracker.resetTracking()
         animationScope.launch {
             launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
@@ -111,14 +122,13 @@ internal class DampedDragAnimation(
         }
     }
 
-    fun release() {
-        animationScope.launch {
+    private fun release() {
+        releaseJob = animationScope.launch {
             withFrameMillis { }
             if (value != targetValue) {
                 val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
-                snapshotFlow { valueAnimation.value }
-                    .filter { abs(it - valueAnimation.targetValue) < threshold }
-                    .first()
+                snapshotFlow { !valueAnimation.isRunning || abs(value - targetValue) < threshold }
+                    .first { it }
             }
             launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
             launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
@@ -127,19 +137,19 @@ internal class DampedDragAnimation(
     }
 
     fun updateValue(value: Float) {
-        val targetValue = value.coerceIn(valueRange)
+        targetValue = value.coerceIn(valueRange)
         animationScope.launch {
-            launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) { updateVelocity() } }
+            valueAnimation.animateTo(targetValue, valueAnimationSpec) { updateVelocity() }
         }
     }
 
     fun animateToValue(value: Float) {
+        targetValue = value.coerceIn(valueRange)
         animationScope.launch {
             mutatorMutex.mutate {
                 press()
-                val targetValue = value.coerceIn(valueRange)
                 launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) }
-                if (velocity != 0f) {
+                if (velocity != 0f || velocityAnimation.isRunning) {
                     launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
                 }
                 release()
@@ -155,6 +165,7 @@ internal class DampedDragAnimation(
 }
 
 internal suspend fun PointerInputScope.inspectDragGestures(
+    observeConsumed: Boolean = false,
     onDragStart: (down: PointerInputChange) -> Unit = {},
     onDragEnd: (change: PointerInputChange) -> Unit = {},
     onDragCancel: () -> Unit = {},
@@ -167,6 +178,7 @@ internal suspend fun PointerInputScope.inspectDragGestures(
         onDrag(initialDown, Offset.Zero)
         val upEvent = try { drag(
             pointerId = initialDown.id,
+            observeConsumed = observeConsumed,
             onDrag = { onDrag(it, it.positionChange()) },
         ) } catch (cancel: CancellationException) {
             onDragCancel()
@@ -182,6 +194,7 @@ internal suspend fun PointerInputScope.inspectDragGestures(
 
 private suspend inline fun AwaitPointerEventScope.drag(
     pointerId: PointerId,
+    observeConsumed: Boolean,
     onDrag: (PointerInputChange) -> Unit,
 ): PointerInputChange? {
     val isPointerUp = currentEvent.changes.fastFirstOrNull { it.id == pointerId }?.pressed != true
@@ -189,7 +202,7 @@ private suspend inline fun AwaitPointerEventScope.drag(
     var pointer = pointerId
     while (true) {
         val change = awaitDragOrUp(pointer) ?: return null
-        if (change.isConsumed) return null
+        if (!observeConsumed && change.isConsumed) return null
         if (change.changedToUpIgnoreConsumed()) return change
         onDrag(change)
         pointer = change.id

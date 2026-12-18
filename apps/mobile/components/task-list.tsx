@@ -1,7 +1,11 @@
+import { AppPressable } from '@/components/app-pressable';
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { useTabTaskStore } from '@/moe/use-tab-task-store';
 import React, { useState, useMemo, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { Animated as NativeAnimated, View, FlatList, Text, RefreshControl, Modal, Pressable, TouchableOpacity, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { View, FlatList, Text, RefreshControl, Pressable, TouchableOpacity, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { MoeModal, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
 import { router } from 'expo-router';
-import { ArrowDown, ArrowUp, ChevronDown, GripVertical } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, GripVertical } from 'lucide-react-native';
 import DraggableFlatList, { type DragEndParams, type RenderItemParams } from 'react-native-draggable-flatlist';
 import {
   useTaskStore,
@@ -22,10 +26,11 @@ import {
   getProjectSectionsForView,
 } from '@mindwtr/core';
 
-import { TaskEditModal } from './task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from './task-edit-modal-host';
 import { ErrorBoundary } from './ErrorBoundary';
 import { CompactText } from './compact-text';
 import { ListEmptyState } from './list-empty-state';
+import { FilteredEmptyState } from './filtered-empty-state';
 import {
   SwipeableTaskItem,
   readTaskRowRenderCount,
@@ -39,17 +44,20 @@ import { useLanguage } from '../contexts/language-context';
 import { buildTaskGroupSections, getTaskGroupByLabel, type TaskGroupBy } from '@/lib/task-group-sections';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import Animated from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
 import { useMoeCompletionListLayout } from '@/moe/MoeCompletionRow';
 import { useMoeCompletionFeedbackActive } from '@/moe/MoeCompletionFeedback';
 import { MoeGlassPanel } from '@/moe/glass/MoeGlassPanel';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
 import { useToast } from '@/contexts/toast-context';
 import { PullSyncIndicator } from '@/components/PullSyncIndicator';
 import { useManualPullSync } from '@/hooks/use-manual-pull-sync';
 import { taskMatchesAreaFilterSelection } from '@mindwtr/core';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
-import { logError, logInfo } from '../lib/app-log';
+import { logError } from '../lib/app-log';
 import {
   beginMobilePerformanceDiagnostic,
   finishMobilePerformanceDiagnostic,
@@ -98,6 +106,7 @@ import { resolveTaskListSortBy } from '@/lib/task-list-sort';
 import { DONE_LIST_GROUP_OPTIONS } from '@/lib/view-state/done-list-view-state';
 import { useCollapsedTaskGroups } from '@/lib/view-state/task-group-collapse-state';
 import { useMoeTabInset } from '@/moe/tab-insets';
+import { useSelectionDockPadding } from '@/moe/use-selection-dock-padding';
 import { moeHaptic } from '@/moe/haptics';
 
 const PROJECT_REORDER_ITEM_HEIGHT = 80;
@@ -112,32 +121,16 @@ const PROJECT_REORDER_ANIMATION_CONFIG = {
 const SLOW_TASK_LIST_DERIVE_MS = 250;
 const SLOW_TASK_LIST_COMMIT_MS = 500;
 
-function MoeSectionChevron({ collapsed, color, reduced }: { collapsed: boolean; color: string; reduced: boolean }) {
-  const open = useRef(new NativeAnimated.Value(collapsed ? 0 : 1)).current;
-  useEffect(() => {
-    open.stopAnimation();
-    if (reduced) open.setValue(collapsed ? 0 : 1);
-    else NativeAnimated.spring(open, { toValue: collapsed ? 0 : 1, damping: 15, stiffness: 260, mass: 0.55, useNativeDriver: true }).start();
-    return () => open.stopAnimation();
-  }, [collapsed, open, reduced]);
-  return <NativeAnimated.View style={{ transform: [
-    { rotate: open.interpolate({ inputRange: [0, 1], outputRange: ['-90deg', '0deg'] }) },
-    { scale: open.interpolate({ inputRange: [0, 1], outputRange: [0.86, 1] }) },
-  ] }}><ChevronDown size={15} color={color} /></NativeAnimated.View>;
-}
-
 function MoeDragLift({ active, reduced, children }: { active: boolean; reduced: boolean; children: React.ReactNode }) {
-  const lift = useRef(new NativeAnimated.Value(active ? 1 : 0)).current;
+  const lift = useSharedValue(0);
   useEffect(() => {
-    lift.stopAnimation();
-    if (reduced) lift.setValue(active ? 1 : 0);
-    else NativeAnimated.spring(lift, { toValue: active ? 1 : 0, damping: 17, stiffness: 280, mass: 0.6, useNativeDriver: true }).start();
-    return () => lift.stopAnimation();
+    lift.value = reduced ? 0 : withSpring(active ? 1 : 0, MOE_VISUAL.motion.controlSpring);
   }, [active, lift, reduced]);
-  return <NativeAnimated.View style={{ zIndex: active ? 4 : 0, opacity: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 0.96] }), transform: [
-    { scale: lift.interpolate({ inputRange: [0, 1], outputRange: [1, 1.045] }) },
-    { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [0, -3] }) },
-  ] }}>{children}</NativeAnimated.View>;
+  const style = useAnimatedStyle(() => ({
+    opacity: 1 - lift.value * 0.04,
+    transform: [{ scale: 1 + lift.value * 0.045 }, { translateY: -3 * lift.value }],
+  }));
+  return <Animated.View style={[{ zIndex: active ? 4 : 0 }, !reduced && style]}>{children}</Animated.View>;
 }
 
 export type TaskListGroupBy = TaskGroupBy;
@@ -221,7 +214,7 @@ interface TaskListCapabilityProps {
   defaultEditTab?: 'task' | 'view';
   enableBulkActions?: boolean;
   enableInboxBulkOrganize?: boolean;
-  bulkBarPlacement?: 'inline' | 'external';
+  bulkBarPlacement?: 'floating' | 'inline' | 'external';
   onBulkBarPropsChange?: (props: TaskListBulkBarProps | null) => void;
 }
 
@@ -241,7 +234,7 @@ function TaskListComponent({
   showTimeEstimateFilters: showTimeEstimateFiltersProp = true,
   enableBulkActions = true,
   enableInboxBulkOrganize = false,
-  bulkBarPlacement = 'inline',
+  bulkBarPlacement = 'floating',
   onBulkBarPropsChange,
   showSort = true,
   emptyText,
@@ -305,7 +298,7 @@ function TaskListComponent({
     highlightTaskId,
     setHighlightTask,
     getFocusedCount,
-  } = useTaskStore((state) => ({
+  } = useTabTaskStore((state) => ({
     tasks: taskSource ?? (includeArchived ? state._allTasks : state.tasks),
     // References tag-matched to the project can live in other projects, so the
     // reference pile reads the full visible pool even when taskSource narrows
@@ -330,10 +323,7 @@ function TaskListComponent({
     setHighlightTask: state.setHighlightTask,
     getFocusedCount: state.getFocusedCount,
   }), shallow);
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
-  const editingSessionRef = useRef(0);
-  const [editingSessionId, setEditingSessionId] = useState(0);
+  const { editorRef, openTaskEditor: handleEditTask } = useTaskEditor();
   const [sortModalVisible, setSortModalVisible] = useState(false);
   const [referenceGroupModalVisible, setReferenceGroupModalVisible] = useState(false);
   const [filtersVisible, setFiltersVisible] = useState(false);
@@ -355,14 +345,6 @@ function TaskListComponent({
   // Dynamic colors based on theme
   const themeColors = useThemeColors();
   const moeTabInset = useMoeTabInset();
-
-  const listContentStyle = useMemo(() => {
-    const padding = contentPaddingBottom ?? moeTabInset;
-    if (padding <= 0) {
-      return styles.listContent;
-    }
-    return [styles.listContent, { paddingBottom: 12 + padding }];
-  }, [contentPaddingBottom, moeTabInset]);
   const emptyMessage = emptyText || t('list.noTasks');
 
   const tasksById = useMemo(() => {
@@ -422,6 +404,13 @@ function TaskListComponent({
   const canUseProjectReorder = Boolean(!projectReadOnly && enableProjectReorder && projectId && sortBy === 'default');
   const shouldGroupCompletedTasks = Boolean(groupCompletedTasksLast && projectId && statusFilter === 'all');
   const projectReorderMode = projectReorderModeProp ?? internalProjectReorderMode;
+  const { paddingBottom, setClearance, onScroll } = useSelectionDockPadding(
+    effectiveBulkActions && selectionMode && !projectReorderMode,
+    contentPaddingBottom == null && moeTabInset > 0 ? moeTabInset : 12 + Math.max(0, contentPaddingBottom ?? 0), onListScroll,
+  );
+  const listContentStyle = useMemo(() => paddingBottom > 12
+    ? [styles.listContent, { paddingBottom }]
+    : styles.listContent, [paddingBottom]);
   const focusTaskLimit = normalizeFocusTaskLimit(settings?.gtd?.focusTaskLimit);
   const focusedCount = getFocusedCount();
   const resolvedFeatureFlags = resolveFeatureFlags(settings);
@@ -463,7 +452,7 @@ function TaskListComponent({
   const canBulkOrganizeProject = enableProjectBulkOrganize && Boolean(projectId);
   const canBulkOrganizeSelection = canBulkOrganizeInbox || canBulkOrganizeProject;
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
-  const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
+  const { areaById, resolvedAreaFilter, setAreaFilter } = useMobileAreaFilter();
 
   // Track the last-seen signal so a remount (e.g. toggling reorder mode swaps the
   // scroll container component type) doesn't re-open the sheet from a stale value.
@@ -512,17 +501,19 @@ function TaskListComponent({
   }, [exitSelectionMode, projectReadOnly, projectReorderMode, selectionMode, setProjectReorderMode]);
 
   const taskListDeriveStartedAt = Date.now();
-  const filterableTasks = useMemo(() => {
-    return tasks.filter((task) => {
+  const { filterableTasks, areaHidesAll } = useMemo(() => {
+    let hasCandidates = false;
+    const filterableTasks = tasks.filter((task) => {
       if (task.deletedAt) return false;
       if (statusFilter === 'all' && task.status === 'reference') return false;
       if (statusFilter === 'all' && !includeDone && task.status === 'done') return false;
-      const matchesStatus = statusFilter === 'all' ? true : task.status === statusFilter;
-      const matchesProject = projectId ? task.projectId === projectId : true;
+      if (statusFilter !== 'all' && task.status !== statusFilter) return false;
+      if (projectId && task.projectId !== projectId) return false;
       if (!projectId && !isTaskInActiveProject(task, projectById)) return false;
-      if (!taskMatchesAreaFilterSelection(task, resolvedAreaFilter, projectById, areaById)) return false;
-      return matchesStatus && matchesProject;
+      hasCandidates = true;
+      return taskMatchesAreaFilterSelection(task, resolvedAreaFilter, projectById, areaById);
     });
+    return { filterableTasks, areaHidesAll: hasCandidates && filterableTasks.length === 0 };
   }, [areaById, includeDone, projectById, projectId, resolvedAreaFilter, statusFilter, tasks]);
   const metadataFilterVisibility = useMemo(() => getTaskMetadataFilterVisibility(filterableTasks, {
     prioritiesEnabled,
@@ -601,26 +592,6 @@ function TaskListComponent({
     }
     return sortTasksBy(filteredTasks, sortBy);
   }, [enableProjectReorder, filteredTasks, projectId, sortBy, statusFilter]);
-  // #784 next-round evidence: the visible order at Task-order enter/exit. An
-  // exit digest that differs from what the list later shows — with no Drop
-  // line between — proves the order changed after the write, and the id:order
-  // pairs name the field. Only logs on mode transitions.
-  const previousReorderModeRef = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (!projectId) return;
-    if (previousReorderModeRef.current === projectReorderMode) return;
-    const isFirstObservation = previousReorderModeRef.current === null;
-    previousReorderModeRef.current = projectReorderMode;
-    if (isFirstObservation && !projectReorderMode) return;
-    const digest = orderedTasks
-      .slice(0, 200)
-      .map((task) => `${task.id.slice(0, 8)}:${String(task.order ?? task.orderNum ?? '-')}`)
-      .join(' ');
-    void logInfo(`[Reorder] Task order mode ${projectReorderMode ? 'entered' : 'exited'}`, {
-      scope: 'project',
-      extra: { projectId, taskCount: String(orderedTasks.length), digest },
-    });
-  }, [orderedTasks, projectId, projectReorderMode]);
 
   const { activeTasks: orderedActiveTasks, completedTasks: orderedCompletedTasks } = useMemo(() => {
     if (!shouldGroupCompletedTasks) {
@@ -781,12 +752,12 @@ function TaskListComponent({
   // disagreement behind the 2026-07-06 mid-list gap report.
 
   const projectReorderGroups = useMemo<ProjectTaskReorderGroup<Task>[]>(() => {
-    if (!canUseProjectReorder) return [];
+    if (!canUseProjectReorder || !projectReorderMode) return [];
     const reorderItems = shouldGroupCompletedTasks
       ? listItems.filter((item) => (item.type === 'section' ? item.id !== 'project-completed-tasks' : item.task.status !== 'done'))
       : listItems;
     return buildProjectTaskReorderGroups<Task>(reorderItems, { includeEmptySections: projectSections.length > 0 });
-  }, [canUseProjectReorder, listItems, projectSections.length, shouldGroupCompletedTasks]);
+  }, [canUseProjectReorder, projectReorderMode, listItems, projectSections.length, shouldGroupCompletedTasks]);
   const projectSectionIds = useMemo(() => projectSections.map((section) => section.id), [projectSections]);
   const hasProjectReorderItems = projectReorderGroups.some((group) => group.tasks.length > 0) || projectSections.length > 1;
   const projectReorderFlatItems = useMemo(
@@ -841,7 +812,8 @@ function TaskListComponent({
     }
   }, [listRef]);
   const projectReorderFlatItemsRef = useRef(projectReorderFlatItems);
-  projectReorderFlatItemsRef.current = projectReorderFlatItems;
+  // Keep the last displayed order long enough to restore the exit anchor.
+  if (projectReorderMode) projectReorderFlatItemsRef.current = projectReorderFlatItems;
   const lastDroppedProjectReorderItemsRef = useRef<ProjectReorderFlatItem<Task>[] | null>(null);
   const projectReorderOperationRef = useRef(0);
   useEffect(() => {
@@ -953,8 +925,9 @@ function TaskListComponent({
     projectReorderScrollOffsetRef.current = 0;
     const droppedReorderItems = lastDroppedProjectReorderItemsRef.current;
     lastDroppedProjectReorderItemsRef.current = null;
-    if (offset <= 1) return;
     const reorderItems = droppedReorderItems ?? projectReorderFlatItemsRef.current;
+    projectReorderFlatItemsRef.current = [];
+    if (offset <= 1) return;
     if (reorderItems.length === 0) return;
     const approxIndex = Math.min(
       reorderItems.length - 1,
@@ -1042,20 +1015,6 @@ function TaskListComponent({
     // post-drop viewport instead of stale props (#784).
     lastDroppedProjectReorderItemsRef.current = params.data;
     const operation = ++projectReorderOperationRef.current;
-    // #784 next-round evidence: what the drop asked for, so a later mismatch
-    // separates "wrong write" from "write lost afterwards".
-    const movedAt = plan.orderedIds.indexOf(moved.task.id);
-    void logInfo('[Reorder] Drop', {
-      scope: 'project',
-      extra: {
-        taskId: moved.task.id,
-        from: String(params.from),
-        to: String(params.to),
-        sectionId: plan.sectionId ?? '',
-        prevId: plan.orderedIds[movedAt - 1] ?? '',
-        nextId: plan.orderedIds[movedAt + 1] ?? '',
-      },
-    });
     const reportFailure = (error: unknown) => {
       if (operation !== projectReorderOperationRef.current) return;
       lastDroppedProjectReorderItemsRef.current = null;
@@ -1118,6 +1077,7 @@ function TaskListComponent({
       handleBatchMove,
       hasSelection,
       onExitSelectionMode: exitSelectionMode,
+      onClearanceChange: setClearance,
       onOpenOrganize: canBulkOrganizeSelection ? () => setBulkOrganizeVisible(true) : undefined,
       onOpenTagModal: () => setTagModalVisible(true),
       onOpenRemoveTagPicker: () => setRemoveTagPickerVisible(true),
@@ -1144,6 +1104,7 @@ function TaskListComponent({
     removableTagOptions.length,
     selectedIdsArray.length,
     selectionMode,
+    setClearance,
     setRemoveTagPickerVisible,
     setTagModalVisible,
     t,
@@ -1159,7 +1120,7 @@ function TaskListComponent({
     onBulkBarPropsChange?.(null);
   }, [onBulkBarPropsChange]);
 
-  const shouldRenderInlineBulkBar = Boolean(
+  const shouldRenderFloatingBulkBar = Boolean(
     bulkBarProps && (bulkBarPlacement !== 'external' || !onBulkBarPropsChange),
   );
 
@@ -1178,20 +1139,6 @@ function TaskListComponent({
     };
   }, [highlightTaskId, setHighlightTask]);
 
-  const handleEditTask = useCallback((task: Task) => {
-    const nextSessionId = editingSessionRef.current + 1;
-    editingSessionRef.current = nextSessionId;
-    setEditingSessionId(nextSessionId);
-    setEditingTask(task);
-    setIsModalVisible(true);
-  }, []);
-
-  const closeTaskEditor = useCallback((expectedSessionId: number) => {
-    if (editingSessionRef.current !== expectedSessionId) return;
-    setIsModalVisible(false);
-    setEditingTask(null);
-  }, []);
-
   const onSaveTask = useCallback((taskId: string, updates: Partial<Task>) => {
     if (projectReadOnly) return { success: false };
     const state = useTaskStore.getState();
@@ -1208,11 +1155,10 @@ function TaskListComponent({
       listItemCount: listItemCountForDiagnostics,
     });
     const result = state.updateTask(taskId, updates);
-    void Promise.resolve(result).finally(() => {
-      void finishMobilePerformanceDiagnostic(diagnostic, {
-        visibleItemCount: listItemCountForDiagnostics,
-      });
-    });
+    if (diagnostic) {
+      const finish = () => finishMobilePerformanceDiagnostic(diagnostic, { visibleItemCount: listItemCountForDiagnostics });
+      void Promise.resolve(result).then(finish, finish);
+    }
     // TaskEditModal owns the draft lifecycle: it closes only after this result
     // confirms success, and retains the same draft after a failed write.
     return result;
@@ -1232,12 +1178,11 @@ function TaskListComponent({
       route: performanceRoute,
       listItemCount: listItemCountForDiagnostics,
     });
-    const result = updateTask(taskId, { status });
-    void Promise.resolve(result).finally(() => {
-      void finishMobilePerformanceDiagnostic(diagnostic, {
-        visibleItemCount: listItemCountForDiagnostics,
-      });
-    });
+    const result = updateTask(taskId, { status }, { captureUpdatedTask: true });
+    if (diagnostic) {
+      const finish = () => finishMobilePerformanceDiagnostic(diagnostic, { visibleItemCount: listItemCountForDiagnostics });
+      void Promise.resolve(result).then(finish, finish);
+    }
     return result;
   }, [listItemCountForDiagnostics, performanceRoute, updateTask]);
 
@@ -1260,7 +1205,7 @@ function TaskListComponent({
     toggleMultiSelect,
   };
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: (task) => rowActionSourcesRef.current.handleEditTask(task),
+    edit: (...args) => rowActionSourcesRef.current.handleEditTask(...args),
     changeStatus: projectReadOnly
       ? () => undefined
       : (task, status) => rowActionSourcesRef.current.handleTaskStatusChange(task.id, status),
@@ -1355,7 +1300,7 @@ function TaskListComponent({
             {statusLabel}
           </CompactText>
         </View>
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           accessibilityLabel={`${tFallback(t, 'board.dragTask', 'Drag task')}: ${task.title}`}
           accessibilityRole="button"
           activeOpacity={0.85}
@@ -1383,6 +1328,7 @@ function TaskListComponent({
   ]);
 
   const toggleSection = useCallback((sectionId: string) => {
+    if (!reduceMotion) requestMotionFrames(320);
     // The project Completed pile is a fixed part of that screen with its own
     // single boolean; every other collapsible header is a grouping heading.
     if (sectionId === PROJECT_COMPLETED_SECTION_ID) {
@@ -1390,17 +1336,17 @@ function TaskListComponent({
       return;
     }
     toggleGroup(sectionId);
-  }, [toggleGroup]);
+  }, [reduceMotion, toggleGroup]);
 
   const renderListItem = useCallback(({ item }: { item: ListItem }) => {
     if (item.type === 'section') {
       if (item.collapsible) {
         return (
-          <TouchableOpacity
+          <AppPressable unstable_pressDelay={0}
             accessibilityRole="button"
             accessibilityState={{ expanded: item.collapsed !== true }}
             onPress={() => toggleSection(item.id)}
-            style={styles.sectionHeader}
+            style={[styles.sectionHeader, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}
           >
             <View style={styles.sectionHeaderTitleBlock}>
               <MoeSectionChevron collapsed={item.collapsed === true} color={themeColors.secondaryText} reduced={reduceMotion} />
@@ -1411,12 +1357,12 @@ function TaskListComponent({
             <Text style={[styles.sectionCount, { color: themeColors.secondaryText }]}>
               {item.count}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         );
       }
 
       return (
-        <View style={styles.sectionHeader}>
+        <View style={[styles.sectionHeader, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}>
           <Text style={[styles.sectionTitle, { color: item.muted ? themeColors.secondaryText : themeColors.text }]}>
             {item.title}
           </Text>
@@ -1427,7 +1373,7 @@ function TaskListComponent({
       );
     }
     return renderTask({ item: item.task });
-  }, [reduceMotion, renderTask, themeColors.secondaryText, themeColors.text, toggleSection]);
+  }, [reduceMotion, renderTask, themeColors.border, themeColors.cardBg, themeColors.secondaryText, themeColors.text, toggleSection]);
 
   const renderProjectReorderHeader = useCallback((group: ProjectTaskReorderGroup<Task>) => {
     const sectionIndex = typeof group.sectionId === 'string' ? projectSectionIds.indexOf(group.sectionId) : -1;
@@ -1438,7 +1384,7 @@ function TaskListComponent({
     const moveSectionDownLabel = tFallback(t, 'projects.moveSectionDown', 'Move section down');
 
     return (
-      <View style={styles.sectionHeader}>
+      <View style={[styles.sectionHeader, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}>
         <View style={styles.sectionHeaderTitleBlock}>
           <Text style={[styles.sectionTitle, { color: group.muted ? themeColors.secondaryText : themeColors.text }]} numberOfLines={1}>
             {group.title}
@@ -1449,7 +1395,7 @@ function TaskListComponent({
         </View>
         {canReorderSection && typeof group.sectionId === 'string' ? (
           <View style={styles.sectionReorderControls}>
-            <TouchableOpacity
+            <AppPressable unstable_pressDelay={0}
               accessibilityLabel={`${moveSectionUpLabel}: ${group.title}`}
               accessibilityRole="button"
               disabled={!canMoveSectionUp}
@@ -1462,8 +1408,8 @@ function TaskListComponent({
               ]}
             >
               <ArrowUp size={16} color={themeColors.secondaryText} />
-            </TouchableOpacity>
-            <TouchableOpacity
+            </AppPressable>
+            <AppPressable unstable_pressDelay={0}
               accessibilityLabel={`${moveSectionDownLabel}: ${group.title}`}
               accessibilityRole="button"
               disabled={!canMoveSectionDown}
@@ -1476,12 +1422,13 @@ function TaskListComponent({
               ]}
             >
               <ArrowDown size={16} color={themeColors.secondaryText} />
-            </TouchableOpacity>
+            </AppPressable>
           </View>
         ) : null}
       </View>
     );
   }, [
+    themeColors.cardBg,
     handleProjectSectionMove,
     projectSectionIds,
     t,
@@ -1522,22 +1469,20 @@ function TaskListComponent({
 
       {primaryActionRow}
 
-      <TaskFilterSheet
-        visible={filtersVisible}
-        onClose={() => setFiltersVisible(false)}
-        selections={selections}
-        options={{
-          tokens: tokenFilterOptions,
-          timeEstimates: timeEstimateFilterOptions,
-          visibility: metadataFilterVisibility,
-        }}
-        themeColors={themeColors}
-        t={t}
-      />
-
-      {shouldRenderInlineBulkBar && bulkBarProps ? (
-        <TaskListBulkBar {...bulkBarProps} />
-      ) : null}
+      <MoeModalPresence visible={filtersVisible}>
+        <TaskFilterSheet
+          visible={filtersVisible}
+          onClose={() => setFiltersVisible(false)}
+          selections={selections}
+          options={{
+            tokens: tokenFilterOptions,
+            timeEstimates: timeEstimateFilterOptions,
+            visibility: metadataFilterVisibility,
+          }}
+          themeColors={themeColors}
+          t={t}
+        />
+      </MoeModalPresence>
 
       {canUseProjectReorder && hasProjectReorderItems && projectReorderMode && (
         <View style={[styles.projectReorderModeBar, { backgroundColor: themeColors.cardBg, borderBottomColor: themeColors.border }]}>
@@ -1546,7 +1491,7 @@ function TaskListComponent({
               ? tFallback(t, 'projects.projectOrder', 'Project order')
               : tFallback(t, 'projects.taskOrder', 'Task order')}
           </Text>
-          <TouchableOpacity
+          <AppPressable unstable_pressDelay={0}
             accessibilityLabel={projectReorderMode
               ? t('common.done')
               : tFallback(t, 'projects.reorderTasks', 'Order tasks')}
@@ -1567,7 +1512,7 @@ function TaskListComponent({
             ]}>
               {t('common.done')}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         </View>
       )}
 
@@ -1622,17 +1567,18 @@ function TaskListComponent({
         />
       ) : (
         <Animated.FlatList
+          onScrollBeginDrag={closeOpenSwipe}
           ref={setListRef}
           data={listItems}
-          itemLayoutAnimation={completionListLayout}
+          itemLayoutAnimation={selectionMode ? undefined : completionListLayout}
           renderItem={renderListItem}
           keyExtractor={getListItemKey}
           ListHeaderComponent={listHeaderComponent ?? undefined}
           viewabilityConfig={listViewabilityConfig}
           onViewableItemsChanged={handleListViewableItemsChanged}
           onScrollToIndexFailed={handleListScrollToIndexFailed}
-          onScroll={onListScroll}
-          scrollEventThrottle={onListScroll ? 16 : undefined}
+          onScroll={onScroll}
+          scrollEventThrottle={onScroll ? 16 : undefined}
           style={styles.list}
           contentContainerStyle={listContentStyle}
           keyboardDismissMode="on-drag"
@@ -1655,7 +1601,13 @@ function TaskListComponent({
               progressBackgroundColor="transparent"
             />
           }
-          ListEmptyComponent={completionFeedbackActive ? null : (
+          ListEmptyComponent={completionFeedbackActive ? null : areaHidesAll || (hasActiveTaskFilters && filterableTasks.length > 0) ? (
+            <FilteredEmptyState
+              setAreaFilter={areaHidesAll ? setAreaFilter : undefined}
+              clearFilters={hasActiveTaskFilters ? clearAllFilters : undefined}
+              detail={hasActiveTaskFilters ? filteredEmptyHint : undefined}
+            />
+          ) : (
             <ListEmptyState
               message={filteredEmptyMessage}
               hint={filteredEmptyHint}
@@ -1672,77 +1624,87 @@ function TaskListComponent({
 
       <PullSyncIndicator state={pullSync.indicatorState} />
 
-      <TaskListTagModal
-        onChangeTag={setTagInput}
-        onClose={() => {
-          setTagModalVisible(false);
-          setTagInput('');
-        }}
-        onSave={handleBatchAddTag}
-        t={t}
-        tagInput={tagInput}
-        themeColors={themeColors}
-        visible={tagModalVisible}
-      />
+      {shouldRenderFloatingBulkBar && bulkBarProps ? <TaskListBulkBar {...bulkBarProps} /> : null}
 
-      <TokenPickerModal
-        visible={removeTagPickerVisible}
-        title={tFallback(t, 'bulk.removeTag', 'Remove tag')}
-        description={tFallback(t, 'bulk.removeTag', 'Remove tag')}
-        tokens={removableTagOptions}
-        placeholder={t('bulk.tagPlaceholder')}
-        multiSelect
-        onClose={() => setRemoveTagPickerVisible(false)}
-        onConfirm={(values) => {
-          void handleBatchRemoveTags(values);
-        }}
-      />
+      <MoeModalPresence visible={tagModalVisible}>
+        <TaskListTagModal
+          onChangeTag={setTagInput}
+          onClose={() => {
+            setTagModalVisible(false);
+            setTagInput('');
+          }}
+          onSave={handleBatchAddTag}
+          t={t}
+          tagInput={tagInput}
+          themeColors={themeColors}
+          visible={tagModalVisible}
+        />
+      </MoeModalPresence>
 
-      <TaskListBulkOrganizeModal
-        areas={areas}
-        isApplying={bulkActionLoading}
-        onApply={async (input) => {
-          await handleBatchOrganize(input);
-          setBulkOrganizeVisible(false);
-        }}
-        onClose={() => setBulkOrganizeVisible(false)}
-        projects={projects}
-        selectedCount={selectedIdsArray.length}
-        t={t}
-        themeColors={themeColors}
-        visible={bulkOrganizeVisible}
-      />
+      <MoeModalPresence visible={removeTagPickerVisible}>
+        <TokenPickerModal
+          visible={removeTagPickerVisible}
+          title={tFallback(t, 'bulk.removeTag', 'Remove tag')}
+          description={tFallback(t, 'bulk.removeTag', 'Remove tag')}
+          tokens={removableTagOptions}
+          placeholder={t('bulk.tagPlaceholder')}
+          multiSelect
+          onClose={() => setRemoveTagPickerVisible(false)}
+          onConfirm={(values) => {
+            void handleBatchRemoveTags(values);
+          }}
+        />
+      </MoeModalPresence>
 
-      <TaskListSortModal
-        onClose={() => setSortModalVisible(false)}
-        onSelect={(option) => {
-          if (statusFilter === 'done' && onChangeViewSortBy) {
-            onChangeViewSortBy(option);
-          } else {
-            void updateSettings({ taskSortBy: option });
-          }
-          setSortModalVisible(false);
-        }}
-        sortBy={sortBy}
-        sortOptions={sortOptions}
-        t={t}
-        themeColors={themeColors}
-        visible={sortModalVisible}
-      />
+      <MoeModalPresence visible={bulkOrganizeVisible}>
+        <TaskListBulkOrganizeModal
+          areas={areas}
+          isApplying={bulkActionLoading}
+          onApply={async (input) => {
+            await handleBatchOrganize(input);
+            setBulkOrganizeVisible(false);
+          }}
+          onClose={() => setBulkOrganizeVisible(false)}
+          projects={projects}
+          selectedCount={selectedIdsArray.length}
+          t={t}
+          themeColors={themeColors}
+          visible={bulkOrganizeVisible}
+        />
+      </MoeModalPresence>
+
+      <MoeModalPresence visible={sortModalVisible}>
+        <TaskListSortModal
+          onClose={() => setSortModalVisible(false)}
+          onSelect={(option) => {
+            if (statusFilter === 'done' && onChangeViewSortBy) {
+              onChangeViewSortBy(option);
+            } else {
+              void updateSettings({ taskSortBy: option });
+            }
+            setSortModalVisible(false);
+          }}
+          sortBy={sortBy}
+          sortOptions={sortOptions}
+          t={t}
+          themeColors={themeColors}
+          visible={sortModalVisible}
+        />
+      </MoeModalPresence>
 
       {showGroupControl && (
-        <Modal
+        <MoeModal
           visible={referenceGroupModalVisible}
           transparent
-          animationType="fade"
           onRequestClose={() => setReferenceGroupModalVisible(false)}
         >
-          <Pressable style={styles.modalOverlay} onPress={() => setReferenceGroupModalVisible(false)}>
-            <MoeGlassPanel active={referenceGroupModalVisible} cornerRadius={12} style={styles.modalCard}>
+          <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={() => setReferenceGroupModalVisible(false)}>
+            <MoeModalPanel style={styles.modalCardOuter}>
+            <MoeGlassPanel active={referenceGroupModalVisible} cornerRadius={MOE_VISUAL.panelRadius} style={styles.modalCard}>
               <Text style={[styles.modalTitle, { color: themeColors.text }]}>{groupLabel}</Text>
               <View style={styles.sortList}>
                 {groupByOptions.map((option) => (
-                  <Pressable
+                  <AppPressable unstable_pressDelay={0}
                     key={option}
                     onPress={() => {
                       handleChangeGroupBy?.(option);
@@ -1756,29 +1718,25 @@ function TaskListComponent({
                     <Text style={[styles.sortItemText, { color: themeColors.text }]}>
                       {getGroupByLabel(option)}
                     </Text>
-                  </Pressable>
+                  </AppPressable>
                 ))}
               </View>
             </MoeGlassPanel>
+            </MoeModalPanel>
           </Pressable>
-        </Modal>
+        </MoeModal>
       )}
 
       <ErrorBoundary>
-        <TaskEditModal
-          visible={isModalVisible}
-          task={editingTask}
+        <TaskEditModalHost
+          editorRef={editorRef}
           readOnly={projectReadOnly}
-          onClose={() => closeTaskEditor(editingSessionId)}
           onSave={onSaveTask}
           defaultTab={defaultEditTab}
           onProjectNavigate={projectId ? undefined : openProjectScreen}
           onContextNavigate={openContextsScreen}
           onTagNavigate={openContextsScreen}
-          onFocusMode={(taskId) => {
-            closeTaskEditor(editingSessionId);
-            router.push(`/check-focus?id=${taskId}`);
-          }}
+          onFocusMode={(taskId) => router.push(`/check-focus?id=${taskId}`)}
         />
       </ErrorBoundary>
     </View>

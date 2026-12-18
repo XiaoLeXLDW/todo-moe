@@ -1,14 +1,16 @@
+import { AppPressable } from '@/components/app-pressable';
 import React from 'react';
-import { Linking, Pressable, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Alert, Linking, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { ChevronRight, ExternalLink as ExternalLinkIcon, type LucideIcon } from 'lucide-react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useLanguage } from '@/contexts/language-context';
 
 import { styles } from './settings.styles';
+import type { SettingsScreen } from './settings.constants';
 
 type MenuItemIcon = LucideIcon;
 
@@ -51,11 +53,10 @@ export function MenuItem({
     ].filter(Boolean).join('. ');
 
     return (
-        <TouchableOpacity
+        <AppPressable scaleOnPress={false} pressShape="bleed"
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
             accessibilityState={{ disabled }}
-            activeOpacity={0.72}
             disabled={disabled}
             style={[
                 styles.menuItem,
@@ -90,17 +91,17 @@ export function MenuItem({
                     <View
                         accessibilityLabel={indicatorAccessibilityLabel}
                         accessibilityRole="text"
-                        style={[styles.updateDot, indicatorColor ? { backgroundColor: indicatorColor } : null]}
+                        style={[styles.updateDot, { backgroundColor: indicatorColor ?? tc.danger }]}
                     />
                 )}
                 <ChevronRight color={tc.secondaryText} size={20} strokeWidth={2.2} />
             </View>
-        </TouchableOpacity>
+        </AppPressable>
     );
 }
 
 export function SettingsGuideLink({
-    description = 'Opens the guide in your browser.',
+    description,
     style,
     testID,
     title,
@@ -113,15 +114,18 @@ export function SettingsGuideLink({
     url: string;
 }) {
     const tc = useThemeColors();
+    const { language } = useLanguage();
+    const zh = language?.startsWith('zh');
 
     return (
-        <TouchableOpacity
-            accessibilityHint="Opens an external guide in your browser."
-            accessibilityLabel={`${title}. ${description}`}
+        <AppPressable scaleOnPress={false}
+            accessibilityHint={zh ? '在浏览器中打开外部指南。' : 'Opens an external guide in your browser.'}
+            accessibilityLabel={description ? `${title}. ${description}` : title}
             accessibilityRole="link"
-            activeOpacity={0.72}
             onPress={() => {
-                void Linking.openURL(url);
+                void Linking.openURL(url).catch(() => {
+                    Alert.alert(zh ? '无法打开指南' : 'Could not open guide', url);
+                });
             }}
             style={[
                 styles.guideLinkInline,
@@ -131,16 +135,38 @@ export function SettingsGuideLink({
         >
             <Text style={[styles.guideLinkLabel, { color: tc.tint }]}>{title}</Text>
             <ExternalLinkIcon color={tc.tint} size={15} strokeWidth={2.2} />
-        </TouchableOpacity>
+        </AppPressable>
     );
 }
 
-export function SettingsTopBar({ title }: { title?: string } = {}) {
+// Expo queues navigation actions. A second press before blur must not push
+// another copy of a subpage or pop straight through its parent.
+export function useSettingsNavigation(current?: SettingsScreen) {
     const router = useRouter();
+    const leaving = React.useRef(false);
+    useFocusEffect(React.useCallback(() => {
+        leaving.current = false;
+        return () => { leaving.current = true; };
+    }, []));
+    const back = () => {
+        if (leaving.current || !router.canGoBack()) return;
+        leaving.current = true;
+        router.back();
+    };
+    const open = (next: SettingsScreen) => {
+        if (leaving.current || next === current) return;
+        if (next === 'main') return back();
+        leaving.current = true;
+        router.push({ pathname: '/settings', params: { settingsScreen: next } });
+    };
+    return { open, back, canGoBack: router.canGoBack() };
+}
+
+export function SettingsTopBar({ title }: { title?: string } = {}) {
+    const { back, canGoBack } = useSettingsNavigation();
     const { t } = useLanguage();
     const tc = useThemeColors();
     const insets = useSafeAreaInsets();
-    const canGoBack = router.canGoBack();
     const backText = t('common.back');
 
     return (
@@ -152,21 +178,20 @@ export function SettingsTopBar({ title }: { title?: string } = {}) {
                     borderBottomColor: tc.border,
                     minHeight: 52 + insets.top,
                     paddingTop: insets.top,
+                    paddingHorizontal: 8 + Math.max(insets.left, insets.right),
                 },
             ]}
         >
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
                 accessibilityRole="button"
                 accessibilityLabel={backText}
                 disabled={!canGoBack}
                 hitSlop={8}
-                onPress={() => {
-                    if (canGoBack) router.back();
-                }}
+                onPress={back}
                 style={[styles.topBarBackButton, !canGoBack && styles.topBarBackButtonHidden]}
             >
                 <Ionicons color={tc.text} name="chevron-back" size={24} />
-            </Pressable>
+            </AppPressable>
             <Text style={[styles.topBarTitle, { color: tc.text }]} numberOfLines={2}>
                 {title ?? t('settings.title')}
             </Text>

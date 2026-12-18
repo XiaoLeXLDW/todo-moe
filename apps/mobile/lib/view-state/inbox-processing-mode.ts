@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
 
 // Which Inbox-processing presentation this device uses. Deliberately NOT the
@@ -18,23 +18,36 @@ export function readInboxProcessingMode(raw: string | null): InboxProcessingMode
     : DEFAULT_INBOX_PROCESSING_MODE;
 }
 
-export function useInboxProcessingMode(): [InboxProcessingMode, (mode: InboxProcessingMode) => void] {
-  const [mode, setMode] = useState<InboxProcessingMode>(DEFAULT_INBOX_PROCESSING_MODE);
-  const touchedRef = useRef(false);
+// Inbox and both review screens can stay mounted together. Keep their
+// preloaded selection in step without touching synced GTD settings.
+const listeners = new Set<(mode: InboxProcessingMode) => void>();
+
+export function useInboxProcessingMode(visible: boolean): [InboxProcessingMode | null, (mode: InboxProcessingMode) => void] {
+  const [mode, setMode] = useState<InboxProcessingMode | null>(null);
 
   useEffect(() => {
     let active = true;
-    void AsyncStorage.getItem(INBOX_PROCESSING_MODE_STORAGE_KEY).then((raw) => {
-      if (active && !touchedRef.current) setMode(readInboxProcessingMode(raw));
-    }).catch(() => undefined);
+    const restore = (raw: string | null) => {
+      if (active) setMode(current => current ?? readInboxProcessingMode(raw));
+    };
+    listeners.add(setMode);
+    void AsyncStorage.getItem(INBOX_PROCESSING_MODE_STORAGE_KEY).then(restore, () => restore(null));
     return () => {
       active = false;
+      listeners.delete(setMode);
     };
   }, []);
 
+  // A stalled storage read must not block processing indefinitely. Do not
+  // race a slow background preload or change an already visible decision tree.
+  useEffect(() => {
+    if (!visible || mode !== null) return;
+    const timer = setTimeout(() => setMode(current => current ?? DEFAULT_INBOX_PROCESSING_MODE), 500);
+    return () => clearTimeout(timer);
+  }, [mode, visible]);
+
   const selectMode = useCallback((next: InboxProcessingMode) => {
-    touchedRef.current = true;
-    setMode(next);
+    listeners.forEach(apply => apply(next));
     void AsyncStorage.setItem(INBOX_PROCESSING_MODE_STORAGE_KEY, next).catch(() => undefined);
   }, []);
 

@@ -41,4 +41,5 @@ dependencies {
   // `implementation`, which Gradle does not expose transitively, so this
   // module needs its own direct dependency to resolve those classes.
   implementation 'com.facebook.react:react-android'
+  testImplementation 'junit:junit:4.13.2'
 }

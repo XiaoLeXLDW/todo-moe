@@ -1,14 +1,15 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useContext, useState } from 'react';
 import {
-    TouchableOpacity,
     Text,
     StyleSheet,
     ActionSheetIOS,
     Platform,
     ScrollView,
-    Modal,
     Pressable
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
+import { AppPressable } from './app-pressable';
 import { tFallback, type TaskStatus } from '@mindwtr/core';
 import { useLanguage } from '../contexts/language-context';
 import { useStatusColors } from '../hooks/use-status-colors';
@@ -59,7 +60,7 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
 
     return (
         <>
-            <TouchableOpacity
+            <AppPressable unstable_pressDelay={0}
                 onPress={handlePress}
                 onLongPress={status === 'done' ? onBackdatedComplete : undefined}
                 style={[
@@ -78,20 +79,19 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                 ]}>
                     {getStatusLabel(status)}
                 </Text>
-            </TouchableOpacity>
+            </AppPressable>
 
-            <Modal
-                animationType="fade"
+            <MoeModal
                 transparent={true}
                 visible={modalVisible}
                 onRequestClose={() => setModalVisible(false)}
             >
-                <Pressable
+                <Pressable unstable_pressDelay={0}
                     style={styles.modalOverlay}
                     onPress={() => setModalVisible(false)}
                 >
-                    <Pressable
-                        style={[styles.modalContent, { backgroundColor: tc.cardBg }]}
+                    <MoeModalPanel pressable
+                        style={[styles.modalContent, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                         onPress={(e) => e.stopPropagation()}
                     >
                         <Text style={[styles.modalTitle, { color: tc.text }]}>{t('taskStatus.changeStatus')}</Text>
@@ -99,7 +99,7 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                             {QUICK_STATUS_OPTIONS.map((opt) => {
                                 const optColors = statusColors[opt];
                                 return (
-                                    <Pressable
+                                    <AppPressable unstable_pressDelay={0}
                                         key={opt}
                                         style={[
                                             styles.optionButton,
@@ -116,19 +116,19 @@ export function TaskStatusBadge({ status, onUpdate, onBackdatedComplete }: TaskS
                                         ]}>
                                             {getStatusLabel(opt)}
                                         </Text>
-                                    </Pressable>
+                                    </AppPressable>
                                 );
                             })}
                         </ScrollView>
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                             style={[styles.cancelButton, { backgroundColor: tc.filterBg }]}
                             onPress={() => setModalVisible(false)}
                         >
                             <Text style={[styles.cancelButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                        </Pressable>
-                    </Pressable>
+                        </AppPressable>
+                    </MoeModalPanel>
                 </Pressable>
-            </Modal>
+            </MoeModal>
         </>
     );
 }
@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
     badge: {
         paddingHorizontal: 8,
         paddingVertical: 4,
-        borderRadius: 6,
+        borderRadius: MOE_VISUAL.pillRadius,
         alignSelf: 'flex-start',
     },
     text: {
@@ -152,7 +152,8 @@ const styles = StyleSheet.create({
         padding: 20,
     },
     modalContent: {
-        borderRadius: 12,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderRadius: MOE_VISUAL.panelRadius,
         width: '100%',
         maxWidth: 320,
         maxHeight: '80%',
@@ -175,7 +176,7 @@ const styles = StyleSheet.create({
         borderLeftWidth: 4,
         borderLeftColor: 'transparent',
         marginBottom: 4,
-        borderRadius: 4,
+        borderRadius: MOE_VISUAL.controlRadius,
     },
     optionText: {
         fontSize: 16,
@@ -187,7 +188,7 @@ const styles = StyleSheet.create({
         marginTop: 8,
         paddingVertical: 12,
         alignItems: 'center',
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
     },
     cancelButtonText: {
         fontSize: 16,

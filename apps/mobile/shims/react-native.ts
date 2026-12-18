@@ -108,6 +108,14 @@ export const AccessibilityInfo = {
   addEventListener: () => ({ remove: () => {} }),
 };
 
+export const Easing = {
+  linear: (t: number) => t,
+  quad: (t: number) => t * t,
+  cubic: (t: number) => t ** 3,
+  in: (curve: (t: number) => number) => curve,
+  out: (curve: (t: number) => number) => (t: number) => 1 - curve(1 - t),
+};
+
 export const Animated = {
   View: createHostComponent('Animated.View'),
   Text,

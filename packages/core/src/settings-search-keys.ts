@@ -1,15 +1,7 @@
 import { getEnglishI18nValue } from './i18n';
 
-// Single source for which settings each settings page surfaces to search.
-// Desktop builds its settings-search results from this directly (see
-// apps/desktop/src/components/views/settings/settings-search.ts); mobile
-// derives its row keywords from the same arrays (see
-// apps/mobile/components/settings/settings.constants.ts).
-//
-// ⚠️ A settings row that is not listed here is unfindable by search on BOTH
-// platforms — that was the whole of issue #884. When you add a row to a
-// settings page, add its label key to that page's list below, with the
-// `section` of the subheading or disclosure card it renders inside.
+// Desktop settings search uses these page entries and their disclosure sections.
+// The mobile menu indexes its own controls in apps/mobile/components/settings/settings.constants.ts.
 export type SettingsSearchPageId =
     | 'main'
     | 'gtd'
@@ -258,7 +250,7 @@ export function getSettingsSearchEntries(pageId: SettingsSearchPageId): Settings
 }
 
 // Bare label keys for a page, section information dropped — for consumers that
-// only need "which settings live here" (mobile's row keywords).
+// only need "which settings live here".
 export function getSettingsSearchEntryKeys(pageId: SettingsSearchPageId): string[] {
     return SETTINGS_SEARCH_PAGE_KEYS[pageId].map((entry) => (typeof entry === 'string' ? entry : entry.key));
 }

@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -69,7 +70,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
       >
         <View style={styles.header}>
           <Text style={[styles.headerTitle, { color: tc.text }]}>{t('mindSweep.title')}</Text>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             testID="mind-sweep-close"
             onPress={onClose}
             hitSlop={8}
@@ -93,7 +94,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                 {scopeOptions.map((option) => {
                   const selected = scope === option.value;
                   return (
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                       key={option.value}
                       testID={`mind-sweep-scope-${option.value}`}
                       onPress={() => setScope(option.value)}
@@ -114,7 +115,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                   );
                 })}
               </View>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 testID="mind-sweep-start"
                 onPress={() => setStepIndex(0)}
                 accessibilityRole="button"
@@ -154,7 +155,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                   placeholderTextColor={tc.secondaryText}
                   style={[styles.input, { borderColor: tc.border, color: tc.text }]}
                 />
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   testID="mind-sweep-add"
                   onPress={() => void handleAdd()}
                   disabled={!draft.trim()}
@@ -177,7 +178,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                 </View>
               )}
               <View style={styles.navRow}>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   testID="mind-sweep-back"
                   onPress={() => setStepIndex((index) => index - 1)}
                   disabled={stepIndex === 0}
@@ -186,7 +187,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
                 >
                   <Text style={[styles.secondaryButtonText, { color: tc.text }]}>{t('mindSweep.back')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   testID="mind-sweep-next"
                   onPress={() => setStepIndex((index) => index + 1)}
                   accessibilityRole="button"
@@ -209,7 +210,7 @@ export function MindSweepModalContent({ onClose }: MindSweepModalContentProps) {
               {capturedCount > 0 && (
                 <Text style={[styles.bodyText, { color: tc.secondaryText }]}>{t('mindSweep.summaryHint')}</Text>
               )}
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 testID="mind-sweep-finish"
                 onPress={onClose}
                 accessibilityRole="button"
@@ -251,13 +252,13 @@ const styles = StyleSheet.create({
   primaryButton: {
     marginTop: 16,
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
   },
   primaryButtonInline: {
     paddingVertical: 10,
     paddingHorizontal: 24,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
   },
   primaryButtonText: { fontSize: 15, fontWeight: '700' },
@@ -273,14 +274,14 @@ const styles = StyleSheet.create({
   input: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
   },
   addButton: {
     paddingHorizontal: 16,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -295,7 +296,7 @@ const styles = StyleSheet.create({
   secondaryButton: {
     paddingVertical: 10,
     paddingHorizontal: 24,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     alignItems: 'center',
   },

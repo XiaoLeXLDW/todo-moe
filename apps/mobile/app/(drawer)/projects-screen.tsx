@@ -1,3 +1,5 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { useTabTaskStore } from '@/moe/use-tab-task-store';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useStartupScreenReady } from '@/hooks/use-startup-screen-ready';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
@@ -6,7 +8,7 @@ import type { GettingStartedAction } from '@/components/GettingStartedActions';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AREA_PRESET_COLORS, Attachment, DEFAULT_PROJECT_COLOR, getProjectSectionsForView, Project, shallow, Task, type Section, type TaskSortBy, useTaskStore } from '@mindwtr/core';
 import { useFocusEffect, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
-import { ChevronDown, ChevronRight, Plus } from 'lucide-react-native';
+import { Plus } from 'lucide-react-native';
 
 import {
   DEFAULT_PROJECT_LIST_VIEW_STATE,
@@ -40,23 +42,28 @@ import {
 } from '@/components/projects-screen/project-list-model';
 import { useProjectAttachments } from '@/components/projects-screen/use-project-attachments';
 import { useProjectNotesEditor } from '@/components/projects-screen/use-project-notes-editor';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import type { TaskEditTab } from '@/components/task-edit/use-task-edit-state';
 import { useProjectFiltering } from '@/hooks/use-project-filtering';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
 import { useQuickCapture } from '../../contexts/quick-capture-context';
 import { useLanguage } from '../../contexts/language-context';
 import { useToast } from '../../contexts/toast-context';
+import { AppPressable } from '@/components/app-pressable';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { ListSectionHeader, defaultListContentStyle } from '@/components/list-layout';
 import { logError, logWarn } from '../../lib/app-log';
-import { AREA_FILTER_ALL, AREA_FILTER_NONE, areaFilterSelectionToValue } from '@mindwtr/core';
+import { AREA_FILTER_ALL, AREA_FILTER_NONE, areaFilterSelectionToValue, isAreaFilterSelectionActive, projectMatchesAreaFilterSelection } from '@mindwtr/core';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import { consumePendingCaptureTaskOpen, openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { CompactText, CompactTextInput } from '@/components/compact-text';
 import { useMoeTabInset } from '@/moe/tab-insets';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
-import { animateMoeListMutation } from '@/moe/motion';
+import Animated, { LinearTransition } from 'react-native-reanimated';
+import { MoeSectionChevron } from '@/moe/MoeSectionChevron';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { cubicRelease, MOE_LIST_REFLOW_MS } from '@/moe/completion-motion';
 import { MOE_VISUAL } from '@/moe/visual-system';
 import { MoeFolderIcon } from '@/moe/MoeFolderIcon';
 
@@ -71,12 +78,15 @@ export default function ProjectsScreen() {
   const { height: windowHeight } = useWindowDimensions();
   const moeTabInset = useMoeTabInset();
   const reducedMotion = useReducedMotion();
+  const listLayout = useMemo(() => reducedMotion ? undefined :
+    LinearTransition.duration(MOE_LIST_REFLOW_MS).easing(cubicRelease), [reducedMotion]);
   const onStartupLayout = useStartupScreenReady('projects');
   const {
     projects,
     allProjects,
     tasks,
     allTasks,
+    tasksById,
     sections,
     allSections,
     addProject,
@@ -90,12 +100,13 @@ export default function ProjectsScreen() {
     deleteArea,
     reorderAreas,
     setHighlightTask,
-    projectTaskSummaryById,
-  } = useTaskStore((state) => ({
+    getDerivedState,
+  } = useTabTaskStore((state) => ({
     projects: state.projects,
     allProjects: state._allProjects,
     tasks: state.tasks,
     allTasks: state._allTasks,
+    tasksById: state._tasksById,
     sections: state.sections,
     allSections: state._allSections,
     addProject: state.addProject,
@@ -109,8 +120,11 @@ export default function ProjectsScreen() {
     deleteArea: state.deleteArea,
     reorderAreas: state.reorderAreas,
     setHighlightTask: state.setHighlightTask,
-    projectTaskSummaryById: state.getDerivedState().projectTaskSummaryById,
+    getDerivedState: state.getDerivedState,
   }), shallow);
+  // Inactive screens still receive store notifications. Subscribe to the input
+  // snapshots above, and only materialize the cached summaries when rendering.
+  const { projectTaskSummaryById } = getDerivedState();
   const { t, language } = useLanguage();
   const { showToast } = useToast();
   const { openQuickCapture } = useQuickCapture();
@@ -124,7 +138,7 @@ export default function ProjectsScreen() {
     [projects],
   );
   const router = useRouter();
-  const statusPalette = buildProjectStatusPalette(tc);
+  const statusPalette = useMemo(() => buildProjectStatusPalette(tc), [tc]);
   const [newProjectTitle, setNewProjectTitle] = useState('');
   const [newProjectAreaId, setNewProjectAreaId] = useState('');
   const [creatingProject, setCreatingProject] = useState(false);
@@ -159,9 +173,7 @@ export default function ProjectsScreen() {
     // completion cannot win the gap before React renders the new project.
   }, [syncSelectedProject]);
   const [projectTaskSortBy, setProjectTaskSortBy] = useState<ProjectTaskSortBy>('default');
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [taskModalDefaultTab, setTaskModalDefaultTab] = useState<TaskEditTab>('view');
-  const [taskModalOpenKey, setTaskModalOpenKey] = useState('manual');
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [showAreaPicker, setShowAreaPicker] = useState(false);
   const [showAreaManager, setShowAreaManager] = useState(false);
   const [standaloneAreaManager, setStandaloneAreaManager] = useState(false);
@@ -199,6 +211,7 @@ export default function ProjectsScreen() {
   const {
     areaById,
     resolvedAreaFilter: selectedAreaFilter,
+    setAreaFilter,
     sortedAreas,
   } = useMobileAreaFilter();
 
@@ -249,7 +262,6 @@ export default function ProjectsScreen() {
   const [tagDraft, setTagDraft] = useState('');
   const pickerCardMaxHeight = Math.min(windowHeight * 0.8, 560);
   const areaListMaxHeight = Math.min(windowHeight * 0.4, 280);
-  const areaManagerListMaxHeight = Math.min(windowHeight * 0.45, 320);
   const overlayModalPresentation = 'overFullScreen' as const;
 
   const colors = AREA_PRESET_COLORS;
@@ -354,6 +366,14 @@ export default function ProjectsScreen() {
   const projectListEmptyLabel = projectListViewStateHydrated
     ? t('projects.empty')
     : resolveText('common.loading', 'Loading...');
+  // A selected empty folder still has a header and a create row. A FlatList
+  // empty component alone would never appear in that case.
+  const noGroups = !groupedActiveProjects.length && !groupedDeferredProjects.length && !groupedArchivedProjects.length;
+  const tagFiltered = selectedTagFilter !== ALL_TAGS;
+  const showReset = projectListViewStateHydrated && noGroups && (tagFiltered || isAreaFilterSelectionActive(selectedAreaFilter))
+    && projects.some(project => !project.deletedAt);
+  const areaHidesAll = showReset && !projects.some(project => !project.deletedAt
+    && projectMatchesAreaFilterSelection(project, selectedAreaFilter, areaById));
 
   // Memos key off the id so a project object refresh with the same id reuses results.
   const selectedProjectIdForLists = selectedProject?.id ?? null;
@@ -438,14 +458,12 @@ export default function ProjectsScreen() {
     const nextTaskTab = resolveTaskRouteTab(taskTab);
     const openKey = `${taskId}:${typeof openToken === 'string' ? openToken : ''}:${nextTaskTab}`;
     if (lastOpenedTaskKeyRef.current === openKey) return;
-    const task = allTasks?.find((item) => item.id === taskId && !item.deletedAt);
-    if (!task || task.projectId !== selectedProject.id) return;
+    const task = tasksById.get(taskId);
+    if (!task || task.deletedAt || task.projectId !== selectedProject.id) return;
     lastOpenedTaskKeyRef.current = openKey;
     setHighlightTask(task.id);
-    setTaskModalDefaultTab(nextTaskTab);
-    setTaskModalOpenKey(`route:${openKey}`);
-    setEditingTask(task);
-  }, [allTasks, openToken, taskId, projectId, selectedProject, taskTab, setHighlightTask]);
+    openTaskEditor(task, undefined, nextTaskTab);
+  }, [tasksById, openTaskEditor, openToken, taskId, projectId, selectedProject, taskTab, setHighlightTask]);
 
   const sortAreasByName = () => {
     const reordered = [...sortedAreas]
@@ -494,7 +512,7 @@ export default function ProjectsScreen() {
   const handleDeleteProject = useCallback((projectIdToDelete: string) => {
     void Promise.resolve(deleteProject(projectIdToDelete))
       .then(() => {
-        if (selectedProject?.id === projectIdToDelete) {
+        if (selectedProjectIdRef.current === projectIdToDelete) {
           setSelectedProject(null);
         }
         showToast({
@@ -529,7 +547,6 @@ export default function ProjectsScreen() {
     logProjectError,
     resolveText,
     restoreProject,
-    selectedProject?.id,
     setSelectedProject,
     showToast,
   ]);
@@ -580,7 +597,7 @@ export default function ProjectsScreen() {
   };
 
   const toggleAreaCollapse = useCallback((areaId: string) => {
-    animateMoeListMutation(reducedMotion);
+    if (!reducedMotion) requestMotionFrames(320);
     projectListViewStateTouchedRef.current = true;
     const current = projectListViewStateRef.current;
     const collapsedAreas = { ...current.collapsedAreas };
@@ -598,7 +615,7 @@ export default function ProjectsScreen() {
   }, [persistProjectListViewState, reducedMotion]);
 
   const toggleProjectSection = useCallback((sectionKind: Extract<ProjectListRow, { type: 'section-toggle' }>['sectionKind']) => {
-    animateMoeListMutation(reducedMotion);
+    if (!reducedMotion) requestMotionFrames(320);
     projectListViewStateTouchedRef.current = true;
     const current = projectListViewStateRef.current;
     if (sectionKind === 'deferred') {
@@ -626,7 +643,9 @@ export default function ProjectsScreen() {
     if (item.type === 'section-toggle') {
       const showTopBorder = index > 0;
       return (
-        <TouchableOpacity
+        <AppPressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: item.expanded }}
           onPress={() => {
             toggleProjectSection(item.sectionKind);
           }}
@@ -638,22 +657,19 @@ export default function ProjectsScreen() {
           <Text style={[styles.collapsibleSectionToggleText, { color: tc.secondaryText }]}>
             {item.title}
           </Text>
-          {item.expanded
-            ? <ChevronDown size={16} color={tc.secondaryText} strokeWidth={2.2} />
-            : <ChevronRight size={16} color={tc.secondaryText} strokeWidth={2.2} />}
-        </TouchableOpacity>
+          <MoeSectionChevron collapsed={!item.expanded} color={tc.secondaryText} reduced={reducedMotion} />
+        </AppPressable>
       );
     }
 
     if (item.type === 'area-header') {
       return (
-        <View style={[styles.folderHeader, { backgroundColor: tc.filterBg }]}>
-        <TouchableOpacity
+        <AppPressable
           onPress={() => toggleAreaCollapse(item.areaId)}
           accessibilityRole="button"
           accessibilityLabel={item.title}
           accessibilityState={{ expanded: !item.collapsed }}
-          style={styles.collapsibleAreaHeader}
+          style={[styles.folderHeader, { backgroundColor: tc.filterBg }]}
         >
           <View style={styles.collapsibleAreaHeaderContent}>
             {item.color ? (
@@ -669,22 +685,22 @@ export default function ProjectsScreen() {
               {item.title}
             </Text>
           </View>
-          {item.collapsed
-            ? <ChevronRight size={16} color={tc.secondaryText} strokeWidth={2.2} />
-            : <ChevronDown size={16} color={tc.secondaryText} strokeWidth={2.2} />}
-        </TouchableOpacity>
-        {item.sectionKind === 'active' ? (
-          <TouchableOpacity
-            onPress={() => beginProjectInArea(item.areaId)}
-            disabled={creatingProject}
-            accessibilityRole="button"
-            accessibilityLabel={`${t('projects.add')}: ${item.title}`}
-            style={styles.folderAddButton}
-          >
-            <Plus size={20} color={tc.tint} />
-          </TouchableOpacity>
-        ) : null}
-        </View>
+          <MoeSectionChevron collapsed={!!item.collapsed} color={tc.secondaryText} reduced={reducedMotion} />
+          {item.sectionKind === 'active' ? (
+            <AppPressable
+              onPress={(event) => {
+                event.stopPropagation();
+                beginProjectInArea(item.areaId);
+              }}
+              disabled={creatingProject}
+              accessibilityRole="button"
+              accessibilityLabel={`${t('projects.add')}: ${item.title}`}
+              style={styles.folderAddButton}
+            >
+              <Plus size={20} color={tc.tint} />
+            </AppPressable>
+          ) : null}
+        </AppPressable>
       );
     }
 
@@ -692,11 +708,11 @@ export default function ProjectsScreen() {
       return (
         <View style={[styles.emptyFolderCard, { borderColor: tc.border }]}>
           <Text style={[styles.helperText, { color: tc.secondaryText }]}>{t('projects.empty')}</Text>
-          <TouchableOpacity onPress={() => beginProjectInArea(item.areaId)} disabled={creatingProject}
+          <AppPressable onPress={() => beginProjectInArea(item.areaId)} disabled={creatingProject}
             accessibilityRole="button" style={styles.emptyCreateButton}>
             <Plus size={18} color={tc.tint} />
             <Text style={{ color: tc.tint, fontWeight: '600' }}>{t('projects.add')} {t('taskEdit.projectLabel')}</Text>
-          </TouchableOpacity>
+          </AppPressable>
         </View>
       );
     }
@@ -807,8 +823,8 @@ export default function ProjectsScreen() {
   openProjectRef.current = openProject;
   const projectsRef = useRef(projects);
   projectsRef.current = projects;
-  const tasksRef = useRef(allTasks ?? []);
-  tasksRef.current = allTasks ?? [];
+  const tasksByIdRef = useRef(tasksById);
+  tasksByIdRef.current = tasksById;
   const routeProjectIdRef = useRef(typeof projectId === 'string' ? projectId : undefined);
   routeProjectIdRef.current = typeof projectId === 'string' ? projectId : undefined;
 
@@ -826,16 +842,11 @@ export default function ProjectsScreen() {
       // it, so leaving the project would take an extra back tap (#1029).
       const pendingTask = consumePendingCaptureTaskOpen(pendingId ?? routeProjectIdRef.current);
       if (!pendingTask) return;
-      const task = tasksRef.current.find((item) => item.id === pendingTask.taskId && !item.deletedAt);
-      if (!task) return;
+      const task = tasksByIdRef.current.get(pendingTask.taskId);
+      if (!task || task.deletedAt) return;
       setHighlightTask(task.id);
-      setTaskModalDefaultTab(pendingTask.taskTab);
-      setTaskModalOpenKey(`capture:${pendingTask.taskId}`);
-      setEditingTask(task);
-      // setHighlightTask (zustand) and the useState setters are stable; data
-      // is read through refs so this callback never changes identity.
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [])
+      openTaskEditor(task, undefined, pendingTask.taskTab);
+    }, [openTaskEditor, setHighlightTask])
   );
 
   const closeProjectDetail = (navigateBack = true) => {
@@ -950,7 +961,7 @@ export default function ProjectsScreen() {
       <View style={[styles.inputContainer, { borderBottomColor: tc.border }]}>
         <View style={styles.organizationHeader}>
           <Text accessibilityRole="header" style={[styles.organizationTitle, { color: tc.text }]}>{t('projects.title')}</Text>
-          <TouchableOpacity onPress={openFolderManager} accessibilityRole="button"
+          <TouchableOpacity delayPressIn={0} onPress={openFolderManager} accessibilityRole="button"
             accessibilityLabel={t('projects.manageAreas')} style={[styles.folderManagerButton, { borderColor: tc.border }]}>
             <Text style={{ color: tc.tint, fontWeight: '600' }}>{t('projects.manageAreas')}</Text>
           </TouchableOpacity>
@@ -969,7 +980,7 @@ export default function ProjectsScreen() {
             returnKeyType="done"
             accessibilityLabel={t('projects.addPlaceholder')}
           />
-          <TouchableOpacity
+          <AppPressable
             accessibilityRole="button"
             accessibilityLabel={t('projects.add')}
             accessibilityState={{ busy: creatingProject, disabled: creatingProject || !newProjectTitle.trim() }}
@@ -982,11 +993,11 @@ export default function ProjectsScreen() {
             disabled={creatingProject || !newProjectTitle.trim()}
           >
             <Plus size={22} color={filledButton.textColor ?? tc.onTint} strokeWidth={2.4} />
-          </TouchableOpacity>
+          </AppPressable>
         </View>
         {newProjectTitle.trim().length > 0 && sortedAreas.length > 0 && (
           <View style={styles.tagFilterChips}>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               style={[
                 styles.tagFilterChip,
                 newProjectAreaId === ''
@@ -1009,7 +1020,7 @@ export default function ProjectsScreen() {
               </Text>
             </TouchableOpacity>
             {sortedAreas.map((area) => (
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 key={area.id}
                 style={[
                   styles.tagFilterChip,
@@ -1036,7 +1047,7 @@ export default function ProjectsScreen() {
           </View>
         )}
         <View style={styles.filterSection}>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={styles.filterHeader}
             onPress={() => setShowTagFilter((prev) => !prev)}
             accessibilityRole="button"
@@ -1060,7 +1071,7 @@ export default function ProjectsScreen() {
           </TouchableOpacity>
           {showTagFilter && (
             <View style={styles.tagFilterChips}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 style={[
                   styles.tagFilterChip,
                   selectedTagFilter === ALL_TAGS
@@ -1082,7 +1093,7 @@ export default function ProjectsScreen() {
                 </Text>
               </TouchableOpacity>
               {tagFilterOptions.list.map((tag) => (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   key={tag}
                   style={[
                     styles.tagFilterChip,
@@ -1106,7 +1117,7 @@ export default function ProjectsScreen() {
                 </TouchableOpacity>
               ))}
               {tagFilterOptions.hasNoTags && (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   style={[
                     styles.tagFilterChip,
                     selectedTagFilter === NO_TAGS
@@ -1133,7 +1144,10 @@ export default function ProjectsScreen() {
         </View>
       </View>
 
-      <FlatList
+      <Animated.FlatList
+        keyboardShouldPersistTaps="handled"
+        onScrollBeginDrag={closeOpenSwipe}
+        itemLayoutAnimation={listLayout}
         ref={projectListRef}
         onScroll={event => { projectListOffsetRef.current = Math.max(0, event.nativeEvent.contentOffset.y); }}
         scrollEventThrottle={16}
@@ -1141,11 +1155,18 @@ export default function ProjectsScreen() {
         keyExtractor={(item) => item.key}
         contentContainerStyle={[defaultListContentStyle, { paddingHorizontal: MOE_VISUAL.pageGutter }, moeTabInset > 0 && { paddingBottom: moeTabInset }]}
         style={{ flex: 1 }}
-        ListEmptyComponent={
+        ListHeaderComponent={showReset ? (
+          <FilteredEmptyState
+            setAreaFilter={areaHidesAll ? setAreaFilter : undefined}
+            clearFilters={tagFiltered ? () => setSelectedTagFilter(ALL_TAGS) : undefined}
+            detail={tagFiltered ? (selectedTagFilter === NO_TAGS ? t('projects.noTags') : selectedTagFilter) : undefined}
+          />
+        ) : null}
+        ListEmptyComponent={showReset ? null :
           <View style={styles.emptyContainer}>
             <Text style={[styles.emptyText, { color: tc.secondaryText }]}>{projectListEmptyLabel}</Text>
             {projectListViewStateHydrated ? (
-              <TouchableOpacity onPress={() => beginProjectInArea(newProjectAreaId)} disabled={creatingProject}
+              <TouchableOpacity delayPressIn={0} onPress={() => beginProjectInArea(newProjectAreaId)} disabled={creatingProject}
                 accessibilityRole="button" style={styles.emptyCreateButton}>
                 <Plus size={18} color={tc.tint} />
                 <Text style={{ color: tc.tint }}>{t('projects.add')} {t('taskEdit.projectLabel')}</Text>
@@ -1178,20 +1199,16 @@ export default function ProjectsScreen() {
         tasks={selectedProjectTasks}
       />
 
-      <TaskEditModal
-        key={taskModalOpenKey}
-        visible={editingTask !== null}
-        task={editingTask
-          ? (allTasks?.find((task) => task.id === editingTask.id) ?? editingTask)
-          : null}
-        readOnly={Boolean(
-          editingTask?.projectId
+      <TaskEditModalHost
+        editorRef={editorRef}
+        tasksById={tasksById}
+        readOnly={(editingTask) => Boolean(
+          editingTask.projectId
           && (
             allProjects?.find((project) => project.id === editingTask.projectId)?.status === 'archived'
             || (selectedProject?.id === editingTask.projectId && selectedProject.status === 'archived')
           )
         )}
-        onClose={() => setEditingTask(null)}
         onSave={(taskId, updates) => {
           const state = useTaskStore.getState();
           const liveTask = state._allTasks?.find((task) => task.id === taskId);
@@ -1202,7 +1219,7 @@ export default function ProjectsScreen() {
           }
           return state.updateTask(taskId, updates);
         }}
-        defaultTab={taskModalDefaultTab}
+        defaultTab="view"
         onProjectNavigate={(projectId) => {
           if (!selectedProject || selectedProject.id !== projectId) {
             openProjectScreen(projectId);
@@ -1237,7 +1254,6 @@ export default function ProjectsScreen() {
         standalone={standaloneAreaManager}
         addArea={addArea}
         areaListMaxHeight={areaListMaxHeight}
-        areaManagerListMaxHeight={areaManagerListMaxHeight}
         areaUsage={areaUsage}
         colors={colors}
         expandedAreaColorId={expandedAreaColorId}

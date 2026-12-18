@@ -1,8 +1,15 @@
-import { View, Text, FlatList, Pressable, StyleSheet, Alert } from 'react-native';
-import { buildTrashTimeline, getInlineMarkdownPreview, projectMatchesAreaFilterSelection, shallow, taskMatchesAreaFilterSelection, tFallback, useTaskStore } from '@mindwtr/core';
+import { mobileLabel } from '@/moe/ui-text';
+import { AppPressable } from '@/components/app-pressable';
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Check } from 'lucide-react-native';
+import { MOE_VISUAL } from '@/moe/visual-system';
+import { View, Text, FlatList, StyleSheet, Alert } from 'react-native';
+import { buildTrashTimeline, getInlineMarkdownPreview, isAreaFilterSelectionActive, projectMatchesAreaFilterSelection, shallow, taskMatchesAreaFilterSelection, tFallback, useTaskStore } from '@mindwtr/core';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import type { Project, StoreActionResult, Task } from '@mindwtr/core';
 import { MarkdownInlineText } from '@/components/markdown-text';
-import { assertBulkActionSucceeded } from '@/components/use-task-list-selection';
+import { assertBulkActionSucceeded, useSelectionBackHandler } from '@/components/use-task-list-selection';
 import { getBulkActionFailureMessage } from '@/components/task-list-utils';
 import { useToast } from '@/contexts/toast-context';
 import { logError } from '@/lib/app-log';
@@ -11,62 +18,9 @@ import { useLanguage } from '../../contexts/language-context';
 
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
 import { useThemeColors, ThemeColors } from '@/hooks/use-theme-colors';
-import { Swipeable, GestureHandlerRootView } from 'react-native-gesture-handler';
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-
-function TrashSwipeRow({
-  children,
-  onRestore,
-  onDelete,
-  restoreLabel,
-  deleteLabel,
-  swipeDisabled,
-}: {
-  children: ReactNode;
-  onRestore: () => void;
-  onDelete: () => void;
-  restoreLabel: string;
-  deleteLabel: string;
-  swipeDisabled?: boolean;
-}) {
-  const swipeableRef = useRef<Swipeable>(null);
-
-  const renderLeftActions = () => (
-    <Pressable
-      style={styles.swipeActionRestore}
-      onPress={() => {
-        swipeableRef.current?.close();
-        onRestore();
-      }}
-    >
-      <Text style={styles.swipeActionText}>↩️ {restoreLabel}</Text>
-    </Pressable>
-  );
-
-  const renderRightActions = () => (
-    <Pressable
-      style={styles.swipeActionDelete}
-      onPress={() => {
-        swipeableRef.current?.close();
-        onDelete();
-      }}
-    >
-      <Text style={styles.swipeActionText}>🗑️ {deleteLabel}</Text>
-    </Pressable>
-  );
-
-  return (
-    <Swipeable
-      ref={swipeableRef}
-      renderLeftActions={swipeDisabled ? undefined : renderLeftActions}
-      renderRightActions={swipeDisabled ? undefined : renderRightActions}
-      overshootLeft={false}
-      overshootRight={false}
-    >
-      {children}
-    </Swipeable>
-  );
-}
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { MoeStatusSwipeRow } from '@/moe/MoeStatusSwipeRow';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 function TrashSelectionIndicator({ isSelected, tc }: { isSelected: boolean; tc: ThemeColors }) {
   return (
@@ -76,7 +30,7 @@ function TrashSelectionIndicator({ isSelected, tc }: { isSelected: boolean; tc: 
         { borderColor: tc.tint, backgroundColor: isSelected ? tc.tint : 'transparent' },
       ]}
     >
-      {isSelected && <Text style={[styles.selectionMark, { color: tc.onTint }]}>✓</Text>}
+      {isSelected && <Check size={16} strokeWidth={2.8} color={tc.onTint} />}
     </View>
   );
 }
@@ -111,12 +65,17 @@ function TrashTaskItem({
   deleteLabel: string;
 }) {
   return (
-    <TrashSwipeRow onRestore={onRestore} onDelete={onDelete} restoreLabel={restoreLabel} deleteLabel={deleteLabel} swipeDisabled={selectionMode}>
-      <Pressable
-        disabled={!selectionMode}
+    <MoeStatusSwipeRow
+      tc={tc}
+      rowMarginBottom={styles.taskItem.marginBottom}
+      disabled={selectionMode}
+      restore={{ label: restoreLabel, onPress: onRestore }}
+      remove={{ label: deleteLabel, onPress: onDelete }}
+    >
+      <AppPressable unstable_pressDelay={0}
         onPress={onToggleSelect}
-        accessibilityRole={selectionMode ? 'button' : undefined}
-        accessibilityLabel={selectionMode ? `${selectLabel} ${task.title}` : undefined}
+        accessibilityRole="button"
+        accessibilityLabel={`${selectLabel} ${task.title}`}
         accessibilityState={selectionMode ? { selected: isSelected } : undefined}
         style={[
           styles.taskItem,
@@ -142,8 +101,8 @@ function TrashTaskItem({
           <Text style={[styles.archivedDate, { color: tc.secondaryText }]}>{deletedLabel}: {task.deletedAt ? new Date(task.deletedAt).toLocaleDateString() : 'Unknown'}</Text>
         </View>
         <View style={[styles.statusIndicator, { backgroundColor: '#6B7280' }]} />
-      </Pressable>
-    </TrashSwipeRow>
+      </AppPressable>
+    </MoeStatusSwipeRow>
   );
 }
 
@@ -175,12 +134,17 @@ function TrashProjectItem({
   deleteLabel: string;
 }) {
   return (
-    <TrashSwipeRow onRestore={onRestore} onDelete={onDelete} restoreLabel={restoreLabel} deleteLabel={deleteLabel} swipeDisabled={selectionMode}>
-      <Pressable
-        disabled={!selectionMode}
+    <MoeStatusSwipeRow
+      tc={tc}
+      rowMarginBottom={styles.taskItem.marginBottom}
+      disabled={selectionMode}
+      restore={{ label: restoreLabel, onPress: onRestore }}
+      remove={{ label: deleteLabel, onPress: onDelete }}
+    >
+      <AppPressable unstable_pressDelay={0}
         onPress={onToggleSelect}
-        accessibilityRole={selectionMode ? 'button' : undefined}
-        accessibilityLabel={selectionMode ? `${selectLabel} ${project.title}` : undefined}
+        accessibilityRole="button"
+        accessibilityLabel={`${selectLabel} ${project.title}`}
         accessibilityState={selectionMode ? { selected: isSelected } : undefined}
         style={[
           styles.taskItem,
@@ -197,8 +161,8 @@ function TrashProjectItem({
           <Text style={[styles.archivedDate, { color: tc.secondaryText }]}>{deletedLabel}: {project.deletedAt ? new Date(project.deletedAt).toLocaleDateString() : 'Unknown'}</Text>
         </View>
         <View style={[styles.statusIndicator, { backgroundColor: project.color || '#6B7280' }]} />
-      </Pressable>
-    </TrashSwipeRow>
+      </AppPressable>
+    </MoeStatusSwipeRow>
   );
 }
 
@@ -236,7 +200,9 @@ export default function TrashScreen() {
   const { showToast } = useToast();
   useTheme();
   const tc = useThemeColors();
-  const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
+  const insets = useSafeAreaInsets();
+  const { areaById, resolvedAreaFilter, setAreaFilter } = useMobileAreaFilter();
+  const areaFiltered = isAreaFilterSelectionActive(resolvedAreaFilter);
   const projectById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
 
   const trashedTasks = useMemo(() => _allTasks.filter((task) => (
@@ -254,6 +220,10 @@ export default function TrashScreen() {
   const trashItems = useMemo(
     () => buildTrashTimeline(trashedTasks, trashedProjects),
     [trashedProjects, trashedTasks],
+  );
+  const areaHidesAll = areaFiltered && trashItems.length === 0 && (
+    _allTasks.some(task => task.deletedAt && !task.purgedAt)
+    || _allProjects.some(project => project.deletedAt && !project.purgedAt)
   );
 
   const [selectionMode, setSelectionMode] = useState(false);
@@ -284,6 +254,8 @@ export default function TrashScreen() {
     setSelectedProjectIds(new Set());
   }, []);
 
+  useSelectionBackHandler(selectionMode, exitSelectionMode);
+
   const runTrashBulkAction = useCallback(async (
     label: string,
     action: () => Promise<(void | StoreActionResult)[]>,
@@ -304,6 +276,7 @@ export default function TrashScreen() {
   }, [exitSelectionMode, showToast, t]);
 
   const toggleTaskSelection = useCallback((taskId: string) => {
+    setSelectionMode(true);
     setSelectedTaskIds((previous) => {
       const next = new Set(previous);
       if (next.has(taskId)) next.delete(taskId);
@@ -313,6 +286,7 @@ export default function TrashScreen() {
   }, []);
 
   const toggleProjectSelection = useCallback((projectId: string) => {
+    setSelectionMode(true);
     setSelectedProjectIds((previous) => {
       const next = new Set(previous);
       if (next.has(projectId)) next.delete(projectId);
@@ -414,7 +388,8 @@ export default function TrashScreen() {
   };
 
   const handleClearAll = () => {
-    if (trashItems.length === 0) return;
+    // Both purgeDeleted* commands operate globally, regardless of the visible selection.
+    if (areaFiltered || selectionMode || trashItems.length === 0) return;
     Alert.alert(
       tFallback(t, 'trash.clearAllConfirm', 'Clear trash?'),
       tFallback(t, 'trash.clearAllConfirmBodyWithProjects', 'This will permanently delete all trashed tasks and projects.'),
@@ -437,11 +412,14 @@ export default function TrashScreen() {
       <View style={[styles.container, { backgroundColor: tc.bg }]}>
         {trashItems.length > 0 && (
           <View style={styles.summaryRow}>
-            <Text style={[styles.summaryText, { color: tc.secondaryText }]}>
-              {trashedTasks.length} {tFallback(t, 'common.tasks', 'tasks')} · {trashedProjects.length} {tFallback(t, 'projects.title', 'projects')}
-            </Text>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={[styles.summaryText, { color: tc.secondaryText }]}>
+                {trashedTasks.length} {tFallback(t, 'common.tasks', 'tasks')} · {trashedProjects.length} {tFallback(t, 'projects.title', 'projects')}
+              </Text>
+              {!selectionMode && <Text style={[styles.summaryText, { color: tc.secondaryText }]}>{mobileLabel(t, 'mobile.history.swipeRestore')}</Text>}
+            </View>
             <View style={styles.summaryActions}>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 onPress={selectionMode ? exitSelectionMode : () => setSelectionMode(true)}
                 accessibilityRole="button"
                 accessibilityLabel={selectionMode ? tFallback(t, 'common.done', 'Done') : tFallback(t, 'bulk.select', 'Select')}
@@ -450,15 +428,18 @@ export default function TrashScreen() {
                 <Text style={[styles.clearButtonText, { color: tc.text }]}>
                   {selectionMode ? tFallback(t, 'common.done', 'Done') : tFallback(t, 'bulk.select', 'Select')}
                 </Text>
-              </Pressable>
-              <Pressable
-                onPress={handleClearAll}
-                style={[styles.clearButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
-              >
-                <Text style={[styles.clearButtonText, { color: tc.secondaryText }]}>
-                  {tFallback(t, 'trash.clearAll', 'Clear Trash')}
-                </Text>
-              </Pressable>
+              </AppPressable>
+              {!selectionMode && (
+                <AppPressable unstable_pressDelay={0}
+                  accessibilityRole="button"
+                  onPress={areaFiltered ? () => setAreaFilter({ included: [], excluded: [] }) : handleClearAll}
+                  style={[styles.clearButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
+                >
+                  <Text style={[styles.clearButtonText, { color: areaFiltered ? tc.tint : tc.secondaryText }]}>
+                    {areaFiltered ? mobileLabel(t, 'mobile.empty.showAll') : tFallback(t, 'trash.clearAll', 'Clear Trash')}
+                  </Text>
+                </AppPressable>
+              )}
             </View>
           </View>
         )}
@@ -471,7 +452,7 @@ export default function TrashScreen() {
               {selectionCount} {t('bulk.selected')}
             </Text>
             <View style={styles.bulkActions}>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 onPress={selectAllItems}
                 disabled={trashItems.length === 0 || selectionCount === trashItems.length}
                 accessibilityRole="button"
@@ -481,8 +462,8 @@ export default function TrashScreen() {
                 <Text style={[styles.bulkButtonText, { color: tc.text }]}>
                   {tFallback(t, 'bulk.select', 'Select')} {tFallback(t, 'common.all', 'all')}
                 </Text>
-              </Pressable>
-              <Pressable
+              </AppPressable>
+              <AppPressable unstable_pressDelay={0}
                 onPress={() => { void handleBulkRestore(); }}
                 disabled={selectionCount === 0}
                 accessibilityRole="button"
@@ -492,8 +473,8 @@ export default function TrashScreen() {
                 <Text style={[styles.bulkButtonText, { color: tc.text }]}>
                   {t('trash.restore')}
                 </Text>
-              </Pressable>
-              <Pressable
+              </AppPressable>
+              <AppPressable unstable_pressDelay={0}
                 onPress={handleBulkPurge}
                 disabled={selectionCount === 0}
                 accessibilityRole="button"
@@ -503,11 +484,12 @@ export default function TrashScreen() {
                 <Text style={[styles.bulkButtonText, { color: tc.danger }]}>
                   {t('trash.deletePermanently')}
                 </Text>
-              </Pressable>
+              </AppPressable>
             </View>
           </View>
         )}
         <FlatList
+          onScrollBeginDrag={closeOpenSwipe}
           data={trashItems}
           renderItem={({ item }) => (
             item.type === 'project'
@@ -550,6 +532,7 @@ export default function TrashScreen() {
           style={styles.taskList}
           contentContainerStyle={[
             styles.taskListContent,
+            { paddingBottom: 16 + insets.bottom },
             trashItems.length === 0 && styles.emptyContent,
           ]}
           initialNumToRender={12}
@@ -558,7 +541,7 @@ export default function TrashScreen() {
           updateCellsBatchingPeriod={50}
           removeClippedSubviews={false}
           showsVerticalScrollIndicator={false}
-          ListEmptyComponent={
+          ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> :
             <View style={styles.emptyState}>
               <Text style={styles.emptyIcon}>🗑️</Text>
               <Text style={[styles.emptyTitle, { color: tc.text }]}>
@@ -595,9 +578,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   clearButton: {
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 6,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     borderWidth: 1,
   },
   clearButtonText: {
@@ -608,7 +593,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 10,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 10,
     gap: 8,
   },
@@ -622,7 +607,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   bulkButton: {
-    borderRadius: 8,
+    minHeight: 44,
+    justifyContent: 'center',
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 10,
     paddingVertical: 7,
   },
@@ -631,18 +618,13 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   selectionIndicator: {
-    width: 22,
-    height: 22,
-    borderWidth: 2,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderWidth: 1.8,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
-  },
-  selectionMark: {
-    fontSize: 14,
-    fontWeight: '700',
-    lineHeight: 16,
   },
   taskList: {
     flex: 1,
@@ -656,7 +638,7 @@ const styles = StyleSheet.create({
   },
   taskItem: {
     flexDirection: 'row',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 16,
     marginBottom: 12,
     borderWidth: 1,
@@ -699,25 +681,5 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 14,
-  },
-  swipeActionRestore: {
-    backgroundColor: '#22c55e',
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: 120,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  swipeActionDelete: {
-    backgroundColor: '#ef4444',
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: 120,
-    borderRadius: 12,
-    marginBottom: 12,
-  },
-  swipeActionText: {
-    color: 'white',
-    fontWeight: '600',
   },
 });

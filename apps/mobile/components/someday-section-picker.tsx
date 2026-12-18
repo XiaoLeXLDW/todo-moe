@@ -1,6 +1,6 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useState } from 'react';
 import {
-  Modal,
   StyleSheet,
   Text,
   TextInput,
@@ -10,6 +10,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { sortViewSectionDefinitions, tFallback, type ViewSectionDefinition } from '@mindwtr/core';
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
@@ -82,7 +83,7 @@ export function SomedaySectionPicker({
         {options.map((section) => {
           const selected = (resolvedSelectedId ?? '') === section.id;
           return (
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               key={section.id || 'no-section'}
               accessibilityRole="button"
               accessibilityLabel={section.title}
@@ -102,7 +103,7 @@ export function SomedaySectionPicker({
             </TouchableOpacity>
           );
         })}
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           accessibilityRole="button"
           accessibilityLabel={newSectionLabel}
           onPress={() => setCreateOpen(true)}
@@ -112,9 +113,9 @@ export function SomedaySectionPicker({
         </TouchableOpacity>
       </View>
 
-      <Modal visible={createOpen} transparent animationType="fade" onRequestClose={closeCreate} accessibilityViewIsModal>
+      <MoeModal visible={createOpen} transparent onRequestClose={closeCreate} accessibilityViewIsModal>
         <View style={keyboardInset > 0 ? [pickerStyles.overlay, { paddingBottom: keyboardInset }] : pickerStyles.overlay}>
-          <View style={[pickerStyles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+          <MoeModalPanel style={[pickerStyles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
             <Text style={[pickerStyles.title, { color: tc.text }]} accessibilityRole="header">
               {tFallback(t, 'viewSections.add', 'New section…')}
             </Text>
@@ -129,7 +130,7 @@ export function SomedaySectionPicker({
               style={[pickerStyles.input, { backgroundColor: tc.bg, borderColor: tc.border, color: tc.text }]}
             />
             <View style={pickerStyles.actions}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.cancel')}
                 onPress={closeCreate}
@@ -137,31 +138,30 @@ export function SomedaySectionPicker({
               >
                 <Text style={{ color: tc.secondaryText }}>{t('common.cancel')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 accessibilityLabel={t('common.save')}
                 disabled={creating || !title.trim()}
                 onPress={() => { void createSection(); }}
-                style={[pickerStyles.button, pickerStyles.primaryButton, (creating || !title.trim()) && pickerStyles.disabledButton]}
+                style={[pickerStyles.button, { borderColor: tc.tint, backgroundColor: tc.tint }, (creating || !title.trim()) && pickerStyles.disabledButton]}
               >
-                <Text style={pickerStyles.primaryButtonText}>{t('common.save')}</Text>
+                <Text style={[pickerStyles.primaryButtonText, { color: tc.onTint }]}>{t('common.save')}</Text>
               </TouchableOpacity>
             </View>
-          </View>
+          </MoeModalPanel>
         </View>
-      </Modal>
+      </MoeModal>
     </>
   );
 }
 
 const pickerStyles = StyleSheet.create({
   actions: { flexDirection: 'row', gap: 10, justifyContent: 'flex-end' },
-  button: { alignItems: 'center', borderRadius: 8, borderWidth: 1, justifyContent: 'center', minHeight: 44, minWidth: 88, paddingHorizontal: 14 },
-  card: { borderRadius: 14, borderWidth: 1, gap: 14, padding: 16, width: '88%' },
+  button: { alignItems: 'center', borderRadius: MOE_VISUAL.pillRadius, borderWidth: 1, justifyContent: 'center', minHeight: 44, minWidth: 88, paddingHorizontal: 14 },
+  card: { borderRadius: MOE_VISUAL.panelRadius, borderWidth: 1, gap: 14, padding: 16, width: '88%' },
   disabledButton: { opacity: 0.5 },
-  input: { borderRadius: 8, borderWidth: 1, fontSize: 16, minHeight: 44, paddingHorizontal: 12 },
+  input: { borderRadius: MOE_VISUAL.fieldRadius, borderWidth: 1, fontSize: 16, minHeight: 44, paddingHorizontal: 12 },
   overlay: { alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.45)', flex: 1, justifyContent: 'center' },
-  primaryButton: { backgroundColor: '#3B82F6', borderColor: '#3B82F6' },
-  primaryButtonText: { color: '#FFFFFF', fontWeight: '600' },
+  primaryButtonText: { fontWeight: '600' },
   title: { fontSize: 17, fontWeight: '700' },
 });

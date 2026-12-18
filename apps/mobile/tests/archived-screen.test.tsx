@@ -1,6 +1,11 @@
 import React from 'react';
+import { swipeButton } from './status-swipe-host';
 import renderer from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 22 }),
+}));
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -33,11 +38,15 @@ const mocks = vi.hoisted(() => {
     setHighlightTask,
     showToast,
     areaFilter: {
+      setAreaFilter: vi.fn(),
       areaById: new Map<string, any>(),
       resolvedAreaFilter: { included: [] as string[], excluded: [] as string[] },
     },
     storeState: {
       _allTasks: [] as any[],
+      get _tasksById() {
+        return new Map(this._allTasks.map(task => [task.id, task]));
+      },
       projects: [] as any[],
       areas: [] as any[],
       settings: {} as any,
@@ -133,6 +142,8 @@ vi.mock('../contexts/language-context', () => ({
       'common.done': 'Done',
       'common.tasks': 'tasks',
       'list.done': 'Completed',
+      'mobile.history.openTask': 'Open archived task details',
+      'mobile.history.openProject': 'Open archived project',
       'task.deleteConfirmBody': 'Move this task to Trash?',
       'trash.restoreToInbox': 'Restore to Inbox',
       'projects.title': 'Projects',
@@ -170,26 +181,22 @@ vi.mock('@/components/task-edit-modal', () => ({
   TaskEditModal: (props: any) => React.createElement('TaskEditModal', props),
 }));
 
-vi.mock('react-native-gesture-handler', () => ({
+vi.mock('@/components/app-pressable', () => ({ AppPressable: 'Pressable' }));
+vi.mock('react-native-gesture-handler', async () => ({
   GestureHandlerRootView: ({ children, ...props }: any) => (
     React.createElement('GestureHandlerRootView', props, children)
   ),
-  Swipeable: ({ children, renderLeftActions, renderRightActions }: any) => (
-    React.createElement(
-      'Swipeable',
-      { renderLeftActions, renderRightActions },
-      renderLeftActions?.(),
-      renderRightActions?.(),
-      children,
-    )
-  ),
+  Swipeable: (await import('./status-swipe-host')).Swipeable,
 }));
 
 vi.mock('lucide-react-native', () => ({
   Archive: (props: any) => React.createElement('Archive', props),
+  Check: (props: any) => React.createElement('Check', props),
   ChevronDown: (props: any) => React.createElement('ChevronDown', props),
   ChevronRight: (props: any) => React.createElement('ChevronRight', props),
   SlidersHorizontal: (props: any) => React.createElement('SlidersHorizontal', props),
+  RotateCcw: (props: any) => React.createElement('RotateCcw', props),
+  Trash2: (props: any) => React.createElement('Trash2', props),
 }));
 
 // The sheet's own rendering is covered by task-filter-sheet.test.tsx; here it is
@@ -252,9 +259,7 @@ describe('ArchivedScreen', () => {
       tree = renderer.create(<ArchivedScreen />);
     });
 
-    let modal = tree.root.findByType(taskEditModalType);
-    expect(modal.props.visible).toBe(false);
-    expect(modal.props.defaultTab).toBe('view');
+    expect(tree.root.findAllByType(taskEditModalType)).toHaveLength(0);
     expect(hasText(tree, 'Completed: May 12, 2026, 8:30 AM')).toBe(true);
 
     const row = tree.root.find(
@@ -265,7 +270,8 @@ describe('ArchivedScreen', () => {
       row.props.onPress();
     });
 
-    modal = tree.root.findByType(taskEditModalType);
+    const modal = tree.root.findByType(taskEditModalType);
+    expect(modal.props.defaultTab).toBe('view');
     expect(modal.props.visible).toBe(true);
     expect(modal.props.task).toMatchObject({
       id: 'task-1',
@@ -273,13 +279,37 @@ describe('ArchivedScreen', () => {
       description: 'Full archived details',
     });
 
+    // The real editor checks the store result before it requests dismissal.
+    // A failed write must keep the archived draft available for retry.
+    const failure = { success: false, error: 'Write failed' };
+    mocks.updateTask.mockReturnValueOnce(failure).mockReturnValueOnce({ success: true });
     renderer.act(() => {
-      modal.props.onSave('task-1', { description: 'Updated archived details' });
+      expect(modal.props.onSave('task-1', { description: 'Updated archived details' })).toBe(failure);
+    });
+    expect(tree.root.findByType(taskEditModalType).props.visible).toBe(true);
+    renderer.act(() => {
+      expect(modal.props.onSave('task-1', { description: 'Updated archived details' })).toEqual({ success: true });
+      modal.props.onClose();
     });
 
     expect(mocks.updateTask).toHaveBeenCalledWith('task-1', { description: 'Updated archived details' });
-    modal = tree.root.findByType(taskEditModalType);
-    expect(modal.props.visible).toBe(false);
+    expect(tree.root.findAllByType(taskEditModalType)).toHaveLength(0);
+  });
+
+  it('closes a removed task and does not revive the old draft when it returns', () => {
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<ArchivedScreen />); });
+    const task = mocks.storeState._allTasks[0];
+    const row = tree.root.findByProps({ accessibilityLabel: 'Open archived task details: Archived task' });
+    renderer.act(() => row.props.onPress());
+    expect(tree.root.findByType(taskEditModalType).props.visible).toBe(true);
+    mocks.storeState._allTasks = [];
+    renderer.act(() => tree.update(<ArchivedScreen />));
+    expect(tree.root.findAllByType(taskEditModalType)).toHaveLength(0);
+    mocks.storeState._allTasks = [task];
+    renderer.act(() => tree.update(<ArchivedScreen />));
+    expect(tree.root.findAllByType(taskEditModalType)).toHaveLength(0);
+    renderer.act(() => tree.unmount());
   });
 
   it('keeps cancelled task and project titles unstruck', () => {
@@ -316,10 +346,14 @@ describe('ArchivedScreen', () => {
     });
 
     const swipeable = tree.root.findByType('Swipeable' as unknown as React.ElementType);
-    const deleteAction = swipeable.props.renderRightActions();
+    expect(swipeable.props.renderLeftActions).toBeUndefined();
+    expect(swipeButton(swipeable, 'Restore')).toBeUndefined();
+    renderer.act(() => { swipeable.props.releaseLeftSwipe(); });
+    expect(swipeButton(swipeable, 'Restore')).toBeDefined();
+    expect(mocks.deleteTask).not.toHaveBeenCalled();
 
     renderer.act(() => {
-      deleteAction.props.onPress();
+      swipeButton(swipeable, 'Delete').props.onPress();
     });
 
     const alertButtons = mocks.alert.mock.calls[0]?.[2] as { style?: string; onPress?: () => void }[];
@@ -586,6 +620,10 @@ describe('ArchivedScreen', () => {
     // back is to leave the screen.
     expect(countByLabel(tree, 'Search')).toBe(1);
     expect(hasText(tree, 'No tasks match these filters.')).toBe(true);
+    expect(tree.root.findByType('FlatList' as never).props.keyboardShouldPersistTaps).toBe('handled');
+    renderer.act(() => tree.root.findByProps({ accessibilityLabel: 'Clear filters' }).props.onPress());
+    expect(hasText(tree, '1 tasks')).toBe(true);
+    expect(mocks.areaFilter.setAreaFilter).not.toHaveBeenCalled();
   });
 
   it('keeps the Filters button out of the Projects segment, which it does not apply to', () => {
@@ -610,6 +648,8 @@ describe('ArchivedScreen', () => {
     expect(hasText(tree, 'Archived project')).toBe(false);
     switchToProjects(tree);
     expect(hasText(tree, 'Archived project')).toBe(true);
+    expect(hasText(tree, 'Swipe left to restore')).toBe(true);
+    expect(countByLabel(tree, 'Open archived project: Archived project')).toBe(1);
   });
 
   it('hides an archived project whose area the filter excludes', () => {
@@ -623,6 +663,8 @@ describe('ArchivedScreen', () => {
     switchToProjects(tree);
 
     expect(hasText(tree, 'Archived project')).toBe(false);
+    renderer.act(() => tree.root.findByProps({ accessibilityLabel: 'Show all areas' }).props.onPress());
+    expect(mocks.areaFilter.setAreaFilter).toHaveBeenCalledWith({ included: [], excluded: [] });
   });
 
   it('restores an archived project through updateProject with active status', () => {
@@ -634,9 +676,11 @@ describe('ArchivedScreen', () => {
     switchToProjects(tree);
 
     const swipeable = tree.root.findByType('Swipeable' as unknown as React.ElementType);
-    const restoreAction = swipeable.props.renderLeftActions();
+    expect(swipeable.props.renderLeftActions).toBeUndefined();
+    renderer.act(() => { swipeable.props.releaseLeftSwipe(); });
+    expect(mocks.updateProject).not.toHaveBeenCalled();
     renderer.act(() => {
-      restoreAction.props.onPress();
+      swipeButton(swipeable, 'Restore').props.onPress();
     });
 
     expect(mocks.updateProject).toHaveBeenCalledWith('project-1', { status: 'active' });
@@ -652,9 +696,9 @@ describe('ArchivedScreen', () => {
     switchToProjects(tree);
 
     const swipeable = tree.root.findByType('Swipeable' as unknown as React.ElementType);
-    const deleteAction = swipeable.props.renderRightActions();
+    renderer.act(() => { swipeable.props.releaseLeftSwipe(); });
     renderer.act(() => {
-      deleteAction.props.onPress();
+      swipeButton(swipeable, 'Delete').props.onPress();
     });
 
     expect(mocks.deleteProject).not.toHaveBeenCalled();

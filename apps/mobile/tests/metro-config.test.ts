@@ -14,6 +14,31 @@ function isMetroBlocked(filePath: string): boolean {
 }
 
 describe('metro config', () => {
+  it('excludes the glass lab from Stable route discovery and isolates the bundle cache', () => {
+    const previous = process.env.APP_VARIANT;
+    const filename = require.resolve('../metro.config.js');
+    const load = (variant: string) => {
+      process.env.APP_VARIANT = variant;
+      delete require.cache[filename];
+      return require(filename);
+    };
+    try {
+      const dev = load('development');
+      const stable = load('stable');
+      expect(dev.cacheVersion).not.toBe(stable.cacheVersion);
+      for (const root of ['F:\\project\\apps\\mobile\\app\\', '/project/apps/mobile/app/']) {
+        const lab = root + 'moe-glass-lab.tsx';
+        expect(dev.resolver.blockList.some((pattern: RegExp) => pattern.test(lab))).toBe(false);
+        expect(stable.resolver.blockList.some((pattern: RegExp) => pattern.test(lab))).toBe(true);
+        expect(stable.resolver.blockList.some((pattern: RegExp) => pattern.test(root + 'index.tsx'))).toBe(false);
+      }
+    } finally {
+      if (previous === undefined) delete process.env.APP_VARIANT;
+      else process.env.APP_VARIANT = previous;
+      delete require.cache[filename];
+    }
+  });
+
   it('blocks route tests and private caches with actual Windows as well as POSIX separators', () => {
     const patterns = metroConfig.resolver.blockList as RegExp[];
     for (const filename of [

@@ -6,6 +6,8 @@ import { getQuickDate } from '@mindwtr/core';
 
 import { QuickDateChips } from './QuickDateChips';
 
+vi.mock('../contexts/theme-context', () => ({ useTheme: () => ({ isDark: false }) }));
+
 const flattenStyle = (value: any): Record<string, unknown> => (
   Array.isArray(value)
     ? Object.assign({}, ...value.map(flattenStyle))
@@ -73,6 +75,7 @@ describe('QuickDateChips', () => {
     });
 
     const firstChip = tree.root.findAllByProps({ accessibilityRole: 'button' })[0];
+    expect(firstChip.props.unstable_pressDelay).toBe(0);
     expect(flattenStyle(firstChip.props.style)).toMatchObject({
       flexBasis: 92,
       flexGrow: 1,
@@ -143,6 +146,7 @@ describe('QuickDateChips', () => {
     const chips = tree.root.findAllByProps({ accessibilityRole: 'button' });
     const todayChip = chips.find((node) => node.props.accessibilityLabel === 'Today');
     expect(todayChip).toBeDefined();
+    expect(todayChip!.props.hitSlop).toBe(3);
     act(() => {
       todayChip!.props.onPress();
     });

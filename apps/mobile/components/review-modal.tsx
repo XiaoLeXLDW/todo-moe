@@ -1,8 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { MOE_VISUAL } from '@/moe/visual-system';
+import React, { useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, FlatList, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalContent, MoeModalPanel, MoeModalPresence } from '@/moe/MoeModal';
+import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
+import { MoeCelebration } from '@/moe/MoeCelebration';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MoeToastFooter } from '@/moe/MoeToastFooter';
 import { formatI18nTemplate, safeFormatDate, safeParseDate, type Task } from '@mindwtr/core';
 import {
+    Check,
     Brain,
     Calendar as CalendarIcon,
     CheckCircle2,
@@ -26,7 +33,7 @@ import { ToastViewport } from '../contexts/toast-context';
 import { AppPressable } from './app-pressable';
 import { CompactText } from './compact-text';
 import { SwipeableTaskItem, type TaskRowActions } from './swipeable-task-item';
-import { TaskEditModal } from './task-edit-modal';
+import { TaskEditModalHost } from './task-edit-modal-host';
 import { InboxProcessingModal } from './inbox-processing-modal';
 import { MindSweepModalContent } from './mind-sweep-modal-content';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -47,7 +54,16 @@ interface ReviewModalProps {
 
 export const checkReviewTime = () => true;
 
-export function ReviewModal({ visible, onClose }: ReviewModalProps) {
+export function ReviewModal(props: ReviewModalProps) {
+    return (
+        <MoeModalPresence visible={props.visible} freezeOnExit>
+            <ReviewSession {...props} />
+        </MoeModalPresence>
+    );
+}
+
+function ReviewSession({ visible, onClose }: ReviewModalProps) {
+    const insets = useSafeAreaInsets();
     const { t } = useLanguage();
     const filledButton = useFilledButtonColors();
     const [showInboxProcessing, setShowInboxProcessing] = useState(false);
@@ -64,12 +80,10 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
         applyAiSuggestions,
         calendarReviewItems,
         canGoBack,
-        closeEditModal,
         closeProjectTaskPrompt,
         contextReviewGroups,
         currentStep,
-        editModalTab,
-        editingTask,
+        editorRef,
         expandedContextGroups,
         expandedExternalDays,
         expandedProject,
@@ -106,7 +120,6 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
         scheduledSomedayTasks,
         scheduledWaitingTasks,
         setProjectTaskTitle,
-        showEditModal,
         showEstimateLookBack,
         showTrackedLookBack,
         somedayTasks,
@@ -133,19 +146,10 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
     const rowSourcesRef = useRef({ handleTaskPress, handleStatusChange, handleDelete });
     rowSourcesRef.current = { handleTaskPress, handleStatusChange, handleDelete };
     const rowActions = useMemo<TaskRowActions>(() => ({
-        edit: (task) => rowSourcesRef.current.handleTaskPress(task),
+        edit: (...args) => rowSourcesRef.current.handleTaskPress(...args),
         changeStatus: (task, status) => rowSourcesRef.current.handleStatusChange(task.id, status),
         remove: (task) => rowSourcesRef.current.handleDelete(task.id),
     }), []);
-
-    useEffect(() => {
-        if (!visible && showInboxProcessing) {
-            setShowInboxProcessing(false);
-        }
-        if (!visible && showMindSweep) {
-            setShowMindSweep(false);
-        }
-    }, [showInboxProcessing, showMindSweep, visible]);
 
     const renderSummaryRow = (good: boolean, text: string) => (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -166,7 +170,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                     {t('mindSweep.intro')}
                 </Text>
             </View>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
                 testID="review-mind-sweep-button"
                 style={[styles.mindSweepNudgeButton, { borderColor: tc.tint }]}
                 onPress={() => setShowMindSweep(true)}
@@ -248,6 +252,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
         testID?: string,
     ) => (
         <FlatList
+            onScrollBeginDrag={closeOpenSwipe}
             testID={testID}
             data={taskList}
             renderItem={({ item: task }) => (
@@ -344,7 +349,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                 );
                             })}
                             {day.totalCount > 2 && (
-                                <TouchableOpacity onPress={() => toggleExternalDayExpanded(dayKey)}>
+                                <TouchableOpacity delayPressIn={0} onPress={() => toggleExternalDayExpanded(dayKey)}>
                                     <Text style={[styles.calendarEventMeta, styles.calendarToggleText, { color: tc.secondaryText }]}>
                                         {isExpanded ? labels.less : `+${day.totalCount - visibleEvents.length} ${labels.more}`}
                                     </Text>
@@ -392,6 +397,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
         }
         return (
             <FlatList
+                onScrollBeginDrag={closeOpenSwipe}
                 data={groups}
                 renderItem={({ item: group }) => {
                     const contextKey = group.context;
@@ -404,7 +410,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                 <Text style={[styles.contextGroupCount, { color: tc.secondaryText }]}>{group.tasks.length}</Text>
                             </View>
                             {visibleTasks.map((task) => (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={`${group.context}-${task.id}`}
                                     style={[styles.contextTaskRow, { borderTopColor: tc.border }]}
                                     onPress={() => handleTaskPress(task)}
@@ -415,7 +421,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                 </TouchableOpacity>
                             ))}
                             {group.tasks.length > 4 && (
-                                <TouchableOpacity onPress={() => toggleContextGroupExpanded(contextKey)}>
+                                <TouchableOpacity delayPressIn={0} onPress={() => toggleContextGroupExpanded(contextKey)}>
                                     <Text style={[styles.contextMoreText, { color: tc.secondaryText }]}>
                                         {isExpanded ? labels.less : `+${group.tasks.length - visibleTasks.length} ${labels.more}`}
                                     </Text>
@@ -459,7 +465,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                         </View>
                         {renderMindSweepNudge()}
                         {inboxTasks.length > 0 && (
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 style={[styles.processButton, { backgroundColor: filledButton.backgroundColor }]}
                                 onPress={() => setShowInboxProcessing(true)}
                                 hitSlop={8}
@@ -494,7 +500,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                         <Text style={[styles.hint, { color: tc.secondaryText }]}>
                             {labels.staleDesc}
                         </Text>
-                        <ScrollView style={styles.taskList}>
+                        <ScrollView onScrollBeginDrag={closeOpenSwipe} style={styles.taskList}>
                             {staleTasks.map((task) => (
                                 <SwipeableTaskItem
                                     key={task.id}
@@ -522,7 +528,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                             {labels.aiDesc}
                                         </Text>
                                     </View>
-                                    <TouchableOpacity
+                                    <TouchableOpacity delayPressIn={0}
                                         style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor, marginTop: 12 }]}
                                         onPress={runAiAnalysis}
                                         disabled={aiLoading}
@@ -554,7 +560,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                                 ? labels.aiActionBreakdown
                                                 : labels.aiActionKeep;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={suggestion.id}
                                             style={[styles.aiItemRow, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                             onPress={() => actionable && toggleSuggestion(suggestion.id)}
@@ -569,7 +575,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                                     },
                                                 ]}
                                             >
-                                                {aiSelectedIds.has(suggestion.id) && <Text style={[styles.aiCheckboxText, { color: tc.onTint }]}>✓</Text>}
+                                                {aiSelectedIds.has(suggestion.id) && <Check size={13.5} strokeWidth={2.8} color={tc.onTint} />}
                                             </View>
                                             <View style={{ flex: 1 }}>
                                                 <Text style={[styles.aiItemTitle, { color: tc.text }]}>
@@ -583,7 +589,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                     );
                                 })}
                                 {aiSuggestions.length > 0 && (
-                                    <TouchableOpacity
+                                    <TouchableOpacity delayPressIn={0}
                                         style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor, marginTop: 12 }]}
                                         onPress={applyAiSuggestions}
                                         disabled={aiSelectedIds.size === 0}
@@ -612,7 +618,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                 {labels.calendar}
                             </Text>
                         </View>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             style={[styles.reviewAddTaskButton, { borderColor: tc.border }]}
                             onPress={() => openReviewQuickAdd({ status: 'inbox' })}
                         >
@@ -699,19 +705,20 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                             </View>
                         ) : (
                             <FlatList
+                                onScrollBeginDrag={closeOpenSwipe}
                                 data={projectReviewEntries}
                                 renderItem={({ item: entry }) => {
                                     const isExpanded = expandedProject === entry.project.id;
                                     return (
                                         <View>
-                                            <TouchableOpacity
+                                            <TouchableOpacity delayPressIn={0}
                                                 style={[styles.projectItem, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                                 onPress={() => toggleExpandedProject(entry.project.id)}
                                             >
                                                 <View style={styles.projectHeader}>
                                                     <View style={[styles.projectDot, { backgroundColor: entry.areaColor }]} />
                                                     <Text style={[styles.projectTitle, { color: tc.text }]}>{entry.project.title}</Text>
-                                                    <TouchableOpacity
+                                                    <TouchableOpacity delayPressIn={0}
                                                         style={[styles.reviewProjectAddTaskButton, { borderColor: tc.border }]}
                                                         onPress={(event) => {
                                                             event.stopPropagation();
@@ -822,7 +829,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                         <Text style={[styles.description, { color: tc.secondaryText }]}>
                             {labels.completeDesc}
                         </Text>
-                        <View style={{ alignSelf: 'stretch', borderWidth: 1, borderColor: tc.border, borderRadius: 10, padding: 14, gap: 10, marginBottom: 16 }}>
+                        <View style={{ alignSelf: 'stretch', borderWidth: 1, borderColor: tc.border, borderRadius: MOE_VISUAL.cardRadius, padding: 14, gap: 10, marginBottom: 16 }}>
                             {reviewLookBack.completedCount > 0 && (
                                 <View style={{ gap: 10, borderBottomWidth: 1, borderBottomColor: tc.border, paddingBottom: 10 }}>
                                     <Text style={{ color: tc.secondaryText, fontSize: 14, fontWeight: '600' }}>
@@ -872,7 +879,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                             )}
                         </View>
                         {renderMindSweepNudge()}
-                        <TouchableOpacity style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor }]} onPress={handleFinish}>
+                        <TouchableOpacity delayPressIn={0} style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor }]} onPress={handleFinish}>
                             <Text style={[styles.primaryButtonText, { color: onFilled }]}>
                                 {labels.finish}
                             </Text>
@@ -883,20 +890,22 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
     };
 
     return (
-        <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={handleClose}>
+        <MoeModal visible={visible} live page presentationStyle="pageSheet" allowSwipeDismissal onRequestClose={handleClose}>
             <GestureHandlerRootView style={{ flex: 1 }}>
+                <MoeCompletionFeedbackHost active={visible} scopeKey={currentStep}>
+                <MoeModalContent visible={visible}>
                 <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['top', 'bottom']}>
                     <SandboxWorkspaceCue />
                     <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                        <TouchableOpacity
+                        <AppPressable
                             onPress={handleClose}
                             style={styles.closeButton}
                             accessibilityRole="button"
                             accessibilityLabel={closeText}
-                            hitSlop={8}
+                            hitSlop={4}
                         >
                             <X size={22} color={tc.text} strokeWidth={2} />
-                        </TouchableOpacity>
+                        </AppPressable>
                         <View style={styles.headerTitleRow}>
                             {(() => {
                                 const HeaderIcon = steps[safeStepIndex].Icon;
@@ -921,8 +930,8 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                     </View>
 
                     {currentStep !== 'completed' && (
-                        <View style={[styles.footer, { borderTopColor: tc.border }]}>
-                            <TouchableOpacity
+                        <MoeToastFooter offset={insets.bottom} style={[styles.footer, { borderTopColor: tc.border }]}>
+                            <TouchableOpacity delayPressIn={0}
                                 style={[styles.backButton, { opacity: canGoBack ? 1 : 0.5 }]}
                                 onPress={prevStep}
                                 disabled={!canGoBack}
@@ -930,19 +939,17 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                             >
                                 <Text style={[styles.backButtonText, { color: tc.secondaryText }]}>← {labels.back}</Text>
                             </TouchableOpacity>
-                            <TouchableOpacity style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor }]} onPress={nextStep}>
+                            <TouchableOpacity delayPressIn={0} style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor }]} onPress={nextStep}>
                                 <Text style={[styles.primaryButtonText, { color: onFilled }]}>{labels.next} →</Text>
                             </TouchableOpacity>
-                        </View>
+                        </MoeToastFooter>
                     )}
                 </SafeAreaView>
 
-                <TaskEditModal
-                    visible={showEditModal}
-                    task={editingTask}
-                    onClose={closeEditModal}
+                <TaskEditModalHost
+                    editorRef={editorRef}
                     onSave={handleSaveTask}
-                    defaultTab={editModalTab}
+                    defaultTab="view"
                     onProjectNavigate={handleNavigateToProject}
                     onContextNavigate={handleNavigateToToken}
                     onTagNavigate={handleNavigateToToken}
@@ -955,23 +962,22 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                     />
                 </ErrorBoundary>
 
-                <Modal
+                <MoeModal
                     visible={visible && showMindSweep}
-                    animationType="slide"
+                    page
                     presentationStyle="pageSheet"
                     onRequestClose={() => setShowMindSweep(false)}
                 >
                     <MindSweepModalContent onClose={() => setShowMindSweep(false)} />
-                </Modal>
+                </MoeModal>
 
-                <Modal
+                <MoeModal
                     visible={Boolean(projectTaskPrompt)}
                     transparent
-                    animationType="fade"
                     onRequestClose={closeProjectTaskPrompt}
                 >
                     <View style={styles.promptBackdrop}>
-                        <View style={[styles.promptCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+                        <MoeModalPanel style={[styles.promptCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                             <Text style={[styles.promptTitle, { color: tc.text }]}>{labels.addTask}</Text>
                             <Text style={[styles.promptProject, { color: tc.secondaryText }]}>
                                 {projectTaskPrompt?.projectTitle}
@@ -989,13 +995,13 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                 }}
                             />
                             <View style={styles.promptActions}>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.promptButton, { borderColor: tc.border }]}
                                     onPress={closeProjectTaskPrompt}
                                 >
                                     <Text style={[styles.promptButtonText, { color: tc.text }]}>{labels.cancel}</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[
                                         styles.promptButton,
                                         {
@@ -1010,7 +1016,7 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                 >
                                     <Text style={[styles.promptButtonText, { color: tc.text }]}>{labels.saveAndEdit}</Text>
                                 </TouchableOpacity>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[
                                         styles.promptButtonPrimary,
                                         {
@@ -1026,11 +1032,14 @@ export function ReviewModal({ visible, onClose }: ReviewModalProps) {
                                     <Text style={[styles.promptButtonPrimaryText, { color: onFilled }]}>{labels.add}</Text>
                                 </TouchableOpacity>
                             </View>
-                        </View>
+                        </MoeModalPanel>
                     </View>
-                </Modal>
+                </MoeModal>
+                </MoeModalContent>
+                <MoeCelebration active={visible} />
+                </MoeCompletionFeedbackHost>
                 <ToastViewport />
             </GestureHandlerRootView>
-        </Modal>
+        </MoeModal>
     );
 }

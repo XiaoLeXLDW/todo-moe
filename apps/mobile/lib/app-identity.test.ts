@@ -29,4 +29,12 @@ describe('Todo Moe installed identity', () => {
         expect(TODO_MOE_RELEASES_API).toContain('/XiaoLeXLDW/todo-moe/');
         expect(TODO_MOE_ISSUES_URL).toBe('https://github.com/XiaoLeXLDW/todo-moe/issues/new');
     });
+    it('keeps stale Dev metadata out of an installed Stable build', () => {
+        const packageName = 'io.github.xiaolexldw.todomoe';
+        expect(resolveAppIdentity({
+            scheme: ['todomoe-dev'], android: { package: packageName },
+            extra: { todoMoe: { channel: 'development', packageName: packageName + '.dev', scheme: 'todomoe-dev' } },
+        })).toEqual({ packageName, channel: 'stable', scheme: 'todomoe' });
+        expect(resolveAppIdentity({ scheme: 'todomoe', android: config.android }).scheme).toBe('todomoe-dev');
+    });
 });

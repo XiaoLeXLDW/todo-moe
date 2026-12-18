@@ -1,5 +1,13 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Platform, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { Platform, ScrollView, Text, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { MOE_VISUAL } from '@/moe/visual-system';
+import { MoeToastFooter } from '@/moe/MoeToastFooter';
+import { useToastDock } from '@/moe/ToastDock';
+import { cubicRelease } from '@/moe/completion-motion';
+import { markTaskEntry } from '@/moe/motion';
 import * as Haptics from '@/moe/haptics';
 import {
   BookOpen,
@@ -37,7 +45,7 @@ import { InboxSchedulingSection } from './InboxSchedulingSection';
 import { InboxCaptureCard } from './InboxCaptureCard';
 import { SomedaySectionPicker } from '../someday-section-picker';
 import type { InboxProcessingMode } from '@/lib/view-state/inbox-processing-mode';
-import type { useInboxProcessingController } from './useInboxProcessingController';
+import type { InboxDecisionResult, useInboxProcessingController } from './useInboxProcessingController';
 
 type Controller = ReturnType<typeof useInboxProcessingController>;
 
@@ -46,9 +54,33 @@ type Committed = 'trash' | Extract<TaskStatus, 'next' | 'waiting' | 'someday' | 
 
 type Step = 'actionable' | 'decisions' | 'someday' | 'later' | 'incubate' | 'twoMinute' | 'execution' | 'oneAction' | 'waiting' | 'file';
 
-const STEP_TRANSITION_MS = 200;
-const STEP_TRANSITION_OFFSET = 24;
+const STEP_TRANSITION_MS = MOE_VISUAL.motion.settleMs;
+const STEP_TRANSITION_OFFSET = 20;
 const DATED_QUICK_DATE_PRESETS = QUICK_DATE_PRESETS.filter((preset) => preset !== 'no_date');
+
+// The entering view is keyed to the new question or capture. Its first native
+// commit already has the starting pose, even when JS misses a display frame.
+function StepEntry({ children, direction, reduced, card = false, fade = false }: React.PropsWithChildren<{
+  direction: number; reduced: boolean; card?: boolean; fade?: boolean;
+}>) {
+  const initial = useRef({ offset: reduced ? 0 : direction, fade }).current;
+  const progress = useSharedValue(initial.offset);
+  const motion = useAnimatedStyle(() => ({
+    opacity: 1 - 0.45 * Math.abs(progress.value),
+    transform: initial.fade ? [] : [{ translateX: (card ? 30 : STEP_TRANSITION_OFFSET) * progress.value }],
+  }));
+  useLayoutEffect(() => {
+    if (reduced || !initial.offset) {
+      progress.value = 0;
+      return;
+    }
+    requestMotionFrames(card ? 350 : STEP_TRANSITION_MS);
+    progress.value = card
+      ? withSpring(0, MOE_VISUAL.motion.controlSpring)
+      : withTiming(0, { duration: STEP_TRANSITION_MS, easing: cubicRelease });
+  }, [card, initial, progress, reduced]);
+  return <Animated.View style={[!card && styles.stepBody, !reduced && motion]}>{children}</Animated.View>;
+}
 
 function PrimaryButton({
   label,
@@ -62,14 +94,14 @@ function PrimaryButton({
   onPress: () => void;
 }) {
   return (
-    <TouchableOpacity
+    <AppPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       style={[styles.stepPrimaryButton, { backgroundColor: background }]}
       onPress={onPress}
     >
       <Text style={[styles.stepPrimaryText, { color: foreground }]}>{label}</Text>
-    </TouchableOpacity>
+    </AppPressable>
   );
 }
 
@@ -85,7 +117,7 @@ function SecondaryButton({
   onPress: () => void;
 }) {
   return (
-    <TouchableOpacity
+    <AppPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       style={[styles.stepSecondaryButton, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
@@ -93,7 +125,7 @@ function SecondaryButton({
     >
       {Icon ? <Icon size={18} color={tc.text} strokeWidth={2} /> : null}
       <Text style={[styles.stepSecondaryText, { color: tc.text }]} numberOfLines={2}>{label}</Text>
-    </TouchableOpacity>
+    </AppPressable>
   );
 }
 
@@ -102,7 +134,11 @@ function SecondaryButton({
  * steps instead of a form that expands downward. Owns no write paths — every
  * mutation is a controller handler, the same ones this flow has always used.
  */
-export function InboxStepFlow({ controller, mode }: { controller: Controller; mode: InboxProcessingMode }) {
+export function InboxStepFlow({ controller, mode, backAction, keyboardInset }: {
+  controller: Controller; mode: InboxProcessingMode; backAction: React.RefObject<(() => void) | null>;
+  keyboardInset: number;
+}) {
+  useToastDock(keyboardInset);
   const {
     actionabilityChoice,
     clearDecision,
@@ -142,8 +178,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
   const [oneActionAnswered, setOneActionAnswered] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const submittingRef = useRef(false);
-  const fade = useRef(new Animated.Value(1)).current;
-  const slide = useRef(new Animated.Value(0)).current;
+  const back = useRef(false);
   const taskId = currentTask?.id;
 
   const dateOnlyLabel = t('taskEdit.dateOnly');
@@ -177,26 +212,22 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
   })();
   const isTerminal = step === 'someday' || step === 'later' || step === 'incubate' || step === 'waiting' || step === 'file';
 
-  useEffect(() => {
-    setOneActionAnswered(false);
-    setNotesOpen(false);
-  }, [taskId]);
-
-  // Answering a question moves the next one in from the side; reduced motion
-  // lands it flat. Two plain Values — the RN shim has no interpolate().
-  useEffect(() => {
-    if (reducedMotion) {
-      fade.setValue(1);
-      slide.setValue(0);
-      return;
+  const previous = useRef({ taskId, step, mode });
+  const nextCard = previous.current.taskId !== taskId;
+  const modeChange = previous.current.mode !== mode;
+  const direction = nextCard || previous.current.step !== step
+    ? (back.current && !nextCard ? -1 : 1)
+    : 0;
+  useLayoutEffect(() => {
+    if (previous.current.taskId !== taskId) {
+      setOneActionAnswered(false);
+      setNotesOpen(false);
     }
-    fade.setValue(0);
-    slide.setValue(STEP_TRANSITION_OFFSET);
-    Animated.timing(fade, { toValue: 1, duration: STEP_TRANSITION_MS, useNativeDriver: true }).start();
-    Animated.timing(slide, { toValue: 0, duration: STEP_TRANSITION_MS, useNativeDriver: true }).start();
-  }, [fade, reducedMotion, slide, step, taskId]);
+    previous.current = { taskId, step, mode };
+    back.current = false;
+  }, [mode, step, taskId]);
 
-  const commit = useCallback(async (committed: Committed, run: () => Promise<boolean>) => {
+  const commit = useCallback(async (committed: Committed, run: () => Promise<InboxDecisionResult>) => {
     if (submittingRef.current) return;
     const undoReceipt = createDecisionUndoReceipt(
       committed === 'trash' ? 'discarded' : committed === 'done' ? 'completed' : 'filed',
@@ -206,13 +237,17 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     // capture — refining the title mid-step must show up in the Undo toast.
     const title = controller.processingTitle.trim() || currentTask?.title || '';
     submittingRef.current = true;
+    Haptics.moeHaptic(committed === 'done' ? 'taskConfirmed' : 'selectionTick');
+    let result: InboxDecisionResult;
     try {
-      if (!await run()) return;
+      result = await run();
     } finally {
       submittingRef.current = false;
     }
-    // Same completion feedback a task row's own done button gives.
-    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+    if (!result) return;
+    if (result.updatedTask && committed !== 'done' && committed !== 'trash') markTaskEntry(result.updatedTask.id);
+    // A task completion already received its confirmation on release.
+    if (committed !== 'done') void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
     let message: string;
     if (committed === 'trash') {
       message = tFallback(t, 'inbox.movedToTrash', '{{title}} moved to Trash').replace('{{title}}', title);
@@ -224,14 +259,17 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     showToast({
       message,
       tone: 'info',
-      actionLabel: tFallback(t, 'common.undo', 'Undo'),
-      onAction: async () => { await undoDecision(undoReceipt); },
+      ...(committed === 'trash' || (result.updatedTask && (committed !== 'done' || result.completion?.before)) ? {
+        actionLabel: tFallback(t, 'common.undo', 'Undo'),
+        onAction: async () => { await undoDecision(undoReceipt, result); },
+      } : {}),
       ...(committed === 'done' ? { replaceKey: TASK_COMPLETION_TOAST_KEY } : {}),
       durationMs: 5200,
     });
   }, [controller.processingTitle, createDecisionUndoReceipt, currentTask?.title, showToast, t, undoDecision]);
 
   const goBack = useCallback(() => {
+    back.current = true;
     if (quick) {
       clearDecision('actionability');
       setOneActionAnswered(false);
@@ -257,6 +295,11 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     clearDecision('actionability');
   }, [clearDecision, handleProjectConversionCancel, oneActionAnswered, quick, step, twoMinuteEnabled, twoMinuteFirst]);
 
+  useLayoutEffect(() => {
+    backAction.current = step === entryStep ? null : goBack;
+    return () => { backAction.current = null; };
+  }, [backAction, entryStep, goBack, step]);
+
   /** Quick mode: answer the whole tree at once and land on the follow-up (if any). */
   const chooseQuick = useCallback((destination: 'next' | 'project' | 'later' | 'delegate') => {
     if (destination === 'later') {
@@ -277,9 +320,37 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     ? 'waiting'
     : (step === 'incubate' || step === 'someday' ? 'someday' : 'next');
 
+  const renderProjectSection = (allowConversion: boolean) => (
+    <InboxProjectSection
+      t={t}
+      tc={tc}
+      show={controller.showProjectSection}
+      showProjectField={showProjectField}
+      showAreaField={controller.showAreaField}
+      currentProject={controller.currentProject}
+      currentArea={controller.currentArea}
+      selectedProjectId={controller.selectedProjectId}
+      selectedAreaId={controller.selectedAreaId}
+      setSelectedAreaId={controller.setSelectedAreaId}
+      projectSearch={controller.projectSearch}
+      setProjectSearch={controller.setProjectSearch}
+      convertToProject={allowConversion && convertToProject}
+      nextActionDraft={controller.nextActionDraft}
+      setNextActionDraft={controller.setNextActionDraft}
+      extraActionDrafts={controller.extraActionDrafts}
+      setExtraActionDrafts={controller.setExtraActionDrafts}
+      filteredProjects={controller.filteredProjects}
+      areaById={controller.areaById}
+      hasExactProjectMatch={controller.hasExactProjectMatch}
+      handleCreateProjectEarly={controller.handleCreateProjectEarly}
+      handleConvertToProject={controller.handleConvertToProject}
+      selectProjectEarly={controller.selectProjectEarly}
+    />
+  );
+
   const moreOptionsDisclosure = (
     <>
-      <TouchableOpacity
+      <AppPressable
         accessibilityRole="button"
         accessibilityState={{ expanded: showAdvancedOptions }}
         onPress={toggleAdvancedOptions}
@@ -291,9 +362,10 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
         {showAdvancedOptions
           ? <ChevronUp size={18} color={tc.secondaryText} />
           : <ChevronDown size={18} color={tc.secondaryText} />}
-      </TouchableOpacity>
+      </AppPressable>
       {showAdvancedOptions && (
         <>
+          {step === 'decisions' && renderProjectSection(false)}
           <InboxSchedulingSection
             t={t}
             show={controller.showSchedulingSection}
@@ -366,34 +438,6 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
     </>
   );
 
-  const renderProjectSection = (allowConversion: boolean) => (
-    <InboxProjectSection
-      t={t}
-      tc={tc}
-      show={controller.showProjectSection}
-      showProjectField={showProjectField}
-      showAreaField={controller.showAreaField}
-      currentProject={controller.currentProject}
-      currentArea={controller.currentArea}
-      selectedProjectId={controller.selectedProjectId}
-      selectedAreaId={controller.selectedAreaId}
-      setSelectedAreaId={controller.setSelectedAreaId}
-      projectSearch={controller.projectSearch}
-      setProjectSearch={controller.setProjectSearch}
-      convertToProject={allowConversion && convertToProject}
-      nextActionDraft={controller.nextActionDraft}
-      setNextActionDraft={controller.setNextActionDraft}
-      extraActionDrafts={controller.extraActionDrafts}
-      setExtraActionDrafts={controller.setExtraActionDrafts}
-      filteredProjects={controller.filteredProjects}
-      areaById={controller.areaById}
-      hasExactProjectMatch={controller.hasExactProjectMatch}
-      handleCreateProjectEarly={controller.handleCreateProjectEarly}
-      handleConvertToProject={controller.handleConvertToProject}
-      selectProjectEarly={controller.selectProjectEarly}
-    />
-  );
-
   const renderSomedaySection = () => (
     <View style={styles.stepChoiceSection}>
       <Text style={[styles.stepHint, { color: tc.secondaryText }]}>
@@ -421,11 +465,12 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
         return (
           <View>
             <PrimaryButton
-              label={t('inbox.illDoIt')}
-              background={filledButton.backgroundColor}
-              foreground={primaryForeground}
+              label={tFallback(t, 'waiting.moveToNext', 'Move to Next')}
+              background={tc.tint}
+              foreground={tc.onTint}
               onPress={() => { void commit('next', () => finalizeNextAction(controller.selectedProjectId)); }}
             />
+            {moreOptionsDisclosure}
             <View style={styles.stepSecondaryRow}>
               {twoMinuteEnabled && (
                 <SecondaryButton
@@ -474,7 +519,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
                 onPress={() => { void commit('reference', () => handleNotActionable('reference')); }}
               />
             </View>
-            <TouchableOpacity
+            <AppPressable
               accessibilityRole="button"
               accessibilityLabel={t('inbox.trash')}
               style={styles.stepTertiaryButton}
@@ -482,7 +527,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
             >
               <Trash2 size={16} color={tc.danger} strokeWidth={2} />
               <Text style={[styles.stepTertiaryText, { color: tc.danger }]}>{t('inbox.trash')}</Text>
-            </TouchableOpacity>
+            </AppPressable>
           </View>
         );
 
@@ -523,7 +568,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
                 onPress={() => { void commit('reference', () => handleNotActionable('reference')); }}
               />
             </View>
-            <TouchableOpacity
+            <AppPressable
               accessibilityRole="button"
               accessibilityLabel={t('inbox.trash')}
               style={styles.stepTertiaryButton}
@@ -531,7 +576,7 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
             >
               <Trash2 size={16} color={tc.danger} strokeWidth={2} />
               <Text style={[styles.stepTertiaryText, { color: tc.danger }]}>{t('inbox.trash')}</Text>
-            </TouchableOpacity>
+            </AppPressable>
           </View>
         );
 
@@ -748,41 +793,42 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
         nestedScrollEnabled
         showsVerticalScrollIndicator={false}
       >
-        <InboxCaptureCard
-          t={t}
-          tc={tc}
-          titleInputRef={controller.titleInputRef}
-          processingTitle={controller.processingTitle}
-          setProcessingTitle={controller.setProcessingTitle}
-          convertToProject={step === 'file' && convertToProject}
-          processingDescription={controller.processingDescription}
-          setProcessingDescription={controller.setProcessingDescription}
-          isReturningItem={controller.isReturningItem}
-          processingTitleFocused={controller.processingTitleFocused}
-          setProcessingTitleFocused={controller.setProcessingTitleFocused}
-          titleDirectionStyle={controller.titleDirectionStyle}
-          aiEnabled={controller.aiEnabled}
-          isAIWorking={controller.isAIWorking}
-          handleAIClarifyInbox={controller.handleAIClarifyInbox}
-          aiWorkingText={aiWorkingText}
-          notesOpen={notesOpen}
-          setNotesOpen={setNotesOpen}
-        />
+        <StepEntry key={taskId} card direction={Number(nextCard)} reduced={reducedMotion}>
+          <InboxCaptureCard
+            t={t}
+            tc={tc}
+            titleInputRef={controller.titleInputRef}
+            processingTitle={controller.processingTitle}
+            setProcessingTitle={controller.setProcessingTitle}
+            convertToProject={step === 'file' && convertToProject}
+            processingDescription={controller.processingDescription}
+            setProcessingDescription={controller.setProcessingDescription}
+            isReturningItem={controller.isReturningItem}
+            processingTitleFocused={controller.processingTitleFocused}
+            setProcessingTitleFocused={controller.setProcessingTitleFocused}
+            titleDirectionStyle={controller.titleDirectionStyle}
+            aiEnabled={controller.aiEnabled}
+            isAIWorking={controller.isAIWorking}
+            handleAIClarifyInbox={controller.handleAIClarifyInbox}
+            aiWorkingText={aiWorkingText}
+            notesOpen={notesOpen}
+            setNotesOpen={setNotesOpen}
+          />
+        </StepEntry>
 
-        <Animated.View
-          style={[styles.stepBody, { opacity: fade, transform: [{ translateX: slide }] }]}
-        >
+        <StepEntry key={`${taskId}:${step}`} direction={direction} reduced={reducedMotion} fade={modeChange}>
           {renderStep()}
-        </Animated.View>
+        </StepEntry>
 
         {step !== entryStep && (
-          <TouchableOpacity accessibilityRole="button" style={styles.stepBackButton} onPress={goBack}>
+          <AppPressable accessibilityRole="button" style={styles.stepBackButton} onPress={goBack}>
             <Text style={[styles.stepBackText, { color: tc.secondaryText }]}>
               {`‹ ${tFallback(t, 'common.back', 'Back')}`}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         )}
 
+        {(showStartDatePicker || controller.showDueDatePicker || controller.showReviewDatePicker || controller.showDelegateDatePicker) && (
         <InboxDatePickers
           configs={[
             {
@@ -817,16 +863,18 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
             },
           ]}
         />
+        )}
       </ScrollView>
 
       {showFileItButton && (
-        <View
+        <MoeToastFooter
+          offset={keyboardInset}
           style={[
             styles.bottomActionBar,
             { borderTopColor: tc.border, paddingBottom: Math.max(controller.insets.bottom, 10) },
           ]}
         >
-          <TouchableOpacity
+          <AppPressable
             style={[styles.bottomNextButton, { backgroundColor: filledButton.backgroundColor }]}
             accessibilityRole="button"
             onPress={() => { void commit(terminalOutcome, handleNextTask); }}
@@ -834,8 +882,8 @@ export function InboxStepFlow({ controller, mode }: { controller: Controller; mo
             <Text style={[styles.bottomNextButtonText, { color: primaryForeground }]}>
               {tFallback(t, 'inbox.fileIt', 'File it')}
             </Text>
-          </TouchableOpacity>
-        </View>
+          </AppPressable>
+        </MoeToastFooter>
       )}
     </View>
   );

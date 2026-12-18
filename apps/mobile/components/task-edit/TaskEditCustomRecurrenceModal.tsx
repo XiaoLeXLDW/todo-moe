@@ -1,5 +1,7 @@
 import React from 'react';
-import { Modal, Pressable, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { useAndroidKeyboardInset } from '../../lib/use-android-keyboard-inset';
 import { RecurrenceIntervalInput } from './RecurrenceIntervalInput';
@@ -75,17 +77,16 @@ export function TaskEditCustomRecurrenceModal({
         : numberedDaysLabel;
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
         >
-            <Pressable
+            <Pressable unstable_pressDelay={0}
                 style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
                 onPress={onClose}
             >
-                <Pressable
+                <MoeModalPanel pressable
                     style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                     onPress={(event) => event.stopPropagation()}
                 >
@@ -105,23 +106,23 @@ export function TaskEditCustomRecurrenceModal({
                     <View style={{ marginTop: 12 }}>
                         <Text style={[styles.modalLabel, { color: tc.secondaryText }]}>{t('recurrence.onLabel')}</Text>
                         <View style={[styles.statusContainer, { marginTop: 8 }]}>
-                            <TouchableOpacity
+                            <AppPressable
                                 style={getStatusChipStyle(customMode === 'date')}
                                 onPress={() => setCustomMode('date')}
                             >
                                 <Text style={getStatusTextStyle(customMode === 'date')}>
                                     {monthDaysLabel}
                                 </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
+                            </AppPressable>
+                            <AppPressable
                                 style={getStatusChipStyle(customMode === 'lastDay')}
                                 onPress={() => setCustomMode('lastDay')}
                             >
                                 <Text style={getStatusTextStyle(customMode === 'lastDay')}>
                                     {lastDayLabel}
                                 </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
+                            </AppPressable>
+                            <AppPressable
                                 style={getStatusChipStyle(customMode === 'nth')}
                                 onPress={() => setCustomMode('nth')}
                             >
@@ -130,7 +131,7 @@ export function TaskEditCustomRecurrenceModal({
                                         .replace('{ordinal}', t(`recurrence.ordinal.${getOrdinalTranslationKey(customOrdinal)}`))
                                         .replace('{weekday}', recurrenceWeekdayLabels[customWeekday] ?? customWeekday)}
                                 </Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         </View>
                         {customMode === 'nth' && (
                             <>
@@ -138,7 +139,7 @@ export function TaskEditCustomRecurrenceModal({
                                     {(['1', '2', '3', '4', '-1'] as const).map((value) => {
                                         const label = t(`recurrence.ordinal.${getOrdinalTranslationKey(value)}`);
                                         return (
-                                            <TouchableOpacity
+                                            <AppPressable
                                                 key={value}
                                                 style={[
                                                     styles.ordinalButton,
@@ -150,7 +151,7 @@ export function TaskEditCustomRecurrenceModal({
                                                 onPress={() => setCustomOrdinal(value)}
                                             >
                                                 <Text style={[styles.weekdayButtonText, { color: customOrdinal === value ? tc.onTint : tc.text }]}>{label}</Text>
-                                            </TouchableOpacity>
+                                            </AppPressable>
                                         );
                                     })}
                                 </View>
@@ -158,7 +159,7 @@ export function TaskEditCustomRecurrenceModal({
                                     {recurrenceWeekdayButtons.map((day) => {
                                         const active = customWeekday === day.key;
                                         return (
-                                            <TouchableOpacity
+                                            <AppPressable
                                                 key={day.key}
                                                 style={[
                                                     styles.weekdayButton,
@@ -170,7 +171,7 @@ export function TaskEditCustomRecurrenceModal({
                                                 onPress={() => setCustomWeekday(day.key)}
                                             >
                                                 <Text style={[styles.weekdayButtonText, { color: active ? tc.onTint : tc.text }]}>{day.label}</Text>
-                                            </TouchableOpacity>
+                                            </AppPressable>
                                         );
                                     })}
                                 </View>
@@ -181,7 +182,7 @@ export function TaskEditCustomRecurrenceModal({
                                 {MONTH_DAYS.map((day) => {
                                     const active = customMonthDays.includes(day);
                                     return (
-                                        <TouchableOpacity
+                                        <AppPressable
                                             key={day}
                                             style={styles.monthDayCell}
                                             onPress={() => toggleCustomMonthDay(day)}
@@ -200,10 +201,10 @@ export function TaskEditCustomRecurrenceModal({
                                             >
                                                 <Text style={[styles.weekdayButtonText, { color: active ? tc.onTint : tc.text }]}>{day}</Text>
                                             </View>
-                                        </TouchableOpacity>
+                                        </AppPressable>
                                     );
                                 })}
-                                <TouchableOpacity
+                                <AppPressable
                                     style={styles.monthDayCell}
                                     onPress={() => toggleCustomMonthDay(-1)}
                                     accessibilityRole="button"
@@ -228,20 +229,20 @@ export function TaskEditCustomRecurrenceModal({
                                             {t('recurrence.ordinal.last')}
                                         </Text>
                                     </View>
-                                </TouchableOpacity>
+                                </AppPressable>
                             </View>
                         )}
                     </View>
                     <View style={styles.modalButtons}>
-                        <TouchableOpacity style={styles.modalButton} onPress={onClose}>
+                        <AppPressable style={styles.modalButton} onPress={onClose}>
                             <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity style={styles.modalButton} onPress={onSave}>
+                        </AppPressable>
+                        <AppPressable style={styles.modalButton} onPress={onSave}>
                             <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }

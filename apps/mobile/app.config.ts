@@ -12,6 +12,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     process.env.FOSS_BUILD = '1';
     const channel = (process.env.APP_VARIANT?.trim() || 'development') as TodoMoeChannel;
     if (channel !== 'development' && channel !== 'stable') throw new Error('APP_VARIANT must be development or stable.');
+    if (channel === 'stable') {
+        process.env.ANDROID_PROFILEABLE = '0';
+        process.env.EXPO_PUBLIC_STARTUP_PROFILING = '0';
+        process.env.EXPO_PUBLIC_CAPTURE_PROFILING = '0';
+    }
     const identity = getTodoMoeIdentity(channel);
     const sourceSha = git('rev-parse', 'HEAD');
     const dirty = git('status', '--porcelain', '--untracked-files=normal') !== '';
@@ -36,10 +41,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
             disableIOS: true,
         }] as typeof entry;
         if (entry[0] === './plugins/android-widget') return [entry[0], { ...entry[1], label: identity.name }] as typeof entry;
-        if (entry[0] === 'expo-splash-screen') return [entry[0], {
-            ...entry[1], image: './moe/brand/icon.png', backgroundColor: '#0D141B',
-            dark: { ...entry[1]?.dark, image: './moe/brand/icon.png', backgroundColor: '#0D141B' },
-        }] as typeof entry;
+        // Both channels use the same transparent splash and day/night colors from app.json.
         return entry;
     });
     const { eas: _eas, ...baseExtra } = base.extra ?? {};
@@ -73,7 +75,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
             feedbackEndpointUrl: '',
             dropboxAppKey: '',
             donationPromptEnabled: false,
-            promptTestControlsEnabled: false,
             watchEnabled: false,
             todoMoe: { ...todoMoeBrand, ...identity, sourceSha: sourceSha || 'unknown', dirty, versionCode },
         },

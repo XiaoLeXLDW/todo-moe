@@ -15,7 +15,8 @@ import { mergeAppData } from './sync';
 import { shouldShowTaskForStart } from './task-utils';
 import type { StorageAdapter } from './storage';
 import type { AppData, Area, Project, Task } from './types';
-import { runDataTransferTransaction } from './data-transfer-transaction';
+import { runDataTransferTransaction, runSerializedSyncDocumentWriteOperation } from './data-transfer-transaction';
+import { undoTaskCompletion } from './undo-task-completion';
 
 const waitForExpectation = async (assertion: () => void, maxAttempts = 200): Promise<void> => {
     let lastError: unknown = null;
@@ -1251,7 +1252,13 @@ describe('TaskStore', () => {
         for (const taskId of taskIds.slice(0, 3)) {
             await expect(updateTask(taskId, { isFocusedToday: true })).resolves.toEqual({ success: true });
         }
-        await expect(updateTask(taskIds[0], { status: 'done' })).resolves.toEqual({ success: true });
+        await expect(updateTask(taskIds[0], { status: 'done' })).resolves.toEqual({
+            success: true,
+            completion: expect.objectContaining({
+                taskId: taskIds[0],
+                before: { status: 'next', isFocusedToday: true, focusOrder: undefined },
+            }),
+        });
         await expect(updateTask(taskIds[1], { status: 'reference' })).resolves.toEqual({ success: true });
 
         const result = await updateTask(taskIds[3], { isFocusedToday: true });
@@ -4651,6 +4658,191 @@ describe('TaskStore', () => {
         expect(nextInstance.dueDate).toBe('2023-01-02T09:00');
     });
 
+    it.each(['untouched', 'edited', 'completed'] as const)(
+        'undoes a historical task-mode final checklist item when its successor is %s',
+        async (change) => {
+            const checklist = [
+                { id: 'first', title: 'First', isCompleted: true },
+                { id: 'last', title: 'Last', isCompleted: false },
+            ];
+            const parent = createStoreTask('repeat', {
+                status: 'next', taskMode: 'task', recurrence: 'daily', checklist, isFocusedToday: true,
+            });
+            useTaskStore.setState({ _allTasks: [parent], settings: { deviceId: 'device-a' } });
+            const { updateTask } = useTaskStore.getState();
+            const finished = checklist.map((item) => ({ ...item, isCompleted: true }));
+            const completion = await updateTask(parent.id, { status: 'done', checklist: finished });
+            expect(completion.success).toBe(true);
+            const [successor] = useTaskStore.getState().tasks.filter((task) => task.id !== parent.id);
+            expect(successor?.checklist?.map((item) => item.isCompleted)).toEqual([false, false]);
+            // All three writes can share a millisecond. Revision and identity must still distinguish them.
+            if (change === 'edited') await updateTask(successor.id, { title: 'My edited occurrence' });
+            if (change === 'completed') await updateTask(successor.id, { status: 'done' });
+            // A refresh may replace the task objects while the original undo toast is visible.
+            useTaskStore.setState((state) => ({ _allTasks: structuredClone(state._allTasks) }));
+
+            const onSuccessorPreserved = vi.fn();
+            await undoTaskCompletion(parent.id, 'next', true, {
+                restoreUpdates: { checklist },
+                expectedCurrent: { status: 'done', checklist: finished },
+                recurringCompletion: completion.recurringCompletion,
+                onSuccessorPreserved,
+            });
+
+            const { _tasksById, tasks } = useTaskStore.getState();
+            expect(_tasksById.get(parent.id)).toMatchObject({ status: 'next', isFocusedToday: true, checklist });
+            if (change === 'untouched') {
+                expect(tasks.map((task) => task.id)).toEqual([parent.id]);
+                expect(onSuccessorPreserved).not.toHaveBeenCalled();
+            } else {
+                expect(onSuccessorPreserved).toHaveBeenCalledOnce();
+                expect(_tasksById.get(successor.id)?.deletedAt).toBeUndefined();
+                expect(_tasksById.get(successor.id)).toMatchObject(change === 'edited'
+                    ? { title: 'My edited occurrence', status: 'next' }
+                    : { status: 'done' });
+                expect(tasks).toHaveLength(change === 'completed' ? 3 : 2);
+            }
+        }
+    );
+
+    it('restores only the completed history authorized by a status-only reopen result', async () => {
+        const before = createStoreTask('repeat', {
+            status: 'done', completedAt: '2026-05-02T10:00:00.000Z',
+            recurrence: 'daily', dueDate: '2026-05-02', boardOrder: 3,
+        });
+        useTaskStore.setState({ _allTasks: [before] });
+        const { updateTask } = useTaskStore.getState();
+        const write = await updateTask(before.id, { status: 'reference' }, { captureUpdatedTask: true });
+        expect(write.success).toBe(true);
+        expect(write.updatedTask?.recurrence).toBeUndefined();
+        const guard = { expectedTask: write.updatedTask, restoreReopenedCompletion: write };
+        const unchanged = useTaskStore.getState()._allTasks;
+        for (const rejected of [
+            await updateTask(before.id, {}, { ...guard, restoreReopenedCompletion: { ...write } }),
+            await updateTask(before.id, {}, { restoreReopenedCompletion: write }),
+            await updateTask('another-task', {}, guard),
+            await updateTask(before.id, { title: 'Unrelated edit' }, guard),
+        ]) expect(rejected.success).toBe(false);
+        expect(useTaskStore.getState()._allTasks).toBe(unchanged);
+
+        // A reload can replace a row with identical content while Undo is visible.
+        useTaskStore.setState({ _allTasks: structuredClone(unchanged) });
+        const notified: Task[][] = [];
+        const unsubscribe = useTaskStore.subscribe(state => notified.push(state._allTasks));
+        try {
+            const restored = await updateTask(before.id, {}, guard);
+            expect(restored).toEqual({ success: true });
+            expect(notified).toHaveLength(1);
+            expect(notified[0]).toHaveLength(1);
+            expect(notified[0][0]).toMatchObject({
+                status: 'done', completedAt: before.completedAt, recurrence: before.recurrence,
+                dueDate: before.dueDate, boardOrder: before.boardOrder, rev: (write.updatedTask!.rev ?? 0) + 1,
+            });
+            expect((await updateTask(before.id, {}, guard)).success).toBe(false);
+        } finally {
+            unsubscribe();
+        }
+    });
+
+    it('refuses an older completion receipt after the same task was reopened and completed again', async () => {
+        const parent = createStoreTask('repeat', { status: 'next', recurrence: 'daily' });
+        useTaskStore.setState({ _allTasks: [parent] });
+        const { moveTask } = useTaskStore.getState();
+        const first = await moveTask(parent.id, 'done');
+        await moveTask(parent.id, 'next');
+        // The second completion reuses the first successor and shares its completion timestamp.
+        await moveTask(parent.id, 'done');
+        useTaskStore.setState((state) => ({ _allTasks: structuredClone(state._allTasks) }));
+        await expect(undoTaskCompletion(parent.id, 'next', false, { recurringCompletion: first.recurringCompletion }))
+            .rejects.toThrow('undo is no longer available');
+        expect(useTaskStore.getState().tasks.map((task) => task.status)).toEqual(['done', 'next']);
+    });
+
+    it('keeps a successor edited by a document write while completion undo was queued', async () => {
+        const parent = createStoreTask('repeat', { status: 'next', recurrence: 'daily' });
+        useTaskStore.setState({ _allTasks: [parent] });
+        const completion = await useTaskStore.getState().moveTask(parent.id, 'done');
+        const successor = useTaskStore.getState().tasks.find((task) => task.id !== parent.id)!;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        let entered!: () => void;
+        const started = new Promise<void>((resolve) => { entered = resolve; });
+        const documentWrite = runSerializedSyncDocumentWriteOperation(async () => {
+            entered();
+            await gate;
+            useTaskStore.setState((state) => ({
+                _allTasks: state._allTasks.map((task) => task.id === successor.id
+                    ? { ...task, title: 'Changed by sync', rev: (task.rev ?? 0) + 1 }
+                    : task),
+            }));
+        });
+        await started;
+        const undo = undoTaskCompletion(parent.id, 'next', false, { recurringCompletion: completion.recurringCompletion });
+        release();
+        await Promise.all([documentWrite, undo]);
+        expect(useTaskStore.getState().tasks).toEqual(expect.arrayContaining([
+            expect.objectContaining({ id: parent.id, status: 'next' }),
+            expect.objectContaining({ id: successor.id, title: 'Changed by sync' }),
+        ]));
+    });
+
+    it.each(['changed bytes', 'revision only', 'added attachment', 'deleted attachment', 'unchanged'] as const)(
+        'uses synced attachment identity when undoing a recurring completion: %s', async (change) => {
+            const now = '2026-10-01T10:00:00.000Z';
+            vi.setSystemTime(new Date(now));
+            const parent = createStoreTask('daily-report', {
+                status: 'next', recurrence: 'daily', attachments: [{
+                    id: 'report-file', kind: 'file', title: 'Report', uri: 'file:///report.pdf',
+                    cloudKey: 'attachments/report.pdf', fileHash: 'a'.repeat(64), contentRev: 1,
+                    createdAt: now, updatedAt: now,
+                }],
+            });
+            useTaskStore.setState({ _allTasks: [parent], settings: { deviceId: 'device-a' } });
+            const completion = await useTaskStore.getState().moveTask(parent.id, 'done');
+            await flushPendingSave();
+            const state = useTaskStore.getState();
+            const successor = state.tasks.find(task => task.id !== parent.id)!;
+            const local: AppData = { tasks: state._allTasks, projects: [], sections: [], areas: [], settings: state.settings };
+            const remote = structuredClone(local);
+            const attachments = remote.tasks.find(task => task.id === successor.id)!.attachments!;
+            vi.setSystemTime(new Date('2026-10-01T10:00:08.000Z'));
+            if (change === 'changed bytes' || change === 'revision only') {
+                attachments[0].contentRev = 2;
+                if (change === 'changed bytes') attachments[0].fileHash = 'b'.repeat(64);
+            } else if (change === 'added attachment') {
+                attachments.push({ ...attachments[0], id: 'new-file' });
+            } else if (change === 'deleted attachment') {
+                attachments[0].deletedAt = new Date().toISOString();
+                attachments[0].updatedAt = attachments[0].deletedAt;
+            }
+            const merged = mergeAppData(local, remote, { nowIso: new Date().toISOString() });
+            vi.mocked(mockStorage.getData).mockResolvedValue(merged);
+            await state.fetchData({ silent: true });
+            const loaded = useTaskStore.getState()._tasksById.get(successor.id)!;
+            expect(loaded).toMatchObject({
+                status: successor.status, rev: successor.rev, revBy: successor.revBy, updatedAt: successor.updatedAt,
+            });
+            if (change === 'changed bytes') expect(loaded.attachments?.[0]).toMatchObject({ contentRev: 2, fileHash: 'b'.repeat(64) });
+            if (change === 'revision only') expect(loaded.attachments?.[0]).toMatchObject({ contentRev: 2, fileHash: 'a'.repeat(64) });
+            if (change === 'added attachment') expect(loaded.attachments?.map(item => item.id)).toContain('new-file');
+            if (change === 'deleted attachment') expect(loaded.attachments?.[0].deletedAt).toBeTruthy();
+
+            vi.setSystemTime(new Date('2026-10-01T10:00:10.000Z'));
+            const onSuccessorPreserved = vi.fn();
+            await undoTaskCompletion(parent.id, 'next', false, { recurringCompletion: completion.recurringCompletion, onSuccessorPreserved });
+            const { _tasksById } = useTaskStore.getState();
+            expect(_tasksById.get(parent.id)?.status).toBe('next');
+            if (change === 'unchanged') {
+                expect(_tasksById.get(successor.id)?.deletedAt).toBeTruthy();
+                expect(onSuccessorPreserved).not.toHaveBeenCalled();
+            } else {
+                expect(_tasksById.get(successor.id)?.deletedAt).toBeFalsy();
+                expect(_tasksById.get(successor.id)?.attachments).toEqual(loaded.attachments);
+                expect(onSuccessorPreserved).toHaveBeenCalledOnce();
+            }
+        },
+    );
+
     it('stamps a recurring follow-up task with revision metadata', async () => {
         vi.setSystemTime(new Date('2026-07-01T12:00:00.000Z'));
         const { addTask, moveTask } = useTaskStore.getState();
@@ -4764,6 +4956,7 @@ describe('TaskStore', () => {
         const existingFollowUp: Task = {
             ...current,
             id: 'weekly-follow-up',
+            createdAt: new Date().toISOString(),
             startTime: '2026-06-15T08:00:00.000Z',
             dueDate: '2026-06-15T17:00:00.000Z',
         };
@@ -4781,6 +4974,8 @@ describe('TaskStore', () => {
         const openTimeblocks = state._allTasks.filter((task) => task.title === 'Timeblock' && task.status === 'next');
         expect(openTimeblocks).toHaveLength(1);
         expect(openTimeblocks[0]?.id).toBe(existingFollowUp.id);
+        await undoTaskCompletion(current.id, 'next', false);
+        expect(useTaskStore.getState().tasks.map((task) => task.id)).toEqual([current.id, existingFollowUp.id]);
     });
 
     it('does not merge independent recurring series with the same title and schedule', async () => {

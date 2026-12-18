@@ -1,8 +1,10 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { Animated, AppState } from 'react-native';
+import { AppState } from 'react-native';
+import * as Reanimated from 'react-native-reanimated';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MoeCelebration } from './MoeCelebration';
+import { MoeCelebrationLayerHost } from './MoeCelebrationLayer';
 import { MoeCelebrationVisual } from './MoeCelebrationVisual';
 import { cancelMoeCompletion, publishListCompleted } from './completion';
 import { setMoePreferences } from './preferences';
@@ -41,9 +43,7 @@ vi.mock('react-native', async importOriginal => {
   };
 });
 
-type AnimationRun = { finish?: (result: { finished: boolean }) => void; stop: () => void };
 let tree: ReactTestRenderer | undefined;
-let runs: AnimationRun[];
 const mount = async () => { await act(async () => { tree = create(<MoeCelebration />); }); };
 const complete = (operationId: number, title = '旅行准备') => act(() => {
   publishListCompleted({ operationId, projectId: `project-${operationId}`, title });
@@ -57,12 +57,8 @@ beforeEach(async () => {
   AppState.currentState = 'active';
   await setMoePreferences({ ...DEFAULT_MOE_PREFERENCES, motion: 'standard' });
   vi.useFakeTimers();
-  runs = [];
-  vi.spyOn(Animated, 'timing').mockImplementation(() => {
-    const run: AnimationRun = { stop: vi.fn() };
-    runs.push(run);
-    return { start: callback => { run.finish = callback; }, stop: run.stop, reset: vi.fn() };
-  });
+  vi.spyOn(Reanimated, 'cancelAnimation');
+  vi.spyOn(Reanimated, 'withTiming');
 });
 afterEach(() => {
   if (tree) act(() => tree?.unmount());
@@ -76,20 +72,44 @@ afterEach(() => {
 });
 
 describe('Moe Moment completion feedback', () => {
+  it('keeps the newest reward through a dialog and an earlier operation’s Undo', async () => {
+    await mount();
+    complete(11);
+    act(() => native.appListeners.get('blur')?.forEach(listener => listener()));
+    complete(12, '第二张清单');
+    expect(visibleText()).toContain('第二张清单');
+    act(() => cancelMoeCompletion('previous', 11));
+    expect(visibleText()).toContain('第二张清单');
+    act(() => cancelMoeCompletion('latest', 12));
+    expect(tree?.toJSON()).toBeNull();
+  });
+  it('cancels a retained tab reward on scope change, including its timer and later re-renders', async () => {
+    const route = (scope: string) => <MoeCelebrationLayerHost scopeKey={scope}><MoeCelebration /></MoeCelebrationLayerHost>;
+    await act(async () => { tree = create(route('today')); });
+    complete(9);
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => tree!.update(route('inbox')));
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => tree!.update(route('inbox')));
+    act(() => tree!.update(route('today')));
+    expect(visibleText()).not.toContain('旅行准备');
+    complete(10, '新的清单');
+    expect(visibleText()).toContain('新的清单');
+  });
   it('gives Maximal a larger list explosion instead of replaying Enhanced more slowly', async () => {
     await setMoePreferences({ motion: 'maximal' });
     await mount(); complete(76);
     const visual = tree!.root.findByType(MoeCelebrationVisual);
     expect(visual.props.motion).toMatchObject({ celebrationMs: 2100, particleProfile: 'maximal' });
-    expect(tree!.root.findAll(node => node.props.variant === 'list' && node.props.profile === 'maximal')).toHaveLength(1);
-    expect(renderedStyle(tree!.root.findByProps({ testID: 'moe-celebration-emblem' }).props.style)).toMatchObject({ width: 112, height: 112 });
+    expect(tree!.root.findAllByProps({ variant: 'list', profile: 'maximal', operationId: 76 })).toHaveLength(1);
+    expect(renderedStyle(tree!.root.findByProps({ testID: 'moe-celebration-emblem' }).props.style)).toMatchObject({ width: 62, height: 62 });
     act(() => cancelMoeCompletion('completed-task'));
   });
   it('keeps amplified lively feedback for one second and cancels it immediately on Undo', async () => {
     await setMoePreferences({ motion: 'lively' });
     await mount(); complete(77);
     expect(tree!.root.findByType(MoeCelebrationVisual).props.motion.celebrationMs).toBe(1000);
-    expect(renderedStyle(tree!.root.findByProps({ testID: 'moe-celebration-emblem' }).props.style)).toMatchObject({ width: 80, height: 80 });
+    expect(renderedStyle(tree!.root.findByProps({ testID: 'moe-celebration-emblem' }).props.style)).toMatchObject({ width: 56, height: 56 });
     act(() => { vi.advanceTimersByTime(650); });
     expect(visibleText()).toContain('清单已完成');
     act(() => cancelMoeCompletion('completed-task'));
@@ -105,10 +125,10 @@ describe('Moe Moment completion feedback', () => {
     expect(visibleText()).toContain('✓ 清单已完成');
     expect(visibleText()).not.toContain('✦');
     expect(visibleText()).not.toContain('✧');
-    const card = tree!.root.findAll(node => String(node.type) === 'Animated.View' && node.props.accessibilityLiveRegion === 'polite')[0];
+    const card = tree!.root.findAll(node => typeof node.type === 'string' && node.props.accessibilityLiveRegion === 'polite')[0];
     expect(renderedStyle(card.props.style).opacity).toBe(1);
     expect(renderedStyle(card.props.style).transform).toBeUndefined();
-    expect(runs).toHaveLength(0);
+    expect(Reanimated.withTiming).not.toHaveBeenCalled();
     act(() => { vi.advanceTimersByTime(600); });
     expect(tree?.toJSON()).toBeNull();
   });
@@ -118,7 +138,7 @@ describe('Moe Moment completion feedback', () => {
     complete(1);
     act(() => { vi.advanceTimersByTime(100); });
     act(() => { native.motionListeners.forEach(listener => listener(true)); });
-    expect(runs[0].stop).toHaveBeenCalled();
+    expect(Reanimated.cancelAnimation).toHaveBeenCalled();
     expect(visibleText()).toContain('旅行准备');
     expect(visibleText()).not.toContain('✦');
     act(() => { vi.advanceTimersByTime(500); });
@@ -130,7 +150,7 @@ describe('Moe Moment completion feedback', () => {
     complete(1);
     act(() => { native.focused = false; tree!.update(<MoeCelebration />); });
     expect(tree?.toJSON()).toBeNull();
-    expect(runs[0].stop).toHaveBeenCalled();
+    expect(Reanimated.cancelAnimation).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
     complete(2);
     act(() => { native.focused = true; tree!.update(<MoeCelebration />); });
@@ -143,12 +163,12 @@ describe('Moe Moment completion feedback', () => {
     act(() => { vi.advanceTimersByTime(300); });
     act(() => {
       cancelMoeCompletion('completed-task');
-      expect(runs[0].stop).toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
     });
+    expect(Reanimated.cancelAnimation).toHaveBeenCalled();
     expect(tree?.toJSON()).toBeNull();
     complete(2, '第二张清单');
-    act(() => { runs[0].finish?.({ finished: true }); vi.advanceTimersByTime(300); });
+    act(() => { vi.advanceTimersByTime(300); });
     expect(visibleText()).toContain('第二张清单');
     act(() => { vi.advanceTimersByTime(300); });
     expect(tree?.toJSON()).toBeNull();
@@ -159,9 +179,9 @@ describe('Moe Moment completion feedback', () => {
     complete(1, '第一张清单');
     act(() => { vi.advanceTimersByTime(300); });
     complete(2, '第二张清单');
-    expect(runs[0].stop).toHaveBeenCalled();
+    expect(Reanimated.cancelAnimation).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(1);
-    act(() => { runs[0].finish?.({ finished: true }); vi.advanceTimersByTime(300); });
+    act(() => { vi.advanceTimersByTime(300); });
     expect(visibleText()).not.toContain('第一张清单');
     expect(visibleText()).toContain('第二张清单');
     act(() => { vi.advanceTimersByTime(300); });
@@ -170,24 +190,24 @@ describe('Moe Moment completion feedback', () => {
     tree = undefined;
     complete(3);
     expect(vi.getTimerCount()).toBe(0);
-    expect(runs).toHaveLength(2);
+    expect(Reanimated.withTiming).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['background', 'inactive', 'blur'])('immediately clears feedback on native %s and ignores events until active again', async state => {
+  it.each(['background', 'inactive'])('immediately clears feedback on native %s and ignores events until active again', async state => {
     await mount();
     complete(1);
     act(() => {
-      if (state !== 'blur') AppState.currentState = state as typeof AppState.currentState;
-      native.appListeners.get(state === 'blur' ? 'blur' : 'change')?.forEach(listener => listener(state));
-      expect(runs[0].stop).toHaveBeenCalled();
+      AppState.currentState = state as typeof AppState.currentState;
+      native.appListeners.get('change')?.forEach(listener => listener(state));
       expect(vi.getTimerCount()).toBe(0);
     });
+    expect(Reanimated.cancelAnimation).toHaveBeenCalled();
     expect(tree?.toJSON()).toBeNull();
     complete(2);
     expect(tree?.toJSON()).toBeNull();
     act(() => {
       AppState.currentState = 'active';
-      native.appListeners.get(state === 'blur' ? 'focus' : 'change')?.forEach(listener => listener('active'));
+      native.appListeners.get('change')?.forEach(listener => listener('active'));
     });
     expect(tree?.toJSON()).toBeNull();
     complete(3, '恢复前台后的新清单');
@@ -197,13 +217,13 @@ describe('Moe Moment completion feedback', () => {
   it('fades its confirmation with one non-interactive central check', async () => {
     await mount();
     complete(1);
-    const cards = tree!.root.findAll(node => String(node.type) === 'Animated.View' && node.props.accessibilityLiveRegion === 'polite');
-    expect(renderedStyle(cards[0].props.style).opacity.outputRange).toEqual([0, 1, 1, 0]);
+    const cards = tree!.root.findAll(node => typeof node.type === 'string' && node.props.accessibilityLiveRegion === 'polite');
+    expect(renderedStyle(cards[0].props.style).opacity).toBe(0);
     const emblem = tree!.root.findByProps({ testID: 'moe-celebration-emblem' });
-    expect(renderedStyle(emblem.props.style)).toMatchObject({ width: 80, height: 80 });
+    expect(renderedStyle(emblem.props.style)).toMatchObject({ width: 56, height: 56 });
     expect(emblem.props.pointerEvents).toBe('none');
     expect(emblem.props.accessibilityElementsHidden).toBe(true);
-    expect(Animated.timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 600, useNativeDriver: true }));
+    expect(Reanimated.withTiming).toHaveBeenCalledWith(1, expect.objectContaining({ duration: 600 }));
   });
 
   it('shows non-blocking feedback briefly and clears it after 600 ms', async () => {
@@ -222,14 +242,14 @@ describe('Moe Moment completion feedback', () => {
     await mount();
     complete(1);
     expect(tree?.toJSON()).toBeNull();
-    expect(runs).toHaveLength(0);
+    expect(Reanimated.withTiming).not.toHaveBeenCalled();
     await act(async () => { await setMoePreferences({ celebration: true }); });
     expect(tree?.toJSON()).toBeNull();
     complete(2, '新的清单');
     expect(visibleText()).toContain('新的清单');
     await act(async () => { await setMoePreferences({ celebration: false }); });
     expect(tree?.toJSON()).toBeNull();
-    expect(runs[0].stop).toHaveBeenCalled();
+    expect(Reanimated.cancelAnimation).toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 

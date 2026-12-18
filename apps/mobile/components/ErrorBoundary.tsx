@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { Component, ErrorInfo, ReactNode, useContext } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { AlertTriangle } from 'lucide-react-native';
@@ -41,7 +42,7 @@ function ErrorFallback({ error, onRetry }: { error: Error | null; onRetry: () =>
                     {error?.message}
                 </Text>
             </View>
-            <TouchableOpacity style={[styles.button, { backgroundColor: filledButton.backgroundColor }]} onPress={onRetry}>
+            <TouchableOpacity delayPressIn={0} style={[styles.button, { backgroundColor: filledButton.backgroundColor }]} onPress={onRetry}>
                 <Text style={[styles.buttonText, { color: filledButton.textColor ?? tc.onTint }]}>{t('errorBoundary.retry')}</Text>
             </TouchableOpacity>
         </View>
@@ -100,7 +101,7 @@ const styles = StyleSheet.create({
     },
     errorBox: {
         padding: 16,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.cardRadius,
         borderWidth: 1,
         marginBottom: 24,
         maxWidth: '100%',
@@ -112,7 +113,7 @@ const styles = StyleSheet.create({
     button: {
         paddingHorizontal: 24,
         paddingVertical: 12,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
     },
     buttonText: {
         fontSize: 16,

@@ -64,6 +64,7 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
 }));
 
 vi.mock('@mindwtr/core', () => ({
+  LOCALES: {},
   AREA_PRESET_COLORS: ['#3b82f6', '#10b981'],
   DEFAULT_AREA_COLOR: '#3b82f6',
   formatI18nTemplate: (template: string, values: Record<string, string>) => (
@@ -78,6 +79,7 @@ vi.mock('@mindwtr/core', () => ({
   useTaskStore: (selector?: (state: typeof storeState) => unknown) => (selector ? selector(storeState) : storeState),
 }));
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 vi.mock('@/hooks/use-theme-colors', () => ({
   useThemeColors: () => ({
     bg: '#0f172a',
@@ -283,6 +285,9 @@ describe('ManageSettingsScreen', () => {
       tree.root.findByProps({ testID: 'manage-area-name-input' }).props.onChangeText('Work');
       tree.root.findByProps({ accessibilityLabel: 'Change color: #10b981' }).props.onPress();
       await flushEffects();
+    });
+    expect(tree.root.findByProps({ accessibilityLabel: 'Change color: #10b981' }).props).toMatchObject({
+      hitSlop: 4, accessibilityState: { selected: true },
     });
 
     await renderer.act(async () => {

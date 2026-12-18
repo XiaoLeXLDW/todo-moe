@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { translateWithFallback } from '@mindwtr/core';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
@@ -27,7 +27,7 @@ export default function DoneScreen() {
   const title = resolveText('nav.done', 'Done');
   const emptyText = resolveText('list.done', 'Done');
   const emptyHint = resolveText('done.emptyHint', 'Completed tasks land here — a running log of what you finished.');
-  const navBarInset = Platform.OS === 'android' && insets.bottom >= 24 ? insets.bottom : 0;
+  const navBarInset = Math.max(0, insets.bottom);
   useEffect(() => {
     let active = true;
     void AsyncStorage.getItem(DONE_LIST_VIEW_STATE_STORAGE_KEY).then((raw) => {

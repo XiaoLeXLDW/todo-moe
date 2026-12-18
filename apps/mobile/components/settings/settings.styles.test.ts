@@ -9,6 +9,17 @@ const flattenStyle = (value: any): Record<string, unknown> => (
 );
 
 describe('settings styles', () => {
+  it('clips full-width menu feedback to the rounded card', () => {
+    expect(styles.menuCard.overflow).toBe('hidden');
+    expect(styles.menuCard.borderRadius).toBeGreaterThan(0);
+  });
+
+  it('keeps guide, provider, model and calendar actions reachable with a thumb', () => {
+    for (const style of [styles.guideLinkInline, styles.backendOption, styles.modelSuggestButton]) {
+      expect(style.minHeight).toBeGreaterThanOrEqual(40);
+    }
+  });
+
   it('lets setting rows and right-side values wrap instead of truncating labels', () => {
     expect(flattenStyle(styles.settingRow)).toMatchObject({
       alignItems: 'flex-start',

@@ -11,7 +11,7 @@
       "file": "vendor/blur/sensor/DeviceTilt.android.kt",
       "sourceCommit": "c36fab72391801d1e3ea5a00f966bf16bac28d4c",
       "readReferenceSha256": "275c27beb89fde1a41491a8e3067f098f1e1b8b60f2e9f327f155c0a057e3398",
-      "adaptedSha256": "78bc442485ff478e6206d888b64db616fa1539eb100a4359aa74750e669f082c"
+      "adaptedSha256": "f3e3c4b5e82cd157baffb91fc224b1ab5d3325b95a2bb7e0e66395e0976cd3be"
     },
     {
       "file": "vendor/blur/Backdrop.kt",
@@ -136,7 +136,7 @@
     {
       "file": "vendor/sukisu/FloatingBottomBar.kt",
       "readReferenceSha256": "db386dbfbba2b51e0e54a53fa06d7e11e3ca4de39067f817a002917975586b00",
-      "adaptedSha256": "9cac24d9cfceec30c863b3717bcf097e9d56309a7f93a6ecc8c31f16511a6428"
+      "adaptedSha256": "007145fc02d1850081c64a19adef548a26b712e757c905d9f113ad7be1265a8b"
     },
     {
       "file": "vendor/sukisu/liquid/CombinedBackdrop.kt",
@@ -161,12 +161,12 @@
     {
       "file": "vendor/sukisu/animation/DampedDragAnimation.kt",
       "readReferenceSha256": "562379d93fa012ff5923c8ce47c0a91d433b7b7fcf41dc0db5d4f1201278ea14",
-      "adaptedSha256": "3a62dbf392225c4db86ffbd0716c4760b6abdadf258158dca1d7f12c9874641a"
+      "adaptedSha256": "bc3bfd6ecee538af25f5e649623ddac95c513cae7f392bdd79a9c0f682a5aa4d"
     },
     {
       "file": "vendor/sukisu/animation/InteractiveHighlight.kt",
       "readReferenceSha256": "a7e0bbc2ad07e786e4d652a395a2666ace6aed76a6ed21cc9b7b97b98fd5e3a6",
-      "adaptedSha256": "eb2774f11a0d8bda8da52ff8a9a654b9faea8b47f96621844fceaf8ab667ecc6"
+      "adaptedSha256": "8541c5f9f71b9f4d4719d6d56a8a1df330f59b7ebce15d4719b69e428f298240"
     }
   ]
 }

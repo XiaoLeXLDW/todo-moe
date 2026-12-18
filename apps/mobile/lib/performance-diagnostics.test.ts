@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PERFORMANCE_LOG_MESSAGE, PERFORMANCE_LOG_SCOPE } from '@mindwtr/core';
+import { logInfo } from './app-log';
+import {
+  beginMobilePerformanceDiagnostic,
+  finishMobilePerformanceDiagnostic,
+  logMobilePerformanceDiagnostic,
+  resolveMobilePerformanceRoute,
+} from './performance-diagnostics';
+
 const storeState = {
   settings: {
     diagnostics: {
@@ -27,17 +36,9 @@ vi.mock('@mindwtr/core', async () => {
 });
 
 vi.mock('./app-log', () => ({
+  isLoggingEnabled: () => storeState.settings.diagnostics.loggingEnabled,
   logInfo: vi.fn(async () => 'file://test.log'),
 }));
-
-import { PERFORMANCE_LOG_MESSAGE, PERFORMANCE_LOG_SCOPE } from '@mindwtr/core';
-import { logInfo } from './app-log';
-import {
-  beginMobilePerformanceDiagnostic,
-  finishMobilePerformanceDiagnostic,
-  logMobilePerformanceDiagnostic,
-  resolveMobilePerformanceRoute,
-} from './performance-diagnostics';
 
 describe('mobile performance diagnostics', () => {
   beforeEach(() => {
@@ -71,6 +72,23 @@ describe('mobile performance diagnostics', () => {
     expect(context).not.toHaveProperty('taskId');
     expect(context).not.toHaveProperty('title');
     expect(context).not.toHaveProperty('projectId');
+  });
+
+  it('captures completion timing before the exit and honors disabling logs during it', async () => {
+    vi.useFakeTimers();
+    try {
+      const finish = vi.fn(() => ({ operation: 'task_done_to_list' }));
+      const pending = finishMobilePerformanceDiagnostic({ finish });
+      expect(finish).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(180);
+      expect(logInfo).not.toHaveBeenCalled();
+      storeState.settings.diagnostics.loggingEnabled = false;
+      await vi.advanceTimersByTimeAsync(20);
+      await expect(pending).resolves.toBeNull();
+      expect(logInfo).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not surface log backend failures', async () => {

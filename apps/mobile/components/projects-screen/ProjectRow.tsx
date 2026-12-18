@@ -1,9 +1,10 @@
 import React, { useRef } from 'react';
-import { Alert, Animated as NativeAnimated, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Animated as NativeAnimated, Text, View } from 'react-native';
 import { tFallback, type Project } from '@mindwtr/core';
 import * as Haptics from '@/moe/haptics';
 import { Copy, Trash2, AlertTriangle } from 'lucide-react-native';
 import { Swipeable } from 'react-native-gesture-handler';
+import { useSwipeRow } from '@/moe/use-swipe-row';
 
 import { AppPressable } from '@/components/app-pressable';
 import { CompactText } from '@/components/compact-text';
@@ -23,6 +24,7 @@ type ThemeColors = {
     secondaryText: string;
     text: string;
     tint: string;
+    onTint: string;
 };
 
 type StatusPalette = Record<Project['status'], { text: string; bg: string; border: string }>;
@@ -50,7 +52,7 @@ function getStatusLabel(project: Project, t: (key: string) => string) {
         : tFallback(t, 'list.done', 'Completed');
 }
 
-export function ProjectRow({
+export const ProjectRow = React.memo(function ProjectRow({
     project,
     taskSummary,
     tc,
@@ -67,6 +69,7 @@ export function ProjectRow({
     const taskCountLabel = `${taskCount} ${t('common.tasks')}`;
     const showFocusedWarning = project.isFocused && !nextAction && taskCount > 0;
     const swipeableRef = useRef<Swipeable>(null);
+    const swipe = useSwipeRow(swipeableRef);
 
     const handleDuplicate = () => {
         swipeableRef.current?.close();
@@ -107,8 +110,8 @@ export function ProjectRow({
                 accessibilityRole="button"
                 accessibilityLabel={t('projects.duplicate')}
             >
-                <Copy size={20} color="#FFFFFF" />
-                <CompactText style={moeSwipeActionStyles.label} numberOfLines={1}>
+                <Copy size={20} color={tc.onTint} />
+                <CompactText style={[moeSwipeActionStyles.label, { color: tc.onTint }]} numberOfLines={1}>
                     {t('projects.duplicate')}
                 </CompactText>
             </AppPressable>
@@ -129,23 +132,27 @@ export function ProjectRow({
     );
 
     const rowContent = (
-        <View
+        <AppPressable
+            onPress={() => onOpenProject(project)}
+            accessibilityRole="button"
+            accessibilityLabel={`${project.title}, ${taskCountLabel}`}
             style={[
                 styles.projectItem,
                 { backgroundColor: tc.cardBg },
                 project.isFocused && { borderColor: '#F59E0B', borderWidth: 1 },
             ]}
         >
-            <TouchableOpacity
+            <AppPressable
                 testID={`project-row-focus-${project.id}`}
-                onPress={() => {
+                onPress={(event) => {
+                    event.stopPropagation();
                     void Haptics.selectionAsync().catch(() => {});
                     onToggleProjectFocus(project.id);
                 }}
                 style={styles.focusButton}
                 disabled={!project.isFocused && focusedCount >= 5}
                 accessibilityRole="button"
-                accessibilityLabel={project.isFocused ? 'Unfocus project' : 'Focus project'}
+                accessibilityLabel={project.isFocused ? t('projects.removeFromFocus') : t('projects.addToFocus')}
                 accessibilityState={{ selected: project.isFocused, disabled: !project.isFocused && focusedCount >= 5 }}
                 hitSlop={ROW_ACTION_HIT_SLOP}
             >
@@ -154,73 +161,58 @@ export function ProjectRow({
                     inactiveColor={tc.secondaryText}
                     disabled={!project.isFocused && focusedCount >= 5}
                 />
-            </TouchableOpacity>
-            <TouchableOpacity
-                style={styles.projectTouchArea}
-                onPress={() => onOpenProject(project)}
-                accessibilityRole="button"
-                accessibilityLabel={`${project.title}, ${taskCountLabel}`}
-            >
-                <View style={styles.projectContent}>
-                    <View style={styles.projectTitleRow}>
-                        <View style={styles.projectTitleContent}>
-                            <Text style={[styles.projectTitle, { color: tc.text }]} numberOfLines={2}>
-                                {project.title}
-                            </Text>
-                            {project.tagIds?.length ? (
-                                <View style={styles.projectTagDots}>
-                                    {project.tagIds.slice(0, 4).map((tag) => (
-                                        <View
-                                            key={tag}
-                                            style={[styles.projectTagDot, { backgroundColor: tc.secondaryText }]}
-                                        />
-                                    ))}
-                                </View>
-                            ) : null}
-                        </View>
-                        <View
-                            accessible
-                            accessibilityLabel={taskCountLabel}
-                            style={[
-                                styles.projectTaskCountBadge,
-                                {
-                                    backgroundColor: `${tc.secondaryText}20`,
-                                    borderColor: `${tc.secondaryText}40`,
-                                },
-                            ]}
-                        >
-                            <Text style={[styles.projectTaskCountText, { color: tc.secondaryText }]}>
-                                {taskCount}
-                            </Text>
-                        </View>
+            </AppPressable>
+            <View style={styles.projectTouchArea}>
+                <View style={styles.projectTitleRow}>
+                    <Text style={[styles.projectTitle, { color: tc.text }]} numberOfLines={2}>
+                        {project.title}
+                    </Text>
+                    {project.tagIds?.slice(0, 4).map(tag => (
+                        <View key={tag} style={[styles.projectTagDot, { backgroundColor: tc.secondaryText }]} />
+                    ))}
+                    <View
+                        accessible
+                        accessibilityLabel={taskCountLabel}
+                        style={[
+                            styles.projectTaskCountBadge,
+                            {
+                                backgroundColor: `${tc.secondaryText}20`,
+                                borderColor: `${tc.secondaryText}40`,
+                            },
+                        ]}
+                    >
+                        <Text style={[styles.projectTaskCountText, { color: tc.secondaryText }]}>
+                            {taskCount}
+                        </Text>
                     </View>
-                    {nextAction ? (
-                        <Text style={[styles.projectMeta, { color: tc.secondaryText }]} numberOfLines={1}>
-                            ↳ {nextAction.title}
-                        </Text>
-                    ) : showFocusedWarning ? (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <AlertTriangle size={12} color="#F59E0B" strokeWidth={2.5} />
-                            <Text style={[styles.projectMeta, { color: '#F59E0B' }]}>{t('projects.noNextAction')}</Text>
-                        </View>
-                    ) : (
-                        <Text
-                            style={[
-                                styles.projectMeta,
-                                { color: statusPalette[project.status]?.text ?? tc.secondaryText },
-                            ]}
-                        >
-                            {getStatusLabel(project, t)}
-                        </Text>
-                    )}
                 </View>
-            </TouchableOpacity>
-        </View>
+                {nextAction ? (
+                    <Text style={[styles.projectMeta, { color: tc.secondaryText }]} numberOfLines={1}>
+                        ↳ {nextAction.title}
+                    </Text>
+                ) : showFocusedWarning ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <AlertTriangle size={12} color="#F59E0B" strokeWidth={2.5} />
+                        <Text style={[styles.projectMeta, { color: '#F59E0B' }]}>{t('projects.noNextAction')}</Text>
+                    </View>
+                ) : (
+                    <Text
+                        style={[
+                            styles.projectMeta,
+                            { color: statusPalette[project.status]?.text ?? tc.secondaryText },
+                        ]}
+                    >
+                        {getStatusLabel(project, t)}
+                    </Text>
+                )}
+            </View>
+        </AppPressable>
     );
 
     return (
         <Swipeable
             ref={swipeableRef}
+            {...swipe}
             renderRightActions={renderRightActions}
             friction={MOE_SWIPE_FRICTION}
             rightThreshold={MOE_SWIPE_OPEN_THRESHOLD}
@@ -230,4 +222,4 @@ export function ProjectRow({
             {rowContent}
         </Swipeable>
     );
-}
+});

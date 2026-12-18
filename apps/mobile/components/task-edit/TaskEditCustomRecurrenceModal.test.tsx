@@ -1,10 +1,13 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
-import { Text, TextInput, TouchableOpacity } from 'react-native';
+import { Text, TextInput } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { TaskEditCustomRecurrenceModal } from './TaskEditCustomRecurrenceModal';
+
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 
 vi.mock('../../lib/use-android-keyboard-inset', () => ({
     useAndroidKeyboardInset: () => 0,
@@ -99,7 +102,7 @@ const renderControlledModal = (initialInterval: number) => {
 };
 
 const findModalButton = (tree: renderer.ReactTestRenderer, label: string) => tree.root
-    .findAllByType(TouchableOpacity)
+    .findAllByType(AppPressable)
     .find((node) => node.findAllByType(Text).some((text) => text.props.children === label));
 
 describe('TaskEditCustomRecurrenceModal', () => {
@@ -143,7 +146,7 @@ describe('TaskEditCustomRecurrenceModal', () => {
     it('uses the translated last-day label while selected state conveys removal', () => {
         const toggleCustomMonthDay = vi.fn();
         const tree = renderModal([-1, 15], toggleCustomMonthDay);
-        const toggle = tree.root.findAllByType(TouchableOpacity).find(
+        const toggle = tree.root.findAllByType(AppPressable).find(
             (node) => node.props.accessibilityLabel === 'Sista dagen i månaden',
         );
 

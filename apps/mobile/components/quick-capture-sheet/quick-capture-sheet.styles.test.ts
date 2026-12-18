@@ -9,6 +9,12 @@ const flattenStyle = (value: any): Record<string, unknown> => (
 );
 
 describe('quick capture sheet styles', () => {
+  it('aligns both inputs with the circular recording target', () => {
+    for (const field of [styles.input, styles.noteInput]) {
+      expect(flattenStyle(field)).toMatchObject({ minHeight: 44, borderRadius: 16 });
+    }
+    expect(flattenStyle(styles.recordButton)).toMatchObject({ width: 44, height: 44, borderRadius: 22 });
+  });
   it('keeps option chips wide enough before wrapping at large font settings', () => {
     expect(flattenStyle(styles.optionChip)).toMatchObject({
       flexBasis: 120,

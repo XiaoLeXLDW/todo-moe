@@ -1,6 +1,7 @@
 import React from 'react';
 import type { RefObject } from 'react';
-import { ActivityIndicator, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
 import { ChevronDown, ChevronUp, Hourglass, Sparkles } from 'lucide-react-native';
 import { stripMarkdown, tFallback } from '@mindwtr/core';
 
@@ -90,7 +91,7 @@ export function InboxCaptureCard({
       ) : null}
 
       <View style={styles.anchorActionsRow}>
-        <TouchableOpacity
+        <AppPressable
           accessibilityRole="button"
           accessibilityLabel={t('taskEdit.descriptionLabel')}
           accessibilityState={{ expanded: notesOpen }}
@@ -104,9 +105,9 @@ export function InboxCaptureCard({
           {notesOpen
             ? <ChevronUp size={14} color={tc.tint} />
             : <ChevronDown size={14} color={tc.tint} />}
-        </TouchableOpacity>
+        </AppPressable>
         {aiEnabled && (
-          <TouchableOpacity
+          <AppPressable
             accessibilityRole="button"
             style={styles.anchorActionButton}
             onPress={handleAIClarifyInbox}
@@ -120,7 +121,7 @@ export function InboxCaptureCard({
             <Text style={[styles.anchorActionText, { color: tc.tint }]}>
               {isAIWorking ? aiWorkingText : t('taskEdit.aiClarify')}
             </Text>
-          </TouchableOpacity>
+          </AppPressable>
         )}
       </View>
 

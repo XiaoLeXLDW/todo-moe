@@ -1,5 +1,8 @@
 import React, { useMemo, useState, useEffect, useRef, useCallback } from 'react';
-import { View, Text, Modal, Animated, Platform } from 'react-native';
+import { View, Text, Animated, Platform } from 'react-native';
+import { MoeModal, MoeModalContent, MoeModalPresence } from '@/moe/MoeModal';
+import type { PageSheetEntry } from '@/moe/MoePageSheetHost';
+import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Task,
     TaskEditorFieldId,
@@ -13,6 +16,7 @@ import { Task,
     parseRRuleString,
     resolveAutoTextDirection,
     DEFAULT_PROJECT_COLOR,
+    WEEKDAY_FULL_LABELS,
     getLocalizedWeekdayButtons,
     getLocalizedWeekdayLabels,
     getProjectSectionsForView,
@@ -40,7 +44,7 @@ import { TaskEditViewTab } from './task-edit/TaskEditViewTab';
 import { TaskEditFormTab } from './task-edit/TaskEditFormTab';
 import { TaskEditHeader } from './task-edit/TaskEditHeader';
 import { TaskEditModalErrorBoundary } from './task-edit/TaskEditModalErrorBoundary';
-import { TaskEditOverlayStack } from './task-edit/TaskEditOverlayStack';
+import { TaskEditOverlayStack, useOrganizationPickers } from './task-edit/TaskEditOverlayStack';
 import { TaskEditTabs } from './task-edit/TaskEditTabs';
 import { CompletedAtPicker } from './completed-at-picker';
 import {
@@ -60,19 +64,24 @@ import { useTaskEditDates } from './task-edit/use-task-edit-dates';
 import { useTaskEditPager } from './task-edit/use-task-edit-pager';
 import { useTaskEditPreview } from './task-edit/use-task-edit-preview';
 import {
+    resolveInitialTaskEditTab,
     useTaskEditState,
 } from './task-edit/use-task-edit-state';
 import { useTaskEditDerivedState } from './task-edit/use-task-edit-derived-state';
 import { useTaskTokenSuggestions } from './task-edit/use-task-token-suggestions';
 import { createSomedaySection } from '../lib/someday-section-actions';
 import { SandboxWorkspaceCue } from './sandbox-workspace-cue';
-
+import { resolveMobileRecoveryMessage } from '../moe/recovery-text';
 
 const EMPTY_COPILOT_TAGS: string[] = [];
 const EMPTY_COPILOT_PARTS: CopilotPart[] = [];
 
-interface TaskEditModalProps {
+export type TaskEditTarget = { task: Task; initialSection?: 'checklist' };
+
+interface TaskEditModalProps extends Pick<TaskEditTarget, 'initialSection'> {
+    pageEntry?: PageSheetEntry;
     visible: boolean;
+    sessionId?: number;
     task: Task | null;
     onClose: () => void;
     /** Return the store write's result (e.g. `updateTask(...)`) so a failed save can be reported. */
@@ -87,12 +96,15 @@ interface TaskEditModalProps {
 }
 
 function TaskEditModalInner({
+    pageEntry,
     visible,
+    sessionId,
     task,
     onClose,
     onSave,
     onFocusMode,
     defaultTab,
+    initialSection,
     onProjectNavigate,
     onContextNavigate,
     onTagNavigate,
@@ -101,6 +113,7 @@ function TaskEditModalInner({
     const { showToast } = useToast();
     const {
         tasks,
+        tasksById,
         projects,
         allProjects,
         sections,
@@ -118,14 +131,11 @@ function TaskEditModalInner({
         addPerson,
         deleteTask,
         restoreTask,
-        allContexts = [],
-        allTags = [],
-        contextTokenUsage = [],
-        tagTokenUsage = [],
+        getDerivedState,
     } = useTaskStore((state) => {
-        const derived = state.getDerivedState();
         return {
             tasks: state.tasks,
+            tasksById: state._tasksById,
             projects: state.projects,
             allProjects: state._allProjects,
             sections: state.sections,
@@ -143,10 +153,7 @@ function TaskEditModalInner({
             addPerson: state.addPerson,
             deleteTask: state.deleteTask,
             restoreTask: state.restoreTask,
-            allContexts: derived.allContexts,
-            allTags: derived.allTags,
-            contextTokenUsage: derived.contextTokenUsage,
-            tagTokenUsage: derived.tagTokenUsage,
+            getDerivedState: state.getDerivedState,
         };
     }, shallow);
     const { t, language } = useLanguage();
@@ -174,10 +181,11 @@ function TaskEditModalInner({
     const canMutate = useCallback(() => !readOnlyRef.current, []);
     const showTaskWriteError = useCallback((message?: string) => showToast({
         title: tFallback(t, 'common.error', 'Error'),
-        message: message || tFallback(t, 'task.updateFailed', 'Could not update task.'),
+        message: resolveMobileRecoveryMessage(message, language) ?? (message || tFallback(t, 'task.updateFailed', 'Could not update task.')),
         tone: 'error',
         durationMs: 4200,
-    }), [showToast, t]);
+    }), [language, showToast, t]);
+    const openingTab = resolveInitialTaskEditTab(initialSection === 'checklist' && !readOnly ? 'task' : defaultTab, task);
     const {
         aiModal,
         contextInputDraft,
@@ -204,18 +212,12 @@ function TaskEditModalInner({
         setIsTagInputFocused,
         setPendingDueDate,
         setPendingStartDate,
-        setShowAreaPicker,
         setShowDatePicker,
         setShowDescriptionPreview,
-        setShowProjectPicker,
-        setShowSectionPicker,
         setTagInputDraft,
         setTitleDraft,
-        showAreaPicker,
         showDatePicker,
         showDescriptionPreview,
-        showProjectPicker,
-        showSectionPicker,
         tagInputDraft,
         taskEditDraft,
         draftLifecycle,
@@ -223,21 +225,67 @@ function TaskEditModalInner({
         titleDraft,
         titleDraftRef,
     } = useTaskEditState({
-        defaultTab,
+        defaultTab: openingTab,
         onClose,
         onSave: guardedOnSave,
         onSaveError: showTaskWriteError,
         resetCopilotStateRef,
         settleAttachmentDraft,
         sections,
+        sessionId,
         task,
         tasks,
+        tasksById,
         visible,
     });
-    const recurrenceWeekdayButtons = useMemo(() => getLocalizedWeekdayButtons(language, 'narrow'), [language]);
-    const recurrenceWeekdayLabels = useMemo(() => getLocalizedWeekdayLabels(language, 'long'), [language]);
-    const aiEnabled = settings.ai?.enabled === true;
+    const [isMarkdownOverlayOpen, setIsMarkdownOverlayOpen] = useState(false);
+    const {
+        containerWidth,
+        handleContainerLayout,
+        handleInputFocus,
+        handleMomentumScrollEnd,
+        handleScroll,
+        handleScrollBeginDrag,
+        handleDidEnter,
+        handleTabPress,
+        initialContentOffset,
+        isUserPaging,
+        modalEntered,
+        opening,
+        pagesPrepared,
+        reducedMotion,
+        registerScrollTaskFormToEnd,
+        scrollRef,
+        scrollX,
+    } = useTaskEditPager({
+        directPage: Boolean(pageEntry),
+        editTab,
+        openingTab,
+        isMarkdownOverlayOpen,
+        setEditTab,
+        sessionId,
+        taskId: task?.id,
+        visible: visible && Boolean(task),
+    });
+
+    const { pickerRef, setShowAreaPicker, setShowProjectPicker, setShowSectionPicker } = useOrganizationPickers(sessionId, task?.id);
+    const formReady = visible && !readOnly && Boolean(taskEditDraft) && (editTab === 'task' || pagesPrepared);
+    const aiEnabled = formReady && settings.ai?.enabled === true;
+    const copilotActive = aiEnabled && modalEntered;
     const aiProvider = settings.ai?.provider ?? 'openai';
+
+    // The quick chips occupy space above the date controls. Read the store's
+    // cached usage arrays on the first form render and keep that ranking for
+    // the session, even if Copilot later needs a refreshed vocabulary.
+    const sessionTokens = useMemo(() => {
+        if (!formReady || !task?.id) return null;
+        const { allContexts, allTags, contextTokenUsage, tagTokenUsage } = getDerivedState();
+        return { allContexts, allTags, contextTokenUsage, tagTokenUsage };
+    }, [formReady, getDerivedState, task?.id]);
+    const tokens = sessionTokens && (isContextInputFocused || isTagInputFocused || copilotActive)
+        ? getDerivedState() : sessionTokens;
+    const { allContexts = [], allTags = [] } = tokens ?? {};
+    const { contextTokenUsage = [], tagTokenUsage = [] } = sessionTokens ?? {};
 
     const draftContexts = useMemo(
         () => parseTokenList(taskEditDraft?.draft.contexts ?? '', '@'),
@@ -247,14 +295,14 @@ function TaskEditModalInner({
         () => parseTokenList(taskEditDraft?.draft.tags ?? '', '#'),
         [taskEditDraft?.draft.tags],
     );
-    const contextOptions = React.useMemo(() => Array.from(new Set([
+    const contextOptions = React.useMemo(() => copilotActive ? Array.from(new Set([
             ...allContexts,
             ...draftContexts,
-        ])).filter(Boolean), [allContexts, draftContexts]);
-    const tagOptions = React.useMemo(() => Array.from(new Set([
+        ])).filter(Boolean) : [], [allContexts, copilotActive, draftContexts]);
+    const tagOptions = React.useMemo(() => copilotActive ? Array.from(new Set([
             ...allTags,
             ...draftTags,
-        ])).filter(Boolean), [allTags, draftTags]);
+        ])).filter(Boolean) : [], [allTags, copilotActive, draftTags]);
     const {
         handlePreviewContextPress,
         handlePreviewProjectPress,
@@ -262,7 +310,7 @@ function TaskEditModalInner({
         projectContext,
     } = useTaskEditPreview({
         editedProjectId: taskEditDraft?.draft.projectId,
-        includeProjectContext: aiEnabled,
+        includeProjectContext: copilotActive,
         onClose,
         onContextNavigate,
         onProjectNavigate,
@@ -284,7 +332,9 @@ function TaskEditModalInner({
         applyCopilotSuggestion,
     } = useTaskEditCopilot({
         settings,
-        aiEnabled,
+        sessionId,
+        taskId: task?.id,
+        aiEnabled: copilotActive,
         aiProvider,
         timeEstimatesEnabled,
         titleDraft,
@@ -356,10 +406,12 @@ function TaskEditModalInner({
         contextTokenUsage,
         tagTokenUsage,
     });
-    const assignedToSuggestions = useMemo(
-        () => getAssignedToSuggestions(tasks, taskEditDraft?.draft.assignedTo ?? '', MAX_VISIBLE_SUGGESTIONS, people),
-        [people, taskEditDraft?.draft.assignedTo, tasks]
-    );
+    // This index scans tasks. Compute it only for a rendered assignee field,
+    // including a custom layout that puts it above the fold.
+    const assignmentOptions = useMemo(() => {
+        let cached: string[] | undefined;
+        return () => cached ??= getAssignedToSuggestions(tasks, taskEditDraft?.draft.assignedTo ?? '', MAX_VISIBLE_SUGGESTIONS, people);
+    }, [people, taskEditDraft?.draft.assignedTo, tasks]);
 
     const closeAIModal = () => setAiModal(null);
     const setTitleImmediate = useCallback((text: string) => {
@@ -507,20 +559,32 @@ function TaskEditModalInner({
     }, [task, taskEditDraft]);
 
     const [customRecurrenceVisible, setCustomRecurrenceVisible] = useState(false);
+    // Each weekday label constructs an Intl.DateTimeFormat. The editor
+    // only displays those 14 labels for weekly or custom recurrence.
+    const needsWeekdays = customRecurrenceVisible || (formReady && recurrenceRuleValue === 'weekly');
+    const recurrenceWeekdayButtons = useMemo(() => needsWeekdays
+        ? getLocalizedWeekdayButtons(language, 'narrow') : [], [language, needsWeekdays]);
+    const recurrenceWeekdayLabels = useMemo(() => customRecurrenceVisible
+        ? getLocalizedWeekdayLabels(language, 'long') : WEEKDAY_FULL_LABELS, [customRecurrenceVisible, language]);
     const [customInterval, setCustomInterval] = useState(1);
     const [customMode, setCustomMode] = useState<'date' | 'nth' | 'lastDay'>('date');
     const [customOrdinal, setCustomOrdinal] = useState<'1' | '2' | '3' | '4' | '-1'>('1');
     const [customWeekday, setCustomWeekday] = useState<RecurrenceWeekday>(monthlyWeekdayCode);
     const [customMonthDays, setCustomMonthDays] = useState<number[]>([monthlyAnchorDate.getDate()]);
     const [waitingAssignmentModalVisible, setWaitingAssignmentModalVisible] = useState(false);
-    const [waitingAssignmentInput, setWaitingAssignmentInput] = useState('');
+    const [waitingInput, setWaitingAssignmentInput] = useState<string | null>(null);
+    const waitingAssignmentInput = waitingInput ?? taskEditDraft?.draft.assignedTo ?? task?.assignedTo ?? '';
     const [completedAtPickerVisible, setCompletedAtPickerVisible] = useState(false);
     useEffect(() => {
         setCompletedAtPickerVisible(false);
+        setWaitingAssignmentModalVisible(false);
+        setWaitingAssignmentInput(null);
     }, [task?.id, visible]);
     const waitingAssignmentSuggestions = useMemo(
-        () => getAssignedToSuggestions(tasks, waitingAssignmentInput, MAX_VISIBLE_SUGGESTIONS, people),
-        [people, tasks, waitingAssignmentInput]
+        () => waitingAssignmentModalVisible
+            ? getAssignedToSuggestions(tasks, waitingAssignmentInput, MAX_VISIBLE_SUGGESTIONS, people)
+            : [],
+        [people, tasks, waitingAssignmentInput, waitingAssignmentModalVisible]
     );
     const [isTitleInputFocused, setIsTitleInputFocused] = useState(false);
 
@@ -583,24 +647,6 @@ function TaskEditModalInner({
         setCustomRecurrenceVisible(false);
     }, [customInterval, customMode, customOrdinal, customWeekday, customMonthDays, recurrenceRRuleValue, recurrenceStrategyValue, setDraftField]);
 
-    const [isMarkdownOverlayOpen, setIsMarkdownOverlayOpen] = useState(false);
-    const {
-        containerWidth,
-        handleContainerLayout,
-        handleInputFocus,
-        handleMomentumScrollEnd,
-        handleTabPress,
-        registerScrollTaskFormToEnd,
-        scrollRef,
-        scrollX,
-    } = useTaskEditPager({
-        editTab,
-        isMarkdownOverlayOpen,
-        setEditTab,
-        taskId: task?.id,
-        visible,
-    });
-
     useEffect(() => {
         if (!visible) {
             setIsMarkdownOverlayOpen(false);
@@ -609,7 +655,8 @@ function TaskEditModalInner({
     }, [visible]);
 
     const descriptionEditor = useTaskDescriptionEditor({
-        task,
+        task: visible ? task : null,
+        sessionId,
         descriptionDraft,
         descriptionDraftRef,
         setDescriptionDraft,
@@ -645,23 +692,26 @@ function TaskEditModalInner({
         }
         return created;
     }, [addPerson, canMutate, setDraftField]);
+    const dismissWaitingAssignmentModal = useCallback(() => {
+        setWaitingAssignmentModalVisible(false);
+    }, []);
     const closeWaitingAssignmentModal = useCallback(() => {
+        setWaitingAssignmentInput(null);
         setWaitingAssignmentModalVisible(false);
     }, []);
     const confirmWaitingAssignment = useCallback(() => {
         setDraftField('status', 'waiting');
         setDraftField('assignedTo', waitingAssignmentInput.trim());
-        setWaitingAssignmentModalVisible(false);
-    }, [setDraftField, waitingAssignmentInput]);
+        closeWaitingAssignmentModal();
+    }, [closeWaitingAssignmentModal, setDraftField, waitingAssignmentInput]);
     const requestStatusChange = useCallback((status: TaskStatus) => {
         const currentStatus = taskEditDraft?.draft.status ?? task?.status;
         if (status === 'waiting' && currentStatus !== 'waiting') {
-            setWaitingAssignmentInput(taskEditDraft?.draft.assignedTo ?? task?.assignedTo ?? '');
             setWaitingAssignmentModalVisible(true);
             return;
         }
         setDraftField('status', status);
-    }, [setDraftField, task?.assignedTo, task?.status, taskEditDraft?.draft.assignedTo, taskEditDraft?.draft.status]);
+    }, [setDraftField, task?.status, taskEditDraft?.draft.status]);
     const requestBackdatedCompletion = useCallback(() => {
         setCompletedAtPickerVisible(true);
     }, []);
@@ -775,13 +825,13 @@ function TaskEditModalInner({
     const formPendingCopilotParts = aiEnabled ? pendingCopilotParts : EMPTY_COPILOT_PARTS;
     const formCopilotTags = aiEnabled ? copilotTags : EMPTY_COPILOT_TAGS;
     const fieldRendererProps = useMemo(() => ({
+        opening,
         addFileAttachment,
         addImageAttachment,
         applyAssignedToSuggestion,
         applyContextSuggestion,
         applyTagSuggestion,
         areas,
-        assignedToSuggestions,
         availableStatusOptions,
         commitContextDraft,
         commitTagDraft,
@@ -867,6 +917,7 @@ function TaskEditModalInner({
         updateTagInput,
         visibleAttachments,
     }), [
+        opening,
         addFileAttachment,
         addImageAttachment,
         applyAssignedToSuggestion,
@@ -874,7 +925,6 @@ function TaskEditModalInner({
         applyQuickDate,
         applyTagSuggestion,
         areas,
-        assignedToSuggestions,
         availableStatusOptions,
         commitContextDraft,
         commitTagDraft,
@@ -959,8 +1009,9 @@ function TaskEditModalInner({
         visibleAttachments,
     ]);
     const renderField = useCallback((fieldId: TaskEditorFieldId) => (
-        <TaskEditFieldRenderer fieldId={fieldId} {...fieldRendererProps} />
-    ), [fieldRendererProps]);
+        <TaskEditFieldRenderer fieldId={fieldId} {...fieldRendererProps}
+            assignedToSuggestions={fieldId === 'assignedTo' ? assignmentOptions() : []} />
+    ), [assignmentOptions, fieldRendererProps]);
     const handleViewStatusUpdate = useCallback((status: TaskStatus) => {
         requestStatusChange(status);
     }, [requestStatusChange]);
@@ -969,23 +1020,31 @@ function TaskEditModalInner({
         || isContextInputFocused
         || isTagInputFocused;
 
-    if (!task) return null;
-
     const previewTask = readOnly ? task : mergedTask;
+    const markdownEditorVisible = visible && Boolean(task) && !readOnly && descriptionEditor.descriptionExpanded;
+    const toolbarVisible = descriptionEditor.isDescriptionInputFocused && editTab === 'task'
+        && !showDescriptionPreview && !descriptionEditor.descriptionExpanded;
     const previewAttachments = readOnly
-        ? (task.attachments ?? []).filter((attachment) => !attachment.deletedAt)
+        ? (task?.attachments ?? []).filter((attachment) => !attachment.deletedAt)
         : visibleAttachments;
 
     return (
         <>
-        <Modal
-            visible={visible}
-            animationType="slide"
+        <MoeModal
+            visible={visible && Boolean(task)}
+            pageEntry={pageEntry}
+            live
+            page
             presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
             allowSwipeDismissal
+            onDidEnter={handleDidEnter}
             onRequestClose={readOnly ? onClose : handleAttemptClose}
         >
-            <KeyboardAccessoryHost>
+            {/* The sliding editor owns its feedback coordinates and error fallback. */}
+            <TaskEditModalErrorBoundary onClose={onClose} taskId={task?.id} t={t} tc={tc}>
+            <MoeCompletionFeedbackHost active={visible && Boolean(task)} scopeKey={task?.id}>
+            <MoeModalContent visible={visible && Boolean(task)}>
+            {task && previewTask && <KeyboardAccessoryHost key={sessionId}>
                 <SafeAreaView
                     style={[styles.container, { backgroundColor: tc.bg }]}
                     edges={['top']}
@@ -1024,6 +1083,7 @@ function TaskEditModalInner({
                                 </Text>
                             </View>
                             <TaskEditViewTab
+                                opening={opening}
                                 t={t}
                                 tc={tc}
                                 styles={styles}
@@ -1056,9 +1116,11 @@ function TaskEditModalInner({
                     <>
                     <TaskEditTabs
                         editTab={editTab}
+                        isUserPaging={isUserPaging}
                         onTabPress={handleTabPress}
                         scrollX={scrollX}
                         containerWidth={containerWidth}
+                        reducedMotion={reducedMotion}
                     />
 
                     <View
@@ -1069,17 +1131,21 @@ function TaskEditModalInner({
                             ref={scrollRef}
                             horizontal
                             pagingEnabled
-                            scrollEnabled={!isMarkdownOverlayOpen && !isTaskFormTextInputFocused}
+                            keyboardShouldPersistTaps="handled"
+                            contentOffset={initialContentOffset}
+                            scrollEnabled={!opening && !reducedMotion && !isMarkdownOverlayOpen && !isTaskFormTextInputFocused}
                             scrollEventThrottle={16}
                             showsHorizontalScrollIndicator={false}
                             directionalLockEnabled
-                            onScroll={Animated.event(
-                                [{ nativeEvent: { contentOffset: { x: scrollX } } }],
-                                { useNativeDriver: true }
-                            )}
+                            onScroll={handleScroll}
+                            onScrollBeginDrag={handleScrollBeginDrag}
                             onMomentumScrollEnd={handleMomentumScrollEnd}
                         >
+                            {formReady ? (
                             <TaskEditFormTab
+                                key={task.id}
+                                opening={opening}
+                                initialSection={initialSection}
                                 accessibilityHidden={editTab !== 'task'}
                                 t={t}
                                 tc={tc}
@@ -1124,13 +1190,16 @@ function TaskEditModalInner({
                                 formResetKey={`${task.id}:${visible ? 'open' : 'closed'}`}
                                 suspendKeyboardHandling={isMarkdownOverlayOpen}
                             />
+                            ) : <View style={[styles.tabPage, { width: containerWidth || '100%' }]} />}
                             <View
                                 accessibilityElementsHidden={editTab !== 'view'}
                                 importantForAccessibility={editTab !== 'view' ? 'no-hide-descendants' : 'auto'}
                                 style={[styles.tabPage, { width: containerWidth || '100%' }]}
                                 testID="task-edit-preview-page"
                             >
+                                {(editTab === 'view' || pagesPrepared) && (
                                 <TaskEditViewTab
+                                    opening={opening}
                                     t={t}
                                     tc={tc}
                                     styles={styles}
@@ -1159,11 +1228,14 @@ function TaskEditModalInner({
                                     onStatusUpdate={handleViewStatusUpdate}
                                     showStatusField={showStatusField}
                                 />
+                                )}
                             </View>
                         </Animated.ScrollView>
                     </View>
 
-                    <TaskEditOverlayStack
+                    {!opening && <TaskEditOverlayStack
+                        key={task.id}
+                        pickerRef={pickerRef}
                         aiModal={aiModal}
                         addArea={addArea}
                         addProject={addProject}
@@ -1212,9 +1284,6 @@ function TaskEditModalInner({
                         setShowAreaPicker={setShowAreaPicker}
                         setShowProjectPicker={setShowProjectPicker}
                         setShowSectionPicker={setShowSectionPicker}
-                        showAreaPicker={showAreaPicker}
-                        showProjectPicker={showProjectPicker}
-                        showSectionPicker={showSectionPicker}
                         styles={styles}
                         task={task}
                         t={t}
@@ -1225,22 +1294,18 @@ function TaskEditModalInner({
                         waitingAssignmentModalVisible={waitingAssignmentModalVisible}
                         waitingAssignmentSuggestions={waitingAssignmentSuggestions}
                         closeWaitingAssignmentModal={closeWaitingAssignmentModal}
+                        dismissWaitingAssignmentModal={dismissWaitingAssignmentModal}
                         confirmWaitingAssignment={confirmWaitingAssignment}
                         setWaitingAssignmentInput={setWaitingAssignmentInput}
                         DEFAULT_PROJECT_COLOR={DEFAULT_PROJECT_COLOR}
-                    />
-                    <MarkdownFormatToolbar
+                    />}
+                    {toolbarVisible && <MarkdownFormatToolbar
                         selection={descriptionEditor.descriptionSelection}
                         onSelectionChange={descriptionEditor.setDescriptionSelection}
                         inputRef={descriptionEditor.descriptionInputRef}
                         t={t}
                         tc={tc}
-                        visible={
-                            descriptionEditor.isDescriptionInputFocused
-                            && editTab === 'task'
-                            && !showDescriptionPreview
-                            && !descriptionEditor.descriptionExpanded
-                        }
+                        visible
                         canUndo={descriptionEditor.descriptionUndoDepth > 0}
                         onUndo={descriptionEditor.handleDescriptionUndo}
                         onApplyAction={descriptionEditor.handleDescriptionApplyAction}
@@ -1248,16 +1313,20 @@ function TaskEditModalInner({
                             descriptionToolbarInteractionUntilRef.current = Date.now() + 300;
                             descriptionEditor.setIsDescriptionInputFocused(true);
                         }}
-                    />
+                    />}
                     </>
                     )}
                 </SafeAreaView>
-            </KeyboardAccessoryHost>
-            <ToastViewport />
+            </KeyboardAccessoryHost>}
+            </MoeModalContent>
+            </MoeCompletionFeedbackHost>
+            {modalEntered && <ToastViewport />}
             {/* Last child so the alert covers the header and the toasts (#940). */}
-            <ThemedAlertHost />
-        </Modal>
-        {visible && !readOnly && completedAtPickerVisible ? (
+            {Platform.OS !== 'android' && <ThemedAlertHost />}
+            </TaskEditModalErrorBoundary>
+        </MoeModal>
+        <MoeModalPresence>
+        {!opening && visible && task && !readOnly && completedAtPickerVisible ? (
             <CompletedAtPicker
                 initialValue={mergedTask.completedAt ?? (task.status === 'done' ? task.updatedAt : undefined)}
                 initialTimeSpentMinutes={mergedTask.timeSpentMinutes}
@@ -1268,9 +1337,10 @@ function TaskEditModalInner({
                 tc={tc}
             />
         ) : null}
-        {visible && !readOnly ? (
+        </MoeModalPresence>
+        <MoeModalPresence visible={!opening && markdownEditorVisible} freezeOnExit>
             <ExpandedMarkdownEditor
-                isOpen={descriptionEditor.descriptionExpanded}
+                isOpen={!opening && markdownEditorVisible}
                 onClose={descriptionEditor.closeDescriptionExpandedEditor}
                 value={descriptionDraft}
                 onChange={descriptionEditor.handleDescriptionChange}
@@ -1287,14 +1357,17 @@ function TaskEditModalInner({
                 onApplyAction={descriptionEditor.handleDescriptionApplyAction}
                 currentTaskId={task?.id}
             />
-        ) : null}
+        </MoeModalPresence>
         </>
     );
 }
 
 const areTaskEditModalPropsEqual = (prev: TaskEditModalProps, next: TaskEditModalProps): boolean => (
+    prev.pageEntry === next.pageEntry &&
     prev.visible === next.visible && prev.task === next.task && prev.onClose === next.onClose && prev.onSave === next.onSave
+    && prev.sessionId === next.sessionId
     && prev.readOnly === next.readOnly
+    && prev.initialSection === next.initialSection
     && prev.onFocusMode === next.onFocusMode && prev.defaultTab === next.defaultTab
     && prev.onProjectNavigate === next.onProjectNavigate && prev.onContextNavigate === next.onContextNavigate && prev.onTagNavigate === next.onTagNavigate
 );
@@ -1302,7 +1375,20 @@ const areTaskEditModalPropsEqual = (prev: TaskEditModalProps, next: TaskEditModa
 const TaskEditModalWithBoundary = (props: TaskEditModalProps) => {
     const { t } = useLanguage();
     const tc = useThemeColors();
-    return <TaskEditModalErrorBoundary onClose={props.onClose} taskId={props.task?.id} t={t} tc={tc}><TaskEditModalInner {...props} /></TaskEditModalErrorBoundary>;
+    const session = <TaskEditModalInner key={props.pageEntry ? props.sessionId : undefined} {...props} />;
+    return (
+        <TaskEditModalErrorBoundary onClose={() => {
+            props.onClose();
+            // A failure above MoeModal has no animation left to release the entry.
+            props.pageEntry?.dismiss();
+        }} taskId={props.task?.id} t={t} tc={tc}>
+            {props.pageEntry ? (
+                <MoeModalPresence visible={props.visible} pageEntry={props.pageEntry} freezeOnExit>
+                    {session}
+                </MoeModalPresence>
+            ) : session}
+        </TaskEditModalErrorBoundary>
+    );
 };
 
 export const TaskEditModal = React.memo(TaskEditModalWithBoundary, areTaskEditModalPropsEqual);

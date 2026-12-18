@@ -1,6 +1,6 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
 import {
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { ExternalLink, Megaphone, MessageSquare, X } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -37,24 +38,21 @@ export function AppAnnouncementModal({
     if (visible && announcement) onShown?.();
   }, [announcement, onShown, visible]);
 
-  if (!announcement) return null;
-
-  const action = announcement.action;
-  const dismissLabel = announcement.dismissLabel ?? 'Not now';
+  const action = announcement?.action;
+  const dismissLabel = announcement?.dismissLabel ?? 'Not now';
   const actionIcon = action?.type === 'feedback'
     ? <MessageSquare color={tc.onTint} size={16} strokeWidth={2.2} />
     : <ExternalLink color={tc.onTint} size={16} strokeWidth={2.2} />;
 
   return (
-    <Modal
-      animationType="fade"
+    <MoeModal
       onRequestClose={onDismiss}
       transparent
-      visible={visible}
+      visible={visible && Boolean(announcement)}
     >
-      <SafeAreaView style={styles.overlay}>
-        <Pressable style={styles.backdrop} onPress={onDismiss}>
-          <Pressable
+      {announcement && <SafeAreaView style={styles.overlay}>
+        <Pressable unstable_pressDelay={0} style={styles.backdrop} onPress={onDismiss}>
+          <MoeModalPanel pressable
             accessibilityRole="alert"
             accessibilityViewIsModal
             style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
@@ -67,7 +65,7 @@ export function AppAnnouncementModal({
               <View style={styles.titleBlock}>
                 <Text style={[styles.title, { color: tc.text }]}>{announcement.title}</Text>
               </View>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityLabel="Dismiss announcement"
                 accessibilityRole="button"
                 hitSlop={8}
@@ -89,7 +87,7 @@ export function AppAnnouncementModal({
             </ScrollView>
 
             <View style={[styles.actions, { borderTopColor: tc.border }]}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 accessibilityRole="button"
                 activeOpacity={0.82}
                 onPress={onDismiss}
@@ -100,7 +98,7 @@ export function AppAnnouncementModal({
                 </Text>
               </TouchableOpacity>
               {action ? (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   accessibilityRole="button"
                   activeOpacity={0.86}
                   onPress={() => onAction(action)}
@@ -113,10 +111,10 @@ export function AppAnnouncementModal({
                 </TouchableOpacity>
               ) : null}
             </View>
-          </Pressable>
+          </MoeModalPanel>
         </Pressable>
-      </SafeAreaView>
-    </Modal>
+      </SafeAreaView>}
+    </MoeModal>
   );
 }
 
@@ -133,7 +131,7 @@ const styles = StyleSheet.create({
   },
   card: {
     alignSelf: 'center',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     maxHeight: '82%',
     maxWidth: 460,
@@ -191,7 +189,7 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     flexDirection: 'row',
     gap: 7,
     justifyContent: 'center',
@@ -206,7 +204,7 @@ const styles = StyleSheet.create({
   },
   secondaryButton: {
     alignItems: 'center',
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     justifyContent: 'center',
     minHeight: 44,

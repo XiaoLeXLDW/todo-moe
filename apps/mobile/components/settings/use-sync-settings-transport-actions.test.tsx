@@ -91,8 +91,7 @@ vi.mock('@/lib/secure-config', () => ({
 
 // The sync-configuration commit protocol is the behaviour these storage
 // assertions are about, so it is pulled in for real rather than stubbed. The
-// barrel itself stays mocked: loading it here would drag in LOCALES and the
-// settings-search tables at module-load time.
+// barrel itself stays mocked to keep the fixture focused on sync configuration.
 vi.mock('@mindwtr/core', async () => ({
     computeStableValueFingerprint: (await vi.importActual<typeof import('../../../../packages/core/src/sync-helpers')>(
         '../../../../packages/core/src/sync-helpers',
@@ -126,12 +125,6 @@ vi.mock('@mindwtr/core', async () => ({
             super(`SYNC_ENCRYPTION_REMOTE_VERSION_UNAVAILABLE: ${target} has no safe backend version`);
         }
     },
-    // ./settings.constants also derives SETTINGS_MENU_KEYWORD_KEYS from these at module load
-    // time; this test doesn't exercise settings search, so empty/pass-through stubs are enough.
-    getSettingsSearchEntries: () => [],
-    getSettingsSearchEntryKeys: () => [],
-    resolveSettingsSearchI18nKey: (key: string) => `settings.${key}`,
-    SETTINGS_SEARCH_MOBILE_EXCLUSIONS: {},
     SYNC_LOCAL_INSECURE_URL_OPTIONS: { allowLocalHostnames: true, allowPrivateIpRanges: true },
 }));
 

@@ -1,14 +1,24 @@
 import React from 'react';
+import { NavigationContext } from '@react-navigation/core';
 import { Alert } from 'react-native';
 import renderer from 'react-test-renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 22 }),
+}));
 import type { StoreActionResult } from '@mindwtr/core';
 
 import TrashScreen from '../app/(drawer)/trash';
+import { swipeButton } from './status-swipe-host';
+import { customTheme } from '@/moe/themes';
+import { expectSwipeButtonContrast } from './swipe-button-contrast';
 
 const mocks = vi.hoisted(() => ({
   showToast: vi.fn(),
+  subscribeBack: vi.fn(),
   areaFilter: {
+    setAreaFilter: vi.fn(),
     areaById: new Map<string, any>(),
     resolvedAreaFilter: { included: [] as string[], excluded: [] as string[] },
   },
@@ -33,6 +43,7 @@ vi.mock('react-native', async () => {
   const actual = await vi.importActual<any>('react-native');
   return {
     ...actual,
+    BackHandler: { addEventListener: mocks.subscribeBack },
     FlatList: ({ data = [], renderItem, keyExtractor, ListEmptyComponent, ...props }: any) => {
       const children = data.length > 0
         ? data.map((item: any, index: number) => (
@@ -97,22 +108,15 @@ vi.mock('@/hooks/use-mobile-area-filter', () => ({
 }));
 
 vi.mock('@/hooks/use-theme-colors', () => ({
-  useThemeColors: () => ({
-    bg: '#000000',
-    border: '#222222',
-    cardBg: '#111111',
-    taskItemBg: '#111111',
-    text: '#ffffff',
-    secondaryText: '#999999',
-    tint: '#3b82f6',
-  }),
+  useThemeColors: () => customTheme('#FFFFFF', true),
 }));
 
-vi.mock('react-native-gesture-handler', () => ({
+vi.mock('@/components/app-pressable', () => ({ AppPressable: 'Pressable' }));
+vi.mock('react-native-gesture-handler', async () => ({
   GestureHandlerRootView: ({ children, ...props }: any) => (
     React.createElement('GestureHandlerRootView', props, children)
   ),
-  Swipeable: ({ children }: any) => React.createElement('Swipeable', {}, children),
+  Swipeable: (await import('./status-swipe-host')).Swipeable,
 }));
 
 describe('TrashScreen', () => {
@@ -158,6 +162,42 @@ describe('TrashScreen', () => {
     expect(itemIds).toEqual(['recent-task', 'older-project']);
   });
 
+  it('keeps the restore and delete icons and labels legible with a white accent', () => {
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    const row = tree.root.findAllByType('Swipeable' as never)[0];
+    renderer.act(() => { row.props.releaseLeftSwipe(); });
+    expectSwipeButtonContrast(swipeButton(row, 'Restore'), 'Icon', customTheme('#FFFFFF', true).onTint);
+    expectSwipeButtonContrast(swipeButton(row, 'Delete'), 'Icon');
+  });
+
+  it.each(['task', 'project'] as const)('only purges a %s after tapping Delete on the right rail and confirming', (kind) => {
+    const alert = vi.spyOn(Alert, 'alert');
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    const rows = tree.root.findAllByType('Swipeable' as never);
+    const row = rows[kind === 'task' ? 0 : 1];
+    const purge = kind === 'task' ? mocks.storeState.purgeTask : mocks.storeState.purgeProject;
+    const id = kind === 'task' ? 'recent-task' : 'older-project';
+
+    expect(row.props.renderLeftActions).toBeUndefined();
+    expect(swipeButton(row, 'Delete')).toBeUndefined();
+    renderer.act(() => { row.props.releaseLeftSwipe(); });
+    expect(swipeButton(row, 'Restore')).toBeDefined();
+    expect(alert).not.toHaveBeenCalled();
+    renderer.act(() => { swipeButton(row, 'Delete').props.onPress(); });
+    expect(purge).not.toHaveBeenCalled();
+    const cancel = alert.mock.calls[0][2]!.find((button) => button.style === 'cancel');
+    expect(cancel).toBeDefined();
+    renderer.act(() => { cancel!.onPress?.(); });
+    expect(purge).not.toHaveBeenCalled();
+    renderer.act(() => { row.props.releaseLeftSwipe(); });
+    renderer.act(() => { swipeButton(row, 'Delete').props.onPress(); });
+    const confirm = alert.mock.calls[1][2]!.find((button) => button.style === 'destructive');
+    renderer.act(() => { confirm!.onPress!(); });
+    expect(purge).toHaveBeenCalledExactlyOnceWith(id);
+  });
+
   const timelineIds = (tree: renderer.ReactTestRenderer) => tree.root
     .findByType('FlatList' as unknown as React.ElementType).props.data
     .map((item: any) => (item.type === 'task' ? item.task.id : item.project.id));
@@ -174,6 +214,12 @@ describe('TrashScreen', () => {
 
     // The project has no area, so including "Work" leaves only the task.
     expect(timelineIds(tree)).toEqual(['recent-task']);
+    expect(tree.root.findAllByProps({ children: 'Clear Trash' })).toHaveLength(0);
+    const button = tree.root.findByProps({ children: 'Show all areas' }).parent!;
+    renderer.act(() => button.props.onPress());
+    expect(mocks.areaFilter.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+    expect(mocks.storeState.purgeDeletedTasks).not.toHaveBeenCalled();
+    expect(mocks.storeState.purgeDeletedProjects).not.toHaveBeenCalled();
   });
 
   it('drops trashed items whose area the filter excludes', () => {
@@ -188,11 +234,61 @@ describe('TrashScreen', () => {
     });
 
     expect(timelineIds(tree)).toEqual([]);
+    renderer.act(() => findPressableByLabel(tree, 'Show all areas').props.onPress());
+    expect(mocks.areaFilter.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+  });
+
+  it('does not offer a folder reset for purged records or expose global purge during selection', () => {
+    mocks.areaFilter.resolvedAreaFilter = { included: ['work'], excluded: [] };
+    mocks.storeState._allTasks[0].purgedAt = mocks.storeState._allTasks[0].deletedAt;
+    mocks.storeState._allProjects = [];
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    expect(findPressableByLabel(tree, 'Show all areas')).toBeUndefined();
+    mocks.areaFilter.resolvedAreaFilter = { included: [], excluded: [] };
+    mocks.storeState._allTasks = [{ ...mocks.storeState._allTasks[0], purgedAt: undefined }];
+    renderer.act(() => tree.update(<TrashScreen />));
+    expect(tree.root.findAllByProps({ children: 'Clear Trash' }).length).toBeGreaterThan(0);
+    renderer.act(() => findPressableByLabel(tree, 'Select').props.onPress());
+    expect(tree.root.findAllByProps({ children: 'Clear Trash' })).toHaveLength(0);
+    renderer.act(() => tree.unmount());
   });
 
   const findPressableByLabel = (tree: renderer.ReactTestRenderer, label: string) => tree.root.findAll((node) => (
     node.props?.accessibilityLabel === label && typeof node.props?.onPress === 'function'
   ))[0];
+
+  it('backs out of mixed project and task selection without restoring or purging', () => {
+    const remove = vi.fn();
+    mocks.subscribeBack.mockReturnValue({ remove });
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => {
+      tree = renderer.create(<NavigationContext.Provider value={{ isFocused: () => true } as never}>
+        <TrashScreen />
+      </NavigationContext.Provider>);
+    });
+    renderer.act(() => { findPressableByLabel(tree, 'Select').props.onPress(); });
+    renderer.act(() => { findPressableByLabel(tree, 'Select all').props.onPress(); });
+    renderer.act(() => { expect(mocks.subscribeBack.mock.calls[0][1]()).toBe(true); });
+    expect(findPressableByLabel(tree, 'Select')).toBeTruthy();
+    expect(mocks.storeState.restoreTasks).not.toHaveBeenCalled();
+    expect(mocks.storeState.purgeTasks).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledOnce();
+    renderer.act(() => tree.unmount());
+  });
+
+  it('opens restore controls on a single row tap without modifying any record', async () => {
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<TrashScreen />); });
+    expect(tree.root.findAllByProps({ children: 'Swipe left to restore' }).length).toBeGreaterThan(0);
+    renderer.act(() => findPressableByLabel(tree, 'Select Recently deleted task').props.onPress());
+    expect(mocks.storeState.restoreTasks).not.toHaveBeenCalled();
+    expect(mocks.storeState.purgeTask).not.toHaveBeenCalled();
+    await renderer.act(async () => { findPressableByLabel(tree, 'trash.restore').props.onPress(); });
+    expect(mocks.storeState.restoreTasks).toHaveBeenCalledExactlyOnceWith(['recent-task']);
+    expect(mocks.storeState.restoreProject).not.toHaveBeenCalled();
+    renderer.act(() => tree.unmount());
+  });
 
   it('bulk restores all selected tasks and projects', async () => {
     let tree!: renderer.ReactTestRenderer;

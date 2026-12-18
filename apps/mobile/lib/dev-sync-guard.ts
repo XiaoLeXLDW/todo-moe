@@ -6,7 +6,7 @@ import { getSecureConfigValue } from './secure-config';
 import { CLOUD_PROVIDER_KEY, CLOUD_TOKEN_KEY, CLOUD_URL_KEY, SYNC_BACKEND_KEY, SYNC_PATH_KEY, WEBDAV_PASSWORD_KEY, WEBDAV_URL_KEY, WEBDAV_USERNAME_KEY } from './sync-constants';
 
 export const DEV_SYNC_NOTICE = 'Dev 仅隔离本机应用数据，不会自动隔离云端。请使用独立测试账号、目录或服务；不要连接日用同步空间。';
-export const DEV_SYNC_CONFIRMATION_REQUIRED = 'Todo Moe Dev 同步已暂停。请在前台手动同步，并确认当前目标是独立测试空间。';
+export const DEV_SYNC_CONFIRMATION_REQUIRED = 'Dev 同步已暂停。请在前台手动同步，并确认当前目标是独立测试空间。';
 
 export type DevSyncTarget = {
     backend: string;

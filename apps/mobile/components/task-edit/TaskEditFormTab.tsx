@@ -4,7 +4,6 @@ import {
     View,
     Text,
     TextInput,
-    TouchableOpacity,
     ScrollView,
     KeyboardAvoidingView,
     Platform,
@@ -13,8 +12,10 @@ import {
     Dimensions,
     UIManager,
     findNodeHandle,
+    type LayoutChangeEvent,
     type ScrollViewProps,
 } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { Ionicons } from '@expo/vector-icons';
 import { Type } from 'lucide-react-native';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
@@ -28,6 +29,7 @@ import { SomedaySectionPicker } from '../someday-section-picker';
 import { ContextualHelp } from '../ContextualHelp';
 
 type TaskEditFormTabProps = {
+    opening?: boolean;
     t: (key: string) => string;
     tc: ThemeColors;
     styles: Record<string, any>;
@@ -69,6 +71,7 @@ type TaskEditFormTabProps = {
     onTitleInputFocusChange?: (focused: boolean) => void;
     registerScrollToEnd?: (handler: ((targetInput?: number | string) => void) | null) => void;
     formResetKey?: string;
+    initialSection?: 'checklist';
     suspendKeyboardHandling?: boolean;
     accessibilityHidden?: boolean;
 };
@@ -76,8 +79,10 @@ type TaskEditFormTabProps = {
 const TASK_FORM_BASE_BOTTOM_PADDING = 32;
 // Fraction of the space above the keyboard to reveal from a focused input's top edge.
 const DESCRIPTION_REVEAL_FRACTION = 0.4;
+type ChecklistLayout = { section?: number; content?: number; field?: number };
 
 function TaskEditFormTabComponent({
+    opening = false,
     t,
     tc,
     styles,
@@ -119,12 +124,16 @@ function TaskEditFormTabComponent({
     onTitleInputFocusChange,
     registerScrollToEnd,
     formResetKey,
+    initialSection,
     suspendKeyboardHandling = false,
     accessibilityHidden = false,
 }: TaskEditFormTabProps) {
     const [titleFocused, setTitleFocused] = React.useState(false);
     const formScrollRef = React.useRef<ScrollView | null>(null);
     const formScrollOffsetRef = React.useRef(0);
+    const checklistLayout = React.useRef<ChecklistLayout>({});
+    const locatedChecklist = React.useRef(false);
+    const focusChecklist = initialSection === 'checklist';
     const keyboardTopRef = React.useRef(Dimensions.get('window').height);
     const keyboardVisibleRef = React.useRef(false);
     // Android focuses before `keyboardDidShow`, so a focus scroll requested with no
@@ -147,17 +156,31 @@ function TaskEditFormTabComponent({
         Alert.alert(taskEditorLayoutHelpLabel, taskEditorLayoutHelpText);
     }, [taskEditorLayoutHelpLabel, taskEditorLayoutHelpText]);
 
-    React.useEffect(() => {
+    React.useLayoutEffect(() => {
+        const previousOffset = formScrollOffsetRef.current;
         formScrollOffsetRef.current = 0;
-        const resetScroll = () => {
-            formScrollRef.current?.scrollTo({ y: 0, animated: false });
-        };
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(resetScroll);
-        } else {
-            setTimeout(resetScroll, 0);
+        locatedChecklist.current = false;
+        checklistLayout.current = {};
+        if (!focusChecklist && previousOffset !== 0) formScrollRef.current?.scrollTo({ y: 0, animated: false });
+    }, [focusChecklist, formResetKey]);
+
+    // Layout events can arrive in any order. Basic fields are direct children
+    // of the scroller; other fields also need the section and its header offset.
+    const revealChecklist = (part: keyof ChecklistLayout) => (event: LayoutChangeEvent) => {
+        const y = event.nativeEvent.layout.y;
+        if (locatedChecklist.current || accessibilityHidden || !Number.isFinite(y)) return;
+        if (checklistLayout.current[part] === y) return;
+        checklistLayout.current[part] = y;
+        const { section, content, field } = checklistLayout.current;
+        if (field === undefined) return;
+        let top = field;
+        if (!basicFields.includes('checklist')) {
+            if (section === undefined || content === undefined) return;
+            top += section + content;
         }
-    }, [formResetKey]);
+        locatedChecklist.current = true;
+        formScrollRef.current?.scrollTo({ y: Math.max(0, top - 12), animated: false });
+    };
 
     const scrollHandleIntoView = React.useCallback((targetHandle: number) => {
         const scrollView = formScrollRef.current;
@@ -344,6 +367,57 @@ function TaskEditFormTabComponent({
     const schedulingFilledCount = countFilledFields(schedulingFields);
     const organizationFilledCount = countFilledFields(organizationFields);
     const detailsFilledCount = countFilledFields(detailsFields);
+    const containsTarget = (fields: TaskEditorFieldId[]) => focusChecklist && fields.includes('checklist');
+    // On Android, mount the real checklist first. Fabric can preserve its
+    // native position while the rest of the form is prepended, in the same
+    // mount transaction, before a displaced frame can reach the screen.
+    const [anchored] = React.useState(() => Platform.OS === 'android' && opening
+        && [basicFields, schedulingFields, organizationFields, detailsFields].some(containsTarget));
+    const checklistOnly = anchored && opening;
+    const [tracking, setTracking] = React.useState(anchored);
+    const anchorSizes = React.useRef({ viewport: Dimensions.get('window').height, checklist: 0 });
+    const [resizedFooter, setResizedFooter] = React.useState<number>();
+    React.useEffect(() => {
+        if (!tracking || opening) return;
+        // Unregister Android's UIManager listener after the prepend, even
+        // on a covered page which receives no scroll event.
+        const frame = requestAnimationFrame(() => setTracking(false));
+        return () => cancelAnimationFrame(frame);
+    }, [opening, tracking]);
+    // A short checklist must still have enough scroll range for the entire
+    // inserted prefix. Keep the extra space after all fields, not between them.
+    // Record initial layout without scheduling a render during the slide.
+    // Read it as the prefix is inserted, then respond to subsequent resizes.
+    const measureFooter = () => Math.max(100,
+        anchorSizes.current.viewport - anchorSizes.current.checklist - TASK_FORM_BASE_BOTTOM_PADDING);
+    const footerHeight = anchored && !opening ? resizedFooter ?? measureFooter() : 100;
+    const anchorLayout = (part: keyof typeof anchorSizes.current) => (event: LayoutChangeEvent) => {
+        const { height } = event.nativeEvent.layout;
+        if (anchorSizes.current[part] === height) return;
+        anchorSizes.current[part] = height;
+        if (!opening) setResizedFooter(measureFooter());
+    };
+    // The title, header and tabs consume at least 180 dp together.
+    const initialFieldBudget = opening && !focusChecklist
+        ? Math.ceil((Dimensions.get('window').height - 180) / 56)
+        : Infinity;
+    const afterBasic = initialFieldBudget - basicFields.length;
+    const afterScheduling = afterBasic - (sectionOpenDefaults.scheduling || schedulingFilledCount ? schedulingFields.length : 0);
+    const afterOrganization = afterScheduling - (sectionOpenDefaults.organization || organizationFilledCount ? organizationFields.length : 0);
+    const checklistSectionLayout = (fields: TaskEditorFieldId[]) => !containsTarget(fields) ? undefined : anchored ? {
+        anchored: checklistOnly ? 'opening' as const : 'ready' as const,
+    } : {
+        onLayout: revealChecklist('section'),
+        onContentLayout: revealChecklist('content'),
+    };
+    const renderFormField = (fieldId: TaskEditorFieldId) => (
+        focusChecklist && fieldId === 'checklist' ? (
+            <View key={fieldId} collapsable={false} onLayout={anchored ? anchorLayout('checklist') : revealChecklist('field')}
+                testID="task-edit-checklist-anchor">
+                {renderField(fieldId)}
+            </View>
+        ) : !checklistOnly && <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
+    );
 
     return (
         <View
@@ -358,6 +432,9 @@ function TaskEditFormTabComponent({
             >
                 <ScrollView
                     ref={formScrollRef}
+                    maintainVisibleContentPosition={tracking ? { minIndexForVisible: 0 } : undefined}
+                    onLayout={anchored ? anchorLayout('viewport') : undefined}
+                    onScrollBeginDrag={() => { locatedChecklist.current = true; }}
                     style={styles.content}
                     contentContainerStyle={[
                         styles.contentContainer,
@@ -375,6 +452,7 @@ function TaskEditFormTabComponent({
                     scrollEventThrottle={16}
                     nestedScrollEnabled
                 >
+                    {!checklistOnly && (
                         <View style={styles.formGroup}>
                             <View style={styles.labelRow}>
                                 <FieldHeading
@@ -384,7 +462,7 @@ function TaskEditFormTabComponent({
                                     labelStyle={[styles.label, { color: tc.secondaryText, marginBottom: 0 }]}
                                     rowStyle={{ marginBottom: 0 }}
                                 />
-                                <TouchableOpacity
+                                <AppPressable
                                     accessibilityLabel={taskEditorLayoutHelpLabel}
                                     accessibilityRole="button"
                                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -395,7 +473,7 @@ function TaskEditFormTabComponent({
                                     ]}
                                 >
                                     <Ionicons name="help-circle-outline" size={18} color={tc.secondaryText} />
-                                </TouchableOpacity>
+                                </AppPressable>
                             </View>
                             <TextInput
                             style={[styles.input, inputStyle, textDirectionStyle, styles.titleInput]}
@@ -414,23 +492,24 @@ function TaskEditFormTabComponent({
                             }}
                             selection={titleFocused ? undefined : { start: 0, end: 0 }}
                         />
-                    </View>
-                    {aiEnabled && (
+                        </View>
+                    )}
+                    {aiEnabled && !checklistOnly && (
                         <View style={styles.aiRow}>
-                            <TouchableOpacity
+                            <AppPressable
                                 style={[styles.aiButton, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                                 onPress={handleAIClarify}
                                 disabled={isAIWorking}
                             >
                                 <Text style={[styles.aiButtonText, { color: tc.tint }]}>{t('taskEdit.aiClarify')}</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
+                            </AppPressable>
+                            <AppPressable
                                 style={[styles.aiButton, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
                                 onPress={handleAIBreakdown}
                                 disabled={isAIWorking}
                             >
                                 <Text style={[styles.aiButtonText, { color: tc.tint }]}>{t('taskEdit.aiBreakdown')}</Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                             {isAIWorking && (
                                 <View style={styles.aiWorking}>
                                     <ActivityIndicator size="small" color={tc.tint} />
@@ -454,7 +533,7 @@ function TaskEditFormTabComponent({
                                     {t('copilot.suggested')}
                                 </Text>
                                 {pendingCopilotParts.map((part) => (
-                                    <TouchableOpacity
+                                    <AppPressable
                                         key={`${part.kind}:${part.value}`}
                                         accessibilityRole="button"
                                         accessibilityLabel={part.value}
@@ -462,17 +541,17 @@ function TaskEditFormTabComponent({
                                         onPress={() => applyCopilotPart(part)}
                                     >
                                         <Text style={[styles.copilotText, { color: tc.text }]}>{part.value}</Text>
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                 ))}
                                 {pendingCopilotParts.length > 1 && (
-                                    <TouchableOpacity
+                                    <AppPressable
                                         accessibilityRole="button"
                                         accessibilityLabel={t('copilot.applyAll')}
                                         style={styles.copilotApplyAll}
                                         onPress={applyCopilotSuggestion}
                                     >
                                         <Text style={[styles.copilotText, { color: tc.tint }]}>{t('copilot.applyAll')}</Text>
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                 )}
                             </View>
                             <Text style={[styles.copilotHint, { color: tc.secondaryText }]}>
@@ -498,11 +577,9 @@ function TaskEditFormTabComponent({
                             </View>
                         </View>
                     )}
-                    {basicFields.map((fieldId) => (
-                        <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
-                    ))}
+                    {basicFields.slice(0, Math.max(1, initialFieldBudget)).map(renderFormField)}
 
-                    {draft?.status === 'someday' && onSomedaySectionChange && onCreateSomedaySection ? (
+                    {!checklistOnly && draft?.status === 'someday' && onSomedaySectionChange && onCreateSomedaySection ? (
                         <View style={styles.formGroup}>
                             <Text style={[styles.label, { color: tc.secondaryText }]}>
                                 {tFallback(t, 'viewSections.somedaySection', 'Someday section')}
@@ -521,48 +598,49 @@ function TaskEditFormTabComponent({
                         </View>
                     ) : null}
 
-                    {schedulingFields.length > 0 && (
+                    {(!checklistOnly || containsTarget(schedulingFields)) && schedulingFields.length > 0 && afterBasic > 0 && (
                         <CollapsibleSection
+                            {...checklistSectionLayout(schedulingFields)}
                             resetKey={`${formResetKey ?? 'task'}:scheduling`}
                             title={t('taskEdit.scheduling')}
                             badge={schedulingFilledCount}
-                            defaultExpanded={sectionOpenDefaults.scheduling || schedulingFilledCount > 0}
+                            defaultExpanded={sectionOpenDefaults.scheduling || schedulingFilledCount > 0 || containsTarget(schedulingFields)}
                         >
-                            <ContextualHelp topic="scheduling" t={t} tc={tc} />
-                            {schedulingFields.map((fieldId) => (
-                                <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
-                            ))}
+                            {() => <>
+                                {!checklistOnly && <ContextualHelp topic="scheduling" t={t} tc={tc} />}
+                                {schedulingFields.slice(0, afterBasic).map(renderFormField)}
+                            </>}
                         </CollapsibleSection>
                     )}
 
-                    {organizationFields.length > 0 && (
+                    {(!checklistOnly || containsTarget(organizationFields)) && organizationFields.length > 0 && afterScheduling > 0 && (
                         <CollapsibleSection
+                            {...checklistSectionLayout(organizationFields)}
                             resetKey={`${formResetKey ?? 'task'}:organization`}
                             title={t('taskEdit.organization')}
                             badge={organizationFilledCount}
-                            defaultExpanded={sectionOpenDefaults.organization || organizationFilledCount > 0}
+                            defaultExpanded={sectionOpenDefaults.organization || organizationFilledCount > 0 || containsTarget(organizationFields)}
                         >
-                            {organizationFields.map((fieldId) => (
-                                <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
-                            ))}
+                            {() => organizationFields.slice(0, afterScheduling).map(renderFormField)}
                         </CollapsibleSection>
                     )}
 
-                    {detailsFields.length > 0 && (
+                    {(!checklistOnly || containsTarget(detailsFields)) && detailsFields.length > 0 && afterOrganization > 0 && (
                         <CollapsibleSection
+                            {...checklistSectionLayout(detailsFields)}
                             resetKey={`${formResetKey ?? 'task'}:details`}
                             title={t('taskEdit.details')}
                             badge={detailsFilledCount}
-                            defaultExpanded={sectionOpenDefaults.details || detailsFilledCount > 0}
+                            defaultExpanded={sectionOpenDefaults.details || detailsFilledCount > 0 || containsTarget(detailsFields)}
                         >
-                            <ContextualHelp topic="details" t={t} tc={tc} autoReveal={false} />
-                            {detailsFields.map((fieldId) => (
-                                <React.Fragment key={fieldId}>{renderField(fieldId)}</React.Fragment>
-                            ))}
+                            {() => <>
+                                {!checklistOnly && <ContextualHelp topic="details" t={t} tc={tc} autoReveal={false} />}
+                                {detailsFields.slice(0, afterOrganization).map(renderFormField)}
+                            </>}
                         </CollapsibleSection>
                     )}
 
-                    <View style={{ height: 100 }} />
+                    <View style={{ height: footerHeight }} />
 
                     {showDatePicker && Platform.OS === 'android' && (
                         <View>

@@ -1,10 +1,15 @@
+import { AppPressable } from '@/components/app-pressable';
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, View, Text, FlatList, Pressable, StyleSheet, TouchableOpacity, Modal, TextInput, Share } from 'react-native';
+import { View, Text, FlatList, Pressable, StyleSheet, TouchableOpacity, TextInput, Share } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { useRouter } from 'expo-router';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   DEFAULT_AREA_COLOR,
   getReviewOverviewGroups,
+  isAreaFilterSelectionActive,
   useTaskStore,
   shallow,
   tFallback,
@@ -14,6 +19,7 @@ import {
 import { useTheme } from '../../contexts/theme-context';
 import { useLanguage } from '../../contexts/language-context';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
@@ -22,11 +28,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronDown, ChevronRight, ChevronsDown, ChevronsUp } from 'lucide-react-native';
 import { logError } from '../../lib/app-log';
 
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
 import { TaskListBulkOrganizeModal } from '@/components/task-list/TaskListBulkOrganizeModal';
 import { TokenPickerModal } from '@/components/token-picker-modal';
-import { useTaskListSelection } from '@/components/use-task-list-selection';
+import { usePruneSelectionToVisible, useTaskListSelection } from '@/components/use-task-list-selection';
 import { resolveNonDoneTaskSortBy } from '@mindwtr/core';
 
 export default function ReviewScreen() {
@@ -44,8 +50,7 @@ export default function ReviewScreen() {
   }), shallow);
   const { isDark } = useTheme();
   const { t } = useLanguage();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [showReviewModal, setShowReviewModal] = useState(false);
   const [reviewPickerVisible, setReviewPickerVisible] = useState(false);
   const [moveModalVisible, setMoveModalVisible] = useState(false);
@@ -56,7 +61,7 @@ export default function ReviewScreen() {
   const tc = useThemeColors();
   const filledButton = useFilledButtonColors();
   const insets = useSafeAreaInsets();
-  const { areaById, resolvedAreaFilter, sortedAreas } = useMobileAreaFilter();
+  const { areaById, resolvedAreaFilter, setAreaFilter, sortedAreas } = useMobileAreaFilter();
 
   const tasksById = useMemo(() => {
     return tasks.reduce((acc, task) => {
@@ -80,6 +85,7 @@ export default function ReviewScreen() {
     removeTagPickerVisible,
     selectedIdsArray,
     selectionMode,
+    setMultiSelectedIds,
     setRemoveTagPickerVisible,
     setTagInput,
     setTagModalVisible,
@@ -109,38 +115,6 @@ export default function ReviewScreen() {
       return undefined;
     }, []),
   );
-
-  useEffect(() => {
-    const handleBackPress = () => {
-      if (
-        isModalVisible
-        || tagModalVisible
-        || removeTagPickerVisible
-        || moveModalVisible
-        || bulkOrganizeVisible
-        || showReviewModal
-        || reviewPickerVisible
-      ) {
-        return false;
-      }
-      if (!selectionMode) return false;
-      exitSelectionMode();
-      return true;
-    };
-
-    const subscription = BackHandler.addEventListener('hardwareBackPress', handleBackPress);
-    return () => subscription.remove();
-  }, [
-    selectionMode,
-    exitSelectionMode,
-    isModalVisible,
-    tagModalVisible,
-    removeTagPickerVisible,
-    moveModalVisible,
-    bulkOrganizeVisible,
-    showReviewModal,
-    reviewPickerVisible,
-  ]);
 
   const handleBatchShare = useCallback(async () => {
     if (!hasSelection) return;
@@ -178,6 +152,11 @@ export default function ReviewScreen() {
     areaFilter: resolvedAreaFilter,
     sortBy,
   }), [projects, resolvedAreaFilter, sortBy, sortedAreas, tasks]);
+  const areaHidesAll = useMemo(() => reviewOverviewGroups.length === 0
+    && isAreaFilterSelectionActive(resolvedAreaFilter)
+    && getReviewOverviewGroups({
+      tasks, projects, orderedAreas: sortedAreas, areaFilter: { included: [], excluded: [] }, sortBy,
+    }).length > 0, [projects, resolvedAreaFilter, reviewOverviewGroups, sortBy, sortedAreas, tasks]);
   const noAreaLabel = t('review.noArea');
   const singleActionsLabel = t('review.singleActions');
   const translateOr = useCallback((key: string, fallback: string) => {
@@ -218,6 +197,20 @@ export default function ReviewScreen() {
       };
     });
   }, [areaById, noAreaLabel, reviewOverviewGroups, singleActionsLabel, tc.tint, unassignedAreaColor, unassignedLabel]);
+
+  const visibleTaskIds = useMemo(() => {
+    if (!selectionMode) return [];
+    const ids: string[] = [];
+    for (const area of reviewTaskGroups) {
+      if (!expandedAreaIds.has(area.id)) continue;
+      for (const project of area.projectGroups) {
+        if (!expandedReviewProjectIds.has(project.id)) continue;
+        for (const task of project.tasks) ids.push(task.id);
+      }
+    }
+    return ids;
+  }, [expandedAreaIds, expandedReviewProjectIds, reviewTaskGroups, selectionMode]);
+  usePruneSelectionToVisible(setMultiSelectedIds, visibleTaskIds);
 
   const areaGroupIds = useMemo(() => reviewTaskGroups.map((group) => group.id), [reviewTaskGroups]);
   const projectGroupIds = useMemo(
@@ -271,13 +264,9 @@ export default function ReviewScreen() {
   // a fresh set of arrows (#766).
   const rowSourcesRef = useRef({ updateTask, deleteTask, toggleMultiSelect });
   rowSourcesRef.current = { updateTask, deleteTask, toggleMultiSelect };
-  const openTaskEditor = useCallback((task: Task) => {
-    setEditingTask(task);
-    setIsModalVisible(true);
-  }, []);
   const rowActions = useMemo<TaskRowActions>(() => ({
     edit: openTaskEditor,
-    changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }),
+    changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
     remove: (task) => rowSourcesRef.current.deleteTask(task.id),
     toggleSelect: (task) => rowSourcesRef.current.toggleMultiSelect(task.id),
   }), [openTaskEditor]);
@@ -305,7 +294,7 @@ export default function ReviewScreen() {
     <View style={[styles.container, { backgroundColor: tc.bg }]}>
       {!selectionMode && (
         <View style={[styles.reviewActionBar, { backgroundColor: tc.cardBg, borderBottomColor: tc.border }]}>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             accessibilityRole="button"
             accessibilityLabel={expansionControlLabel}
             accessibilityState={{ disabled: areaGroupIds.length === 0 }}
@@ -325,7 +314,7 @@ export default function ReviewScreen() {
               ? <ChevronsUp size={20} color={tc.secondaryText} strokeWidth={2.4} />
               : <ChevronsDown size={20} color={tc.secondaryText} strokeWidth={2.4} />}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.startReviewButton, { backgroundColor: filledButton.backgroundColor }]}
             onPress={() => setReviewPickerVisible(true)}
             activeOpacity={0.85}
@@ -343,12 +332,12 @@ export default function ReviewScreen() {
             <Text style={[styles.bulkCount, { color: tc.secondaryText }]}>
               {selectedIdsArray.length} {t('bulk.selected')}
             </Text>
-            <TouchableOpacity onPress={exitSelectionMode} style={styles.bulkCancelButton}>
+            <TouchableOpacity delayPressIn={0} onPress={exitSelectionMode} style={styles.bulkCancelButton}>
               <Text style={[styles.bulkCancelText, { color: tc.tint }]}>{t('common.cancel')}</Text>
             </TouchableOpacity>
           </View>
           <View style={styles.bulkActions}>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={() => setBulkOrganizeVisible(true)}
               disabled={!hasSelection || bulkActionLoading}
               style={[
@@ -363,21 +352,21 @@ export default function ReviewScreen() {
                 {translateOr('bulk.organize', 'Organize')}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={() => setMoveModalVisible(true)}
               disabled={!hasSelection}
               style={[styles.bulkActionButton, { backgroundColor: tc.filterBg, opacity: hasSelection ? 1 : 0.5 }]}
             >
               <Text style={[styles.bulkActionText, { color: tc.text }]}>{t('bulk.moveTo')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={() => setTagModalVisible(true)}
               disabled={!hasSelection}
               style={[styles.bulkActionButton, { backgroundColor: tc.filterBg, opacity: hasSelection ? 1 : 0.5 }]}
             >
               <Text style={[styles.bulkActionText, { color: tc.text }]}>{t('bulk.addTag')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={() => setRemoveTagPickerVisible(true)}
               disabled={!hasSelection || removableTagOptions.length === 0}
               style={[
@@ -392,14 +381,14 @@ export default function ReviewScreen() {
                 {tFallback(t, 'bulk.removeTag', 'Remove tag')}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={handleBatchShare}
               disabled={!hasSelection}
               style={[styles.bulkActionButton, { backgroundColor: tc.filterBg, opacity: hasSelection ? 1 : 0.5 }]}
             >
               <Text style={[styles.bulkActionText, { color: tc.text }]}>{t('common.share')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={handleBatchDelete}
               disabled={!hasSelection}
               style={[styles.bulkActionButton, { backgroundColor: tc.filterBg, opacity: hasSelection ? 1 : 0.5 }]}
@@ -411,6 +400,7 @@ export default function ReviewScreen() {
       )}
 
       <FlatList
+        onScrollBeginDrag={closeOpenSwipe}
         data={reviewTaskGroups}
         renderItem={({ item: areaGroup }) => {
           const areaExpanded = expandedAreaIds.has(areaGroup.id);
@@ -426,14 +416,13 @@ export default function ReviewScreen() {
           ].filter(Boolean).join(' · ');
           return (
             <View style={styles.reviewAreaSection}>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 accessibilityRole="button"
                 accessibilityState={{ expanded: areaExpanded }}
                 accessibilityLabel={`${areaGroup.title}, ${areaSummary}`}
-                style={({ pressed }) => [
+                style={[
                   styles.reviewAreaHeader,
                   {
-                    backgroundColor: pressed ? tc.filterBg : 'transparent',
                     borderBottomColor: tc.border,
                   },
                 ]}
@@ -456,7 +445,7 @@ export default function ReviewScreen() {
                 {areaExpanded
                   ? <ChevronDown size={20} color={tc.secondaryText} strokeWidth={2.4} />
                   : <ChevronRight size={20} color={tc.secondaryText} strokeWidth={2.4} />}
-              </Pressable>
+              </AppPressable>
 
               {areaExpanded && (
                 <View style={styles.reviewAreaBody}>
@@ -472,14 +461,13 @@ export default function ReviewScreen() {
                       : `${projectGroup.tasks.length} ${activeTasksLabel} · ${projectStateLabel}`;
                     return (
                       <View key={projectGroup.id} style={styles.reviewProjectGroup}>
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                           accessibilityRole="button"
                           accessibilityState={{ expanded: projectExpanded }}
                           accessibilityLabel={`${projectGroup.title}, ${projectSummary}`}
-                          style={({ pressed }) => [
+                          style={[
                             styles.reviewProjectHeader,
                             {
-                              backgroundColor: pressed ? tc.filterBg : 'transparent',
                               borderBottomColor: tc.border,
                             },
                           ]}
@@ -525,7 +513,7 @@ export default function ReviewScreen() {
                                 : projectSummary}
                             </Text>
                           </View>
-                        </Pressable>
+                        </AppPressable>
                         {projectExpanded && (
                           <View style={styles.reviewGroupedTasks}>
                             {projectGroup.tasks.map(renderReviewTaskItem)}
@@ -548,26 +536,25 @@ export default function ReviewScreen() {
         updateCellsBatchingPeriod={50}
         removeClippedSubviews={false}
         showsVerticalScrollIndicator={false}
-        ListEmptyComponent={
+        ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> :
           <View style={styles.emptyState}>
             <Text style={[styles.emptyText, { color: tc.secondaryText }]}>{t('review.noTasks')}</Text>
           </View>
         }
       />
 
-      <Modal
+      <MoeModal
         visible={reviewPickerVisible}
         transparent
-        animationType="fade"
         onRequestClose={() => setReviewPickerVisible(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setReviewPickerVisible(false)}>
-          <Pressable
+        <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={() => setReviewPickerVisible(false)}>
+          <MoeModalPanel pressable
             style={[styles.modalCard, { backgroundColor: tc.cardBg }]}
             onPress={(e) => e.stopPropagation()}
           >
             <Text style={[styles.modalTitle, { color: tc.text }]}>{startReviewLabel}</Text>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               style={[styles.reviewPickerOption, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
               onPress={() => {
                 setReviewPickerVisible(false);
@@ -577,7 +564,7 @@ export default function ReviewScreen() {
               <Text style={[styles.reviewPickerOptionText, { color: tc.text }]}>{t('dailyReview.title')}</Text>
               <ChevronRight size={18} color={tc.secondaryText} strokeWidth={2.4} />
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               style={[styles.reviewPickerOption, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
               onPress={() => {
                 setReviewPickerVisible(false);
@@ -588,32 +575,31 @@ export default function ReviewScreen() {
               <ChevronRight size={18} color={tc.secondaryText} strokeWidth={2.4} />
             </TouchableOpacity>
             <View style={styles.modalButtons}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 onPress={() => setReviewPickerVisible(false)}
                 style={styles.modalButton}
               >
                 <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
             </View>
-          </Pressable>
+          </MoeModalPanel>
         </Pressable>
-      </Modal>
+      </MoeModal>
 
-      <Modal
+      <MoeModal
         visible={moveModalVisible}
         transparent
-        animationType="fade"
         onRequestClose={() => setMoveModalVisible(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setMoveModalVisible(false)}>
-          <Pressable
+        <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={() => setMoveModalVisible(false)}>
+          <MoeModalPanel pressable
             style={[styles.modalCard, { backgroundColor: tc.cardBg }]}
             onPress={(e) => e.stopPropagation()}
           >
             <Text style={[styles.modalTitle, { color: tc.text }]}>{t('bulk.moveTo')}</Text>
             <View style={styles.moveOptions}>
               {bulkStatuses.map((status) => (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   key={status}
                   onPress={async () => {
                     setMoveModalVisible(false);
@@ -630,25 +616,24 @@ export default function ReviewScreen() {
               ))}
             </View>
             <View style={styles.modalButtons}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 onPress={() => setMoveModalVisible(false)}
                 style={styles.modalButton}
               >
                 <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
             </View>
-          </Pressable>
+          </MoeModalPanel>
         </Pressable>
-      </Modal>
+      </MoeModal>
 
-      <Modal
+      <MoeModal
         visible={tagModalVisible}
         transparent
-        animationType="fade"
         onRequestClose={() => setTagModalVisible(false)}
       >
-        <Pressable style={styles.modalOverlay} onPress={() => setTagModalVisible(false)}>
-          <Pressable
+        <Pressable unstable_pressDelay={0} style={styles.modalOverlay} onPress={() => setTagModalVisible(false)}>
+          <MoeModalPanel pressable
             style={[styles.modalCard, { backgroundColor: tc.cardBg }]}
             onPress={(e) => e.stopPropagation()}
           >
@@ -661,7 +646,7 @@ export default function ReviewScreen() {
               style={[styles.modalInput, { backgroundColor: tc.filterBg, color: tc.text, borderColor: tc.border }]}
             />
             <View style={styles.modalButtons}>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 onPress={() => {
                   setTagModalVisible(false);
                   setTagInput('');
@@ -670,7 +655,7 @@ export default function ReviewScreen() {
               >
                 <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity
+              <TouchableOpacity delayPressIn={0}
                 onPress={handleBatchAddTag}
                 disabled={!tagInput.trim()}
                 style={[styles.modalButton, !tagInput.trim() && styles.modalButtonDisabled]}
@@ -678,9 +663,9 @@ export default function ReviewScreen() {
                 <Text style={[styles.modalButtonText, { color: tc.tint }]}>{t('common.save')}</Text>
               </TouchableOpacity>
             </View>
-          </Pressable>
+          </MoeModalPanel>
         </Pressable>
-      </Modal>
+      </MoeModal>
 
       <TokenPickerModal
         visible={removeTagPickerVisible}
@@ -712,19 +697,14 @@ export default function ReviewScreen() {
         visible={bulkOrganizeVisible}
       />
 
-      <TaskEditModal
-        visible={isModalVisible}
-        task={editingTask}
-        onClose={() => setIsModalVisible(false)}
+      <TaskEditModalHost
+        editorRef={editorRef}
         onSave={(taskId, updates) => updateTask(taskId, updates)}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}
         onContextNavigate={openContextsScreen}
         onTagNavigate={openContextsScreen}
-        onFocusMode={(taskId) => {
-          setIsModalVisible(false);
-          router.push(`/check-focus?id=${taskId}`);
-        }}
+        onFocusMode={(taskId) => router.push(`/check-focus?id=${taskId}`)}
       />
 
       <ReviewModal
@@ -749,7 +729,7 @@ const styles = StyleSheet.create({
   },
   reviewExpansionButton: {
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     borderWidth: 1,
     height: 42,
     justifyContent: 'center',
@@ -757,7 +737,7 @@ const styles = StyleSheet.create({
   },
   startReviewButton: {
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     justifyContent: 'center',
     minWidth: 152,
     minHeight: 42,
@@ -777,6 +757,7 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   reviewAreaHeader: {
+    borderRadius: MOE_VISUAL.controlRadius,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -820,6 +801,7 @@ const styles = StyleSheet.create({
     paddingLeft: 8,
   },
   reviewProjectHeader: {
+    borderRadius: MOE_VISUAL.controlRadius,
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 4,
     paddingVertical: 12,
@@ -899,7 +881,7 @@ const styles = StyleSheet.create({
   bulkMoveButton: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 6,
+    borderRadius: MOE_VISUAL.pillRadius,
   },
   bulkMoveText: {
     fontSize: 12,
@@ -913,7 +895,7 @@ const styles = StyleSheet.create({
   bulkActionButton: {
     paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: 6,
+    borderRadius: MOE_VISUAL.pillRadius,
   },
   bulkActionText: {
     fontSize: 12,
@@ -927,7 +909,7 @@ const styles = StyleSheet.create({
   moveOptionButton: {
     paddingHorizontal: 10,
     paddingVertical: 8,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
   },
   moveOptionText: {
@@ -944,7 +926,7 @@ const styles = StyleSheet.create({
   modalCard: {
     width: '100%',
     maxWidth: 360,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.panelRadius,
     padding: 16,
     gap: 12,
   },
@@ -955,7 +937,7 @@ const styles = StyleSheet.create({
   },
   reviewPickerOption: {
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     borderWidth: 1,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -970,7 +952,7 @@ const styles = StyleSheet.create({
   },
   modalInput: {
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 8,
     fontSize: 14,

@@ -1,5 +1,6 @@
+import { AppPressable } from '@/components/app-pressable';
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { styles } from './calendar-view.styles';
 
@@ -34,7 +35,7 @@ export function CalendarPeriodNavigation({
 
   return (
     <View style={styles.headerTopRow}>
-      <Pressable
+      <AppPressable unstable_pressDelay={0}
         accessibilityLabel={previousLabel}
         accessibilityRole="button"
         hitSlop={8}
@@ -42,7 +43,7 @@ export function CalendarPeriodNavigation({
         style={styles.navButton}
       >
         <Text style={[styles.navButtonText, { color: tc.text }]}>‹</Text>
-      </Pressable>
+      </AppPressable>
       <View style={dayTitle ? styles.dayModeTitleWrap : styles.monthTitleWrap}>
         <Text
           numberOfLines={1}
@@ -50,7 +51,7 @@ export function CalendarPeriodNavigation({
         >
           {label}
         </Text>
-        <Pressable
+        <AppPressable unstable_pressDelay={0}
           accessibilityLabel={todayLabel}
           accessibilityRole="button"
           hitSlop={8}
@@ -58,9 +59,9 @@ export function CalendarPeriodNavigation({
           style={[styles.todayButton, { borderColor: tc.border }]}
         >
           <Text style={[styles.todayButtonText, { color: tc.tint }]}>{todayLabel}</Text>
-        </Pressable>
+        </AppPressable>
       </View>
-      <Pressable
+      <AppPressable unstable_pressDelay={0}
         accessibilityLabel={nextLabel}
         accessibilityRole="button"
         hitSlop={8}
@@ -68,7 +69,7 @@ export function CalendarPeriodNavigation({
         style={styles.navButton}
       >
         <Text style={[styles.navButtonText, { color: tc.text }]}>›</Text>
-      </Pressable>
+      </AppPressable>
     </View>
   );
 }

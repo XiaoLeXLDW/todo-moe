@@ -27,8 +27,9 @@ export function useSettingsLocalization() {
 export function useSettingsScrollContent(paddingBottom = 16) {
     const insets = useSafeAreaInsets();
 
+    // Every settings screen already wraps its ScrollView in edges={['bottom']}.
     return useMemo(
-        () => [styles.scrollContent, { paddingBottom: paddingBottom + insets.bottom }],
-        [insets.bottom, paddingBottom],
+        () => [styles.scrollContent, { paddingBottom, paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right }],
+        [insets.left, insets.right, paddingBottom],
     );
 }

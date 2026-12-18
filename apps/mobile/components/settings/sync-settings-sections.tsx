@@ -5,7 +5,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { translateWithFallback } from '@mindwtr/core';
 
 import type { ThemeColors } from '@/hooks/use-theme-colors';
+import { AppPressable } from '@/components/app-pressable';
 import { CompactText } from '@/components/compact-text';
+import { isDevelopmentBuild } from '@/lib/app-identity';
 import { MOBILE_BACKGROUND_SYNC_INTERVAL_OPTIONS, type BackgroundSyncInterval } from '@/lib/sync-constants';
 import {
   getSyncEncryptionDiagnosticsLines,
@@ -60,7 +62,7 @@ export function SyncLastStatusCard({
   timestampAdjustments,
 }: SyncLastStatusCardProps) {
   return (
-    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
       <View style={styles.settingRow}>
         <View style={styles.settingInfo}>
           <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.lastSync')}</Text>
@@ -127,7 +129,7 @@ export function BackgroundSyncInfoCard({
   tc,
 }: BackgroundSyncInfoCardProps) {
   return (
-    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
+    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
       <View style={styles.settingRowColumn}>
         <View>
           <Text style={[styles.settingLabel, { color: tc.text }]}>
@@ -148,7 +150,7 @@ export function BackgroundSyncInfoCard({
               {MOBILE_BACKGROUND_SYNC_INTERVAL_OPTIONS.map((option) => {
                 const selected = interval === option;
                 return (
-                  <TouchableOpacity
+                  <TouchableOpacity delayPressIn={0}
                     key={option}
                     accessibilityRole="button"
                     accessibilityState={{ selected }}
@@ -232,8 +234,8 @@ export function SyncBackupSection({
 
   return (
     <>
-      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 24 }]}>
-        <TouchableOpacity
+      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 24 }]}>
+        <TouchableOpacity delayPressIn={0}
           style={[styles.gtdNavigationRow, { borderTopWidth: 0 }]}
           onPress={() => setBackupOpen((prev) => !prev)}
           accessibilityRole="button"
@@ -258,23 +260,23 @@ export function SyncBackupSection({
         </TouchableOpacity>
         {backupOpen && (
         <>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleBackup}
             disabled={isSyncing || isBackupBusy}
             accessibilityRole="button"
             accessibilityLabel={t('settings.exportBackup')}
-            accessibilityHint={t('settings.saveToSyncFolder')}
+            accessibilityHint={t('settings.exportBackupDesc')}
             accessibilityState={{ busy: backupAction === 'export', disabled: isSyncing || isBackupBusy }}
             testID="data-transfer-export"
           >
             <View style={styles.settingInfo}>
               <Text style={[styles.settingLabel, { color: '#3B82F6' }]}>{t('settings.exportBackup')}</Text>
-              <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.saveToSyncFolder')}</Text>
+              <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.exportBackupDesc')}</Text>
             </View>
             {backupAction === 'export' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleExportCsv}
             disabled={isSyncing || isBackupBusy}
@@ -290,7 +292,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'export:csv' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleExportTaskNotes}
             disabled={isSyncing || isBackupBusy}
@@ -306,7 +308,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'export:tasknotes' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleRestoreBackup}
             disabled={isSyncing || isBackupBusy}
@@ -324,7 +326,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'restore' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleMergeBackup}
             disabled={isSyncing || isBackupBusy}
@@ -342,7 +344,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'merge' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleAddGettingStartedContent}
             disabled={isGettingStartedDisabled || isSyncing || isBackupBusy}
@@ -365,8 +367,8 @@ export function SyncBackupSection({
         )}
       </View>
 
-      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
-        <TouchableOpacity
+      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
+        <TouchableOpacity delayPressIn={0}
           style={[styles.gtdNavigationRow, { borderTopWidth: 0 }]}
           onPress={() => setImportOpen((prev) => !prev)}
           accessibilityRole="button"
@@ -396,7 +398,7 @@ export function SyncBackupSection({
               {importGuide}
             </View>
           ) : null}
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportTodoist}
             disabled={isSyncing || isBackupBusy}
@@ -414,7 +416,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'import:todoist' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportTickTick}
             disabled={isSyncing || isBackupBusy}
@@ -432,7 +434,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'import:ticktick' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportDgt}
             disabled={isSyncing || isBackupBusy}
@@ -450,7 +452,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'import:dgt' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportOmniFocus}
             disabled={isSyncing || isBackupBusy}
@@ -468,7 +470,7 @@ export function SyncBackupSection({
             </View>
             {backupAction === 'import:omnifocus' && renderDecorativeActivityIndicator(tc.tint)}
           </TouchableOpacity>
-          <TouchableOpacity
+          <TouchableOpacity delayPressIn={0}
             style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
             onPress={handleImportMindwtrCsv}
             disabled={isSyncing || isBackupBusy}
@@ -499,6 +501,7 @@ type RecoverySnapshotsCardProps = {
   handleRestoreRecoverySnapshot: (snapshotName: string) => void;
   isBackupBusy: boolean;
   isLoadingRecoverySnapshots: boolean;
+  snapshotLoadFailed?: boolean;
   isSyncing: boolean;
   tr: SettingsTranslator;
   recoverySnapshots: string[];
@@ -514,6 +517,7 @@ export function RecoverySnapshotsCard({
   handleRestoreRecoverySnapshot,
   isBackupBusy,
   isLoadingRecoverySnapshots,
+  snapshotLoadFailed,
   isSyncing,
   tr,
   recoverySnapshots,
@@ -523,8 +527,8 @@ export function RecoverySnapshotsCard({
   tc,
 }: RecoverySnapshotsCardProps) {
   return (
-    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
-      <TouchableOpacity
+    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
+      <AppPressable scaleOnPress={false}
         style={styles.settingRow}
         onPress={() => setRecoverySnapshotsOpen(!recoverySnapshotsOpen)}
         accessibilityRole="button"
@@ -534,7 +538,7 @@ export function RecoverySnapshotsCard({
         <View style={styles.settingInfo}>
           <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.recoverySnapshots')}</Text>
           <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>
-            {tr('settings.syncMobile.savedAutomaticallyBeforeRestoreAndImportOperations')}
+            {tr('mobile.backup.before')}
           </Text>
         </View>
         <Text
@@ -546,7 +550,7 @@ export function RecoverySnapshotsCard({
         >
           {recoverySnapshotsOpen ? '▾' : '▸'}
         </Text>
-      </TouchableOpacity>
+      </AppPressable>
       {recoverySnapshotsOpen && (
         <>
           {isLoadingRecoverySnapshots && (
@@ -556,21 +560,21 @@ export function RecoverySnapshotsCard({
               </Text>
             </View>
           )}
-          {!isLoadingRecoverySnapshots && recoverySnapshots.length === 0 && (
+          {!isLoadingRecoverySnapshots && (snapshotLoadFailed || recoverySnapshots.length === 0) && (
             <View style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}>
               <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>
-                {t('settings.recoverySnapshotsEmpty')}
+                {snapshotLoadFailed ? tr('mobile.backup.loadFailed') : t('settings.recoverySnapshotsEmpty')}
               </Text>
             </View>
           )}
-          {!isLoadingRecoverySnapshots &&
+          {!isLoadingRecoverySnapshots && !snapshotLoadFailed &&
             recoverySnapshots.map((snapshot) => {
               const displayLabel = formatRecoverySnapshotLabel(snapshot);
               const accessibilityName = displayLabel === snapshot
                 ? snapshot
                 : `${displayLabel} (${snapshot})`;
               return (
-              <TouchableOpacity
+              <AppPressable scaleOnPress={false}
                 key={snapshot}
                 style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                 onPress={() => handleRestoreRecoverySnapshot(snapshot)}
@@ -579,7 +583,7 @@ export function RecoverySnapshotsCard({
                 accessibilityLabel={tr('settings.recoverySnapshotsRestoreNamed', {
                   snapshotName: accessibilityName,
                 })}
-                accessibilityHint={tr('settings.recoverySnapshotsConfirm', { snapshot })}
+                accessibilityHint={tr('mobile.backup.replaces')}
                 accessibilityState={{
                   busy: backupAction === `snapshot:${snapshot}`,
                   disabled: isSyncing || isBackupBusy,
@@ -587,11 +591,11 @@ export function RecoverySnapshotsCard({
                 testID={`recovery-snapshot-${snapshot}`}
               >
                 <View style={styles.settingInfo}>
-                  <Text style={[styles.settingLabel, { color: tc.text }]} numberOfLines={1}>
+                  <Text style={[styles.settingLabel, { color: tc.text }]}>
                     {displayLabel}
                   </Text>
-                  <Text style={[styles.settingDescription, { color: tc.secondaryText }]} numberOfLines={1}>
-                    {snapshot}
+                  <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>
+                    {tr('mobile.backup.replaces')}
                   </Text>
                 </View>
                 {backupAction === `snapshot:${snapshot}` ? (
@@ -599,7 +603,7 @@ export function RecoverySnapshotsCard({
                 ) : (
                   <Text style={[styles.settingLabel, { color: tc.tint }]}>{t('settings.recoverySnapshotsRestore')}</Text>
                 )}
-              </TouchableOpacity>
+              </AppPressable>
               );
             })}
         </>
@@ -636,8 +640,8 @@ export function SyncPreferencesCard({
   updateSyncPreferences,
 }: SyncPreferencesCardProps) {
   return (
-    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
-      <TouchableOpacity
+    <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
+      <TouchableOpacity delayPressIn={0}
         style={styles.settingRow}
         onPress={toggleSyncOptionsOpen}
         accessibilityRole="button"
@@ -756,9 +760,7 @@ function SyncEncryptionDiagnosticsBlock({ t, tc }: { t: Translate; tc: ThemeColo
     void (async () => {
       const next = await getSyncEncryptionDiagnosticsLines().catch(() => null);
       if (!cancelled) setLines(next);
-      // Also stamp the posture into the log file itself, forced, so a shared log carries it
-      // even if the user shares without scrolling here or had Debug logging off until now.
-      await logSyncEncryptionDiagnosticsBlock().catch(() => undefined);
+      if (isDevelopmentBuild()) await logSyncEncryptionDiagnosticsBlock().catch(() => undefined);
     })();
     return () => {
       cancelled = true;
@@ -766,12 +768,9 @@ function SyncEncryptionDiagnosticsBlock({ t, tc }: { t: Translate; tc: ThemeColo
   }, []);
 
   if (!lines) return null;
-  // Folded by default (same disclosure shape as the Backup card): the block is
-  // reference data for a bug report, not something to read on every visit. The
-  // lines are still loaded, and the log stamped, on mount regardless.
   return (
     <>
-      <TouchableOpacity
+      <TouchableOpacity delayPressIn={0}
         style={[styles.gtdNavigationRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
         onPress={() => setOpen((prev) => !prev)}
         accessibilityRole="button"
@@ -821,10 +820,11 @@ export function SyncDiagnosticsCard({
   tc,
   toggleDebugLogging,
 }: SyncDiagnosticsCardProps) {
+  const development = isDevelopmentBuild();
   return (
     <>
       <Text style={[styles.sectionTitle, { color: tc.text, marginTop: 24 }]}>{t('settings.diagnostics')}</Text>
-      <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+      <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
         {analyticsHeartbeatAvailable && (
           <View style={styles.settingRow}>
             <View style={styles.settingInfo}>
@@ -840,25 +840,24 @@ export function SyncDiagnosticsCard({
           </View>
         )}
         <SyncEncryptionDiagnosticsBlock t={t} tc={tc} />
-        <View style={[
-          styles.settingRow,
-          { borderTopWidth: 1, borderTopColor: tc.border },
-        ]}>
-          <View style={styles.settingInfo}>
-            <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.debugLogging')}</Text>
-            <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.debugLoggingDesc')}</Text>
+        {development && (
+          <View style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}>
+            <View style={styles.settingInfo}>
+              <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.debugLogging')}</Text>
+              <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.debugLoggingDesc')}</Text>
+            </View>
+            <Switch value={loggingEnabled} onValueChange={toggleDebugLogging} trackColor={{ false: '#767577', true: '#3B82F6' }} />
           </View>
-          <Switch value={loggingEnabled} onValueChange={toggleDebugLogging} trackColor={{ false: '#767577', true: '#3B82F6' }} />
-        </View>
-        {loggingEnabled && (
+        )}
+        {development && loggingEnabled && (
           <>
-            <TouchableOpacity style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]} onPress={handleShareLog}>
+            <TouchableOpacity delayPressIn={0} style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]} onPress={handleShareLog}>
               <View style={styles.settingInfo}>
                 <Text style={[styles.settingLabel, { color: tc.tint }]}>{t('settings.shareLog')}</Text>
                 <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.logFile')}</Text>
               </View>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]} onPress={handleClearLog}>
+            <TouchableOpacity delayPressIn={0} style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]} onPress={handleClearLog}>
               <View style={styles.settingInfo}>
                 <Text style={[styles.settingLabel, { color: tc.secondaryText }]}>{t('settings.clearLog')}</Text>
               </View>

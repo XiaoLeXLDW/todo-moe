@@ -1,5 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  clearLog,
+  collectFeedbackDiagnostics,
+  ensureLogFilePath,
+  getLogPath,
+  isLoggingEnabled,
+  logInfo,
+  readRecentLogText,
+  setLogBackend,
+  type LogBackend,
+} from './app-log';
+
+const channel = vi.hoisted(() => ({ development: true }));
+vi.mock('./app-identity', () => ({ isDevelopmentBuild: () => channel.development }));
+
 const storeState = {
   settings: {
     diagnostics: {
@@ -79,17 +94,6 @@ vi.mock('expo-file-system', () => ({
 
 vi.mock('expo-file-system/legacy', () => legacyFileSystemMocks);
 
-import {
-  clearLog,
-  collectFeedbackDiagnostics,
-  ensureLogFilePath,
-  getLogPath,
-  logInfo,
-  readRecentLogText,
-  setLogBackend,
-  type LogBackend,
-} from './app-log';
-
 describe('app-log', () => {
   const backend: Required<LogBackend> = {
     appendLogLine: vi.fn(async () => 'file://test.log'),
@@ -99,6 +103,7 @@ describe('app-log', () => {
   };
 
   beforeEach(() => {
+    channel.development = true;
     vi.stubGlobal('__DEV__', true);
     vi.clearAllMocks();
     legacyFileSystemMocks.reset();
@@ -180,6 +185,14 @@ describe('app-log', () => {
 
     await expect(logInfo('Forced', { scope: 'sync', force: true })).resolves.toBe('file://test.log');
     expect(backend.appendLogLine).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores forced writes and restored debug settings in Stable', async () => {
+    channel.development = false;
+    expect(isLoggingEnabled()).toBe(false);
+    await expect(logInfo('Reorder')).resolves.toBeNull();
+    await expect(logInfo('Startup', { force: true })).resolves.toBeNull();
+    expect(backend.appendLogLine).not.toHaveBeenCalled();
   });
 
   it('adds a content-free feedback snapshot when debug logging is disabled', async () => {

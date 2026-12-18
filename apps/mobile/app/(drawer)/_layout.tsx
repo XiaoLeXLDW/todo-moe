@@ -1,12 +1,18 @@
+import { AppPressable } from '@/components/app-pressable';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { Ionicons } from '@expo/vector-icons';
 import { getHeaderTitle } from '@react-navigation/elements';
-import { Stack, usePathname } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Stack, useGlobalSearchParams, usePathname } from 'expo-router';
+import React from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useLanguage } from '../../contexts/language-context';
 import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { MoeCelebration } from '@/moe/MoeCelebration';
 import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
+import { requestMotionFrames } from '@/moe/frame-rate';
 
 function DrawerHeader({
   title,
@@ -35,10 +41,11 @@ function DrawerHeader({
           borderBottomColor: borderColor,
           height: 52 + insets.top,
           paddingTop: insets.top,
+          paddingHorizontal: 8 + Math.max(insets.left, insets.right),
         },
       ]}
     >
-      <Pressable
+      <AppPressable unstable_pressDelay={0}
         accessibilityRole="button"
         accessibilityLabel={backAccessibilityLabel}
         disabled={!canGoBack}
@@ -47,7 +54,7 @@ function DrawerHeader({
         style={[styles.headerBackButton, !canGoBack && styles.headerBackButtonHidden]}
       >
         <Ionicons color={tintColor} name="chevron-back" size={24} />
-      </Pressable>
+      </AppPressable>
       <Text numberOfLines={1} style={[styles.headerTitle, { color: tintColor }]}>
         {title}
       </Text>
@@ -69,11 +76,20 @@ export default function AppLayout() {
   const { t } = useLanguage();
   const backAccessibilityLabel = t('common.back');
   const pathname = usePathname();
+  const reducedMotion = useReducedMotion();
+  const { settingsScreen } = useGlobalSearchParams<{ settingsScreen?: string | string[] }>();
+  const subpage = Array.isArray(settingsScreen) ? settingsScreen[0] : settingsScreen;
+  const scopeKey = pathname === '/settings' && subpage ? `${pathname}/${subpage}` : pathname;
 
   return (
-    <MoeCompletionFeedbackHost scopeKey={pathname}>
+    <MoeCompletionFeedbackHost scopeKey={scopeKey}>
     <Stack
+      screenListeners={{
+        transitionStart: () => { if (!reducedMotion) requestMotionFrames(450); },
+      }}
       screenOptions={{
+        animation: reducedMotion ? 'none' : 'slide_from_right',
+        contentStyle: { backgroundColor: tc.bg },
         header: ({ navigation, route, options, back }) => (
           <DrawerHeader
             backgroundColor={tc.cardBg}
@@ -112,6 +128,7 @@ export default function AppLayout() {
       />
       <Stack.Screen name="saved-search/[id]" options={{ title: t('search.title') }} />
     </Stack>
+    <MoeCelebration />
     </MoeCompletionFeedbackHost>
   );
 }
@@ -122,9 +139,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 8,
   },
   headerBackButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
     width: 40,
     height: 40,
     alignItems: 'center',
@@ -134,6 +151,9 @@ const styles = StyleSheet.create({
     opacity: 0,
   },
   headerTitle: {
+    flex: 1,
+    minWidth: 0,
+    textAlign: 'center',
     fontSize: 17,
     fontWeight: '700',
   },

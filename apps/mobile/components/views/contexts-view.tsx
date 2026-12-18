@@ -1,9 +1,13 @@
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
+import { AppPressable } from '@/components/app-pressable';
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import {
   View,
   Text,
   FlatList,
   ScrollView,
-  Pressable,
   StyleSheet,
   TextInput,
   TouchableOpacity,
@@ -18,6 +22,8 @@ import {
   buildBulkTaskTokenUpdates,
   collectBulkTaskTokens,
   isTaskFinished,
+  isTaskInActiveProject,
+  isAreaFilterSelectionActive,
   tFallback,
   type Task,
   type TaskStatus,
@@ -31,11 +37,12 @@ import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { openProjectScreen } from '@/lib/task-meta-navigation';
 import { useToast } from '@/contexts/toast-context';
-import { TaskEditModal } from '../task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { TokenPickerModal } from '../token-picker-modal';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SwipeableTaskItem, type TaskRowActions } from '../swipeable-task-item';
-import { Tag, CheckCircle2 } from 'lucide-react-native';
+import { Tag, CheckCircle2, X } from 'lucide-react-native';
+import { FilteredEmptyState } from '../filtered-empty-state';
 import {
   buildContextsViewFilterSections,
   taskHasContextOrTag,
@@ -50,7 +57,7 @@ type BulkTokenPickerState = {
   action: 'add' | 'remove';
 } | null;
 
-export function ContextsView() {
+export function ContextsView({ onFocusToken }: { onFocusToken?: (token: string) => void }) {
   const {
     tasks,
     updateTask,
@@ -73,25 +80,27 @@ export function ContextsView() {
   const { isDark } = useTheme();
   const { t } = useLanguage();
   const { token } = useLocalSearchParams<{ token?: string | string[] }>();
-  const [selectedContexts, setSelectedContexts] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [bulkTokenPicker, setBulkTokenPicker] = useState<BulkTokenPickerState>(null);
 
   const tc = useThemeColors();
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
-  const { visibleTasks } = useVisibleTaskContext();
+  const { visibleTasks, resolvedAreaFilter, setAreaFilter, projectById } = useVisibleTaskContext();
   const requestedTokens = useMemo(() => {
     if (Array.isArray(token)) return token.filter(Boolean);
     if (typeof token === 'string' && token.trim()) return [token];
     return [];
   }, [token]);
+  const [selectedContexts, setSelectedContexts] = useState(requestedTokens);
 
   const NO_CONTEXT_TOKEN = '__no_context__';
 
   useEffect(() => {
     if (requestedTokens.length === 0) return;
-    setSelectedContexts(requestedTokens);
+    setSelectedContexts(previous => previous.length === requestedTokens.length
+      && previous.every((value, index) => value === requestedTokens[index]) ? previous : requestedTokens);
   }, [requestedTokens]);
 
   const contextSourceTasks = visibleTasks.filter((task) => !isTaskFinished(task));
@@ -143,6 +152,8 @@ export function ContextsView() {
 
   const sortBy = resolveNonDoneTaskSortBy(settings?.taskSortBy, settings);
   const sortedTasks = sortTasksBy(filteredTasks, sortBy);
+  const areaHidesAll = activeTasks.length === 0 && isAreaFilterSelectionActive(resolvedAreaFilter)
+    && tasks.some(task => !task.deletedAt && !isTaskFinished(task) && isTaskInActiveProject(task, projectById));
   const restoreActionLabel = tFallback(t, 'trash.restoreToInbox', 'Restore');
   const {
     bulkActionLabel,
@@ -176,7 +187,7 @@ export function ContextsView() {
   );
 
   const handleStatusChange = (taskId: string, newStatus: TaskStatus) => {
-    return updateTask(taskId, { status: newStatus });
+    return updateTask(taskId, { status: newStatus }, { captureUpdatedTask: true });
   };
 
   const handleDelete = (taskId: string) => {
@@ -193,12 +204,15 @@ export function ContextsView() {
   const rowSourcesRef = useRef({ handleStatusChange, handleDelete, toggleMultiSelect });
   rowSourcesRef.current = { handleStatusChange, handleDelete, toggleMultiSelect };
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: (task) => setEditingTask(task),
+    edit: openTaskEditor,
     changeStatus: (task, status) => rowSourcesRef.current.handleStatusChange(task.id, status),
     remove: (task) => rowSourcesRef.current.handleDelete(task.id),
     toggleSelect: (task) => rowSourcesRef.current.toggleMultiSelect(task.id),
-  }), []);
-  const focusToken = useCallback((token: string) => setSelectedContexts([token]), []);
+  }), [openTaskEditor]);
+  const focusToken = useCallback((next: string) => {
+    setSelectedContexts([next]);
+    onFocusToken?.(next);
+  }, [onFocusToken]);
 
   useEffect(() => {
     setMultiSelectedIds((prev) => {
@@ -264,30 +278,43 @@ export function ContextsView() {
         <View style={[styles.searchContainer, { backgroundColor: tc.cardBg, borderBottomColor: tc.border }]}>
           <TextInput
             style={[styles.searchInput, { backgroundColor: tc.inputBg, color: tc.text }]}
+            accessibilityLabel={t('contexts.search')}
             placeholder={t('contexts.search')}
             placeholderTextColor={tc.secondaryText}
             value={searchQuery}
             onChangeText={setSearchQuery}
           />
+          {searchQuery.length > 0 && (
+            <AppPressable
+              accessibilityRole="button"
+              accessibilityLabel={t('common.clear')}
+              style={styles.searchClear}
+              onPress={() => setSearchQuery('')}
+            >
+              <X size={18} color={tc.secondaryText} />
+            </AppPressable>
+          )}
         </View>
 
         <View style={[styles.contextFiltersPanel, { backgroundColor: tc.cardBg, borderBottomColor: tc.border }]}>
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             style={styles.contextsBar}
             contentContainerStyle={styles.contextsBarContent}
           >
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
               style={[
                 styles.contextButton,
                 {
-                  backgroundColor: selectedContexts.length === 0 ? tc.tint : tc.filterBg,
+                  backgroundColor: tc.filterBg,
                   borderColor: tc.border,
                 },
               ]}
               onPress={() => setSelectedContexts([])}
             >
+              <MoeChoiceHighlight selected={selectedContexts.length === 0} color={tc.tint} radius={styles.contextButton.borderRadius} />
               <Text
                 style={[
                   styles.contextButtonText,
@@ -313,18 +340,19 @@ export function ContextsView() {
                   {activeTasks.length}
                 </Text>
               </View>
-            </Pressable>
+            </AppPressable>
 
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
               style={[
                 styles.contextButton,
                 {
-                  backgroundColor: noContextSelected ? tc.tint : tc.filterBg,
+                  backgroundColor: tc.filterBg,
                   borderColor: tc.border,
                 },
               ]}
               onPress={() => setSelectedContexts(noContextSelected ? [] : [NO_CONTEXT_TOKEN])}
             >
+              <MoeChoiceHighlight selected={noContextSelected} color={tc.tint} radius={styles.contextButton.borderRadius} />
               <Text
                 style={[
                   styles.contextButtonText,
@@ -349,7 +377,7 @@ export function ContextsView() {
                   {activeTasks.filter((t) => !hasContext(t)).length}
                 </Text>
               </View>
-            </Pressable>
+            </AppPressable>
           </ScrollView>
 
           {filterSections.map((section) => (
@@ -358,6 +386,7 @@ export function ContextsView() {
                 {section.kind === 'contexts' ? t('contexts.title') : t('tags.title')}
               </Text>
               <ScrollView
+                keyboardShouldPersistTaps="handled"
                 horizontal
                 showsHorizontalScrollIndicator={false}
                 style={styles.contextsBar}
@@ -367,11 +396,11 @@ export function ContextsView() {
                   const count = activeTasks.filter((t) => matchesSelected(t, context)).length;
                   const isActive = selectedContexts.includes(context);
                   return (
-                    <Pressable
+                    <AppPressable unstable_pressDelay={0}
                       key={context}
                       style={[
                         styles.contextButton,
-                        { backgroundColor: isActive ? tc.tint : tc.filterBg, borderColor: tc.border },
+                        { backgroundColor: tc.filterBg, borderColor: tc.border },
                       ]}
                       onPress={() => setSelectedContexts((prev) => {
                         if (prev.includes(NO_CONTEXT_TOKEN)) {
@@ -380,6 +409,7 @@ export function ContextsView() {
                         return prev.includes(context) ? prev.filter((item) => item !== context) : [...prev, context];
                       })}
                     >
+                      <MoeChoiceHighlight selected={isActive} color={tc.tint} radius={styles.contextButton.borderRadius} />
                       <Text
                         style={[
                           styles.contextButtonText,
@@ -402,7 +432,7 @@ export function ContextsView() {
                       >
                         <Text style={[styles.contextBadgeText, { color: isActive ? tc.text : tc.secondaryText }]}>{count}</Text>
                       </View>
-                    </Pressable>
+                    </AppPressable>
                   );
                 })}
               </ScrollView>
@@ -426,7 +456,7 @@ export function ContextsView() {
                       </Text>
                     </View>
                   ) : null}
-                  <TouchableOpacity
+                  <TouchableOpacity delayPressIn={0}
                     onPress={exitSelectionMode}
                     disabled={bulkActionLoading}
                     style={[
@@ -444,9 +474,9 @@ export function ContextsView() {
                   </TouchableOpacity>
                 </View>
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkRow}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkRow}>
                 {(['inbox', 'next', 'waiting', 'someday', 'done', 'reference'] as TaskStatus[]).map((status) => (
-                  <TouchableOpacity
+                  <TouchableOpacity delayPressIn={0}
                     key={status}
                     onPress={() => void handleBatchMove(status)}
                     disabled={!hasSelection || bulkActionLoading}
@@ -463,8 +493,8 @@ export function ContextsView() {
                   </TouchableOpacity>
                 ))}
               </ScrollView>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkRow}>
-                <TouchableOpacity
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkRow}>
+                <TouchableOpacity delayPressIn={0}
                   onPress={() => setBulkTokenPicker({ field: 'tags', action: 'add' })}
                   disabled={!hasSelection || bulkActionLoading}
                   style={[
@@ -478,7 +508,7 @@ export function ContextsView() {
                 >
                   <Text style={[styles.bulkButtonText, { color: tc.text }]}>{t('bulk.addTag')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   onPress={() => setBulkTokenPicker({ field: 'tags', action: 'remove' })}
                   disabled={!hasSelection || bulkActionLoading || removableTagOptions.length === 0}
                   style={[
@@ -492,7 +522,7 @@ export function ContextsView() {
                 >
                   <Text style={[styles.bulkButtonText, { color: tc.text }]}>{removeTagLabel}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   onPress={() => setBulkTokenPicker({ field: 'contexts', action: 'add' })}
                   disabled={!hasSelection || bulkActionLoading}
                   style={[
@@ -506,7 +536,7 @@ export function ContextsView() {
                 >
                   <Text style={[styles.bulkButtonText, { color: tc.text }]}>{t('bulk.addContext')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   onPress={() => setBulkTokenPicker({ field: 'contexts', action: 'remove' })}
                   disabled={!hasSelection || bulkActionLoading || removableContextOptions.length === 0}
                   style={[
@@ -520,7 +550,7 @@ export function ContextsView() {
                 >
                   <Text style={[styles.bulkButtonText, { color: tc.text }]}>{t('bulk.removeContext')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   onPress={handleBatchDelete}
                   disabled={!hasSelection || bulkActionLoading}
                   style={[
@@ -539,6 +569,8 @@ export function ContextsView() {
           ) : null}
 
           <FlatList
+            keyboardShouldPersistTaps="handled"
+            onScrollBeginDrag={closeOpenSwipe}
             data={sortedTasks}
             renderItem={({ item: task }) => (
               <SwipeableTaskItem
@@ -555,10 +587,16 @@ export function ContextsView() {
             )}
             keyExtractor={(task) => task.id}
             style={[styles.taskList, { backgroundColor: tc.bg }]}
-            contentContainerStyle={styles.taskListContent}
+            contentContainerStyle={[styles.taskListContent, { paddingBottom: 16 + insets.bottom }]}
             {...TASK_LIST_WINDOWING_PROPS}
             showsVerticalScrollIndicator={false}
-            ListEmptyComponent={(
+            ListEmptyComponent={areaHidesAll || (activeTasks.length > 0 && selectedContexts.length > 0) ? (
+              <FilteredEmptyState
+                setAreaFilter={areaHidesAll ? setAreaFilter : undefined}
+                clearFilters={selectedContexts.length ? () => { setSelectedContexts([]); setSearchQuery(''); } : undefined}
+                detail={noContextSelected ? t('contexts.none') : selectedContexts.join(', ')}
+              />
+            ) : (
               <View style={styles.emptyState}>
                 {allFilterTokens.length === 0 ? (
                   <>
@@ -599,15 +637,13 @@ export function ContextsView() {
         />
 
         {/* Task Edit Modal */}
-        <TaskEditModal
-          visible={editingTask !== null}
-          task={editingTask}
-          onClose={() => setEditingTask(null)}
+        <TaskEditModalHost
+          editorRef={editorRef}
           onSave={handleSaveTask}
           defaultTab="view"
           onProjectNavigate={openProjectScreen}
-          onContextNavigate={(context) => setSelectedContexts([context])}
-          onTagNavigate={(tag) => setSelectedContexts([tag])}
+          onContextNavigate={focusToken}
+          onTagNavigate={focusToken}
         />
       </View>
     </GestureHandlerRootView>
@@ -627,9 +663,20 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     height: 40,
-    borderRadius: 8,
+    paddingRight: 44,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     fontSize: 16,
+  },
+  searchClear: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 40,
+    height: 40,
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   contextFiltersPanel: {
     borderBottomWidth: 1,
@@ -652,11 +699,12 @@ const styles = StyleSheet.create({
   },
   contextsBarContent: {
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 4,
     gap: 6,
     alignItems: 'center',
   },
   contextButton: {
+    minHeight: 40,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -674,7 +722,7 @@ const styles = StyleSheet.create({
   contextBadge: {
     paddingHorizontal: 5,
     paddingVertical: 1,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     minWidth: 18,
     alignItems: 'center',
   },

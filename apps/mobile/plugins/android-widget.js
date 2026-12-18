@@ -3,6 +3,7 @@ const path = require('path');
 const { withAndroidManifest, withDangerousMod } = require('@expo/config-plugins');
 const { buildWidgetPreviewXml } = require('./android-widget-preview');
 const { compactWidgetLocales, compactWidgetValuesDirectory } = require('./android-widget-locales');
+const { getCaptureIntentAction } = require('../moe/brand/config.cjs');
 
 // Registers the native home-screen widget and the quick-capture dialog that
 // live in modules/android-widget (Kotlin). The module's own manifest carries no
@@ -15,7 +16,6 @@ const CONFIGURE_ACTIVITY_NAME = `${MODULE_PACKAGE}.WidgetConfigureActivity`;
 const TAP_ACTIVITY_NAME = `${MODULE_PACKAGE}.WidgetTapActivity`;
 const PEEK_ACTIVITY_NAME = `${MODULE_PACKAGE}.TaskPeekActivity`;
 const CAPTURE_RECEIVER_NAME = `${MODULE_PACKAGE}.CaptureIntentReceiver`;
-const CAPTURE_ACTION = 'tech.dongdongbh.mindwtr.action.CAPTURE';
 const WIDGET_UPDATE_ACTION = 'android.appwidget.action.APPWIDGET_UPDATE';
 const WIDGET_PROVIDER_META = 'android.appwidget.provider';
 const LEGACY_TASKS_RECEIVER_CLASS_SUFFIX = '.widget.TasksWidget';
@@ -86,6 +86,7 @@ const buildWidgetKinds = (props) => [
     receiver: `${MODULE_PACKAGE}.QuickCaptureWidgetProvider`,
     infoResource: 'mindwtr_quick_capture_widget_info',
     label: `${props.label} quick capture`,
+    labelResource: 'mindwtr_quick_capture_widget_label',
     description: 'Add a task to the Inbox without opening the app',
     descriptionResource: 'mindwtr_quick_capture_widget_description',
     layout: 'mindwtr_quick_capture_widget',
@@ -138,7 +139,9 @@ const buildWidgetInfoXml = (kind) => `<?xml version="1.0" encoding="utf-8"?>
 
 const buildWidgetStringsXml = (kinds) => `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-${kinds.filter((kind) => kind.kind !== 'Compact').map((kind) => `  <string name="${kind.descriptionResource}" translatable="false">${escapeXml(kind.description)}</string>`).join('\n')}
+${kinds.filter((kind) => kind.kind !== 'Compact').map((kind) => kind.kind === 'QuickCapture'
+  ? `  <string name="${kind.labelResource}">${escapeXml(kind.label)}</string>\n  <string name="${kind.descriptionResource}">${escapeXml(kind.description)}</string>`
+  : `  <string name="${kind.descriptionResource}" translatable="false">${escapeXml(kind.description)}</string>`).join('\n')}
 </resources>
 `;
 
@@ -208,7 +211,7 @@ const ensureListService = (application) => {
   };
 };
 
-const ensureCaptureIntentReceiver = (application) => {
+const ensureCaptureIntentReceiver = (application, androidPackage) => {
   const receivers = ensureArray(application, 'receiver');
   let receiver = findByName(receivers, CAPTURE_RECEIVER_NAME);
   if (!receiver) {
@@ -222,7 +225,7 @@ const ensureCaptureIntentReceiver = (application) => {
     'android:name': CAPTURE_RECEIVER_NAME,
     'android:exported': 'true',
   };
-  receiver['intent-filter'] = [{ action: [{ $: { 'android:name': CAPTURE_ACTION } }] }];
+  receiver['intent-filter'] = [{ action: [{ $: { 'android:name': getCaptureIntentAction(androidPackage || '${applicationId}') } }] }];
 };
 
 const ensureQuickCaptureActivity = (application) => {
@@ -315,7 +318,7 @@ const ensureWidgetComponents = (androidManifest, props, androidPackage) => {
     ensureWidgetReceiver(application, kind);
   }
   if (androidPackage) ensureWidgetReceiver(application, buildLegacyTasksWidgetKind(resolved, androidPackage));
-  ensureCaptureIntentReceiver(application);
+  ensureCaptureIntentReceiver(application, androidPackage);
   ensureListService(application);
   ensureQuickCaptureActivity(application);
   ensureConfigureActivity(application);
@@ -398,7 +401,6 @@ module.exports = function withAndroidWidget(config, props = {}) {
 module.exports.__testables = {
   buildCompactWidgetStringsXml,
   ACTIVITY_NAME,
-  CAPTURE_ACTION,
   CAPTURE_RECEIVER_NAME,
   CONFIGURE_ACTIVITY_NAME,
   SERVICE_NAME,

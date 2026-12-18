@@ -1,5 +1,7 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { Image, Modal, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Image, Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { type Attachment } from '@mindwtr/core';
 
 import { projectsScreenStyles as styles } from '@/components/projects-screen/projects-screen.styles';
@@ -46,15 +48,15 @@ export function ProjectLinkModal({
 }: ProjectLinkModalProps) {
     const keyboardInset = useAndroidKeyboardInset(visible);
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             presentationStyle={presentationStyle}
             onRequestClose={onClose}
         >
             <View style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}>
-                <MoeGlassPanel active={visible} cornerRadius={12} style={[styles.linkModalCard, { borderColor: tc.border }]}>
+                <MoeModalPanel style={styles.pickerFrame}>
+                <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.linkModalCard, { borderColor: tc.border }]}>
                     <Text style={[styles.linkModalTitle, { color: tc.text }]}>{t('attachments.addLink')}</Text>
                     <TextInput
                         value={linkInput}
@@ -72,12 +74,12 @@ export function ProjectLinkModal({
                         {t('attachments.linkInputHint')}
                     </Text>
                     <View style={styles.linkModalButtons}>
-                        <TouchableOpacity onPress={onClose} style={styles.linkModalButton}>
+                        <TouchableOpacity delayPressIn={0} onPress={onClose} style={styles.linkModalButton}>
                             <Text style={[styles.linkModalButtonText, { color: tc.secondaryText }]}>
                                 {t('common.cancel')}
                             </Text>
                         </TouchableOpacity>
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             onPress={onSave}
                             disabled={!linkInput.trim()}
                             style={[styles.linkModalButton, !linkInput.trim() && styles.linkModalButtonDisabled]}
@@ -86,8 +88,9 @@ export function ProjectLinkModal({
                         </TouchableOpacity>
                     </View>
                 </MoeGlassPanel>
+                </MoeModalPanel>
             </View>
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -106,25 +109,24 @@ export function ProjectImagePreviewModal({
     onClose,
 }: ProjectImagePreviewModalProps) {
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             presentationStyle={presentationStyle}
             onRequestClose={onClose}
         >
-            <Pressable style={styles.overlay} onPress={onClose}>
-                <Pressable
+            <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={onClose}>
+                <MoeModalPanel pressable
                     style={styles.previewCardFrame}
                     onPress={(event) => event.stopPropagation()}
                 >
-                    <MoeGlassPanel active={visible} cornerRadius={12} style={[styles.previewCard, { borderColor: tc.border }]}>
+                    <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.previewCard, { borderColor: tc.border }]}>
                     <View style={styles.previewHeader}>
                         <Text style={[styles.previewTitle, { color: tc.text }]} numberOfLines={1}>
                             {attachment?.title || t('attachments.title')}
                         </Text>
                         {attachment?.uri ? (
-                            <TouchableOpacity
+                            <TouchableOpacity delayPressIn={0}
                                 onPress={() => {
                                     // The OS handler (gallery, photo viewer) zooms; the
                                     // in-app preview deliberately stays simple (#1026).
@@ -139,7 +141,7 @@ export function ProjectImagePreviewModal({
                                 </Text>
                             </TouchableOpacity>
                         ) : null}
-                        <TouchableOpacity onPress={onClose} style={styles.smallButton}>
+                        <TouchableOpacity delayPressIn={0} onPress={onClose} style={styles.smallButton}>
                             <Text style={[styles.smallButtonText, { color: tc.secondaryText }]}>
                                 {t('common.close')}
                             </Text>
@@ -151,9 +153,9 @@ export function ProjectImagePreviewModal({
                         <Text style={[styles.helperText, { color: tc.secondaryText }]}>{t('attachments.missing')}</Text>
                     )}
                     </MoeGlassPanel>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -183,21 +185,20 @@ export function ProjectTagPickerModal({
 }: ProjectTagPickerModalProps) {
     const keyboardInset = useAndroidKeyboardInset(visible);
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             presentationStyle={presentationStyle}
             onRequestClose={onClose}
         >
-            <Pressable
+            <Pressable unstable_pressDelay={0}
                 style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}
                 onPress={onClose}
             >
-                <Pressable
+                <MoeModalPanel pressable
                     onPress={(event) => event.stopPropagation()}
                 >
-                    <MoeGlassPanel active={visible} cornerRadius={14} style={[styles.pickerCard, { borderColor: tc.border }]}>
+                    <MoeGlassPanel active={visible} cornerRadius={MOE_VISUAL.panelRadius} style={[styles.pickerCard, { borderColor: tc.border }]}>
                     <Text style={[styles.linkModalTitle, { color: tc.text }]}>{t('taskEdit.tagsLabel')}</Text>
                     <View style={[styles.tagInputRow, { borderColor: tc.border, backgroundColor: tc.inputBg }]}>
                         <TextInput
@@ -209,7 +210,7 @@ export function ProjectTagPickerModal({
                             autoCapitalize="none"
                             autoCorrect={false}
                         />
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             onPress={onAddTag}
                             style={[styles.tagAddButton, { borderColor: tc.border }]}
                         >
@@ -220,7 +221,7 @@ export function ProjectTagPickerModal({
                         {projectTagOptions.map((tag) => {
                             const isActive = selectedTags.includes(tag);
                             return (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={tag}
                                     onPress={() => onToggleTag(tag)}
                                     style={[
@@ -237,8 +238,8 @@ export function ProjectTagPickerModal({
                         })}
                     </View>
                     </MoeGlassPanel>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }

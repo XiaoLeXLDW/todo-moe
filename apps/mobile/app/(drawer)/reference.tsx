@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { View, StyleSheet, Platform } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { translateWithFallback } from '@mindwtr/core';
 
@@ -18,7 +18,7 @@ export default function ReferenceScreen() {
   const title = resolveText('nav.reference', 'Reference');
   const emptyText = resolveText('reference.empty', 'Nothing filed yet');
   const emptyHint = resolveText('reference.emptyHint', 'Reference holds info you might want later — no action required.');
-  const navBarInset = Platform.OS === 'android' && insets.bottom >= 24 ? insets.bottom : 0;
+  const navBarInset = Math.max(0, insets.bottom);
 
   return (
     <View style={[styles.container, { backgroundColor: tc.bg }]}>

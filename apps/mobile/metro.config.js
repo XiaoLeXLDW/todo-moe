@@ -34,6 +34,7 @@ const resolveWhisperRnPath = (relativePath) => {
 };
 
 const config = getDefaultConfig(projectRoot);
+const stable = process.env.APP_VARIANT?.trim() === 'stable';
 
 // Expo public flags are inlined during transformation. Explicitly isolate the
 // optional profiler variants: export:embed can otherwise reuse a disabled
@@ -42,7 +43,7 @@ const captureProfiling = process.env.EXPO_PUBLIC_CAPTURE_PROFILING === '1';
 const startupProfiling = ['1', 'true'].includes(
     String(process.env.EXPO_PUBLIC_STARTUP_PROFILING || '').trim().toLowerCase(),
 );
-config.cacheVersion = `${config.cacheVersion}-mindwtr-profiling-${Number(captureProfiling)}-${Number(startupProfiling)}`;
+config.cacheVersion = `${config.cacheVersion}-stable-${Number(stable)}-profiling-${Number(captureProfiling)}-${Number(startupProfiling)}`;
 
 // 0. CRITICAL: Load polyfill shim BEFORE any other module
 config.serializer = {
@@ -59,6 +60,8 @@ config.watchFolders = Array.from(new Set([...defaultWatchFolders, workspaceRoot]
 
 // 1.1 CRITICAL: Exclude build output directories that cause Metro to crash
 config.resolver.blockList = [
+    // Expo Router discovers every route on disk, including unlinked screens.
+    ...(stable ? [/apps[\\/]mobile[\\/]app[\\/]moe-glass-lab\.tsx$/] : []),
     // Todo Moe keeps portable SDKs and build caches inside the workspace.
     // They are never application sources; watching transient Gradle/Bun files
     // wastes memory and can race files being moved while native builds run.

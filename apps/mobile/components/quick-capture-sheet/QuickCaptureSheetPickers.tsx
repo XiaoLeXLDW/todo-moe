@@ -1,5 +1,7 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { ActivityIndicator, FlatList, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import type { Area, Project, TaskPriority } from '@mindwtr/core';
 import { Check, Plus } from 'lucide-react-native';
@@ -55,6 +57,7 @@ interface QuickCaptureSheetPickersProps {
   startPickerMode: 'date' | 'time' | null;
   startTime: Date | null;
   dueDate: Date | null;
+  dueDateHasTime?: boolean;
   onDueDateChange: (event: { type: string }, selectedDate?: Date) => void;
   onDueTimeChange: (event: { type: string }, selectedDate?: Date) => void;
   onStartTimeChange: (event: { type: string }, selectedDate?: Date) => void;
@@ -70,6 +73,7 @@ export function QuickCaptureSheetPickers({
   contextQuery,
   contextTags,
   dueDate,
+  dueDateHasTime,
   filteredContexts,
   filteredProjects,
   projectAreas = [],
@@ -124,8 +128,8 @@ export function QuickCaptureSheetPickers({
     ? [styles.overlay, { paddingBottom: overlayKeyboardInset }]
     : styles.overlay;
   const trimmedAreaQuery = areaQuery.trim();
-  const projectAreaLabels = new Map(projectAreas.map((area) => [area.id, area.name]));
-  const projectSubtitle = (project: Project) => (project.areaId ? projectAreaLabels.get(project.areaId) : null) || t('taskEdit.noAreaOption');
+  const projectAreaLabels = showProjectPicker ? new Map(projectAreas.map((area) => [area.id, area.name])) : null;
+  const projectSubtitle = (project: Project) => (project.areaId ? projectAreaLabels?.get(project.areaId) : null) || t('taskEdit.noAreaOption');
 
   return (
     <>
@@ -133,6 +137,7 @@ export function QuickCaptureSheetPickers({
         <DateTimePicker
           value={dueDate ?? new Date()}
           mode="date"
+          neutralButton={Platform.OS === 'android' && dueDate ? { label: t('common.clear') } : undefined}
           display={Platform.OS === 'ios' ? 'inline' : 'default'}
           onChange={onDueDateChange}
         />
@@ -142,6 +147,7 @@ export function QuickCaptureSheetPickers({
         <DateTimePicker
           value={dueDate ?? new Date()}
           mode="time"
+          neutralButton={Platform.OS === 'android' && dueDateHasTime ? { label: t('common.clear') } : undefined}
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
           onChange={onDueTimeChange}
         />
@@ -163,6 +169,7 @@ export function QuickCaptureSheetPickers({
       {showOverlayLayer && showContextPicker && (
         <View style={overlayStyle} accessibilityViewIsModal>
           <Pressable
+            unstable_pressDelay={0}
             style={styles.overlayBackdrop}
             onPress={onCloseContextPicker}
             accessibilityRole="button"
@@ -183,7 +190,7 @@ export function QuickCaptureSheetPickers({
               submitBehavior="submit"
             />
             {hasAddableContextTokens && contextQuery.trim() && (
-              <Pressable
+              <AppPressable
                 onPress={onAddContextFromQuery}
                 style={styles.pickerRow}
                 accessibilityRole="button"
@@ -191,12 +198,13 @@ export function QuickCaptureSheetPickers({
               >
                 <Plus size={16} color={tc.tint} accessible={false} />
                 <Text style={[styles.pickerRowText, { color: tc.tint }]}>{contextQuery.trim()}</Text>
-              </Pressable>
+              </AppPressable>
             )}
             {contextTags.length > 0 && (
-              <View style={styles.selectedContextWrap}>
+              <ScrollView style={styles.selectedContextScroll} contentContainerStyle={styles.selectedContextWrap}
+                keyboardShouldPersistTaps="handled">
                 {contextTags.map((token) => (
-                  <Pressable
+                  <AppPressable
                     key={token}
                     onPress={() => onRemoveContext(token)}
                     style={[styles.selectedContextChip, { backgroundColor: tc.filterBg, borderColor: tc.border }]}
@@ -204,9 +212,9 @@ export function QuickCaptureSheetPickers({
                     accessibilityLabel={`${t('common.delete')}: ${token}`}
                   >
                     <Text style={[styles.selectedContextChipText, { color: tc.text }]}>{token}</Text>
-                  </Pressable>
+                  </AppPressable>
                 ))}
-              </View>
+              </ScrollView>
             )}
             <FlatList
               style={[styles.pickerList, { borderColor: tc.border }]}
@@ -217,7 +225,7 @@ export function QuickCaptureSheetPickers({
               keyExtractor={(token) => token}
               keyboardShouldPersistTaps="handled"
               ListHeaderComponent={(
-                <Pressable
+                <AppPressable
                   onPress={() => {
                     onClearContexts();
                     onCloseContextPicker();
@@ -227,7 +235,7 @@ export function QuickCaptureSheetPickers({
                   accessibilityLabel={t('common.clear')}
                 >
                   <Text style={[styles.pickerRowText, { color: tc.text }]}>{t('common.clear')}</Text>
-                </Pressable>
+                </AppPressable>
               )}
               ListEmptyComponent={contextOptionsLoading ? (
                 <View style={styles.pickerRow}>
@@ -235,12 +243,12 @@ export function QuickCaptureSheetPickers({
                 </View>
               ) : null}
               renderItem={({ item: token }) => (
-                <Pressable
+                <AppPressable
                   onPress={() => onSelectContext(token)}
                   style={[
                     styles.pickerRow,
                     contextTags.some((item) => item.toLowerCase() === token.toLowerCase())
-                      ? { backgroundColor: tc.filterBg, borderRadius: 8 }
+                      ? { backgroundColor: tc.filterBg, borderRadius: MOE_VISUAL.controlRadius }
                       : null,
                   ]}
                   accessibilityRole="button"
@@ -255,7 +263,7 @@ export function QuickCaptureSheetPickers({
                   {contextTags.some((item) => item.toLowerCase() === token.toLowerCase()) ? (
                     <Check size={16} color={tc.tint} accessible={false} />
                   ) : null}
-                </Pressable>
+                </AppPressable>
               )}
               removeClippedSubviews={false}
             />
@@ -266,6 +274,7 @@ export function QuickCaptureSheetPickers({
       {showOverlayLayer && showAreaPicker && (
         <View style={overlayStyle} accessibilityViewIsModal>
           <Pressable
+            unstable_pressDelay={0}
             style={styles.overlayBackdrop}
             onPress={onCloseAreaPicker}
             accessibilityRole="button"
@@ -285,7 +294,7 @@ export function QuickCaptureSheetPickers({
               accessibilityLabel={t('taskEdit.areaLabel')}
             />
             {!hasExactAreaMatch && trimmedAreaQuery && (
-              <Pressable
+              <AppPressable
                 onPress={onSubmitAreaQuery}
                 style={styles.pickerRow}
                 accessibilityRole="button"
@@ -293,7 +302,7 @@ export function QuickCaptureSheetPickers({
               >
                 <Plus size={16} color={tc.tint} accessible={false} />
                 <Text style={[styles.pickerRowText, { color: tc.tint }]}>{t('areas.create')} &quot;{trimmedAreaQuery}&quot;</Text>
-              </Pressable>
+              </AppPressable>
             )}
             <FlatList
               style={[styles.pickerList, { borderColor: tc.border }]}
@@ -304,21 +313,21 @@ export function QuickCaptureSheetPickers({
               keyExtractor={(area) => area.id}
               keyboardShouldPersistTaps="handled"
               ListHeaderComponent={(
-                <Pressable
+                <AppPressable
                   onPress={() => onSelectArea(null)}
                   style={styles.pickerRow}
                   accessibilityRole="button"
                   accessibilityLabel={t('taskEdit.noAreaOption')}
                 >
                   <Text style={[styles.pickerRowText, { color: tc.text }]}>{t('taskEdit.noAreaOption')}</Text>
-                </Pressable>
+                </AppPressable>
               )}
               renderItem={({ item: area }) => (
-                <Pressable
+                <AppPressable
                   onPress={() => onSelectArea(area.id)}
                   style={[
                     styles.pickerRow,
-                    selectedAreaId === area.id ? { backgroundColor: tc.filterBg, borderRadius: 8 } : null,
+                    selectedAreaId === area.id ? { backgroundColor: tc.filterBg, borderRadius: MOE_VISUAL.controlRadius } : null,
                   ]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: selectedAreaId === area.id }}
@@ -326,7 +335,7 @@ export function QuickCaptureSheetPickers({
                 >
                   <Text style={[styles.pickerRowText, { color: tc.text }]}>{area.name}</Text>
                   {selectedAreaId === area.id ? <Check size={16} color={tc.tint} accessible={false} /> : null}
-                </Pressable>
+                </AppPressable>
               )}
               removeClippedSubviews={false}
             />
@@ -337,6 +346,7 @@ export function QuickCaptureSheetPickers({
       {showOverlayLayer && showProjectPicker && (
         <View style={overlayStyle} accessibilityViewIsModal>
           <Pressable
+            unstable_pressDelay={0}
             style={styles.overlayBackdrop}
             onPress={onCloseProjectPicker}
             accessibilityRole="button"
@@ -355,7 +365,7 @@ export function QuickCaptureSheetPickers({
               blurOnSubmit
             />
             {!hasExactProjectMatch && projectQuery.trim() && (
-              <Pressable
+              <AppPressable
                 onPress={onSubmitProjectQuery}
                 style={styles.pickerRow}
                 accessibilityRole="button"
@@ -363,7 +373,7 @@ export function QuickCaptureSheetPickers({
               >
                 <Plus size={16} color={tc.tint} accessible={false} />
                 <Text style={[styles.pickerRowText, { color: tc.tint }]}>{t('projects.create')} &quot;{projectQuery.trim()}&quot;</Text>
-              </Pressable>
+              </AppPressable>
             )}
             <FlatList
               style={[styles.pickerList, { borderColor: tc.border }]}
@@ -374,17 +384,17 @@ export function QuickCaptureSheetPickers({
               keyExtractor={(project) => project.id}
               keyboardShouldPersistTaps="handled"
               ListHeaderComponent={(
-                <Pressable
+                <AppPressable
                   onPress={() => onSelectProject(null)}
                   style={styles.pickerRow}
                   accessibilityRole="button"
                   accessibilityLabel={t('taskEdit.noProjectOption')}
                 >
                   <Text style={[styles.pickerRowText, { color: tc.text }]}>{t('taskEdit.noProjectOption')}</Text>
-                </Pressable>
+                </AppPressable>
               )}
               renderItem={({ item: project }) => (
-                <Pressable
+                <AppPressable
                   onPress={() => onSelectProject(project.id)}
                   style={styles.pickerRow}
                   accessibilityRole="button"
@@ -396,7 +406,7 @@ export function QuickCaptureSheetPickers({
                     <Text style={[styles.pickerRowSubtitle, { color: tc.secondaryText }]}>{projectSubtitle(project)}</Text>
                   </View>
                   {selectedProjectId === project.id ? <Check size={16} color={tc.tint} accessible={false} /> : null}
-                </Pressable>
+                </AppPressable>
               )}
               removeClippedSubviews={false}
             />
@@ -407,6 +417,7 @@ export function QuickCaptureSheetPickers({
       {showOverlayLayer && prioritiesEnabled && showPriorityPicker && (
         <View style={overlayStyle} accessibilityViewIsModal>
           <Pressable
+            unstable_pressDelay={0}
             style={styles.overlayBackdrop}
             onPress={onClosePriorityPicker}
             accessibilityRole="button"
@@ -414,7 +425,7 @@ export function QuickCaptureSheetPickers({
           />
           <View style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
             <Text style={[styles.pickerTitle, { color: tc.text }]} accessibilityRole="header">{t('taskEdit.priorityLabel')}</Text>
-            <Pressable
+            <AppPressable
               onPress={() => onSelectPriority(null)}
               style={styles.pickerRow}
               accessibilityRole="button"
@@ -422,14 +433,14 @@ export function QuickCaptureSheetPickers({
             >
               <PriorityFlag priority={null} color={tc.text} />
               <Text style={[styles.pickerRowText, { color: tc.text }]}>{t('common.none')}</Text>
-            </Pressable>
+            </AppPressable>
             {priorityOptions.map((option) => (
-              <Pressable
+              <AppPressable
                 key={option}
                 onPress={() => onSelectPriority(option)}
                 style={[
                   styles.pickerRow,
-                  selectedPriority === option ? { backgroundColor: tc.filterBg, borderRadius: 8 } : null,
+                  selectedPriority === option ? { backgroundColor: tc.filterBg, borderRadius: MOE_VISUAL.controlRadius } : null,
                 ]}
                 accessibilityRole="button"
                 accessibilityState={{ selected: selectedPriority === option }}
@@ -438,7 +449,7 @@ export function QuickCaptureSheetPickers({
                 <PriorityFlag priority={option} />
                 <Text style={[styles.pickerRowText, { color: tc.text }]}>{t(`priority.${option}`)}</Text>
                 {selectedPriority === option ? <Check size={16} color={tc.tint} accessible={false} /> : null}
-              </Pressable>
+              </AppPressable>
             ))}
           </View>
         </View>

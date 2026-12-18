@@ -3,6 +3,12 @@ import { ScrollView, Text, TextInput, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { TaskMetadataFilterVisibility } from '@mindwtr/core';
+import { TaskFilterSheet, type TaskFilterSheetOptions } from './task-filter-sheet';
+import {
+  useTaskFilterSelections,
+  type TaskFilterSelections,
+  type TaskFilterView,
+} from '@/hooks/use-task-filter-selections';
 
 vi.mock('lucide-react-native', () => ({
   X: () => null,
@@ -13,13 +19,6 @@ vi.mock('@/components/app-pressable', () => ({
   AppPressable: ({ children, ...props }: any) => React.createElement('Pressable', props, children),
 }));
 vi.mock('@/moe/haptics', () => ({ moeHaptic: vi.fn() }));
-
-import { TaskFilterSheet, type TaskFilterSheetOptions } from './task-filter-sheet';
-import {
-  useTaskFilterSelections,
-  type TaskFilterSelections,
-  type TaskFilterView,
-} from '@/hooks/use-task-filter-selections';
 
 const themeColors = {
   bg: '#0f172a',
@@ -68,7 +67,7 @@ function renderSheet({
   options?: Partial<TaskFilterSheetOptions>;
   topContent?: React.ReactNode;
 } = {}) {
-  const handle: { current: TaskFilterSelections } = { current: null as never };
+  const handle = { current: null as unknown as TaskFilterSelections, onClose: vi.fn() };
   const sheetOptions: TaskFilterSheetOptions = {
     tokens: [],
     timeEstimates: [],
@@ -80,7 +79,7 @@ function renderSheet({
     return (
       <TaskFilterSheet
         visible
-        onClose={vi.fn()}
+        onClose={handle.onClose}
         selections={handle.current}
         options={sheetOptions}
         themeColors={themeColors}
@@ -123,6 +122,18 @@ afterEach(() => {
 });
 
 describe('TaskFilterSheet', () => {
+  it('dismisses only from a downward header drag, leaving filter scrolling independent', () => {
+    const handle = renderSheet();
+    const header = tree!.root.findByProps({ testID: 'task-filter-header' });
+    expect(tree!.root.findByType(ScrollView).props.onMoveShouldSetResponder).toBeUndefined();
+    expect(header.props.onMoveShouldSetResponder({}, { dx: 50, dy: 15 })).toBe(false);
+    expect(header.props.onMoveShouldSetResponder({}, { dx: 0, dy: 15 })).toBe(true);
+    act(() => header.props.onResponderRelease({}, { dx: 0, dy: 30, vy: 0.2 }));
+    expect(handle.onClose).not.toHaveBeenCalled();
+    act(() => header.props.onResponderRelease({}, { dx: 0, dy: 100, vy: 0.2 }));
+    expect(handle.onClose).toHaveBeenCalledOnce();
+  });
+
   it('keeps search above the view-supplied top content', () => {
     renderSheet({
       topContent: (

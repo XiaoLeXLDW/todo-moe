@@ -31,12 +31,15 @@ retained. Source imports are relocated under the module's `vendor` namespace.
 
 ## Deliberate adaptations
 
-1. The complete liquid route keeps the 64/56dp layout, 4dp inset, 24/24dp outer
-   lens, 4dp blur, 1.5 vibrancy, hidden accent-colored/scaled tab copy,
-   CombinedBackdrop, 10/14dp pressed depth lens, seven-sample dispersion,
-   dual BloomStroke lights, gravity rotations, inner shadow and original springs.
-   The icons and three translated labels belong to Todo Moe. Both content copies
-   consume the same `LocalContentColor`; Material3 is not required.
+1. The liquid route uses Mana Moe's `ManaLiquidBottomBar.kt` optical profile
+   with Todo Moe's 64/56dp weighted three-tab layout, 4dp inset, 22dp rounded
+   glyphs and 11sp labels. Both plates use 28/34dp depth refraction, 1.5
+   vibrancy and seven-sample dispersion, with 8dp outer and 6dp inner blur.
+   CombinedBackdrop combines the page and a non-interactive, accent-colored
+   tab copy. The indicator interpolates from 7/11dp to 18/26dp refraction
+   with dual BloomStroke lights and a continuous inner shadow. Both lights
+   share one tilt subscription. The original springs retain their coefficients
+   with edge stretch constrained to clear the adjacent capture button.
 2. Android RuntimeShader/RenderEffect bindings replace expect/actual and the
    shader-core compatibility wrapper; shader strings and bloom formulas are kept.
    The module enables Kotlin's context-parameters option for the unchanged
@@ -52,7 +55,8 @@ retained. Source imports are relocated under the module's `vendor` namespace.
    Off/reduced/unsupported use basic accessible navigation; Soft uses the same
    component's blur with lens/pressed optical deformation disabled.
 5. Disabling sampling freezes the source and disables gestures and the gravity
-   subscription while preserving the last tilt and full composition for fade-out.
+   subscription for fade-out, then releases the idle lease. Lens motion requests
+   a higher frame rate only during interaction and spring settling.
    Window/host teardown releases native leases and Compose resources. A failed
    native source keeps basic tab navigation available. The native semantics tag
    `moe-sukisu-navigation` is exposed as a resource ID for device verification.

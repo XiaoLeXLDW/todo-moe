@@ -79,9 +79,10 @@ export const syncTaskEditPagerPosition = ({
     scrollNode?: ScrollNodeLike;
     animated?: boolean;
 }): void => {
-    if (!containerWidth) return;
+    if (!Number.isFinite(containerWidth) || containerWidth <= 0) return;
     const x = getTaskEditTabOffset(mode, containerWidth);
-    scrollValue?.setValue?.(x);
+    // Native Animated.event owns every intermediate position during paging.
+    if (!animated) scrollValue?.setValue?.(x);
     if (scrollNode?.scrollTo) {
         scrollNode.scrollTo({ x, animated });
         return;

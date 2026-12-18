@@ -1,8 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 
-type LayerHost = { put: (id: string, node: React.ReactNode) => void; remove: (id: string) => void };
+type LayerHost = { scopeKey: string; put: (id: string, node: React.ReactNode) => void; remove: (id: string) => void };
 const Context = createContext<LayerHost | null>(null);
+
+/** Retained tab and settings screens must cancel their clocks along with the
+ * host's paint. Otherwise a later render can portal the old reward again. */
+export function useMoeCelebrationScope() { return useContext(Context)?.scopeKey; }
 
 /** One per native window. Only transient decoration is portalled here. */
 export function MoeCelebrationLayerHost({ children, active = true, scopeKey = '' }: { children: React.ReactNode; active?: boolean; scopeKey?: string }) {
@@ -15,8 +19,7 @@ export function MoeCelebrationLayerHost({ children, active = true, scopeKey = ''
   }, [active, clear, scopeKey]);
   useEffect(() => {
     const change = AppState.addEventListener('change', state => { if (state !== 'active') clear(); });
-    const blur = AppState.addEventListener('blur', clear);
-    return () => { change.remove(); blur.remove(); };
+    return () => change.remove();
   }, [clear]);
   const put = useCallback((id: string, node: React.ReactNode) => {
     setEntries(current => {
@@ -30,7 +33,7 @@ export function MoeCelebrationLayerHost({ children, active = true, scopeKey = ''
       const next = new Map(current); next.delete(id); return next;
     });
   }, []);
-  const host = useMemo(() => ({ put, remove }), [put, remove]);
+  const host = useMemo(() => ({ scopeKey, put, remove }), [scopeKey, put, remove]);
   return <Context.Provider value={host}>
     <View style={styles.root} collapsable={false}>
       {children}

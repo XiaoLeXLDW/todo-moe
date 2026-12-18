@@ -1,6 +1,10 @@
 import React, { useRef } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Text, TouchableOpacity, View } from 'react-native';
-import { LayoutList, Layers, X } from 'lucide-react-native';
+import { KeyboardAvoidingView, Platform, Text, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
+import { MoeModal, MoeModalContent, MoeModalPresence } from '@/moe/MoeModal';
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
+import { moeHaptic } from '@/moe/haptics';
+import { LayoutList, X, Zap } from 'lucide-react-native';
 import { tFallback } from '@mindwtr/core';
 
 import { AIResponseModal } from './ai-response-modal';
@@ -23,8 +27,21 @@ const IOS_KEYBOARD_FOOTER_OFFSET = 48;
  * Chrome for Inbox processing: progress, Skip, close, and keyboard handling.
  * The decisions themselves live in InboxStepFlow, one question per screen.
  */
-export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalProps) {
-  const [processingMode, setProcessingMode] = useInboxProcessingMode();
+export function InboxProcessingModal(props: InboxProcessingModalProps) {
+  // Read the preference while idle, before mounting the processor. Never
+  // display a guessed decision tree when opening during the initial read.
+  const preference = useInboxProcessingMode(props.visible);
+  return (
+    <MoeModalPresence visible={props.visible} freezeOnExit>
+      <InboxProcessingSession {...props} preference={preference} />
+    </MoeModalPresence>
+  );
+}
+
+function InboxProcessingSession({ visible, onClose, preference }: InboxProcessingModalProps & {
+  preference: ReturnType<typeof useInboxProcessingMode>;
+}) {
+  const [processingMode, setProcessingMode] = preference;
   const controller = useInboxProcessingController({ visible, onClose });
   const {
     aiModal,
@@ -40,6 +57,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
     totalCount,
   } = controller;
   const androidKeyboardInset = useAndroidKeyboardInset(visible);
+  const backAction = useRef<(() => void) | null>(null);
 
   // The controller's counts both shrink as items leave the Inbox, so the raw
   // pair reads "0/3" then "0/2". Latch the session's starting size and count up
@@ -51,18 +69,9 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
   const sessionTotal = sessionTotalRef.current;
   const sessionProcessed = Math.max(0, sessionTotal - remaining);
 
-  const quick = processingMode === 'quick';
-  // Presentation only — switching mid-queue keeps the same item on screen.
-  const modeToggleLabel = quick
-    ? tFallback(t, 'process.modeGuided', 'Guided')
-    : tFallback(t, 'process.modeQuick', 'Quick');
-  const ModeToggleIcon = quick ? LayoutList : Layers;
-
-  if (!visible) return null;
-
   const progressHeader = (skipAction: React.ReactNode) => (
     <View style={headerStyle}>
-      <TouchableOpacity
+      <AppPressable
         style={[styles.headerActionButton, styles.headerActionButtonLeft]}
         onPress={handleClose}
         accessibilityRole="button"
@@ -70,7 +79,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
         hitSlop={8}
       >
         <X size={22} color={tc.text} strokeWidth={2} />
-      </TouchableOpacity>
+      </AppPressable>
       <View style={styles.progressContainer}>
         <Text style={[styles.progressText, { color: tc.secondaryText }]}>
           {formatProgressLabel(sessionProcessed, sessionTotal)}
@@ -91,72 +100,29 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
     </View>
   );
 
-  if (!currentTask) {
-    const loadingLabel = t('common.loading') !== 'common.loading'
-      ? t('common.loading')
-      : 'Loading next item...';
-
-    return (
-      <Modal
-        visible={visible}
-        animationType="slide"
-        presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined}
-        // Android renders this as a transparent full-cover window that paints
-        // its own opaque background, matching the app's other sheets. A
-        // non-transparent full-screen Modal window mishandles adjustResize on
-        // some OEM Android 15 builds (OnePlus 13): the dialog surface is
-        // letterboxed instead of resized, leaving a black band between the
-        // lifted content and the keyboard while typing a note.
-        transparent={Platform.OS === 'android'}
-        statusBarTranslucent
-        navigationBarTranslucent
-        allowSwipeDismissal
-        onRequestClose={handleClose}
-      >
-        <View style={[styles.fullScreenContainer, { backgroundColor: tc.bg }]}>
-          {progressHeader(<View style={styles.headerActionSpacer} />)}
-          <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={tc.tint} />
-            <Text style={[styles.loadingText, { color: tc.secondaryText }]}>
-              {loadingLabel}
-            </Text>
-          </View>
-        </View>
-      </Modal>
-    );
-  }
-
   const androidKeyboardLift = Platform.OS === 'android' && androidKeyboardInset > 0
     ? { paddingBottom: androidKeyboardInset }
     : null;
 
   return (
     <>
-      <Modal
-        visible={visible}
-        animationType="slide"
+      <MoeModal
+        visible={visible && remaining > 0}
+        page
         presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined}
-        // See the loading-state Modal above: transparent-with-own-background on
-        // Android avoids the OEM letterboxed-resize black band (OnePlus 13).
+        // A transparent window with an opaque body avoids letterboxing when
+        // Android resizes the IME on the OnePlus 13.
         transparent={Platform.OS === 'android'}
         statusBarTranslucent
         navigationBarTranslucent
         allowSwipeDismissal
-        onRequestClose={handleClose}
+        onRequestClose={() => (backAction.current ?? handleClose)()}
       >
         <View style={[styles.fullScreenContainer, { backgroundColor: tc.bg }]}>
+          <MoeModalContent visible={Boolean(currentTask)}>
+          {currentTask && <>
           {progressHeader(
-            <>
-            <TouchableOpacity
-              style={styles.modeToggleButton}
-              onPress={() => setProcessingMode(quick ? 'guided' : 'quick')}
-              accessibilityRole="button"
-              accessibilityLabel={modeToggleLabel}
-              hitSlop={8}
-            >
-              <ModeToggleIcon size={20} color={tc.tint} strokeWidth={2} />
-            </TouchableOpacity>
-            <TouchableOpacity
+            <AppPressable
               style={[styles.headerActionButton, styles.headerActionButtonRight]}
               onPress={handleSkipTask}
               accessibilityRole="button"
@@ -165,23 +131,46 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
               <Text style={[styles.skipBtn, { color: tc.tint }]}>
                 {tFallback(t, 'inbox.skip', 'Skip')}
               </Text>
-            </TouchableOpacity>
-            </>,
+            </AppPressable>,
           )}
+          {processingMode && <>
+          <View style={[styles.modeSwitch, { backgroundColor: tc.inputBg, borderColor: tc.border }]}>
+            {(['quick', 'guided'] as const).map((mode) => {
+              const selected = mode === processingMode;
+              const Icon = mode === 'quick' ? Zap : LayoutList;
+              const label = mode === 'quick'
+                ? tFallback(t, 'process.modeQuick', 'Quick')
+                : tFallback(t, 'process.modeGuided', 'Guided');
+              const color = selected ? tc.onTint : tc.secondaryText;
+              return (
+                <AppPressable key={mode} scaleOnPress={false} accessibilityRole="button" accessibilityLabel={label}
+                  accessibilityState={{ selected }} onPress={() => { moeHaptic('selectionTick'); setProcessingMode(mode); }}
+                  style={styles.modeOption}>
+                  <MoeChoiceHighlight selected={selected} color={tc.tint} radius={styles.modeOption.borderRadius} />
+                  <Icon size={16} color={color} />
+                  <Text style={[styles.modeLabel, { color }]}>{label}</Text>
+                </AppPressable>
+              );
+            })}
+          </View>
 
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
             keyboardVerticalOffset={Platform.OS === 'ios' ? IOS_KEYBOARD_FOOTER_OFFSET : 0}
             style={[styles.keyboardAvoidingContainer, androidKeyboardLift]}
           >
-            <InboxStepFlow controller={controller} mode={processingMode} />
+            <InboxStepFlow controller={controller} mode={processingMode} backAction={backAction} keyboardInset={androidKeyboardInset} />
           </KeyboardAvoidingView>
+          </>}
+          </>}
+          </MoeModalContent>
         </View>
         <ToastViewport />
         {/* The AI failure alert fires while this modal is up (#940). */}
         <ThemedAlertHost />
-      </Modal>
-      {aiModal && (
+      </MoeModal>
+      <MoeModalPresence>
+      {visible && aiModal && (
         <AIResponseModal
           visible={Boolean(aiModal)}
           title={aiModal.title}
@@ -190,6 +179,7 @@ export function InboxProcessingModal({ visible, onClose }: InboxProcessingModalP
           onClose={closeAIModal}
         />
       )}
+      </MoeModalPresence>
     </>
   );
 }

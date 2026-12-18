@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
-import { Modal, Pressable, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, Switch, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -16,20 +17,18 @@ import {
     useTaskStore,
 } from '@mindwtr/core';
 
-import { useRouter } from 'expo-router';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { isAppSearchSupported, readAppSearchIndexingEnabled, writeAppSearchIndexingEnabled } from '@/lib/app-search-preference';
 import { enableAppSearchIndexing, wipeAppSearchIndex } from '@/lib/app-search-service';
 import { authenticateWithDeviceLock, getMobileAppLockErrorKey } from '@/lib/mobile-app-lock';
 
 import { SettingRow, SettingToggleRow } from './setting-row';
-import { LANGUAGES } from './settings.constants';
+import { LANGUAGES, settingsSubpageTitle, type SettingsScreen } from './settings.constants';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
 
-export function GeneralSettingsScreen() {
-    const router = useRouter();
+export function GeneralSettingsScreen({ onNavigate }: { onNavigate: (screen: SettingsScreen) => void }) {
     const { language, tr, setLanguage, t } = useSettingsLocalization();
     const { settings, updateSettings } = useTaskStore((state) => ({
         settings: state.settings,
@@ -159,15 +158,15 @@ export function GeneralSettingsScreen() {
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar title={language.startsWith('zh') ? '通用与隐私' : 'General & privacy'} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}><SettingRow label={language.startsWith('zh') ? '工具与集成' : 'Tools & integrations'} description={language.startsWith('zh') ? '可选 AI 与日历功能' : 'Optional AI and calendar features'} onPress={() => router.push({ pathname: '/settings', params: { settingsScreen: 'advanced' } })} /></View>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}><SettingRow label={settingsSubpageTitle('advanced', language)} description={language.startsWith('zh') ? '可选 AI 与日历功能' : 'Optional AI and calendar features'} onPress={() => onNavigate('advanced')} /></View>
                 <Text style={[styles.sectionTitle, { color: tc.secondaryText }]}>{t('settings.appearance')}</Text>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <SettingRow
-                        onPress={() => router.push({ pathname: '/settings', params: { settingsScreen: 'appearance' } })}
+                        onPress={() => onNavigate('appearance')}
                         label={t('settings.theme')}
                         description={language.startsWith('zh') ? '明暗、配色与玻璃' : 'Mode, colors and glass'}
                     >
-                        <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
+                        <Ionicons color={tc.secondaryText} name="chevron-forward" size={18} />
                     </SettingRow>
                     <SettingToggleRow
                         divider
@@ -187,7 +186,7 @@ export function GeneralSettingsScreen() {
                 </View>
 
                 <Text style={[styles.sectionTitle, { color: tc.secondaryText, marginTop: 16 }]}>{tr('settings.privacy')}</Text>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <View style={styles.settingRow}>
                         <View style={styles.settingInfo}>
                             <Text style={[styles.settingLabel, { color: tc.text }]}>{tr('settings.mobile.appLock')}</Text>
@@ -223,7 +222,7 @@ export function GeneralSettingsScreen() {
 
                 <Text style={[styles.sectionTitle, { color: tc.secondaryText, marginTop: 16 }]}>{t('settings.language')}</Text>
                 <Text style={[styles.description, { color: tc.secondaryText }]}>{t('settings.selectLang')}</Text>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <SettingRow
                         onPress={() => setLanguagePickerOpen(true)}
                         label={t('settings.language')}
@@ -232,14 +231,13 @@ export function GeneralSettingsScreen() {
                         <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                     </SettingRow>
                 </View>
-                <Modal
+                <MoeModal
                     transparent
                     visible={languagePickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setLanguagePickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setLanguagePickerOpen(false)}>
-                        <View
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setLanguagePickerOpen(false)}>
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -248,8 +246,10 @@ export function GeneralSettingsScreen() {
                                 {LANGUAGES.map((lang) => {
                                     const selected = language === lang.id;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={lang.id}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ checked: selected }}
                                             style={[
                                                 styles.pickerOption,
                                                 { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },
@@ -268,11 +268,11 @@ export function GeneralSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
                         onPress={() => setWeekStartPickerOpen(true)}
                         label={t('settings.weekStart')}
@@ -281,14 +281,13 @@ export function GeneralSettingsScreen() {
                         <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                     </SettingRow>
                 </View>
-                <Modal
+                <MoeModal
                     transparent
                     visible={weekStartPickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setWeekStartPickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setWeekStartPickerOpen(false)}>
-                        <View
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setWeekStartPickerOpen(false)}>
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -297,8 +296,10 @@ export function GeneralSettingsScreen() {
                                 {weekStartOptions.map((option) => {
                                     const selected = weekStart === option.value;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={option.value}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ checked: selected }}
                                             style={[
                                                 styles.pickerOption,
                                                 { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },
@@ -316,11 +317,11 @@ export function GeneralSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
                         onPress={() => setDateFormatPickerOpen(true)}
                         label={t('settings.dateFormat')}
@@ -329,14 +330,13 @@ export function GeneralSettingsScreen() {
                         <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                     </SettingRow>
                 </View>
-                <Modal
+                <MoeModal
                     transparent
                     visible={dateFormatPickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setDateFormatPickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setDateFormatPickerOpen(false)}>
-                        <View
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setDateFormatPickerOpen(false)}>
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -345,8 +345,10 @@ export function GeneralSettingsScreen() {
                                 {dateFormatOptions.map((option) => {
                                     const selected = dateFormat === option.value;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={option.value}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ checked: selected }}
                                             style={[
                                                 styles.pickerOption,
                                                 { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },
@@ -364,13 +366,13 @@ export function GeneralSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
 
                 {showCalendarSystem && (
                     <>
-                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                             <SettingRow
                                 onPress={() => setCalendarSystemPickerOpen(true)}
                                 label={t('settings.calendarSystem')}
@@ -379,14 +381,13 @@ export function GeneralSettingsScreen() {
                                 <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                             </SettingRow>
                         </View>
-                        <Modal
+                        <MoeModal
                             transparent
                             visible={calendarSystemPickerOpen}
-                            animationType="fade"
                             onRequestClose={() => setCalendarSystemPickerOpen(false)}
                         >
-                            <Pressable style={styles.pickerOverlay} onPress={() => setCalendarSystemPickerOpen(false)}>
-                                <View
+                            <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setCalendarSystemPickerOpen(false)}>
+                                <MoeModalPanel
                                     style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                     onStartShouldSetResponder={() => true}
                                 >
@@ -395,8 +396,10 @@ export function GeneralSettingsScreen() {
                                         {calendarSystemOptions.map((option) => {
                                             const selected = calendarSystem === option.value;
                                             return (
-                                                <TouchableOpacity
+                                                <TouchableOpacity delayPressIn={0}
                                                     key={option.value}
+                                                    accessibilityRole="radio"
+                                                    accessibilityState={{ checked: selected }}
                                                     style={[
                                                         styles.pickerOption,
                                                         { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },
@@ -414,13 +417,13 @@ export function GeneralSettingsScreen() {
                                             );
                                         })}
                                     </ScrollView>
-                                </View>
+                                </MoeModalPanel>
                             </Pressable>
-                        </Modal>
+                        </MoeModal>
                     </>
                 )}
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
                         onPress={() => setTimeFormatPickerOpen(true)}
                         label={t('settings.timeFormat')}
@@ -429,14 +432,13 @@ export function GeneralSettingsScreen() {
                         <Ionicons color={tc.secondaryText} name="chevron-down" size={18} />
                     </SettingRow>
                 </View>
-                <Modal
+                <MoeModal
                     transparent
                     visible={timeFormatPickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setTimeFormatPickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setTimeFormatPickerOpen(false)}>
-                        <View
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setTimeFormatPickerOpen(false)}>
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -445,8 +447,10 @@ export function GeneralSettingsScreen() {
                                 {timeFormatOptions.map((option) => {
                                     const selected = timeFormat === option.value;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={option.value}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ checked: selected }}
                                             style={[
                                                 styles.pickerOption,
                                                 { borderColor: tc.border, backgroundColor: selected ? tc.filterBg : 'transparent' },
@@ -464,9 +468,9 @@ export function GeneralSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
             </ScrollView>
         </SafeAreaView>
     );

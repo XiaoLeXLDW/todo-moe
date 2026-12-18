@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
@@ -13,6 +14,7 @@ export const styles = StyleSheet.create({
         paddingHorizontal: 8,
     },
     topBarBackButton: {
+        borderRadius: MOE_VISUAL.pillRadius,
         width: 40,
         height: 40,
         alignItems: 'center',
@@ -35,7 +37,7 @@ export const styles = StyleSheet.create({
     description: { fontSize: 13, marginBottom: 12, paddingHorizontal: 4, lineHeight: 18 },
     sectionTitle: { fontSize: 13, fontWeight: '600', textTransform: 'uppercase', marginBottom: 8, marginLeft: 4 },
     menuGroupStack: { paddingTop: 16, gap: 14 },
-    menuCard: { borderRadius: 12, overflow: 'hidden' },
+    menuCard: { borderRadius: MOE_VISUAL.cardRadius, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
     menuItem: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -53,8 +55,8 @@ export const styles = StyleSheet.create({
     menuDescription: { fontSize: 13, marginTop: 3, lineHeight: 18 },
     chevron: { fontSize: 24, fontWeight: '300' },
     menuRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-    updateDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#ef4444' },
-    settingCard: { borderRadius: 12, overflow: 'hidden' },
+    updateDot: { width: 8, height: 8, borderRadius: 4, },
+    settingCard: { borderRadius: MOE_VISUAL.cardRadius, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
     aboutAppHeader: {
         minHeight: 196,
         alignItems: 'center',
@@ -67,6 +69,7 @@ export const styles = StyleSheet.create({
         width: 84,
         height: 84,
         borderRadius: 20,
+        overflow: 'hidden',
         marginBottom: 16,
     },
     aboutAppName: {
@@ -95,10 +98,15 @@ export const styles = StyleSheet.create({
         minHeight: 56,
     },
     settingRowColumn: { padding: 16 },
+    manageRow: { alignItems: 'center', paddingVertical: 10, gap: 6 },
+    manageRowAction: {
+        width: 40,
+        height: 40,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: MOE_VISUAL.pillRadius,
+    },
     sectionHeaderText: { fontSize: 12, fontWeight: '600', textTransform: 'uppercase', letterSpacing: 0.6, paddingHorizontal: 16, marginTop: 12, marginBottom: 4 },
-    taskEditorPresetRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 16 },
-    taskEditorPresetButton: { flexBasis: 112, flexGrow: 1, flexShrink: 1, minHeight: 38, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-    taskEditorPresetButtonText: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
     taskEditorSectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 },
     taskEditorSectionHeaderMain: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, marginRight: 12 },
     taskEditorSectionCountBadge: {
@@ -122,17 +130,14 @@ export const styles = StyleSheet.create({
         justifyContent: 'center',
         marginRight: 12,
     },
-    taskEditorSectionChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-    taskEditorSectionChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1 },
-    taskEditorSectionChipText: { fontSize: 12, fontWeight: '600' },
     taskEditorSheetOverlay: {
         flex: 1,
         backgroundColor: 'rgba(0,0,0,0.35)',
         justifyContent: 'flex-end',
     },
     taskEditorSheetCard: {
-        borderTopLeftRadius: 24,
-        borderTopRightRadius: 24,
+        borderTopLeftRadius: MOE_VISUAL.panelRadius,
+        borderTopRightRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         overflow: 'hidden',
     },
@@ -148,7 +153,7 @@ export const styles = StyleSheet.create({
     taskEditorSheetActionButton: {
         flex: 1,
         minHeight: 44,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         flexDirection: 'row',
         alignItems: 'center',
@@ -161,7 +166,7 @@ export const styles = StyleSheet.create({
     taskEditorSheetDoneButton: {
         marginHorizontal: 16,
         marginTop: 16,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         minHeight: 48,
         alignItems: 'center',
         justifyContent: 'center',
@@ -171,30 +176,30 @@ export const styles = StyleSheet.create({
     settingLabel: { fontSize: 16, fontWeight: '500', flexShrink: 1, lineHeight: 21, minWidth: 0 },
     settingDescription: { flexShrink: 1, fontSize: 13, lineHeight: 18, marginTop: 2, minWidth: 0 },
     settingValue: { fontSize: 16, flexShrink: 1, lineHeight: 21, minWidth: 0, textAlign: 'right' },
-    linkText: { fontSize: 16, color: '#3B82F6', flexShrink: 1, lineHeight: 21, minWidth: 0, textAlign: 'right' },
+    linkText: { fontSize: 16, flexShrink: 1, lineHeight: 21, minWidth: 0, textAlign: 'right' },
     guideLinkInline: {
         alignItems: 'center',
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: 6,
         marginBottom: 12,
-        minHeight: 32,
+        minHeight: 44,
         paddingHorizontal: 4,
         paddingVertical: 4,
     },
     guideLinkLabel: { fontSize: 13, fontWeight: '700', flexShrink: 1, minWidth: 0 },
-    helpBox: { borderRadius: 12, padding: 16, marginBottom: 8, borderWidth: 1 },
+    helpBox: { borderRadius: MOE_VISUAL.cardRadius, padding: 16, marginBottom: 8, borderWidth: StyleSheet.hairlineWidth },
     helpTitle: { fontSize: 15, fontWeight: '600', marginBottom: 8 },
     helpText: { fontSize: 13, lineHeight: 20 },
     backendToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-    backendOption: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16, borderWidth: 1, maxWidth: '100%', flexShrink: 1 },
+    backendOption: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 16, borderWidth: 1, minHeight: 40, minWidth: 40, justifyContent: 'center', maxWidth: '100%', flexShrink: 1 },
     backendOptionText: { flexShrink: 1, fontSize: 13, fontWeight: '700', lineHeight: 17, minWidth: 0, textAlign: 'center' },
     dropdownButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingVertical: 10,
         paddingHorizontal: 12,
         gap: 8,
@@ -217,15 +222,17 @@ export const styles = StyleSheet.create({
     modelTextInput: {
         flex: 1,
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         fontSize: 14,
     },
     modelSuggestButton: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         flexShrink: 1,
+        minHeight: 40,
+        justifyContent: 'center',
         paddingHorizontal: 8,
         paddingVertical: 10,
     },
@@ -244,7 +251,7 @@ export const styles = StyleSheet.create({
         padding: 20,
     },
     pickerCard: {
-        borderRadius: 16,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         padding: 16,
         maxHeight: '70%',
@@ -262,7 +269,7 @@ export const styles = StyleSheet.create({
     },
     pickerOption: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingVertical: 10,
         paddingHorizontal: 12,
         flexDirection: 'row',
@@ -323,7 +330,7 @@ export const styles = StyleSheet.create({
         flexBasis: 0,
         minWidth: 0,
         minHeight: 38,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
@@ -339,7 +346,7 @@ export const styles = StyleSheet.create({
         textAlign: 'center',
     },
     inputGroup: { padding: 16 },
-    textInput: { marginTop: 8, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 },
+    textInput: { marginTop: 8, borderWidth: 1, borderRadius: MOE_VISUAL.fieldRadius, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14 },
     inlineInputRow: { flexDirection: 'row', gap: 12 },
     inlineInputGroup: { flex: 1 },
     inlineInputLabel: { fontSize: 12, fontWeight: '600' },
@@ -357,11 +364,6 @@ export const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 1,
-        borderColor: 'rgba(15, 23, 42, 0.15)',
-    },
-    manageColorOptionSelected: {
-        borderWidth: 2,
-        borderColor: '#0f172a',
     },
     manageEditorActions: {
         flexDirection: 'row',
@@ -372,15 +374,11 @@ export const styles = StyleSheet.create({
     manageEditorButton: {
         minWidth: 92,
         minHeight: 42,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
         paddingHorizontal: 14,
-    },
-    manageEditorButtonPrimary: {
-        backgroundColor: '#2563eb',
-        borderColor: '#2563eb',
     },
     manageEditorButtonDisabled: {
         opacity: 0.5,
@@ -388,9 +386,6 @@ export const styles = StyleSheet.create({
     manageEditorButtonText: {
         fontSize: 14,
         fontWeight: '600',
-    },
-    manageEditorButtonPrimaryText: {
-        color: '#FFFFFF',
     },
     feedbackModalOverlay: {
         flex: 1,
@@ -408,7 +403,7 @@ export const styles = StyleSheet.create({
     feedbackModalCard: {
         width: '100%',
         maxHeight: '88%',
-        borderRadius: 18,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         flexShrink: 1,
         overflow: 'hidden',
@@ -467,7 +462,7 @@ export const styles = StyleSheet.create({
     feedbackCategoryButton: {
         flex: 1,
         minHeight: 42,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',
@@ -500,7 +495,7 @@ export const styles = StyleSheet.create({
     feedbackTextArea: {
         minHeight: 126,
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         fontSize: 14,
@@ -509,13 +504,13 @@ export const styles = StyleSheet.create({
     feedbackInput: {
         minHeight: 44,
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 12,
         fontSize: 14,
     },
     feedbackDiagnosticsRow: {
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
@@ -535,7 +530,7 @@ export const styles = StyleSheet.create({
         marginTop: 2,
     },
     feedbackPrivacyText: {
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         fontSize: 12,
         lineHeight: 18,
         paddingHorizontal: 12,
@@ -543,7 +538,7 @@ export const styles = StyleSheet.create({
     },
     feedbackNotice: {
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
     },
@@ -582,7 +577,7 @@ export const styles = StyleSheet.create({
     feedbackPrimaryButton: {
         minHeight: 44,
         minWidth: 126,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
@@ -592,7 +587,7 @@ export const styles = StyleSheet.create({
     feedbackSecondaryButton: {
         minHeight: 44,
         minWidth: 92,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
         alignItems: 'center',
         justifyContent: 'center',

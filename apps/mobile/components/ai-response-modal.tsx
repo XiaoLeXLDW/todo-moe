@@ -1,5 +1,7 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 
 export type AIResponseAction = {
@@ -20,14 +22,13 @@ export function AIResponseModal({ visible, title, message, actions, onClose }: A
     const tc = useThemeColors();
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
             onRequestClose={onClose}
         >
-            <Pressable style={styles.overlay} onPress={onClose}>
-                <Pressable style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]} onPress={() => {}}>
+            <Pressable unstable_pressDelay={0} style={styles.overlay} onPress={onClose}>
+                <MoeModalPanel pressable style={[styles.card, { backgroundColor: tc.cardBg, borderColor: tc.border }]} onPress={() => {}}>
                     <Text style={[styles.title, { color: tc.text }]}>{title}</Text>
                     {message ? (
                         <ScrollView style={styles.messageContainer}>
@@ -38,7 +39,7 @@ export function AIResponseModal({ visible, title, message, actions, onClose }: A
                         {actions.map((action, index) => {
                             const isPrimary = action.variant === 'primary';
                             return (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     key={`${action.label}-${index}`}
                                     style={[
                                         styles.actionButton,
@@ -61,9 +62,9 @@ export function AIResponseModal({ visible, title, message, actions, onClose }: A
                             );
                         })}
                     </View>
-                </Pressable>
+                </MoeModalPanel>
             </Pressable>
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -75,7 +76,7 @@ const styles = StyleSheet.create({
         padding: 24,
     },
     card: {
-        borderRadius: 16,
+        borderRadius: MOE_VISUAL.panelRadius,
         borderWidth: 1,
         padding: 20,
         gap: 12,
@@ -98,7 +99,7 @@ const styles = StyleSheet.create({
     actionButton: {
         paddingVertical: 10,
         paddingHorizontal: 12,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.controlRadius,
         borderWidth: 1,
     },
     actionText: {

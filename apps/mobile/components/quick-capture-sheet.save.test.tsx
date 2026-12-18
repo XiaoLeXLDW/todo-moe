@@ -4,8 +4,10 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { QuickCaptureSheet } from './quick-capture-sheet';
+import { QuickCaptureConfirmation } from './quick-capture-sheet/QuickCaptureConfirmation';
 
 const selectedAreaIdForNewTasksMock = vi.hoisted(() => ({ current: undefined as string | null | undefined }));
+const pendingInitialRead = vi.hoisted(() => vi.fn<() => Promise<void> | undefined>());
 const audioHookMock = vi.hoisted(() => ({ params: null as Record<string, any> | null }));
 
 const {
@@ -90,7 +92,16 @@ vi.mock('@mindwtr/core', async () => {
   );
   return {
   CaptureSessionCoordinator: sessionActual.CaptureSessionCoordinator,
+  AREA_FILTER_ALL: actual.AREA_FILTER_ALL,
+  AREA_FILTER_NONE: actual.AREA_FILTER_NONE,
+  areaFilterSelectionToValue: actual.areaFilterSelectionToValue,
+  resolveAreaFilterSelection: actual.resolveAreaFilterSelection,
+  getPendingInitialStoreLoad: pendingInitialRead,
   executeCaptureTransaction: actual.executeCaptureTransaction,
+  filterCaptureAreas: actual.filterCaptureAreas,
+  filterCaptureProjects: actual.filterCaptureProjects,
+  hasExactCaptureProjectMatch: actual.hasExactCaptureProjectMatch,
+  hasExactCaptureAreaMatch: actual.hasExactCaptureAreaMatch,
   prepareCaptureTask: actual.prepareCaptureTask,
   buildQuickAddParseOptions: actual.buildQuickAddParseOptions,
   buildQuickAddPreviewEntries: actual.buildQuickAddPreviewEntries,
@@ -139,7 +150,7 @@ vi.mock('@mindwtr/core', async () => {
       String(date.getDate()).padStart(2, '0'),
     ].join('-');
   },
-  safeParseDate: () => null,
+  safeParseDate: actual.safeParseDate,
   shallow: (left: unknown, right: unknown) => left === right,
   tFallback: (t: (key: string) => string, key: string, fallback: string) => {
     const value = t(key);
@@ -281,12 +292,14 @@ describe('QuickCaptureSheet save handling', () => {
     await withPlatform('android', async () => {
       let tree!: ReturnType<typeof create>;
       await act(async () => { tree = create(<QuickCaptureSheet visible openRequestId={1} initialValue="Capture" onClose={vi.fn()} />); });
+      expect(tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')).toHaveLength(0);
+      const body = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
+      act(() => { body.props.onOpenProjectPicker(); });
       act(() => {
         listeners.get('keyboardDidShow')?.forEach((listener) => listener({ endCoordinates: { screenY: 520, height: 320 } }));
       });
       const overlay = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers' && node.props.pickerLayer === 'overlay')[0];
       expect(overlay.props.overlayKeyboardInset).toBe(0);
-      const body = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
       expect(body.props.androidKeyboardInset ?? 0).toBe(0);
       act(() => tree.unmount());
     });
@@ -307,8 +320,10 @@ describe('QuickCaptureSheet save handling', () => {
     selectStore.getState().areas = [];
     selectStore.getState().projects = [];
     selectStore.getState().tasks = [];
+    selectStore.getState().people = [];
     selectStore.getState().settings = {};
     selectedAreaIdForNewTasksMock.current = undefined;
+    pendingInitialRead.mockReset();
     audioHookMock.params = null;
     getDerivedState.mockClear();
     getDerivedState.mockReturnValue({ focusedCount: 0 });
@@ -327,6 +342,55 @@ describe('QuickCaptureSheet save handling', () => {
       invalidDateCommands: [],
     }));
     mockThemeTokens.value = { isMaterial: false, roles: null, shape: { large: 16 } };
+  });
+
+  it.each(['automatic', 'manual', 'none'])('saves the %s folder when hydration changes the default for a typed draft', async (choice) => {
+    addTask.mockResolvedValue({ success: true, id: 'saved' });
+    let finishRead!: () => void;
+    pendingInitialRead.mockReturnValue(new Promise<void>((resolve) => { finishRead = resolve; }));
+    selectStore.getState().settings = { gtd: { defaultAreaMode: 'active' } };
+    const onClose = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    const sheet = () => <QuickCaptureSheet visible openRequestId={1} onClose={onClose} />;
+    await act(async () => { tree = create(sheet()); });
+    const body = () => tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
+    act(() => { body().props.onValueChange('Still typing'); });
+    if (choice === 'none') act(() => { body().props.onResetArea(); });
+    if (choice === 'manual') {
+      act(() => { body().props.onOpenAreaPicker(); });
+      const pickers = tree.root.findAll((node) => typeof node.props.onSelectArea === 'function')[0];
+      act(() => { pickers.props.onSelectArea('manual'); });
+    }
+    selectedAreaIdForNewTasksMock.current = 'area-from-sql';
+    selectStore.getState().people = [{ id: 'person', name: 'From SQLite' }];
+    pendingInitialRead.mockReturnValue(undefined);
+    await act(async () => { finishRead(); tree.update(sheet()); });
+    expect(body().props.value).toBe('Still typing');
+    expect(parseQuickAdd).toHaveBeenLastCalledWith('Still typing', expect.anything(), expect.any(Date), expect.anything(),
+      expect.objectContaining({ knownPeople: ['From SQLite'] }));
+    await act(async () => { body().props.handleSave(); });
+    const props = addTask.mock.calls[0]?.[1];
+    expect(props).toBeDefined();
+    expect(props.areaId).toBe(choice === 'automatic' ? 'area-from-sql' : choice === 'manual' ? 'manual' : undefined);
+    act(() => tree.unmount());
+  });
+
+  it.each(['active', 'fixed'])('resolves the %s folder for a save already waiting on SQLite', async (mode) => {
+    addTask.mockResolvedValue({ success: true, id: 'saved' });
+    let finishRead!: () => void;
+    pendingInitialRead.mockReturnValue(new Promise<void>((done) => { finishRead = done; }));
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<QuickCaptureSheet visible openRequestId={1} onClose={vi.fn()} />); });
+    const body = () => tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
+    act(() => body().props.onValueChange('Save while loading'));
+    act(() => { body().props.handleSave(); });
+    expect(addTask).not.toHaveBeenCalled();
+    selectStore.getState().areas = [{ id: 'folder', name: 'Folder', order: 1 }];
+    selectStore.getState().settings = { gtd: { defaultAreaMode: mode, defaultAreaId: 'folder' }, filters: { areaId: 'folder' } };
+    pendingInitialRead.mockReturnValue(undefined);
+    await act(async () => { finishRead(); });
+    expect(addTask.mock.calls[0]?.[1]).toMatchObject({ areaId: 'folder' });
+    act(() => tree.unmount());
   });
 
   it('uses primaryContainer for the save button under Material, below the high-emphasis capture FAB', async () => {
@@ -821,7 +885,7 @@ describe('QuickCaptureSheet save handling', () => {
   // did nothing (#940). These tests pin the in-sheet confirm and that no Alert
   // is raised from the sheet at all.
   const findBulkConfirm = (tree: ReturnType<typeof create>) => (
-    tree.root.findAll((node) => (node.type as { name?: string })?.name === 'BulkQuickAddConfirm')[0]
+    tree.root.findAllByType(QuickCaptureConfirmation)[0]
   );
 
   it('confirms multiline capture before creating one task per line', async () => {
@@ -876,6 +940,24 @@ describe('QuickCaptureSheet save handling', () => {
       { title: 'Email Bob', initialProps: expect.objectContaining({ status: 'inbox' }) },
       { title: 'Call Alice', initialProps: expect.objectContaining({ status: 'next' }) },
     ]);
+  });
+
+  it.each(['return', 'throw'])('reports a failed bulk write (%s) without discarding the draft', async (kind) => {
+    if (kind === 'throw') addTasks.mockRejectedValueOnce(new Error('write failed'));
+    else addTasks.mockResolvedValueOnce({ success: false });
+    const onClose = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<QuickCaptureSheet visible openRequestId={1} initialValue={'one\ntwo'} onClose={onClose} />);
+    });
+    const body = () => tree.root.find(node => String(node.type) === 'QuickCaptureSheetBody');
+    act(() => body().props.handleSave());
+    await act(async () => { findBulkConfirm(tree).props.onConfirm(); });
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Could not create all tasks.', tone: 'warning' }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(body().props.saving).toBe(false);
+    expect(body().props.value).toBe('one\ntwo');
+    act(() => tree.unmount());
   });
 
   it('dismisses bulk confirmation on modal request close without closing the sheet', async () => {
@@ -958,6 +1040,7 @@ describe('QuickCaptureSheet save handling', () => {
       type: 'text/plain',
     }));
     expect(fileSystemReadAsStringAsync).toHaveBeenCalledWith('file://tasks.txt');
+    expect(alertSpy).not.toHaveBeenCalled();
 
     const confirm = findBulkConfirm(tree);
     if (!confirm) throw new Error('Bulk confirm not rendered in the sheet');
@@ -1197,6 +1280,72 @@ describe('QuickCaptureSheet save handling', () => {
     expect(savedProps?.areaId).toBeUndefined();
   });
 
+  it.each(['dismissed', 'clear-date', 'clear-time'])('honors Android %s instead of restoring the original preset', async (action) => {
+    await withPlatform('android', async () => {
+      addTask.mockResolvedValueOnce({ success: true, id: 'created' });
+      const initialProps = { dueDate: '2026-08-19T09:45:00.000Z' };
+      let tree!: ReturnType<typeof create>;
+      await act(async () => {
+        tree = create(<QuickCaptureSheet visible openRequestId={1} initialProps={initialProps} initialValue="Check" onClose={vi.fn()} />);
+      });
+      const body = () => tree.root.find(node => String(node.type) === 'QuickCaptureSheetBody');
+      const time = action === 'clear-time';
+      act(() => time ? body().props.onOpenDueTimePicker() : body().props.onOpenDueDatePicker());
+      const picker = tree.root.find(node => String(node.type) === 'QuickCaptureSheetPickers');
+      const change = time ? picker.props.onDueTimeChange : picker.props.onDueDateChange;
+      act(() => change({ type: action === 'dismissed' ? 'dismissed' : 'neutralButtonPressed' }, new Date(initialProps.dueDate)));
+      expect(tree.root.findAll(node => String(node.type) === 'QuickCaptureSheetPickers')).toHaveLength(0);
+      await act(async () => { body().props.handleSave(); });
+      expect(addTask).toHaveBeenCalledOnce();
+      expect(addTask.mock.calls[0][1].dueDate).toBe(action === 'dismissed' ? initialProps.dueDate
+        : time ? '2026-08-19' : undefined);
+      expect(initialProps.dueDate).toBe('2026-08-19T09:45:00.000Z');
+      act(() => tree.unmount());
+    });
+  });
+
+  it('honors cleared presets without losing unrelated defaults or typed commands', async () => {
+    selectStore.getState().projects = [{ id: 'p', title: 'Work', status: 'active' }];
+    addTask.mockResolvedValueOnce({ success: true, id: 'created' });
+    parseQuickAdd.mockReturnValue({ title: 'Check', props: { contexts: ['@home'] }, invalidDateCommands: [] });
+    const initialProps = { projectId: 'p', sectionId: 's', status: 'next' as const, contexts: ['@work'],
+      priority: 'high' as const, isFocusedToday: true };
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<QuickCaptureSheet visible openRequestId={1} initialProps={initialProps} initialValue="Check @home" onClose={vi.fn()} />);
+    });
+    const body = () => tree.root.find(node => String(node.type) === 'QuickCaptureSheetBody');
+    act(() => {
+      body().props.onResetProject();
+      body().props.onResetContexts();
+      body().props.onResetPriority();
+      body().props.onToggleFocusNewTask();
+    });
+    await act(async () => { body().props.handleSave(); });
+    const props = addTask.mock.calls[0][1];
+    expect(props.status).toBe('next');
+    expect(props.contexts).toEqual(['@home']);
+    expect(props.projectId).toBeUndefined();
+    expect(props.sectionId).toBeUndefined();
+    expect(props.priority).toBeUndefined();
+    expect(props.isFocusedToday).toBeUndefined();
+    expect(initialProps.projectId).toBe('p');
+    act(() => tree.unmount());
+  });
+
+  it('does not reapply a folder preset after choosing no folder', async () => {
+    addTask.mockResolvedValueOnce({ success: true, id: 'created' });
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<QuickCaptureSheet visible openRequestId={1} initialProps={{ areaId: 'work' }} initialValue="Check" onClose={vi.fn()} />);
+    });
+    const body = () => tree.root.find(node => String(node.type) === 'QuickCaptureSheetBody');
+    act(() => body().props.onResetArea());
+    await act(async () => { body().props.handleSave(); });
+    expect(addTask.mock.calls[0][1].areaId).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
   it('saves picker due dates as date-only values', async () => {
     addTask.mockResolvedValue({ success: true, id: 'task-1' });
 
@@ -1213,6 +1362,7 @@ describe('QuickCaptureSheet save handling', () => {
       await Promise.resolve();
     });
 
+    act(() => tree.root.find((node) => String(node.type) === 'QuickCaptureSheetBody').props.onOpenDueDatePicker());
     const pickers = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')[0];
     if (!pickers) throw new Error('QuickCaptureSheetPickers not found');
 
@@ -1264,6 +1414,7 @@ describe('QuickCaptureSheet save handling', () => {
 
     expect(dueChip()).toContain('2026');
 
+    act(() => tree.root.find((node) => String(node.type) === 'QuickCaptureSheetBody').props.onOpenDueDatePicker());
     const pickers = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')[0];
     if (!pickers) throw new Error('QuickCaptureSheetPickers not found');
     await act(async () => {
@@ -1290,6 +1441,7 @@ describe('QuickCaptureSheet save handling', () => {
       await Promise.resolve();
     });
 
+    act(() => tree.root.find((node) => String(node.type) === 'QuickCaptureSheetBody').props.onOpenDueDatePicker());
     const pickers = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')[0];
     if (!pickers) throw new Error('QuickCaptureSheetPickers not found');
 
@@ -1298,6 +1450,7 @@ describe('QuickCaptureSheet save handling', () => {
       await Promise.resolve();
     });
 
+    act(() => tree.root.find((node) => String(node.type) === 'QuickCaptureSheetBody').props.onOpenDueTimePicker());
     const refreshedPickers = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers')[0];
     if (!refreshedPickers) throw new Error('QuickCaptureSheetPickers not found');
     await act(async () => {
@@ -1543,6 +1696,7 @@ describe('QuickCaptureSheet save handling', () => {
     const body = () => tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetBody')[0];
     await act(async () => { body().props.handleSave(); });
     expect(body().props.value).toBe('Keep this'); expect(onClose).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'Could not save task.', tone: 'warning' }));
     act(() => body().props.handleClose());
     expect(findBulkConfirm(tree)).toBeTruthy();
     act(() => findBulkConfirm(tree)?.props.onCancel());
@@ -1563,11 +1717,11 @@ describe('QuickCaptureSheet save handling', () => {
       act(() => tree.update(<QuickCaptureSheet visible={false} openRequestId={1} onClose={onClose} />));
       act(() => tree.update(<QuickCaptureSheet visible openRequestId={2} onClose={onClose} />));
       act(() => { vi.advanceTimersByTime(121); });
-      const date = tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers' && node.props.pickerLayer === 'date')[0];
-      expect(date.props.showDatePicker).toBe(false);
+      const dates = () => tree.root.findAll((node) => String(node.type) === 'QuickCaptureSheetPickers' && node.props.pickerLayer === 'date');
+      expect(dates()).toHaveLength(0);
       act(() => body().props.onOpenDueDatePicker());
       act(() => { vi.advanceTimersByTime(121); });
-      expect(date.props.showDatePicker).toBe(true);
+      expect(dates()[0].props.showDatePicker).toBe(true);
       act(() => tree.unmount());
     });
   });

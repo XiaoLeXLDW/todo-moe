@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Dimensions,
@@ -35,12 +35,14 @@ import {
   startProcessInboxSession,
   sortViewSectionDefinitions,
   tFallback,
+  TASK_UNDO_EXPIRED,
   undoTaskCompletion,
   resolveAutoTextDirection,
   useTaskStore,
   type AIProviderId,
   type ProcessInboxDecision,
   type ProcessInboxSession,
+  type StoreActionResult,
   type Task,
   type TaskPriority,
   type TimeEstimate,
@@ -56,7 +58,10 @@ import { MOBILE_TIME_ESTIMATE_OPTIONS } from '../time-estimate-filter-utils';
 import { useLanguage } from '../../contexts/language-context';
 import { useTheme } from '../../contexts/theme-context';
 import { useToast } from '../../contexts/toast-context';
+import { recurringUndoOptions } from '../../moe/completion';
 import { useThemeColors } from '@/hooks/use-theme-colors';
+import { useReducedMotion } from '@/hooks/use-reduced-motion';
+import { requestMotionFrames } from '@/moe/frame-rate';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { getAssignedToSuggestions, rankTokenSuggestions } from '../task-metadata-suggestions';
 import { buildAIConfig, isAIKeyRequired, loadAIKey } from '../../lib/ai-config';
@@ -76,11 +81,10 @@ type ActionabilityChoice = 'actionable' | 'later' | 'incubate' | 'trash' | 'some
 type TwoMinuteChoice = 'yes' | 'no' | null;
 type ExecutionChoice = 'defer' | 'delegate' | null;
 type InboxDecisionUndoKind = 'discarded' | 'completed' | 'filed';
+export type InboxDecisionResult = StoreActionResult | false;
 type InboxDecisionUndoReceipt = Readonly<{
   taskId: string;
   kind: InboxDecisionUndoKind;
-  previousStatus: Task['status'];
-  wasFocusedToday: boolean;
   restoreUpdates: Partial<Task>;
 }>;
 
@@ -131,11 +135,13 @@ export function useInboxProcessingController({
   const router = useRouter();
   const { isDark } = useTheme();
   const tc = useThemeColors();
+  const reducedMotion = useReducedMotion();
   const insets = useSafeAreaInsets();
 
   const [processingSession, setProcessingSession] = useState<ProcessInboxSession>(
     () => createProcessInboxSession(),
   );
+  const activeSession = useRef(processingSession);
   const [actionabilityChoice, setActionabilityChoice] = useState<ActionabilityChoice>(null);
   const [twoMinuteChoice, setTwoMinuteChoice] = useState<TwoMinuteChoice>(null);
   const [executionChoice, setExecutionChoice] = useState<ExecutionChoice>(null);
@@ -177,7 +183,7 @@ export function useInboxProcessingController({
 
   const titleInputRef = useRef<any>(null);
   const processingScrollRef = useRef<any>(null);
-  const hasInitialized = useRef(false);
+  const sessionState = useRef<'idle' | 'open' | 'closing'>('idle');
   const processInboxPlan = useMemo(() => resolveProcessInboxPlan(settings), [settings]);
   const {
     twoMinuteEnabled,
@@ -278,16 +284,21 @@ export function useInboxProcessingController({
     [insets.top, tc.border],
   );
 
+  // Opening the first question does not require scanning and sorting every
+  // task for suggestions in a later step. AI clarification also uses contexts.
+  const needsSuggestions = showAdvancedOptions || executionChoice === 'defer';
   const contextSuggestionPool = useMemo(() => {
+    if (!aiEnabled && !(needsSuggestions && showContextsField)) return [];
     return collectTaskTokenUsage(tasks, (task) => task.contexts, { prefix: '@' })
       .sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.count - a.count || a.token.localeCompare(b.token))
       .map((entry) => entry.token);
-  }, [tasks]);
+  }, [aiEnabled, needsSuggestions, showContextsField, tasks]);
   const tagSuggestionPool = useMemo(() => {
+    if (!showAdvancedOptions || !showTagsField) return [];
     return collectTaskTokenUsage(tasks, (task) => task.tags, { prefix: '#' })
       .sort((a, b) => b.lastUsedAt - a.lastUsedAt || b.count - a.count || a.token.localeCompare(b.token))
       .map((entry) => entry.token);
-  }, [tasks]);
+  }, [showAdvancedOptions, showTagsField, tasks]);
   const suggestionTerms = useMemo(() => {
     const raw = `${processingTitle} ${processingDescription} ${newContext}`.toLowerCase();
     const parts = raw
@@ -323,12 +334,12 @@ export function useInboxProcessingController({
     tokenQuery,
   ]);
   const assignedToSuggestions = useMemo(
-    () => getAssignedToSuggestions(tasks, selectedAssignedTo, MAX_TOKEN_SUGGESTIONS, people),
-    [people, selectedAssignedTo, tasks],
+    () => showAdvancedOptions && showAssignedToField ? getAssignedToSuggestions(tasks, selectedAssignedTo, MAX_TOKEN_SUGGESTIONS, people) : [],
+    [people, selectedAssignedTo, showAdvancedOptions, showAssignedToField, tasks],
   );
   const delegateWhoSuggestions = useMemo(
-    () => getAssignedToSuggestions(tasks, delegateWho, MAX_TOKEN_SUGGESTIONS, people),
-    [delegateWho, people, tasks],
+    () => executionChoice === 'delegate' ? getAssignedToSuggestions(tasks, delegateWho, MAX_TOKEN_SUGGESTIONS, people) : [],
+    [delegateWho, executionChoice, people, tasks],
   );
   const contextCopilotSuggestions = useMemo(
     () => rankTokenSuggestions(contextSuggestionPool, selectedContexts, suggestionTerms, MAX_TOKEN_SUGGESTIONS),
@@ -340,14 +351,12 @@ export function useInboxProcessingController({
   );
 
   const projectFilterAreaId = selectedAreaId || undefined;
-  const areaFilteredProjects = useMemo(
-    () => filterProjectsBySelectedArea(projects, projectFilterAreaId),
-    [projects, projectFilterAreaId],
-  );
-  const { filteredProjects, exactMatch: exactProjectMatch } = useMemo(
-    () => getProjectChoiceState(areaFilteredProjects, projectSearch, projects),
-    [areaFilteredProjects, projectSearch, projects],
-  );
+  const needsProjectOptions = needsSuggestions || actionabilityChoice === 'someday' || actionabilityChoice === 'incubate';
+  const { filteredProjects, exactMatch: exactProjectMatch } = useMemo(() => {
+    if (!needsProjectOptions) return { filteredProjects: [], exactMatch: undefined };
+    const areaProjects = filterProjectsBySelectedArea(projects, projectFilterAreaId);
+    return getProjectChoiceState(areaProjects, projectSearch, projects);
+  }, [needsProjectOptions, projectFilterAreaId, projectSearch, projects]);
   const hasExactProjectMatch = Boolean(exactProjectMatch);
 
   const currentProject = useMemo(
@@ -370,13 +379,22 @@ export function useInboxProcessingController({
     || (actionabilityChoice === 'actionable' && (!twoMinuteEnabled || twoMinuteChoice === 'no') && executionChoice === null);
   const isNextTaskDisabled = isDecisionIncomplete;
 
-  // Answering a question appends the next one below the fold, so on a phone the tap looks like it
-  // did nothing until you scroll. Follow the reveal down instead.
-  const scrollProcessingToRevealedStep = useCallback(() => {
-    requestAnimationFrame(() => {
-      processingScrollRef.current?.scrollToEnd?.({ animated: true });
-    });
+  // One quick-mode decision can answer three questions in the same turn.
+  // Only the resulting screen should scroll, once its layout has committed.
+  const scrollFrame = useRef<number | null>(null);
+  const cancelScroll = useCallback(() => {
+    if (scrollFrame.current !== null) cancelAnimationFrame(scrollFrame.current);
+    scrollFrame.current = null;
   }, []);
+  useLayoutEffect(() => cancelScroll, [cancelScroll, reducedMotion, visible]);
+  const scrollProcessingToRevealedStep = useCallback(() => {
+    cancelScroll();
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = null;
+      if (!reducedMotion) requestMotionFrames(300);
+      processingScrollRef.current?.scrollToEnd?.({ animated: !reducedMotion });
+    });
+  }, [cancelScroll, reducedMotion]);
 
   const chooseActionability = useCallback((choice: Exclude<ActionabilityChoice, null>) => {
     setActionabilityChoice(choice);
@@ -399,10 +417,11 @@ export function useInboxProcessingController({
   // Step back to an earlier question: clearing one answer clears everything the
   // flow derived from it, so the next step can never be reached out of order.
   const clearDecision = useCallback((level: 'actionability' | 'twoMinute' | 'execution') => {
+    cancelScroll();
     if (level === 'actionability') setActionabilityChoice(null);
     if (level === 'twoMinute' || (level === 'actionability' && !twoMinuteFirst)) setTwoMinuteChoice(null);
     setExecutionChoice(null);
-  }, [twoMinuteFirst]);
+  }, [cancelScroll, twoMinuteFirst]);
 
   // "More options" reveals below the fold exactly like answering a question
   // does, so expanding follows the reveal down too; collapsing stays put.
@@ -423,11 +442,13 @@ export function useInboxProcessingController({
     titleInputRef.current?.blur?.();
   }, []);
 
-  const scrollProcessingToTop = useCallback((animated: boolean = false) => {
-    requestAnimationFrame(() => {
-      processingScrollRef.current?.scrollTo?.({ y: 0, animated });
+  const scrollProcessingToTop = useCallback(() => {
+    cancelScroll();
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = null;
+      processingScrollRef.current?.scrollTo?.({ y: 0, animated: false });
     });
-  }, []);
+  }, [cancelScroll]);
 
   const primeTaskState = useCallback((task: Task | null | undefined) => {
     dirtyScheduleFieldsRef.current.clear();
@@ -512,51 +533,44 @@ export function useInboxProcessingController({
   ) => {
     const nextTask = getProcessInboxCurrentCandidate(nextSession, inboxTasks);
     if (!nextTask) return false;
+    activeSession.current = nextSession;
     setProcessingSession(nextSession);
-    if (scrollToTop) scrollProcessingToTop(false);
+    if (scrollToTop) scrollProcessingToTop();
     primeTaskState(nextTask);
     return true;
   }, [inboxTasks, primeTaskState, scrollProcessingToTop]);
 
   const resetProcessingState = useCallback(() => {
-    setProcessingSession(createProcessInboxSession());
+    activeSession.current = createProcessInboxSession();
+    setProcessingSession(activeSession.current);
     setAiModal(null);
     primeTaskState(null);
   }, [primeTaskState]);
 
   const handleClose = useCallback(() => {
-    resetProcessingState();
+    // The store can remove the last candidate before the pending write resolves.
+    // Only one of those paths may dismiss this session. Keep its last frame.
+    if (sessionState.current !== 'open') return;
+    sessionState.current = 'closing';
     onClose();
-  }, [onClose, resetProcessingState]);
+  }, [onClose]);
 
   const closeAIModal = useCallback(() => setAiModal(null), []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!visible) {
-      hasInitialized.current = false;
+      if (sessionState.current !== 'idle') resetProcessingState();
+      sessionState.current = 'idle';
       return;
     }
-    if (inboxTasks.length > 0) {
+    if (sessionState.current === 'closing') return;
+    if (sessionState.current === 'idle') {
+      sessionState.current = 'open';
+      if (!inboxTasks.length) return handleClose();
       addBreadcrumb('inbox:start');
-    }
-    if (hasInitialized.current) return;
-    hasInitialized.current = true;
-    if (inboxTasks.length === 0) {
-      handleClose();
+      activateProcessingSession(startProcessInboxSession(inboxTasks), false);
       return;
     }
-    activateProcessingSession(startProcessInboxSession(inboxTasks), false);
-  }, [activateProcessingSession, handleClose, inboxTasks, visible]);
-
-  useEffect(() => {
-    if (!visible) return;
-    if (!currentTask && inboxTasks.length === 0) {
-      handleClose();
-    }
-  }, [currentTask, handleClose, inboxTasks.length, visible]);
-
-  useEffect(() => {
-    if (!visible) return;
     if (processingQueue.length === 0) {
       addBreadcrumb('inbox:done');
       handleClose();
@@ -566,11 +580,11 @@ export function useInboxProcessingController({
       const nextSession = advanceProcessInboxSession(processingSession, inboxTasks);
       if (!activateProcessingSession(nextSession)) handleClose();
     }
-  }, [activateProcessingSession, currentTask, handleClose, inboxTasks, processingQueue.length, processingSession, visible]);
+  }, [activateProcessingSession, currentTask, handleClose, inboxTasks, processingQueue.length, processingSession, resetProcessingState, visible]);
 
   useEffect(() => {
     if (!visible || !currentTask) return;
-    scrollProcessingToTop(false);
+    scrollProcessingToTop();
   }, [currentTask, scrollProcessingToTop, visible]);
 
   const moveToNext = useCallback(() => {
@@ -701,7 +715,7 @@ export function useInboxProcessingController({
       explicitDateFields?: Partial<Pick<ProcessInboxWorkflowFields, 'startTime' | 'dueDate' | 'reviewAt'>>;
       advance?: boolean;
     } = {},
-  ): Promise<boolean> => {
+  ): Promise<InboxDecisionResult> => {
     if (!currentTask) return false;
     const edits = decision.type === 'discard'
       ? undefined
@@ -742,17 +756,20 @@ export function useInboxProcessingController({
         processingSession,
         inboxTasks,
         prepared.event,
-        { deleteTask, updateTask },
+        { deleteTask, updateTask: (id, updates) => updateTask(id, updates, { captureUpdatedTask: true }) },
         { taskUpdates: prepared.taskUpdates, advance: options.advance },
       );
       if (isActionFailure(outcome.writeResult)) {
         showProcessingError(getActionFailureMessage(outcome.writeResult));
         return false;
       }
-      if (options.advance !== false && !activateProcessingSession(outcome.session)) {
+      // A store notification may already have advanced the question, or the
+      // user may have reopened processing while this write was pending.
+      if (options.advance !== false && activeSession.current === processingSession &&
+          sessionState.current === 'open' && !activateProcessingSession(outcome.session)) {
         handleClose();
       }
-      return true;
+      return outcome.writeResult;
     } catch (error) {
       showProcessingError(getUnknownErrorMessage(error));
       return false;
@@ -780,33 +797,45 @@ export function useInboxProcessingController({
     return {
       taskId: currentTask.id,
       kind,
-      previousStatus: currentTask.status,
-      wasFocusedToday: currentTask.isFocusedToday === true,
-      restoreUpdates: buildInboxDecisionRestoreUpdates(currentTask),
+      restoreUpdates: kind === 'completed' ? {} : buildInboxDecisionRestoreUpdates(currentTask),
     };
   }, [currentTask]);
 
-  const undoDecision = useCallback(async (receipt: InboxDecisionUndoReceipt) => {
+  const undoDecision = useCallback(async (receipt: InboxDecisionUndoReceipt, write: StoreActionResult) => {
+    const showUndoError = (message?: string) => {
+      if (message === TASK_UNDO_EXPIRED) {
+        message = receipt.kind === 'completed'
+          ? tFallback(t, 'task.undoExpired', 'This task changed after completion. Undo is no longer available.')
+          : tFallback(t, 'inbox.undoExpired', 'This task changed after processing. Your changes were kept.');
+      }
+      showProcessingError(message);
+    };
     try {
+      if (receipt.kind !== 'discarded' && !write.updatedTask) {
+        showUndoError(TASK_UNDO_EXPIRED);
+        return;
+      }
       if (receipt.kind === 'completed') {
+        const completion = write.completion;
+        if (!completion?.before) return;
         await undoTaskCompletion(
           receipt.taskId,
-          receipt.previousStatus,
-          receipt.wasFocusedToday,
-          { restoreUpdates: receipt.restoreUpdates },
+          completion.before.status,
+          completion.before.isFocusedToday === true,
+          { ...recurringUndoOptions(completion, language, showToast), expectedTask: write.updatedTask },
         );
         return;
       }
       const result = receipt.kind === 'discarded'
         ? await restoreTask(receipt.taskId)
-        : await updateTask(receipt.taskId, receipt.restoreUpdates);
+        : await updateTask(receipt.taskId, receipt.restoreUpdates, { expectedTask: write.updatedTask });
       if (isActionFailure(result)) {
-        showProcessingError(getActionFailureMessage(result));
+        showUndoError(getActionFailureMessage(result));
       }
     } catch (error) {
-      showProcessingError(getUnknownErrorMessage(error));
+      showUndoError(getUnknownErrorMessage(error));
     }
-  }, [restoreTask, showProcessingError, updateTask]);
+  }, [language, restoreTask, showProcessingError, showToast, t, updateTask]);
 
   const buildSomedayFields = useCallback((): ProcessInboxWorkflowFields => ({
     viewSectionIds: setTaskViewSectionId(
@@ -837,7 +866,7 @@ export function useInboxProcessingController({
     });
     if (!applied) return false;
     setPendingStartDate(null);
-    return true;
+    return applied;
   }, [
     applyWorkflowDecision,
     currentTask,
@@ -863,7 +892,7 @@ export function useInboxProcessingController({
     });
     if (!applied) return false;
     setPendingReviewDate(null);
-    return true;
+    return applied;
   }, [
     applyWorkflowDecision,
     buildSomedayFields,
@@ -894,7 +923,7 @@ export function useInboxProcessingController({
     if (!applied) return false;
     setDelegateWho('');
     setDelegateFollowUpDate(null);
-    return true;
+    return applied;
   }, [
     applyWorkflowDecision,
     currentTask,
@@ -1036,12 +1065,12 @@ export function useInboxProcessingController({
     setPendingStartDate(null);
     setPendingDueDate(null);
     setPendingReviewDate(null);
-    return true;
+    return applied;
   }, [
     applyWorkflowDecision,
   ]);
 
-  const handleConvertToProject = useCallback(async (): Promise<boolean> => {
+  const handleConvertToProject = useCallback(async (): Promise<InboxDecisionResult> => {
     if (!currentTask || projectConversionInFlightRef.current) return false;
     const projectTitle = parsedTitle.title.trim() || processingTitle.trim() || currentTask.title;
     const nextAction = nextActionDraft.trim();
@@ -1101,7 +1130,7 @@ export function useInboxProcessingController({
       setPendingReviewDate(null);
       setConvertToProject(false);
       moveToNext();
-      return true;
+      return applied;
     } catch (error) {
       void logWarn('Failed to create project from mobile inbox processing', {
         scope: 'inbox',
@@ -1134,9 +1163,8 @@ export function useInboxProcessingController({
     t,
   ]);
 
-  // Returns whether the decision was actually committed, so the presentation
-  // can hold its completion feedback (haptic, Undo toast) until it lands.
-  const handleNextTask = useCallback(async (): Promise<boolean> => {
+  // The toast keeps the original write result even if another device refreshes the task.
+  const handleNextTask = useCallback(async (): Promise<InboxDecisionResult> => {
     if (!currentTask) return false;
     if (!actionabilityChoice) return false;
     if (actionabilityChoice === 'later') {

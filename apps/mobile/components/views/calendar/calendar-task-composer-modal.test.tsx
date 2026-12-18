@@ -9,6 +9,7 @@ import {
   type MobileCalendarComposerState,
 } from './calendar-task-composer-modal';
 
+vi.mock('@/contexts/theme-context', () => ({ useTheme: () => ({ isDark: false }) }));
 vi.mock('react-native-gesture-handler', async () => {
   const reactNative = await import('react-native');
   return { ScrollView: reactNative.ScrollView };

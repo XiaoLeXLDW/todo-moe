@@ -4,11 +4,32 @@ import type { TaskQueryOptions } from './storage';
 import type { TaskDateCoherenceIssue } from './task-date-coherence';
 import type { TaskTokenUsage } from './task-token-usage';
 
+export const TASK_UNDO_EXPIRED = 'Task changed after completion; undo is no longer available';
+
+/** Local undo evidence. A completion that reused a scheduled occurrence owns no successor. */
+export type TaskCompletionReceipt = {
+    taskId: string;
+    completedAt: string;
+    rev: Task['rev'];
+    revBy: Task['revBy'];
+    before?: Pick<Task, 'status' | 'isFocusedToday' | 'focusOrder'>;
+    changes?: Array<{ field: keyof Task; previous: Task[keyof Task]; applied: Task[keyof Task] }>;
+    successor?: Pick<Task, 'id' | 'status' | 'rev' | 'revBy' | 'updatedAt' | 'attachments'>;
+};
+
+/** Historical name retained for callers that supply a recurrence undo receipt. */
+export type RecurringCompletionReceipt = TaskCompletionReceipt;
+
 export type StoreActionResult = {
     success: boolean;
     error?: string;
+    code?: 'STARTUP_EDIT_CONFLICT';
     id?: string;
     ids?: string[];
+    completion?: TaskCompletionReceipt;
+    recurringCompletion?: RecurringCompletionReceipt;
+    /** Local receipt for an update that requested its committed task for Undo. */
+    updatedTask?: Task;
     /** For promoteTaskToProject: true when an existing same-named project was reused instead of created. */
     reused?: boolean;
 };
@@ -19,6 +40,9 @@ export type PersistenceFailure = {
     failedAt: string;
     retrying: boolean;
 };
+
+/** Recoverable wording from one rejected edit. Kept only in the current workspace's UI. */
+export type RecoveryConflictDraft = { id?: string; title?: string; description?: string };
 
 /**
  * Core application state interface.
@@ -37,6 +61,7 @@ export interface TaskStore {
     error: string | null;
     /** Ephemeral device-local state. This is deliberately excluded from AppData and sync. */
     persistenceFailure: PersistenceFailure | null;
+    recoveryConflictDrafts: RecoveryConflictDraft[];
     /** Number of active edit locks (prevents fetchData from clobbering in-progress edits). */
     editLockCount: number;
     /** Updated whenever tasks/projects change (not settings) */
@@ -64,6 +89,8 @@ export interface TaskStore {
         preloadedData?: AppData;
         /** Re-throw storage failures after updating store error state. */
         throwOnError?: boolean;
+        /** Called only after this direct read actually applied a writable snapshot. */
+        onApplied?: () => void;
         /** Skip applying or acknowledging the read when its owning lifecycle has ended. */
         isResultStillRelevant?: () => boolean;
     }) => Promise<void>;
@@ -82,7 +109,13 @@ export interface TaskStore {
         captureId?: string;
     }>) => Promise<StoreActionResult>;
     /** Update an existing task */
-    updateTask: (id: string, updates: Partial<Task>) => Promise<StoreActionResult>;
+    updateTask: (id: string, updates: Partial<Task>, options?: Pick<Task, 'checklist'> & {
+        captureUpdatedTask?: boolean;
+        expectedTask?: Task;
+        /** Undo the status-only reopen identified by this exact local write result.
+         * Requires its captured updatedTask as expectedTask and an empty patch. */
+        restoreReopenedCompletion?: StoreActionResult;
+    }) => Promise<StoreActionResult>;
     /** Archive a task as cancelled without completing it */
     cancelTask: (id: string) => Promise<StoreActionResult>;
     /** Soft-delete a task */
@@ -108,7 +141,7 @@ export interface TaskStore {
     /** Move task to a different status */
     moveTask: (id: string, newStatus: TaskStatus) => Promise<StoreActionResult>;
     /** Batch update multiple tasks */
-    batchUpdateTasks: (updates: Array<{ id: string; updates: Partial<Task> }>) => Promise<StoreActionResult>;
+    batchUpdateTasks: (updates: Array<{ id: string; updates: Partial<Task>; expectedTask?: Task }>) => Promise<StoreActionResult>;
     /** Batch move tasks to a status */
     batchMoveTasks: (ids: string[], newStatus: TaskStatus) => Promise<StoreActionResult>;
     /** Batch soft-delete tasks */

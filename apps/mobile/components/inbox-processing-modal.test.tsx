@@ -1,11 +1,14 @@
 import React from 'react';
-import { Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView } from 'react-native';
+import * as Reanimated from 'react-native-reanimated';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { InboxProcessingModal } from './inbox-processing-modal';
 
 const updateTask = vi.fn();
+const expectInboxDecisionWrite = (id: string, updates: unknown) =>
+  expect(updateTask).toHaveBeenCalledWith(id, updates, { captureUpdatedTask: true });
 const deleteTask = vi.fn();
 const restoreTask = vi.fn();
 const undoTaskCompletion = vi.hoisted(() => vi.fn());
@@ -20,13 +23,18 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   default: asyncStorageMock,
 }));
 
-const hapticsMock = vi.hoisted(() => ({ impactAsync: vi.fn().mockResolvedValue(undefined), notificationAsync: vi.fn().mockResolvedValue(undefined) }));
+const hapticsMock = vi.hoisted(() => ({
+  impactAsync: vi.fn().mockResolvedValue(undefined),
+  notificationAsync: vi.fn().mockResolvedValue(undefined),
+  selectionAsync: vi.fn().mockResolvedValue(undefined),
+}));
 
 vi.mock('expo-haptics', () => ({
   __esModule: true,
   NotificationFeedbackType: { Success: 'success', Warning: 'warning' },
   impactAsync: hapticsMock.impactAsync,
   notificationAsync: hapticsMock.notificationAsync,
+  selectionAsync: hapticsMock.selectionAsync,
 }));
 
 const reducedMotionMock = vi.hoisted(() => ({ value: false }));
@@ -42,6 +50,8 @@ const translate = (key: string) => ({
   'taskEdit.dateOnly': 'Date only',
   'viewSections.add': 'New section…',
   'viewSections.nameHint': 'Section name',
+  'task.undoExpired': '任务完成后已发生更改，无法再撤销。',
+  'inbox.undoExpired': '整理后任务已有更改，已保留当前内容。',
 }[key] ?? key);
 const mockSettings = { gtd: { inboxProcessing: {} }, ai: {} } as any;
 const baseInboxTask = {
@@ -326,6 +336,16 @@ vi.mock('@react-native-community/datetimepicker', () => ({
 }));
 
 describe('InboxProcessingModal', () => {
+  const processors: ReturnType<typeof create>[] = [];
+  const openFlow = async (onClose: () => void = vi.fn()) => {
+    let tree!: ReturnType<typeof create>;
+    await act(async () => {
+      tree = create(<InboxProcessingModal visible onClose={onClose} />);
+    });
+    processors.push(tree);
+    return tree.root;
+  };
+
   beforeEach(() => {
     mockSettings.features = undefined;
     mockSettings.gtd = { inboxProcessing: {}, taskEditor: undefined };
@@ -335,7 +355,13 @@ describe('InboxProcessingModal', () => {
     storeState.projects = [];
     storeState.areas = [];
     updateTask.mockReset();
-    updateTask.mockResolvedValue({ success: true });
+    updateTask.mockImplementation(async (id, updates, options) => ({
+      success: true,
+      ...(options?.captureUpdatedTask ? {
+        updatedTask: { ...storeState.tasks.find(task => task.id === id), ...updates },
+      } : {}),
+      ...(updates.status === 'done' ? { completion: { taskId: id, before: { status: 'next', isFocusedToday: true } } } : {}),
+    }));
     deleteTask.mockReset();
     deleteTask.mockResolvedValue({ success: true });
     restoreTask.mockReset();
@@ -344,6 +370,7 @@ describe('InboxProcessingModal', () => {
     undoTaskCompletion.mockResolvedValue(undefined);
     hapticsMock.impactAsync.mockClear();
     hapticsMock.notificationAsync.mockClear();
+    hapticsMock.selectionAsync.mockClear();
     asyncStorageMock.getItem.mockReset();
     asyncStorageMock.getItem.mockResolvedValue(null);
     asyncStorageMock.setItem.mockReset();
@@ -360,6 +387,7 @@ describe('InboxProcessingModal', () => {
   });
 
   afterEach(() => {
+    act(() => { processors.splice(0).forEach(tree => tree.unmount()); });
     setPlatform(originalPlatformOs);
   });
 
@@ -478,16 +506,128 @@ describe('InboxProcessingModal', () => {
     expandMoreOptions(root);
   };
 
-  it('asks one question per screen and only commits at the terminal step', () => {
+  it('preloads only the local mode while hidden and opens directly on Quick without re-reading', async () => {
+    asyncStorageMock.getItem.mockResolvedValue('quick');
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<InboxProcessingModal visible={false} onClose={vi.fn()} />); });
+    expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+    expect(asyncStorageMock.getItem).toHaveBeenCalledWith('mindwtr:view:inboxProcessingMode:v1');
+    asyncStorageMock.getItem.mockClear();
+    act(() => tree.update(<InboxProcessingModal visible onClose={vi.fn()} />));
+    expect(asyncStorageMock.getItem).not.toHaveBeenCalledWith('mindwtr:view:inboxProcessingMode:v1');
+    expect(tree.root.findByProps({ accessibilityLabel: 'Quick' }).props.accessibilityState.selected).toBe(true);
+    expect(findNodesWithText(tree.root, 'inbox.isActionable')).toHaveLength(0);
+    expect(findNodesWithText(tree.root, 'Move to Next')).not.toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it('shows no guessed mode during a slow read and keeps the fallback if a stale read arrives', async () => {
+    vi.useFakeTimers();
+    let resolve!: (mode: string) => void;
+    asyncStorageMock.getItem.mockReturnValue(new Promise<string>(done => { resolve = done; }));
+    try {
+      const root = await openFlow();
+      expect(root.findAllByProps({ accessibilityLabel: 'Guided' })).toHaveLength(0);
+      expect(findNodesWithText(root, 'inbox.isActionable')).toHaveLength(0);
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(root.findByProps({ accessibilityLabel: 'Guided' }).props.accessibilityState.selected).toBe(true);
+      await act(async () => resolve('quick'));
+      expect(root.findByProps({ accessibilityLabel: 'Guided' }).props.accessibilityState.selected).toBe(true);
+      expect(asyncStorageMock.setItem).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a hidden review host in sync even when its own storage read finishes late', async () => {
+    let resolve!: (mode: string) => void;
+    asyncStorageMock.getItem.mockReturnValueOnce(new Promise<string>(done => { resolve = done; }));
+    let review!: ReturnType<typeof create>;
+    act(() => { review = create(<InboxProcessingModal visible={false} onClose={vi.fn()} />); });
+    processors.push(review);
+    const inbox = await openFlow();
+    act(() => inbox.findByProps({ accessibilityLabel: 'Quick' }).props.onPress());
+    await act(async () => resolve('guided'));
+    act(() => review.update(<InboxProcessingModal visible onClose={vi.fn()} />));
+    expect(review.root.findByProps({ accessibilityLabel: 'Quick' }).props.accessibilityState.selected).toBe(true);
+    expect(findNodesWithText(review.root, 'inbox.isActionable')).toHaveLength(0);
+  });
+
+  it('reveals a quick decision once without animated scrolling when motion is reduced', async () => {
+    vi.useFakeTimers();
+    reducedMotionMock.value = true;
+    asyncStorageMock.getItem.mockResolvedValue('quick');
+    const scrollToEnd = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    try {
+      await act(async () => {
+        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />, {
+          createNodeMock: (node) => node.type === 'ScrollView' ? { scrollToEnd } : null,
+        });
+      });
+      pressStep(tree.root, 'inbox.delegate');
+      act(() => { vi.advanceTimersByTime(20); });
+      expect(scrollToEnd).toHaveBeenCalledExactlyOnceWith({ animated: false });
+    } finally {
+      act(() => tree.unmount());
+      vi.useRealTimers();
+    }
+  });
+
+  it('starts each question at the correct pose and routes hardware Back through the steps before closing', async () => {
+    const onClose = vi.fn();
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<InboxProcessingModal visible onClose={onClose} />); });
+    const initial = vi.spyOn(Reanimated, 'useSharedValue');
+    try {
+      pressStep(tree.root, 'inbox.yes');
+      expect(initial).toHaveBeenCalledWith(1);
+      initial.mockClear();
+      act(() => tree.root.findByType(Modal).props.onRequestClose());
+      expect(initial).toHaveBeenCalledWith(-1);
+      expect(findNodesWithText(tree.root, 'inbox.isActionable')).not.toHaveLength(0);
+      expect(onClose).not.toHaveBeenCalled();
+      act(() => tree.root.findByType(Modal).props.onRequestClose());
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(updateTask).not.toHaveBeenCalled();
+    } finally {
+      initial.mockRestore();
+      act(() => tree.unmount());
+    }
+  });
+
+  it('closes once when the last task disappears before its write resolves, without a loading flash', async () => {
+    const onClose = vi.fn();
+    let finish!: () => void;
+    updateTask.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ success: true });
+    }));
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<InboxProcessingModal visible onClose={onClose} />); });
+    pressStep(tree.root, 'inbox.someday');
+    pressStep(tree.root, 'File it');
+    expect(hapticsMock.selectionAsync).toHaveBeenCalledOnce();
+    expect(hapticsMock.notificationAsync).not.toHaveBeenCalled();
+    await flushAsyncActions();
+    expect(updateTask).toHaveBeenCalledOnce();
+    storeState.tasks = [];
+    act(() => tree.update(<InboxProcessingModal visible onClose={onClose} />));
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(findNodesWithText(tree.root, 'Loading next item...')).toHaveLength(0);
+    act(() => tree.update(<InboxProcessingModal visible={false} onClose={onClose} />));
+    storeState.tasks = [{ ...baseInboxTask, id: 'new-capture' }];
+    act(() => tree.update(<InboxProcessingModal visible onClose={onClose} />));
+    pressStep(tree.root, 'inbox.yes');
+    await act(async () => finish());
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(findNodesWithText(tree.root, 'inbox.twoMinRule')).not.toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it('asks one question per screen and only commits at the terminal step', async () => {
     storeState.tasks = [{ ...baseInboxTask, contexts: [], tags: [] }];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     // Step 1 is the only question on screen, and nothing can be filed yet.
     expect(findNodesWithText(root, 'inbox.isActionable').length).toBeGreaterThan(0);
@@ -520,15 +660,9 @@ describe('InboxProcessingModal', () => {
     expect(updateTask).not.toHaveBeenCalled();
   });
 
-  it('keeps the item anchored above every step', () => {
+  it('keeps the item anchored above every step', async () => {
     storeState.tasks = [{ ...baseInboxTask, title: 'Anchored capture', description: '# Heading\n**bold** note' }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     const title = () => root.findByProps({
       placeholder: 'taskEdit.titleLabel',
       accessibilityLabel: 'taskEdit.titleLabel',
@@ -543,15 +677,9 @@ describe('InboxProcessingModal', () => {
     expect(title()).toBe('Anchored capture');
   });
 
-  it('edits the capture title in place and opens the note on an explicit tap', () => {
+  it('edits the capture title in place and opens the note on an explicit tap', async () => {
     storeState.tasks = [{ ...baseInboxTask }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     const titleInput = root.findByProps({
       placeholder: 'taskEdit.titleLabel',
       accessibilityLabel: 'taskEdit.titleLabel',
@@ -582,14 +710,7 @@ describe('InboxProcessingModal', () => {
 
   it('keeps the title editable on every step of both modes', async () => {
     storeState.tasks = [{ ...baseInboxTask }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-    await flushAsyncActions();
-
-    const root = tree!.root;
+    const root = await openFlow();
     const titleInput = () => root.findByProps({
       placeholder: 'taskEdit.titleLabel',
       accessibilityLabel: 'taskEdit.titleLabel',
@@ -607,27 +728,16 @@ describe('InboxProcessingModal', () => {
     // ...and in quick mode.
     asyncStorageMock.getItem.mockResolvedValue('quick');
     storeState.tasks = [{ ...baseInboxTask }];
-    let quickTree: ReturnType<typeof create>;
-    act(() => {
-      quickTree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-    await flushAsyncActions();
-
-    expect(quickTree!.root.findByProps({
+    const quick = await openFlow();
+    expect(quick.findByProps({
       placeholder: 'taskEdit.titleLabel',
       accessibilityLabel: 'taskEdit.titleLabel',
     }).props.value).toBe('Inbox task');
   });
 
-  it('steps back to the previous question and clears the answer it derived', () => {
+  it('steps back to the previous question and clears the answer it derived', async () => {
     storeState.tasks = [{ ...baseInboxTask, contexts: [], tags: [] }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     chooseActionableLonger(root);
     expect(findNodesWithText(root, 'inbox.whoShouldDoIt').length).toBeGreaterThan(0);
 
@@ -643,16 +753,10 @@ describe('InboxProcessingModal', () => {
     expect(findNodesWithText(root, '‹ Back')).toHaveLength(0);
   });
 
-  it('keeps optional scheduling available for delegated tasks without showing project metadata', () => {
+  it('keeps optional scheduling available for delegated tasks without showing project metadata', async () => {
     mockSettings.gtd.inboxProcessing = { scheduleEnabled: true };
     storeState.tasks = [{ ...baseInboxTask, contexts: [], tags: [] }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     chooseActionableLonger(root);
 
     act(() => {
@@ -667,35 +771,28 @@ describe('InboxProcessingModal', () => {
     expect(root.findAllByProps({ placeholder: 'inbox.addContextPlaceholder' })).toHaveLength(0);
   });
 
-  it('keeps the processing form keyboard-aware on iOS', () => {
+  it('keeps the processing form keyboard-aware on iOS', async () => {
     setPlatform('ios');
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
+    const root = await openFlow(onClose);
 
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const keyboardAvoidingView = tree!.root.findByType(KeyboardAvoidingView);
+    const keyboardAvoidingView = root.findByType(KeyboardAvoidingView);
     expect(keyboardAvoidingView.props.behavior).toBe('padding');
     expect(keyboardAvoidingView.props.keyboardVerticalOffset).toBe(48);
 
-    const processingScroll = tree!.root.findByType(ScrollView);
+    const processingScroll = root.findByType(ScrollView);
 
     expect(processingScroll.props.automaticallyAdjustKeyboardInsets).toBe(true);
     expect(processingScroll.props.keyboardDismissMode).toBe('interactive');
     expect(processingScroll.props.keyboardShouldPersistTaps).toBe('handled');
   });
 
-  it('renders as a transparent self-backed window on Android (OnePlus letterbox fix)', () => {
+  it('renders as a transparent self-backed window on Android (OnePlus letterbox fix)', async () => {
     setPlatform('android');
     const onClose = vi.fn();
-    let tree!: ReturnType<typeof create>;
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
+    const root = await openFlow(onClose);
 
-    const modal = tree.root.findByType(Modal);
+    const modal = root.findByType(Modal);
     // A non-transparent full-screen Modal window is letterboxed instead of
     // resized by some OEM Android 15 builds when the keyboard opens, leaving a
     // black band under the note input. Transparent + own opaque background
@@ -706,7 +803,7 @@ describe('InboxProcessingModal', () => {
     expect(modal.props.presentationStyle).toBeUndefined();
   });
 
-  it('lifts the Android processing form by the measured keyboard inset instead of resizing', () => {
+  it('lifts the Android processing form by the measured keyboard inset instead of resizing', async () => {
     setPlatform('android');
     const listeners = new Map<string, (event?: any) => void>();
     const addListener = vi.spyOn(Keyboard, 'addListener').mockImplementation((event: string, callback: any) => {
@@ -714,11 +811,7 @@ describe('InboxProcessingModal', () => {
       return { remove: vi.fn() } as any;
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
+    const root = await openFlow(onClose);
 
     expect(addListener).toHaveBeenCalledWith('keyboardDidShow', expect.any(Function));
     expect(addListener).toHaveBeenCalledWith('keyboardDidChangeFrame', expect.any(Function));
@@ -728,7 +821,7 @@ describe('InboxProcessingModal', () => {
       listeners.get('keyboardDidShow')?.({ endCoordinates: { height: 280 } });
     });
 
-    const keyboardAvoidingView = tree!.root.findByType(KeyboardAvoidingView);
+    const keyboardAvoidingView = root.findByType(KeyboardAvoidingView);
     expect(keyboardAvoidingView.props.behavior).toBeUndefined();
     expect(flattenStyle(keyboardAvoidingView.props.style).paddingBottom).toBe(280);
 
@@ -736,7 +829,7 @@ describe('InboxProcessingModal', () => {
       listeners.get('keyboardDidHide')?.();
     });
 
-    expect(flattenStyle(tree!.root.findByType(KeyboardAvoidingView).props.style).paddingBottom).toBeUndefined();
+    expect(flattenStyle(root.findByType(KeyboardAvoidingView).props.style).paddingBottom).toBeUndefined();
   });
 
   it('replaces the header next action with skip and saves edits before advancing', async () => {
@@ -749,13 +842,7 @@ describe('InboxProcessingModal', () => {
     addProject.mockClear();
     addTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     openAnchorEditor(root);
     const titleInput = root.findByProps({ placeholder: 'taskEdit.titleLabel', accessibilityLabel: 'taskEdit.titleLabel' });
     const descriptionInput = root.findByProps({ placeholder: 'taskEdit.descriptionPlaceholder' });
@@ -776,7 +863,7 @@ describe('InboxProcessingModal', () => {
       skipButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         title: 'Renamed inbox task',
@@ -795,13 +882,7 @@ describe('InboxProcessingModal', () => {
     storeState.tasks = [{ ...baseInboxTask, contexts: [], tags: [] }];
     storeState.projects = [workProject];
     storeState.areas = [workArea, homeArea];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     const titleInput = root.findByProps({ placeholder: 'taskEdit.titleLabel', accessibilityLabel: 'taskEdit.titleLabel' });
     act(() => {
       titleInput.props.onChangeText('Call Alice @phone #urgent !Home /due:2026-09-01');
@@ -811,7 +892,7 @@ describe('InboxProcessingModal', () => {
     pressStep(root, 'File it');
     await flushAsyncActions();
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'next',
@@ -828,13 +909,7 @@ describe('InboxProcessingModal', () => {
   // back to this pass on a date. Someday + a review date, which Daily and
   // Weekly Review already read as "due to reconsider".
   it('incubates a capture as Someday with the return date', async () => {
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     act(() => {
       findPressableWithText(root, 'Incubate').props.onPress();
     });
@@ -849,7 +924,7 @@ describe('InboxProcessingModal', () => {
     pressStep(root, 'File it');
     await flushAsyncActions();
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'someday',
@@ -858,7 +933,7 @@ describe('InboxProcessingModal', () => {
     );
   });
 
-  it('brings a due incubated item back into the pass and says where it came from', () => {
+  it('brings a due incubated item back into the pass and says where it came from', async () => {
     storeState.tasks = [{
       ...baseInboxTask,
       id: 'incubated-1',
@@ -866,64 +941,40 @@ describe('InboxProcessingModal', () => {
       status: 'someday',
       reviewAt: '2026-01-01',
     }];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
     expect(findNodesWithText(root, 'Back to clarify').length).toBeGreaterThan(0);
   });
 
-  it('hides the two-minute section when that shortcut is disabled', () => {
+  it('hides the two-minute section when that shortcut is disabled', async () => {
     mockSettings.features = undefined;
     mockSettings.gtd.inboxProcessing = { twoMinuteEnabled: false };
     storeState.projects = [];
     storeState.areas = [];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     expect(root.findAllByProps({ children: '✅ inbox.doneIt' })).toHaveLength(0);
   });
 
-  it('hides the contexts and tags section when disabled', () => {
+  it('hides the contexts and tags section when disabled', async () => {
     mockSettings.features = undefined;
     mockSettings.gtd.inboxProcessing = { contextStepEnabled: false };
     storeState.projects = [];
     storeState.areas = [];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     revealDeferredOptions(root);
 
     expect(root.findAllByProps({ placeholder: 'inbox.addContextPlaceholder' })).toHaveLength(0);
   });
 
-  it('preselects the task area and filters project choices by it', () => {
+  it('preselects the task area and filters project choices by it', async () => {
     storeState.tasks = [{ ...baseInboxTask, areaId: workArea.id }];
     storeState.areas = [workArea, homeArea];
     storeState.projects = [workProject, homeProject];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     revealDeferredOptions(root);
 
@@ -941,17 +992,11 @@ describe('InboxProcessingModal', () => {
     expect(findNodesWithText(root, 'Home Project').length).toBeGreaterThan(0);
   });
 
-  it('searches projects outside the selected area while the browse list stays scoped (#987)', () => {
+  it('searches projects outside the selected area while the browse list stays scoped (#987)', async () => {
     storeState.tasks = [{ ...baseInboxTask, areaId: workArea.id }];
     storeState.areas = [workArea, homeArea];
     storeState.projects = [workProject, homeProject];
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow();
 
     revealDeferredOptions(root);
 
@@ -1001,13 +1046,7 @@ describe('InboxProcessingModal', () => {
       },
     ];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     openAnchorEditor(root);
     expect(root.findByProps({ placeholder: 'taskEdit.titleLabel', accessibilityLabel: 'taskEdit.titleLabel' }).props.value).toBe('Work inbox');
@@ -1023,7 +1062,7 @@ describe('InboxProcessingModal', () => {
       skipButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'work-inbox',
       expect.objectContaining({
         title: 'Work inbox',
@@ -1048,13 +1087,7 @@ describe('InboxProcessingModal', () => {
       updatedAt: '2025-01-01T00:00:00.000Z',
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const projectInput = root.findByProps({ placeholder: 'projects.addPlaceholder' });
 
@@ -1089,13 +1122,7 @@ describe('InboxProcessingModal', () => {
       updatedAt: '2025-01-01T00:00:00.000Z',
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     walkToProjectConversion(root);
 
@@ -1125,7 +1152,7 @@ describe('InboxProcessingModal', () => {
       '#3b82f6',
       { areaId: workArea.id },
     );
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         title: 'Draft launch brief',
@@ -1195,13 +1222,7 @@ describe('InboxProcessingModal', () => {
       status: 'active',
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     walkToProjectConversion(root);
     act(() => {
       findTextInputByAccessibilityLabel(root, 'projects.projectName').props.onChangeText('Plan Launch');
@@ -1222,7 +1243,7 @@ describe('InboxProcessingModal', () => {
       status: 'inbox',
       projectId: expectedProjectId,
     });
-    expect(updateTask).toHaveBeenCalledWith('inbox-1', expect.objectContaining({
+    expectInboxDecisionWrite('inbox-1', expect.objectContaining({
       title: 'Draft launch brief',
       status: 'next',
       projectId: expectedProjectId,
@@ -1230,15 +1251,9 @@ describe('InboxProcessingModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('chains a fresh action input from keyboard submit instead of converting (#827)', () => {
+  it('chains a fresh action input from keyboard submit instead of converting (#827)', async () => {
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     walkToProjectConversion(root);
 
@@ -1287,13 +1302,7 @@ describe('InboxProcessingModal', () => {
       updatedAt: '2025-01-01T00:00:00.000Z',
     });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     walkToProjectConversion(root);
     act(() => {
@@ -1326,7 +1335,7 @@ describe('InboxProcessingModal', () => {
       findPressableWithText(root, 'process.createProject').props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         title: 'Draft launch brief',
@@ -1358,13 +1367,7 @@ describe('InboxProcessingModal', () => {
       .mockResolvedValueOnce({ success: false, error: 'Offline' })
       .mockResolvedValueOnce({ success: true });
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     walkToProjectConversion(root);
     act(() => {
       findTextInputByAccessibilityLabel(root, 'projects.projectName').props.onChangeText('Plan Launch');
@@ -1413,7 +1416,7 @@ describe('InboxProcessingModal', () => {
       'Send invitations',
     ]);
     expect(updateTask).toHaveBeenCalledTimes(1);
-    expect(updateTask).toHaveBeenCalledWith('inbox-1', expect.objectContaining({
+    expectInboxDecisionWrite('inbox-1', expect.objectContaining({
       title: 'Draft launch brief',
       status: 'next',
       projectId: 'project-created',
@@ -1421,7 +1424,7 @@ describe('InboxProcessingModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('suggests existing contexts and tags while typing without a prefix', () => {
+  it('suggests existing contexts and tags while typing without a prefix', async () => {
     mockSettings.gtd.taskEditor = { hidden: [] };
     storeState.tasks = [
       { ...baseInboxTask },
@@ -1436,13 +1439,7 @@ describe('InboxProcessingModal', () => {
       },
     ];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const tokenInput = root.findByProps({ placeholder: '@home' });
 
@@ -1462,7 +1459,7 @@ describe('InboxProcessingModal', () => {
     expect(findNodeWithText(root, '#urgent')).toBeTruthy();
   });
 
-  it('suggests existing assignees in the assigned-to field', () => {
+  it('suggests existing assignees in the assigned-to field', async () => {
     mockSettings.gtd.taskEditor = { hidden: [] };
     storeState.tasks = [
       { ...baseInboxTask },
@@ -1478,13 +1475,7 @@ describe('InboxProcessingModal', () => {
       },
     ];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const assignedToInput = root.findByProps({ placeholder: 'taskEdit.assignedToPlaceholder' });
 
@@ -1502,30 +1493,18 @@ describe('InboxProcessingModal', () => {
     expect(root.findByProps({ placeholder: 'taskEdit.assignedToPlaceholder' }).props.value).toBe('Alexandra');
   });
 
-  it('still shows reference during inbox processing when the old setting is disabled', () => {
+  it('still shows reference during inbox processing when the old setting is disabled', async () => {
     mockSettings.features = undefined;
     mockSettings.gtd.inboxProcessing = { referenceEnabled: false };
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     expect(findNodeWithText(root, 'nav.reference')).toBeTruthy();
   });
 
-  it('opens on the first question with the item anchored and the editor closed', () => {
+  it('opens on the first question with the item anchored and the editor closed', async () => {
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     expect(findNodesWithText(root, 'inbox.isActionable').length).toBeGreaterThan(0);
     // The title is editable in place from the first step; the note is one tap away.
@@ -1535,19 +1514,13 @@ describe('InboxProcessingModal', () => {
     expect(root.findAllByProps({ placeholder: 'taskEdit.descriptionPlaceholder' })).toHaveLength(0);
   });
 
-  it('includes future-start inbox tasks in processing', () => {
+  it('includes future-start inbox tasks in processing', async () => {
     storeState.tasks = [{
       ...baseInboxTask,
       startTime: '2999-01-01',
     }];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     expect(root.findByProps({ placeholder: 'taskEdit.titleLabel', accessibilityLabel: 'taskEdit.titleLabel' }).props.value)
       .toBe('Inbox task');
@@ -1556,13 +1529,7 @@ describe('InboxProcessingModal', () => {
 
   it('moves Later items to next with a date-only start date', async () => {
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1601,7 +1568,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'next',
@@ -1612,16 +1579,10 @@ describe('InboxProcessingModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('moves Later items with the configured default schedule time', () => {
+  it('moves Later items with the configured default schedule time', async () => {
     mockSettings.gtd.defaultScheduleTime = '09:00';
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1658,7 +1619,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'next',
@@ -1667,16 +1628,10 @@ describe('InboxProcessingModal', () => {
     );
   });
 
-  it('allows Later items to stay date-only when a default schedule time is configured', () => {
+  it('allows Later items to stay date-only when a default schedule time is configured', async () => {
     mockSettings.gtd.defaultScheduleTime = '09:00';
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1724,7 +1679,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'next',
@@ -1735,13 +1690,7 @@ describe('InboxProcessingModal', () => {
 
   it('requires a start date before filing a Later item', async () => {
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1783,13 +1732,7 @@ describe('InboxProcessingModal', () => {
       },
     ];
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     const laterButton = findPressableWithText(root, 'Start later');
 
     if (!laterButton) {
@@ -1821,13 +1764,7 @@ describe('InboxProcessingModal', () => {
   it('saves the selected priority when the priority field is shown', async () => {
     mockSettings.gtd.taskEditor = { hidden: [] };
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const priorityLabel = root.findByProps({ children: 'priority.high' });
     const priorityButton = priorityLabel.parent;
@@ -1853,7 +1790,7 @@ describe('InboxProcessingModal', () => {
       skipButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         projectId: undefined,
@@ -1868,13 +1805,7 @@ describe('InboxProcessingModal', () => {
   it('saves energy level and time estimate during inbox processing', async () => {
     mockSettings.gtd.taskEditor = { hidden: [] };
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     revealDeferredOptions(root);
     const energyLabel = root.findByProps({ children: 'energyLevel.high' });
     const energyButton = energyLabel.parent;
@@ -1896,7 +1827,7 @@ describe('InboxProcessingModal', () => {
       skipButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         energyLevel: 'high',
@@ -1907,7 +1838,7 @@ describe('InboxProcessingModal', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('hides organization fields when the task editor layout disables them', () => {
+  it('hides organization fields when the task editor layout disables them', async () => {
     mockSettings.gtd = {
       inboxProcessing: {},
       taskEditor: {
@@ -1915,13 +1846,7 @@ describe('InboxProcessingModal', () => {
       },
     };
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
 
     revealDeferredOptions(root);
 
@@ -1938,13 +1863,7 @@ describe('InboxProcessingModal', () => {
     storeState.areas = [];
     updateTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     chooseActionableLonger(root);
     const delegateButton = findPressableWithText(root, 'inbox.delegate');
 
@@ -1973,7 +1892,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'waiting',
@@ -1993,13 +1912,7 @@ describe('InboxProcessingModal', () => {
     storeState.areas = [];
     updateTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     chooseActionableLonger(root);
     pressStep(root, 'inbox.delegate');
     expandMoreOptions(root);
@@ -2031,7 +1944,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'waiting',
@@ -2051,13 +1964,7 @@ describe('InboxProcessingModal', () => {
     storeState.areas = [];
     updateTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     chooseActionableLonger(root);
     pressStep(root, 'inbox.delegate');
     expandMoreOptions(root);
@@ -2089,7 +1996,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'waiting',
@@ -2108,13 +2015,7 @@ describe('InboxProcessingModal', () => {
     storeState.areas = [];
     updateTask.mockClear();
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     chooseActionableLonger(root);
     const delegateButton = findPressableWithText(root, 'inbox.delegate');
 
@@ -2137,7 +2038,7 @@ describe('InboxProcessingModal', () => {
       nextTaskButton.props.onPress();
     });
 
-    expect(updateTask).toHaveBeenCalledWith(
+    expectInboxDecisionWrite(
       'inbox-1',
       expect.objectContaining({
         status: 'waiting',
@@ -2157,13 +2058,7 @@ describe('InboxProcessingModal', () => {
     clarifyTask.mockReset();
     clarifyTask.mockImplementation(() => new Promise(() => {}));
     const onClose = vi.fn();
-    let tree: ReturnType<typeof create>;
-
-    act(() => {
-      tree = create(<InboxProcessingModal visible onClose={onClose} />);
-    });
-
-    const root = tree!.root;
+    const root = await openFlow(onClose);
     openAnchorEditor(root);
     const aiClarifyLabel = root.findByProps({ children: 'taskEdit.aiClarify' });
     const aiClarifyButton = aiClarifyLabel.parent;
@@ -2182,15 +2077,6 @@ describe('InboxProcessingModal', () => {
   });
 
   describe('terminal decisions', () => {
-    const openFlow = async () => {
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      return tree!.root;
-    };
-
     const pressAsync = async (root: ReturnType<typeof create>['root'], text: string) => {
       await act(async () => {
         findPressableWithText(root, text).props.onPress();
@@ -2345,7 +2231,7 @@ describe('InboxProcessingModal', () => {
         recurrence,
         priority: 'high',
         timeEstimate: '30min',
-      }));
+      }), { expectedTask: expect.objectContaining({ status: 'reference' }) });
     });
 
     it('trashes from the first question and offers to put it back', async () => {
@@ -2386,7 +2272,9 @@ describe('InboxProcessingModal', () => {
         await Promise.resolve();
       });
 
-      expect(updateTask).toHaveBeenLastCalledWith('inbox-1', expect.objectContaining({ status: 'inbox' }));
+      expect(updateTask).toHaveBeenLastCalledWith('inbox-1', expect.objectContaining({ status: 'inbox' }), {
+        expectedTask: expect.objectContaining({ status: 'someday' }),
+      });
     });
 
     it('binds each queued Undo toast to the decision that created it', async () => {
@@ -2417,11 +2305,9 @@ describe('InboxProcessingModal', () => {
       expect(updateTask).toHaveBeenLastCalledWith(
         'inbox-a',
         expect.objectContaining({ status: 'inbox' }),
+        { expectedTask: expect.objectContaining({ id: 'inbox-a', status: 'someday' }) },
       );
-      expect(updateTask).not.toHaveBeenCalledWith(
-        'inbox-b',
-        expect.objectContaining({ status: 'inbox' }),
-      );
+      expect(updateTask.mock.calls.filter(([, updates]) => updates.status === 'inbox')).toHaveLength(1);
     });
 
     it('uses recurrence-aware completion undo for a recurring two-minute item', async () => {
@@ -2443,16 +2329,176 @@ describe('InboxProcessingModal', () => {
 
       expect(undoTaskCompletion).toHaveBeenCalledWith(
         'inbox-1',
-        'inbox',
+        'next',
         true,
         expect.objectContaining({
-          restoreUpdates: expect.objectContaining({
-            status: 'inbox',
-            recurrence: recurringTask.recurrence,
-          }),
+          recurringCompletion: expect.objectContaining({ taskId: 'inbox-1', before: { status: 'next', isFocusedToday: true } }),
         }),
       );
     });
+
+    it('undoes the exact recurring Inbox write when a refresh replaces task objects before the toast', async () => {
+      const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+      const originalState = core.useTaskStore.getState();
+      const task = { ...baseInboxTask, status: 'inbox' as const, recurrence: 'daily' as const, dueDate: '2026-06-01' };
+      storeState.tasks = [task];
+      core.useTaskStore.setState({ _allTasks: [task] });
+      updateTask.mockImplementationOnce(async (id, updates, options) => {
+        const result = await core.useTaskStore.getState().updateTask(id, updates, options);
+        core.useTaskStore.setState(state => ({ _allTasks: structuredClone(state._allTasks) }));
+        return result;
+      });
+      undoTaskCompletion.mockImplementationOnce(core.undoTaskCompletion);
+      try {
+        const root = await openFlow();
+        pressStep(root, 'inbox.yes');
+        await pressAsync(root, 'inbox.doneIt');
+        const next = core.useTaskStore.getState().tasks.find(item => item.id !== task.id);
+        expect(next).toBeDefined();
+
+        await act(async () => { await undoToast()!.onAction(); });
+
+        expect(core.useTaskStore.getState()._tasksById.get(task.id)?.status).toBe('inbox');
+        expect(core.useTaskStore.getState()._tasksById.get(next!.id)?.deletedAt).toBeTruthy();
+      } finally {
+        await core.flushPendingSave();
+        core.useTaskStore.setState(originalState, true);
+      }
+    });
+
+    it.each(['ordinary', 'recurring', 'filed'] as const)(
+      'preserves notes saved at eight seconds when a ten-second Inbox Undo runs (%s)',
+      async kind => {
+        const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+        const store = core.useTaskStore;
+        const original = store.getState();
+        const started = Date.parse('2026-06-01T08:00:00Z');
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(started);
+        const task = {
+          ...baseInboxTask, status: 'inbox' as const, rev: 1,
+          ...(kind === 'recurring' ? { recurrence: 'daily' as const, dueDate: '2026-06-01' } : {}),
+        };
+        storeState.tasks = [task];
+        store.setState({ _allTasks: [task], settings: { deviceId: 'local' } });
+        updateTask.mockImplementation(store.getState().updateTask);
+        undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+        try {
+          const root = await openFlow();
+          if (kind === 'filed') {
+            await pressAsync(root, 'nav.reference');
+          } else {
+            pressStep(root, 'inbox.yes');
+            await pressAsync(root, 'inbox.doneIt');
+          }
+          const toast = undoToast()!;
+          vi.setSystemTime(started + 8000);
+          await store.getState().updateTask(task.id, { description: 'Newly saved notes' });
+          const saved = structuredClone(store.getState()._allTasks);
+          expect(saved[0]).toMatchObject({ status: kind === 'filed' ? 'reference' : 'done', rev: 3 });
+          expect(saved).toHaveLength(kind === 'recurring' ? 2 : 1);
+
+          vi.setSystemTime(started + 10000);
+          await act(async () => { await toast.onAction(); });
+
+          expect(store.getState()._allTasks).toEqual(saved);
+          expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
+            tone: 'error', message: translate(kind === 'filed' ? 'inbox.undoExpired' : 'task.undoExpired'),
+          }));
+        } finally {
+          await core.flushPendingSave();
+          store.setState(original, true);
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it.each(['before Undo', 'at its final write'] as const)(
+      'preserves a waiting parent when an import enters the ten-second Inbox Undo barrier %s',
+      async overlap => {
+        const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+        const store = core.useTaskStore;
+        const original = store.getState();
+        const originalAdapter = core.getStorageAdapter();
+        const task = { ...baseInboxTask, status: 'inbox' as const, rev: 1 };
+        let document: import('@mindwtr/core').AppData = {
+          tasks: [task], projects: [], areas: [], sections: [], settings: { deviceId: 'local' },
+        };
+        const adapter = {
+          getData: async () => structuredClone(document),
+          saveData: async (data: typeof document) => { document = structuredClone(data); },
+        };
+        const started = Date.parse('2026-06-01T08:00:00Z');
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(started);
+        core.setStorageAdapter(adapter);
+        storeState.tasks = [task];
+        store.setState({ _allTasks: [task], settings: document.settings });
+        updateTask.mockImplementation(store.getState().updateTask);
+        undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+        let release!: () => void;
+        const allowImport = new Promise<void>(resolve => { release = resolve; });
+        let entered!: () => void;
+        const importing = new Promise<void>(resolve => { entered = resolve; });
+        try {
+          const root = await openFlow();
+          pressStep(root, 'inbox.yes');
+          await pressAsync(root, 'inbox.doneIt');
+          const toast = undoToast()!;
+          vi.setSystemTime(started + 8000);
+          let fileReady!: () => void;
+          const readingFile = new Promise<void>(resolve => { fileReady = resolve; });
+          const documentWrite = readingFile.then(() => core.runDataTransferTransactionWithoutSnapshot({
+            operation: 'Inbox parent import',
+            flushPendingSave: core.flushPendingSave,
+            getCurrentChangeAt: () => store.getState().lastDataChangeAt,
+            readCurrentData: adapter.getData,
+            apply: data => ({
+              data: { ...data, tasks: data.tasks.map(t => ({
+                ...t, status: 'waiting', rev: 44, revBy: 'remote', description: 'Imported notes',
+              })) },
+              result: undefined,
+            }),
+            persistData: async data => { entered(); await allowImport; await adapter.saveData(data); },
+            refreshData: () => store.getState().fetchData(),
+          }));
+          if (overlap === 'before Undo') {
+            fileReady();
+            await importing;
+          } else {
+            // Finish reading the import after Undo checks the parent, just before the
+            // atomic batch reaches the real store's document-write barrier.
+            const write = store.getState().batchUpdateTasks;
+            store.setState({ batchUpdateTasks: async (...args) => {
+              fileReady();
+              await importing;
+              const updating = write(...args);
+              release();
+              return updating;
+            } });
+          }
+          vi.setSystemTime(started + 10000);
+          await act(async () => {
+            const undo = toast.onAction();
+            if (overlap === 'before Undo') release();
+            await Promise.all([undo, documentWrite]);
+          });
+
+          expect(store.getState()._tasksById.get(task.id)).toMatchObject({
+            status: 'waiting', rev: 44, revBy: 'remote', description: 'Imported notes',
+          });
+          expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
+            tone: 'error', message: translate('task.undoExpired'),
+          }));
+        } finally {
+          release();
+          await core.flushPendingSave();
+          core.setStorageAdapter(originalAdapter);
+          store.setState(original, true);
+          vi.useRealTimers();
+        }
+      },
+    );
 
     it('marks completing an item with semantic success feedback', async () => {
       const root = await openFlow();
@@ -2467,7 +2513,52 @@ describe('InboxProcessingModal', () => {
       expect(hapticsMock.notificationAsync).toHaveBeenCalledWith('success');
     });
 
-    it('does not buzz or offer Undo when the write fails', async () => {
+    it('keeps the storage error detail when a filed Inbox Undo fails', async () => {
+      const root = await openFlow();
+      await pressAsync(root, 'nav.reference');
+      updateTask.mockResolvedValueOnce({ success: false, error: 'Device storage is full' });
+      await act(async () => { await undoToast()!.onAction(); });
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({
+        tone: 'error', message: 'Device storage is full',
+      }));
+    });
+
+    it('offers no Inbox Undo when a successful retry returns no committed task', async () => {
+      const root = await openFlow();
+      updateTask.mockResolvedValueOnce({ success: true });
+      await pressAsync(root, 'nav.reference');
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ message: 'Inbox task moved to reference' }));
+      expect(undoToast()).toBeUndefined();
+    });
+
+    it.each([true, false])('restores the Inbox star when there is an available focus slot (%s)', async available => {
+      const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+      const store = core.useTaskStore;
+      const original = store.getState();
+      const task = { ...baseInboxTask, status: 'inbox' as const, isFocusedToday: true, focusOrder: 8, rev: 1 };
+      const other = { ...baseInboxTask, id: 'other', status: 'next' as const };
+      storeState.tasks = [task];
+      store.setState({ _allTasks: [task, other], settings: { deviceId: 'local', gtd: { focusTaskLimit: 1 } } });
+      updateTask.mockImplementation(store.getState().updateTask);
+      undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+      try {
+        const root = await openFlow();
+        pressStep(root, 'inbox.yes');
+        await pressAsync(root, 'inbox.doneIt');
+        if (!available) await store.getState().updateTask(other.id, { isFocusedToday: true });
+        await act(async () => { await undoToast()!.onAction(); });
+        const restored = store.getState()._tasksById.get(task.id);
+        // The upstream store promotes a starred Inbox task to Next.
+        expect(restored).toMatchObject({ status: available ? 'next' : 'inbox', rev: 3 });
+        expect(restored?.isFocusedToday === true).toBe(available);
+        expect(restored?.focusOrder).toBe(available ? 8 : undefined);
+      } finally {
+        await core.flushPendingSave();
+        store.setState(original, true);
+      }
+    });
+
+    it('does not signal success or offer Undo when the write fails', async () => {
       updateTask.mockResolvedValue({ success: false, error: 'nope' });
       const root = await openFlow();
 
@@ -2481,7 +2572,7 @@ describe('InboxProcessingModal', () => {
     });
 
     it('transitions each answered question forward within the motion budget', async () => {
-      const timing = vi.spyOn(Animated, 'timing');
+      const timing = vi.spyOn(Reanimated, 'withTiming');
       try {
         const root = await openFlow();
         timing.mockClear();
@@ -2489,7 +2580,10 @@ describe('InboxProcessingModal', () => {
         pressStep(root, 'inbox.yes');
 
         expect(timing).toHaveBeenCalled();
+        pressStep(root, '‹ Back');
+        expect(timing).toHaveBeenCalledTimes(2);
         for (const [, config] of timing.mock.calls) {
+          expect((config as any).easing(0.5)).toBeGreaterThan(0.75);
           expect((config as any).duration).toBeGreaterThanOrEqual(150);
           expect((config as any).duration).toBeLessThanOrEqual(250);
         }
@@ -2500,7 +2594,7 @@ describe('InboxProcessingModal', () => {
 
     it('lands each step flat instead of animating when reduce motion is on', async () => {
       reducedMotionMock.value = true;
-      const timing = vi.spyOn(Animated, 'timing');
+      const timing = vi.spyOn(Reanimated, 'withTiming');
       try {
         const root = await openFlow();
         timing.mockClear();
@@ -2515,15 +2609,6 @@ describe('InboxProcessingModal', () => {
     });
   });
   describe('guided and quick modes', () => {
-    const openFlow = async () => {
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      return tree!.root;
-    };
-
     const pressAsync = async (root: ReturnType<typeof create>['root'], text: string) => {
       await act(async () => {
         findPressableWithText(root, text).props.onPress();
@@ -2554,12 +2639,13 @@ describe('InboxProcessingModal', () => {
 
       expect(asyncStorageMock.setItem).toHaveBeenCalledWith('mindwtr:view:inboxProcessingMode:v1', 'quick');
       expect(findNodesWithText(root, 'inbox.isActionable')).toHaveLength(0);
-      expect(findNodesWithText(root, 'inbox.illDoIt').length).toBeGreaterThan(0);
+      expect(findNodesWithText(root, 'Move to Next').length).toBeGreaterThan(0);
       // The synced GTD settings document is never touched by a layout choice.
       expect(storeState.updateSettings).not.toHaveBeenCalled();
       const guidedAction = root.findByProps({ accessibilityLabel: 'Guided', accessibilityRole: 'button' });
       expect(guidedAction).toBeTruthy();
-      expect(guidedAction.props.accessibilityState).toBeUndefined();
+      expect(guidedAction.props.accessibilityState).toEqual({ selected: false });
+      expect(root.findByProps({ accessibilityLabel: 'Quick', accessibilityRole: 'button' }).props.accessibilityState).toEqual({ selected: true });
     });
 
     it('walks the guided tree by default', async () => {
@@ -2574,7 +2660,7 @@ describe('InboxProcessingModal', () => {
       const root = await openFlow();
 
       expect(findNodesWithText(root, 'inbox.isActionable')).toHaveLength(0);
-      for (const label of ['inbox.illDoIt', 'taskEdit.projectLabel', 'Start later', 'inbox.delegate', 'inbox.someday', 'nav.reference', 'inbox.trash']) {
+      for (const label of ['Move to Next', 'taskEdit.projectLabel', 'Start later', 'inbox.delegate', 'inbox.someday', 'nav.reference', 'inbox.trash']) {
         expect(findNodesWithText(root, label).length).toBeGreaterThan(0);
       }
     });
@@ -2600,10 +2686,32 @@ describe('InboxProcessingModal', () => {
       storeState.tasks = [carriedTask()];
 
       const quick = await openFlow();
-      await pressAsync(quick, 'inbox.illDoIt');
+      await pressAsync(quick, 'Move to Next');
 
       expect(updateTask).toHaveBeenCalledTimes(1);
       expect(updateTask.mock.calls[0]).toEqual(guidedCall);
+    });
+
+    it('applies the project and date chosen on the quick entry screen in one write', async () => {
+      asyncStorageMock.getItem.mockResolvedValue('quick');
+      mockSettings.gtd.inboxProcessing = { scheduleEnabled: true };
+      mockSettings.gtd.taskEditor = { hidden: [] };
+      storeState.projects = [workProject];
+      const root = await openFlow();
+      expandMoreOptions(root);
+      pressStep(root, 'Work Project');
+      act(() => {
+        root.findByProps({ accessibilityLabel: 'taskEdit.dueDateLabel', accessibilityRole: 'button' }).props.onPress();
+      });
+      act(() => {
+        root.findByType('DateTimePicker' as any).props.onChange({ type: 'set' }, new Date(2026, 2, 23, 12));
+      });
+      expect(updateTask).not.toHaveBeenCalled();
+      await pressAsync(root, 'Move to Next');
+      expect(updateTask).toHaveBeenCalledTimes(1);
+      expectInboxDecisionWrite('inbox-1', expect.objectContaining({
+        status: 'next', projectId: workProject.id, dueDate: '2026-03-23',
+      }));
     });
 
     it('trashes identically in both modes', async () => {
@@ -2637,7 +2745,7 @@ describe('InboxProcessingModal', () => {
 
       pressStep(root, '‹ Back');
 
-      expect(findNodesWithText(root, 'inbox.illDoIt').length).toBeGreaterThan(0);
+      expect(findNodesWithText(root, 'Move to Next').length).toBeGreaterThan(0);
     });
 
     it('files Waiting identically in both modes', async () => {
@@ -2737,12 +2845,7 @@ describe('InboxProcessingModal', () => {
   describe('capability parity with the old flow', () => {
     const openMode = async (mode: 'guided' | 'quick') => {
       asyncStorageMock.getItem.mockResolvedValue(mode);
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      return tree!.root;
+      return openFlow();
     };
 
     const pressAsync = async (root: ReturnType<typeof create>['root'], text: string) => {
@@ -2766,7 +2869,7 @@ describe('InboxProcessingModal', () => {
       const root = await openMode('quick');
 
       expect(findNodesWithText(root, 'inbox.doneIt')).toHaveLength(0);
-      expect(findNodesWithText(root, 'inbox.illDoIt').length).toBeGreaterThan(0);
+      expect(findNodesWithText(root, 'Move to Next').length).toBeGreaterThan(0);
     });
 
     it('can still split a capture into a project from quick mode', async () => {
@@ -2951,12 +3054,7 @@ describe('InboxProcessingModal', () => {
   describe('progress and undo wording', () => {
     it('names the refined title in the Undo toast, not the raw capture', async () => {
       storeState.tasks = [{ ...baseInboxTask, title: 'Reply to Sam' }];
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      const root = tree!.root;
+      const root = await openFlow();
 
       act(() => {
         root.findByProps({
@@ -2987,12 +3085,7 @@ describe('InboxProcessingModal', () => {
         { ...baseInboxTask, id: 'b', title: 'B' },
         { ...baseInboxTask, id: 'c', title: 'C' },
       ];
-      let tree: ReturnType<typeof create>;
-      act(() => {
-        tree = create(<InboxProcessingModal visible onClose={vi.fn()} />);
-      });
-      await flushAsyncActions();
-      const root = tree!.root;
+      const root = await openFlow();
       const progressText = () => root.findAll((node) => (
         typeof node.props?.children === 'string' && node.props.children.endsWith('common.tasks')
       ))[0].props.children;

@@ -3,6 +3,7 @@ import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DailyReviewScreen } from './daily-review-modal';
+vi.mock('@/moe/MoeCelebration', () => ({ MoeCelebration: () => null }));
 
 const { mockStorageGetItem, mockStorageRemoveItem, mockStorageSetItem } = vi.hoisted(() => ({
     mockStorageGetItem: vi.fn(),
@@ -393,7 +394,7 @@ describe('DailyReviewScreen', () => {
         const style = flattenStyle(followUp.props.style);
 
         expect(style.minHeight).toBe(32);
-        expect(style.borderRadius).toBe(8);
+        expect(style.borderRadius).toBe(14);
         expect(style.borderWidth).toBeUndefined();
     });
 

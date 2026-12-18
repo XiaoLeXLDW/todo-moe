@@ -1,5 +1,6 @@
 import React from 'react';
-import { Image, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Dimensions, Image, ScrollView, Text, TextInput, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import { CheckSquare, Square } from 'lucide-react-native';
 import {
   formatRecurrenceLabel,
@@ -25,8 +26,10 @@ import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { MarkdownInlineText, MarkdownText } from '../markdown-text';
 import { AttachmentProgressIndicator } from '../AttachmentProgressIndicator';
 import { TaskStatusBadge } from '../task-status-badge';
+import { TaskEditCheck } from './TaskEditOpeningCheck';
 
 type TaskEditViewTabProps = {
+  opening?: boolean;
   t: (key: string) => string;
   tc: ThemeColors;
   styles: Record<string, any>;
@@ -58,6 +61,7 @@ type TaskEditViewTabProps = {
 };
 
 function TaskEditViewTabComponent({
+  opening = false,
   t,
   tc,
   styles,
@@ -104,14 +108,14 @@ function TaskEditViewTabComponent({
       );
     }
     return (
-      <TouchableOpacity
+      <AppPressable
         style={[styles.viewRow, { backgroundColor: tc.inputBg, borderColor: tc.border }]}
         onPress={onPress}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel ?? `${label}: ${value}`}
       >
         {content}
-      </TouchableOpacity>
+      </AppPressable>
     );
   };
 
@@ -128,7 +132,7 @@ function TaskEditViewTabComponent({
             );
           }
           return (
-            <TouchableOpacity
+            <AppPressable
               key={item}
               style={[styles.viewPill, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
               onPress={() => onPress(item)}
@@ -136,7 +140,7 @@ function TaskEditViewTabComponent({
               accessibilityLabel={`Open ${type === 'tag' ? 'tag' : 'context'} ${item}`}
             >
               <Text style={[styles.viewPillText, { color: tc.text }]}>{item}</Text>
-            </TouchableOpacity>
+            </AppPressable>
           );
         })}
       </View>
@@ -147,8 +151,17 @@ function TaskEditViewTabComponent({
   const section = sections.find((item) => item.id === mergedTask.sectionId);
   const title = String(mergedTask.title || '').trim();
   const description = String(mergedTask.description || '').trim();
+  // Bound the initial block parser on large notes. Both the title and page
+  // chrome precede this content, so a full window is a generous overscan.
+  const height = opening ? Dimensions.get('window').height : 0;
+  const note = opening ? description.slice(0, 1536).split('\n', Math.ceil(height / 18)).join('\n') : description;
   const area = areas.find((a) => a.id === mergedTask.areaId);
   const checklist = mergedTask.checklist || [];
+  const remainingSteps = opening ? 0 : checklist.filter(item => !item.isCompleted).length;
+  const visibleChecklist = opening ? checklist.slice(0, Math.ceil(height / (readOnly ? 30 : 42))) : checklist;
+  // A short preview can fit the attachment grid on screen. Each row has
+  // at most two 90 dp cards. Defer transfer subscriptions until entry ends.
+  const attachments = opening ? visibleAttachments.slice(0, 2 * Math.ceil(height / 90)) : visibleAttachments;
 
   const statusLabel = isTaskCancelled(mergedTask as Task)
     ? tFallback(t, 'task.cancelled', 'Cancelled')
@@ -231,7 +244,7 @@ function TaskEditViewTabComponent({
       {!isReference && hasReminderHandoffSchedule && mergedTask.suppressMindwtrReminders === true
         ? renderViewRow(
             tFallback(t, 'taskEdit.suppressMindwtrReminders', 'Skip reminders'),
-            tFallback(t, 'taskEdit.suppressMindwtrRemindersViewValue', 'Mindwtr reminders off')
+            tFallback(t, 'taskEdit.suppressMindwtrRemindersViewValue', 'App reminders off')
           )
         : null}
       {!isReference ? renderViewRow(t('taskEdit.reviewDateLabel'), mergedTask.reviewAt ? formatDate(mergedTask.reviewAt) : undefined) : null}
@@ -255,7 +268,7 @@ function TaskEditViewTabComponent({
           <Text style={[styles.viewLabel, { color: tc.secondaryText }]}>{t('taskEdit.descriptionLabel')}</Text>
           <View style={[styles.viewCard, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
           >
-            <MarkdownText markdown={description} tc={tc} direction={resolvedDirection} selectable />
+            <MarkdownText markdown={note} tc={tc} direction={resolvedDirection} selectable />
           </View>
         </View>
       ) : null}
@@ -263,21 +276,14 @@ function TaskEditViewTabComponent({
         <View style={styles.viewSection}>
           <Text style={[styles.viewLabel, { color: tc.secondaryText }]}>{t('taskEdit.checklist')}</Text>
           <View style={styles.viewChecklist}>
-            {checklist.map((item) => {
+            {visibleChecklist.map((item) => {
               const content = (
-                <>
-                {item.isCompleted ? (
-                  <CheckSquare size={18} color={tc.tint} strokeWidth={2} />
-                ) : (
-                  <Square size={18} color={tc.secondaryText} strokeWidth={2} />
-                )}
                 <MarkdownInlineText
                   markdown={item.title}
                   tc={tc}
                   direction={resolvedDirection}
                   style={[styles.viewChecklistText, textDirectionStyle, { color: tc.text }]}
                 />
-                </>
               );
               if (readOnly) {
                 return (
@@ -286,29 +292,32 @@ function TaskEditViewTabComponent({
                     style={styles.viewChecklistItem}
                     accessibilityLabel={`${item.title}. ${item.isCompleted ? t('common.done') : t('status.active')}`}
                   >
+                    {item.isCompleted ? <CheckSquare size={18} color={tc.tint} strokeWidth={2} />
+                      : <Square size={18} color={tc.secondaryText} strokeWidth={2} />}
                     {content}
                   </View>
                 );
               }
               return (
-                <TouchableOpacity
+                <TaskEditCheck
                   key={item.id}
-                  style={styles.viewChecklistItem}
+                  opening={opening}
+                  label={item.title}
+                  checked={item.isCompleted}
+                  finalStep={remainingSteps === Number(!item.isCompleted)}
+                  tc={tc}
                   onPress={() => {
                     const nextChecklist = checklist.map((entry) =>
                       entry.id === item.id ? { ...entry, isCompleted: !entry.isCompleted } : entry
                     );
                     applyChecklistUpdate(nextChecklist);
                   }}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: item.isCompleted }}
-                  accessibilityLabel={item.title}
                 >
                   {content}
-                </TouchableOpacity>
+                </TaskEditCheck>
               );
             })}
-            {!readOnly ? <TextInput
+            {!readOnly && visibleChecklist.length === checklist.length ? <TextInput
               ref={checklistDraftRef}
               value={checklistDraft}
               onChangeText={setChecklistDraft}
@@ -332,12 +341,12 @@ function TaskEditViewTabComponent({
           </View>
         </View>
       ) : null}
-      {visibleAttachments.length ? (
+      {attachments.length ? (
         <View style={styles.viewSection}>
           <Text style={[styles.viewLabel, { color: tc.secondaryText }]}>{t('attachments.title')}</Text>
           <View style={styles.viewAttachmentGrid}>
-            {visibleAttachments.map((attachment) => (
-              <TouchableOpacity
+            {attachments.map((attachment) => (
+              <AppPressable
                 key={attachment.id}
                 style={[styles.viewAttachmentCard, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                 onPress={() => openAttachment(attachment)}
@@ -369,11 +378,11 @@ function TaskEditViewTabComponent({
                           {t('attachments.missing')}
                         </Text>
                       ) : null}
-                      <AttachmentProgressIndicator attachmentId={attachment.id} />
+                      {!opening && <AttachmentProgressIndicator attachmentId={attachment.id} />}
                     </View>
                   );
                 })()}
-              </TouchableOpacity>
+              </AppPressable>
             ))}
           </View>
         </View>

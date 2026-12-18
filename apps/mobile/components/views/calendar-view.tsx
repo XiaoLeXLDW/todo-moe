@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { MoeChoiceHighlight } from '@/moe/MoeChoiceHighlight';
+import { AppPressable } from '@/components/app-pressable';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
+import { useFocusedBackHandler } from '@/components/use-focused-back-handler';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   type AccessibilityActionEvent,
   FlatList,
@@ -16,11 +20,13 @@ import {
 import * as Haptics from '@/moe/haptics';
 import { getCalendarDayOfMonth, getShortWeekdayLabels, getTaskCalendarOccurrenceDate, isProjectedRecurringTask, isTaskFinished, safeFormatDate, safeParseDate, type Task } from '@mindwtr/core';
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
+import Animated, { cancelAnimation, runOnJS, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CompactText } from '@/components/compact-text';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModalHost } from '@/components/task-edit-modal-host';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { useAndroidKeyboardInset } from '@/lib/use-android-keyboard-inset';
@@ -41,7 +47,6 @@ import {
   CALENDAR_WEEK_VISIBLE_DAYS_MAX,
   CALENDAR_WEEK_VISIBLE_DAYS_MIN,
   CALENDAR_NAVIGATION_CAPTURE_DISTANCE,
-  CALENDAR_NAVIGATION_FEEDBACK_DISTANCE,
   CALENDAR_NAVIGATION_SWIPE_VERTICAL_TOLERANCE,
   CALENDAR_NAVIGATION_SWIPE_VERTICAL_RATIO,
   getCalendarNavigationSwipeDirection,
@@ -158,13 +163,13 @@ function PlanningTaskList({
       </>
     );
     return (
-      <Pressable
+      <AppPressable unstable_pressDelay={0}
         key={task.id}
         style={[styles.taskItem, { backgroundColor: tc.inputBg, borderLeftColor: tc.tint }]}
         onPress={() => scheduleTaskOnSelectedDate(task.id)}
       >
         {isSection ? <View style={styles.taskItemMain}>{taskContent}</View> : taskContent}
-      </Pressable>
+      </AppPressable>
     );
   });
 
@@ -212,33 +217,36 @@ function ScheduledTaskBlock({
   const panGesture = Gesture.Pan()
     .activateAfterLongPress(140)
     .onStart(() => {
-      scale.value = reducedMotion ? 1 : withSpring(1.02);
+      if (!reducedMotion) runOnJS(requestMotionFrames)(650);
+      scale.value = reducedMotion ? 1 : withSpring(1.02, MOE_VISUAL.motion.controlSpring);
       zIndex.value = 50;
       runOnJS(triggerDragHaptic)();
       runOnJS(setTimelineScrollEnabled)(false);
     })
     .onUpdate((event) => {
-      translateY.value = event.translationY;
+      if (!reducedMotion) translateY.value = event.translationY;
     })
-    .onEnd((event) => {
+    .onEnd((event, success) => {
+      if (!success) return;
       const dayMinutes = (DAY_END_HOUR - DAY_START_HOUR) * 60;
       const startMinutes = Math.round((top + event.translationY) / PIXELS_PER_MINUTE / SNAP_MINUTES) * SNAP_MINUTES;
       const clampedMinutes = Math.max(0, Math.min(dayMinutes - durationMinutes, startMinutes));
       runOnJS(commitTaskDrag)(taskId, dayStartMs, clampedMinutes, durationMinutes);
-      translateY.value = reducedMotion ? 0 : withSpring(0);
-      scale.value = reducedMotion ? 1 : withSpring(1);
-      zIndex.value = 1;
     })
     .onFinalize(() => {
+      if (!reducedMotion) runOnJS(requestMotionFrames)(350);
+      translateY.value = reducedMotion ? 0 : withSpring(0, MOE_VISUAL.motion.sheetSpring);
+      scale.value = reducedMotion ? 1 : withSpring(1, MOE_VISUAL.motion.controlSpring);
+      zIndex.value = 1;
       runOnJS(setTimelineScrollEnabled)(true);
     });
 
-  const tapGesture = Gesture.Tap().onEnd(() => {
-    runOnJS(openTaskActions)(taskId);
+  const tapGesture = Gesture.Tap().onEnd((_event, success) => {
+    if (success) runOnJS(openTaskActions)(taskId);
   });
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: translateY.value }, { scale: scale.value }],
+    transform: reducedMotion ? [] : [{ translateY: translateY.value }, { scale: scale.value }],
     zIndex: zIndex.value,
   }));
 
@@ -251,13 +259,13 @@ function ScheduledTaskBlock({
   const blockContent = (
     <>
       <Text
-        style={[styles.taskBlockTitle, compact && styles.taskBlockTitleCompact, projected && { color: tc.tint }]}
+        style={[styles.taskBlockTitle, compact && styles.taskBlockTitleCompact, { color: projected ? tc.tint : tc.onTint }]}
         numberOfLines={compact ? 1 : 2}
       >
         {task.title}
       </Text>
       {showTime && (
-        <Text style={[styles.taskBlockTime, projected && { color: tc.secondaryText }]} numberOfLines={1}>
+        <Text style={[styles.taskBlockTime, { color: projected ? tc.secondaryText : tc.onTint }]} numberOfLines={1}>
           {projected ? `${label} · ${projectedDisplayLabel}` : label}
         </Text>
       )}
@@ -322,13 +330,14 @@ export function CalendarView() {
     calendarComposerError,
     calendarComposerSelectedTask,
     calendarSystem,
+    areaHidesAll,
+    setAreaFilter,
     calendarWeekVisibleDays,
     calendarNameById,
     closeCalendarComposer,
-    closeEditingTask,
     commitTaskDrag,
     dayNames,
-    editingTask,
+    editorRef,
     externalCalendars,
     externalError,
     formatHourLabel,
@@ -362,6 +371,7 @@ export function CalendarView() {
     searchCandidates,
     selectCalendarComposerTask,
     selectedDate,
+    selectedDateCompleted,
     selectedDateDeadlines,
     selectedDateExternalEvents,
     selectedDateLongLabel,
@@ -414,7 +424,7 @@ export function CalendarView() {
   const weekHorizontalScrollRef = useRef<any>(null);
   const scheduleScrollRef = useRef<any>(null);
   const lastWeekAutoScrollKeyRef = useRef<string | null>(null);
-  const [weekDensityTrackWidth, setWeekDensityTrackWidth] = useState(0);
+  const weekDensityTrack = useRef({ x: 0, width: 0 });
   const weekScrollX = useSharedValue(0);
   const weekHorizontalScrollHandler = useAnimatedScrollHandler((event) => {
     weekScrollX.value = event.contentOffset.x;
@@ -472,9 +482,11 @@ export function CalendarView() {
     return buildTimedCalendarLayouts(layoutItems);
   }, [selectedDateTimedEvents, selectedDayEnd, selectedDayScheduledTasks, selectedDayStart, timeEstimateToMinutes]);
 
-  const closeMonthDetailsPane = () => {
+  const closeMonthDetailsPane = useCallback(() => {
     setSelectedDate(null);
-  };
+  }, [setSelectedDate]);
+  useFocusedBackHandler(viewMode === 'month' && Boolean(selectedDate) && !calendarComposer, closeMonthDetailsPane);
+  const areaReset = areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> : null;
 
   const handleScheduleToday = useCallback(() => {
     handleToday();
@@ -490,7 +502,8 @@ export function CalendarView() {
 
   useEffect(() => {
     if (selectedDate) {
-      bottomSheetSnap.value = reducedMotion ? collapsedSheetSnap : withSpring(collapsedSheetSnap);
+      if (!reducedMotion) requestMotionFrames(360);
+      bottomSheetSnap.value = reducedMotion ? collapsedSheetSnap : withSpring(collapsedSheetSnap, MOE_VISUAL.motion.sheetSpring);
     }
   }, [bottomSheetSnap, collapsedSheetSnap, reducedMotion, selectedDate]);
 
@@ -550,17 +563,19 @@ export function CalendarView() {
   }, [screenWidth, weekScrollX]);
 
   const updateWeekDensityFromTrack = useCallback((x: number) => {
-    if (weekDensityTrackWidth <= 0) return;
-    const ratio = Math.max(0, Math.min(1, x / weekDensityTrackWidth));
+    const { x: left, width } = weekDensityTrack.current;
+    if (width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (x - left) / width));
     const nextVisibleDays = Math.round(
       CALENDAR_WEEK_VISIBLE_DAYS_MIN
       + ratio * (CALENDAR_WEEK_VISIBLE_DAYS_MAX - CALENDAR_WEEK_VISIBLE_DAYS_MIN)
     );
     setCalendarWeekVisibleDays(nextVisibleDays);
-  }, [setCalendarWeekVisibleDays, weekDensityTrackWidth]);
+  }, [setCalendarWeekVisibleDays]);
 
   const handleWeekDensityTrackLayout = useCallback((event: LayoutChangeEvent) => {
-    setWeekDensityTrackWidth(event.nativeEvent.layout.width);
+    const { x, width } = event.nativeEvent.layout;
+    weekDensityTrack.current = { x, width };
   }, []);
 
   const weekDensityGesture = useMemo(() => (
@@ -587,20 +602,30 @@ export function CalendarView() {
   const bottomSheetGesture = Gesture.Pan()
     .hitSlop({ bottom: 16, top: 12 })
     .onStart(() => {
+      cancelAnimation(bottomSheetSnap);
+      if (!reducedMotion) runOnJS(requestMotionFrames)(650);
       bottomSheetStart.value = bottomSheetSnap.value;
     })
     .onUpdate((event) => {
+      if (reducedMotion) return;
       const next = bottomSheetStart.value - (event.translationY / Math.max(screenHeight, 1));
       bottomSheetSnap.value = Math.max(0, Math.min(MONTH_DETAILS_EXPANDED_SNAP, next));
     })
-    .onEnd((event) => {
-      const shouldHide = bottomSheetSnap.value <= MONTH_DETAILS_HIDE_THRESHOLD || event.velocityY > 900;
+    .onEnd((event, success) => {
+      const fraction = bottomSheetStart.value - event.translationY / Math.max(screenHeight, 1);
+      const spring = { ...MOE_VISUAL.motion.sheetSpring, velocity: -event.velocityY / Math.max(screenHeight, 1) };
+      if (!reducedMotion) runOnJS(requestMotionFrames)(360);
+      if (!success) {
+        bottomSheetSnap.value = reducedMotion ? bottomSheetStart.value : withSpring(bottomSheetStart.value, MOE_VISUAL.motion.sheetSpring);
+        return;
+      }
+      const shouldHide = fraction <= MONTH_DETAILS_HIDE_THRESHOLD || event.velocityY > 900;
       if (shouldHide) {
         if (reducedMotion) {
           bottomSheetSnap.value = 0;
           runOnJS(closeMonthDetailsPane)();
         } else {
-          bottomSheetSnap.value = withSpring(0, undefined, (finished) => {
+          bottomSheetSnap.value = withSpring(0, spring, (finished) => {
             if (finished) {
               runOnJS(closeMonthDetailsPane)();
             }
@@ -611,21 +636,21 @@ export function CalendarView() {
 
       const snapPoints = [collapsedSheetSnap, MONTH_DETAILS_MID_SNAP, MONTH_DETAILS_EXPANDED_SNAP];
       let nearest = snapPoints[0];
-      let nearestDistance = Math.abs(bottomSheetSnap.value - nearest);
+      let nearestDistance = Math.abs(fraction - nearest);
       for (const snap of snapPoints) {
-        const distance = Math.abs(bottomSheetSnap.value - snap);
+        const distance = Math.abs(fraction - snap);
         if (distance < nearestDistance) {
           nearest = snap;
           nearestDistance = distance;
         }
       }
-      bottomSheetSnap.value = reducedMotion ? nearest : withSpring(nearest);
+      bottomSheetSnap.value = reducedMotion ? nearest : withSpring(nearest, spring);
     });
   const bottomSheetStyle = useAnimatedStyle(() => ({
     height: screenHeight * bottomSheetSnap.value,
   }));
   const calendarNavigationSwipeStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: navigationSwipeOffsetX.value }],
+    transform: reducedMotion ? [] : [{ translateX: navigationSwipeOffsetX.value }],
   }));
 
   const triggerDragHaptic = useCallback(() => {
@@ -645,12 +670,8 @@ export function CalendarView() {
   }, []);
 
   const updateCalendarNavigationSwipeFeedback = useCallback((gestureState: PanResponderGestureState) => {
-    const clamped = Math.max(
-      -CALENDAR_NAVIGATION_FEEDBACK_DISTANCE,
-      Math.min(CALENDAR_NAVIGATION_FEEDBACK_DISTANCE, gestureState.dx * 0.7)
-    );
-    navigationSwipeOffsetX.value = clamped;
-  }, [navigationSwipeOffsetX]);
+    if (!reducedMotion) navigationSwipeOffsetX.value = gestureState.dx;
+  }, [navigationSwipeOffsetX, reducedMotion]);
 
   const finishCalendarNavigationSwipe = useCallback((mode: CalendarNavigationMode, gestureState: PanResponderGestureState) => {
     const velocityX = Math.abs(gestureState.vx) < 20 ? gestureState.vx * 1000 : gestureState.vx;
@@ -659,21 +680,11 @@ export function CalendarView() {
       translationY: gestureState.dy,
       velocityX,
     });
-    if (!direction) {
-      navigationSwipeOffsetX.value = reducedMotion ? 0 : withSpring(0);
-      return;
-    }
+    if (!reducedMotion) requestMotionFrames(360);
+    navigationSwipeOffsetX.value = reducedMotion ? 0 : withSpring(0, MOE_VISUAL.motion.sheetSpring);
+    if (!direction) return;
 
     triggerDragHaptic();
-    const snapOffset = direction === 1
-      ? Math.min(screenWidth * 0.18, CALENDAR_NAVIGATION_FEEDBACK_DISTANCE)
-      : -Math.min(screenWidth * 0.18, CALENDAR_NAVIGATION_FEEDBACK_DISTANCE);
-    navigationSwipeOffsetX.value = reducedMotion
-      ? 0
-      : withSequence(
-        withTiming(snapOffset, { duration: 70 }),
-        withSpring(0)
-      );
 
     if (mode === 'month') {
       suppressMonthDayPressUntilRef.current = Date.now() + 350;
@@ -683,16 +694,17 @@ export function CalendarView() {
     }
 
     shiftSelectedDate(direction);
-  }, [handleNextMonth, handlePrevMonth, navigationSwipeOffsetX, reducedMotion, screenWidth, shiftSelectedDate, triggerDragHaptic]);
+  }, [handleNextMonth, handlePrevMonth, navigationSwipeOffsetX, reducedMotion, shiftSelectedDate, triggerDragHaptic]);
 
   const cancelCalendarNavigationSwipe = useCallback(() => {
-    navigationSwipeOffsetX.value = reducedMotion ? 0 : withSpring(0);
+    navigationSwipeOffsetX.value = reducedMotion ? 0 : withSpring(0, MOE_VISUAL.motion.sheetSpring);
   }, [navigationSwipeOffsetX, reducedMotion]);
 
   const createCalendarNavigationResponder = useCallback((mode: CalendarNavigationMode) => (
     PanResponder.create({
       onMoveShouldSetPanResponder: shouldCaptureCalendarNavigationSwipe,
       onMoveShouldSetPanResponderCapture: shouldCaptureCalendarNavigationSwipe,
+      onPanResponderGrant: () => { if (!reducedMotion) requestMotionFrames(650); },
       onPanResponderMove: (_event, gestureState) => updateCalendarNavigationSwipeFeedback(gestureState),
       onPanResponderRelease: (_event, gestureState) => finishCalendarNavigationSwipe(mode, gestureState),
       onPanResponderTerminate: cancelCalendarNavigationSwipe,
@@ -703,6 +715,7 @@ export function CalendarView() {
   ), [
     cancelCalendarNavigationSwipe,
     finishCalendarNavigationSwipe,
+    reducedMotion,
     shouldCaptureCalendarNavigationSwipe,
     updateCalendarNavigationSwipeFeedback,
   ]);
@@ -737,18 +750,20 @@ export function CalendarView() {
       {modeOptions.map((option) => {
         const active = viewMode === option.value;
         return (
-          <Pressable
+          <AppPressable unstable_pressDelay={0}
             key={option.value}
             onPress={() => setViewMode(option.value)}
             accessibilityRole="button"
             accessibilityLabel={option.label}
             accessibilityState={{ selected: active }}
-            style={[styles.modeToggleButton, active && { backgroundColor: tc.tint }]}
+            scaleOnPress={false}
+            style={styles.modeToggleButton}
           >
+            <MoeChoiceHighlight selected={active} color={tc.tint} radius={MOE_VISUAL.pillRadius} />
             <Text style={[styles.modeToggleText, { color: active ? tc.onTint : tc.secondaryText }]}>
               {option.label}
             </Text>
-          </Pressable>
+          </AppPressable>
         );
       })}
     </View>
@@ -757,7 +772,7 @@ export function CalendarView() {
   // Sits under the view-mode switcher in every calendar mode so the look-back
   // can be turned on from wherever you are (#955).
   const renderShowCompletedToggle = () => (
-    <Pressable
+    <AppPressable unstable_pressDelay={0}
       onPress={toggleShowCompleted}
       accessibilityRole="button"
       accessibilityLabel={tr('calendar.showCompletedHint')}
@@ -773,7 +788,7 @@ export function CalendarView() {
       <Text style={[styles.showCompletedToggleText, { color: showCompleted ? tc.tint : tc.secondaryText }]}>
         {tr('calendar.showCompleted')}
       </Text>
-    </Pressable>
+    </AppPressable>
   );
 
   const renderCalendarComposer = () => (
@@ -802,6 +817,20 @@ export function CalendarView() {
       tc={tc}
       toRgba={toRgba}
       tr={tr}
+    />
+  );
+
+  // Preserve the same host if the calendar layout changes under the dialog.
+  const taskEditor = (
+    <TaskEditModalHost
+      key="calendar-editor"
+      readOnly={isTaskFinished}
+      editorRef={editorRef}
+      onSave={saveEditingTask}
+      defaultTab="view"
+      onProjectNavigate={openProjectScreen}
+      onContextNavigate={openContextsScreen}
+      onTagNavigate={openContextsScreen}
     />
   );
 
@@ -842,6 +871,7 @@ export function CalendarView() {
 
         <View style={styles.daySwipeArea} {...dayNavigationResponder.panHandlers}>
           <Animated.View style={[styles.calendarNavigationContent, calendarNavigationSwipeStyle]}>
+            {areaReset}
             {/* Pinned above the timeline, like the week view's all-day row. Inside
                 the timeline ScrollView it scrolled out of sight the moment the
                 view auto-scrolled to the current time, so all-day items looked
@@ -849,7 +879,7 @@ export function CalendarView() {
             {allDayItems.length > 0 && (
               <View style={[styles.allDayCard, styles.allDayPinned, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                 <Text style={[styles.sectionLabel, { color: tc.secondaryText }]}>{t('calendar.allDay')}</Text>
-                <ScrollView style={styles.allDayList}>
+                <ScrollView keyboardShouldPersistTaps="handled" style={styles.allDayList}>
                 {allDayItems.map((item) => {
                   const task = item.kind === 'event' ? null : item.task;
                   const projected = task ? isProjectedRecurringTask(task) : false;
@@ -857,7 +887,7 @@ export function CalendarView() {
                     ? getProjectedRecurrenceDisplayLabel(task, tr('calendar.projectedRecurrence'))
                     : '';
                   return (
-                    <Pressable
+                    <Pressable unstable_pressDelay={0}
                       key={item.id}
                       onPress={() => {
                         if (item.kind === 'event') openExternalEvent(item.event);
@@ -865,7 +895,11 @@ export function CalendarView() {
                       }}
                       style={styles.allDayPressable}
                     >
-                      <Text style={[styles.allDayItem, { color: projected ? tc.tint : tc.text }]} numberOfLines={1}>
+                      <Text style={[
+                        styles.allDayItem,
+                        { color: projected ? tc.tint : tc.text },
+                        item.kind === 'completed' && { color: tc.secondaryText, textDecorationLine: 'line-through' },
+                      ]} numberOfLines={1}>
                         {projected ? `${item.title} · ${projectedDisplayLabel}` : item.title}
                       </Text>
                     </Pressable>
@@ -877,8 +911,9 @@ export function CalendarView() {
 
             <ScrollView
               ref={timelineScrollRef}
+              keyboardShouldPersistTaps="handled"
               style={styles.dayScroll}
-              contentContainerStyle={styles.dayScrollContent}
+              contentContainerStyle={[styles.dayScrollContent, { paddingBottom: styles.dayScrollContent.paddingBottom + insets.bottom }]}
               onScroll={handleTimelineScroll}
               scrollEventThrottle={16}
             >
@@ -887,7 +922,7 @@ export function CalendarView() {
               style={[styles.timelineCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
             >
               <View style={[styles.timelineArea, { height: timelineHeight }]}>
-                <Pressable onPress={handleDayTimelinePress} style={styles.timelineTapTarget} />
+                <Pressable unstable_pressDelay={0} onPress={handleDayTimelinePress} style={styles.timelineTapTarget} />
                 {Array.from({ length: DAY_END_HOUR - DAY_START_HOUR + 1 }, (_, idx) => {
                   const hour = DAY_START_HOUR + idx;
                   const top = idx * 60 * PIXELS_PER_MINUTE;
@@ -903,8 +938,8 @@ export function CalendarView() {
 
                 {selectedDayNowTop != null && (
                   <View pointerEvents="none" style={[styles.nowLine, { top: selectedDayNowTop }]}>
-                    <View style={styles.nowDot} />
-                    <View style={styles.nowRule} />
+                    <View style={[styles.nowDot, { backgroundColor: tc.danger }]} />
+                    <View style={[styles.nowRule, { backgroundColor: tc.danger }]} />
                   </View>
                 )}
 
@@ -941,7 +976,7 @@ export function CalendarView() {
                       </>
                     );
                     return (
-                      <Pressable
+                      <Pressable unstable_pressDelay={0}
                         key={event.id}
                         onPress={(pressEvent) => {
                           pressEvent.stopPropagation();
@@ -1014,7 +1049,7 @@ export function CalendarView() {
                   {searchCandidates.map((task) => {
                     const slotLabel = getScheduleSlotLabel(selectedDate, task);
                     return (
-                      <Pressable
+                      <AppPressable unstable_pressDelay={0}
                         key={task.id}
                         style={[styles.taskItem, { backgroundColor: tc.inputBg, borderLeftColor: tc.tint }]}
                         onPress={() => scheduleTaskOnSelectedDate(task.id)}
@@ -1025,7 +1060,7 @@ export function CalendarView() {
                         <Text style={[styles.taskItemTime, { color: tc.secondaryText }]}>
                           {slotLabel ? `${t('calendar.scheduleAction')} · ${slotLabel}` : t('calendar.scheduleAction')}
                         </Text>
-                      </Pressable>
+                      </AppPressable>
                     );
                   })}
                 </View>
@@ -1036,17 +1071,7 @@ export function CalendarView() {
         </View>
 
         {renderCalendarComposer()}
-
-        <TaskEditModal
-          visible={Boolean(editingTask)}
-          task={editingTask}
-          onClose={closeEditingTask}
-          onSave={saveEditingTask}
-          defaultTab="view"
-          onProjectNavigate={openProjectScreen}
-          onContextNavigate={openContextsScreen}
-          onTagNavigate={openContextsScreen}
-        />
+        {taskEditor}
       </View>
     );
   }
@@ -1069,6 +1094,7 @@ export function CalendarView() {
           {renderShowCompletedToggle()}
         </View>
 
+        {areaReset}
         <AnimatedWeekScrollView
           ref={weekHorizontalScrollRef}
           horizontal
@@ -1087,7 +1113,7 @@ export function CalendarView() {
             <View style={[styles.weekHeaderRow, { borderBottomColor: tc.border }]}>
               <Animated.View style={[styles.weekTimeGutter, styles.weekTimeGutterPinned, { backgroundColor: tc.bg }, weekGutterPinStyle]} />
               {weekDays.map((day) => (
-                <Pressable
+                <AppPressable unstable_pressDelay={0}
                   key={`header-${day.toISOString()}`}
                   onPress={() => {
                     setSelectedDate(day);
@@ -1101,7 +1127,7 @@ export function CalendarView() {
                   <Text style={[styles.weekDayNumber, compactWeekColumns && styles.weekDayNumberCompact, { color: isToday(day) ? tc.tint : tc.text }]}>
                     {day.getDate()}
                   </Text>
-                </Pressable>
+                </AppPressable>
               ))}
             </View>
 
@@ -1127,7 +1153,7 @@ export function CalendarView() {
                         ? getProjectedRecurrenceDisplayLabel(item.task, tr('calendar.projectedRecurrence'))
                         : '';
                       return (
-                        <Pressable
+                        <Pressable unstable_pressDelay={0}
                           key={item.id}
                           disabled={projected}
                           onPress={(pressEvent) => {
@@ -1142,14 +1168,17 @@ export function CalendarView() {
                               backgroundColor: isEvent ? toRgba(tc.secondaryText, isDark ? 0.28 : 0.14) : tc.inputBg,
                               borderLeftColor: isEvent
                                 ? sourceColorForId(item.event.sourceId)
-                                : projected
-                                  ? tc.tint
-                                  : tc.danger,
+                                : item.kind === 'completed' ? tc.secondaryText : projected ? tc.tint : tc.danger,
                               borderStyle: projected ? 'dashed' : 'solid',
                             },
                           ]}
                         >
-                          <Text style={[styles.weekAllDayText, compactWeekColumns && styles.weekAllDayTextCompact, { color: tc.text }]} numberOfLines={1}>
+                          <Text style={[
+                            styles.weekAllDayText,
+                            compactWeekColumns && styles.weekAllDayTextCompact,
+                            { color: tc.text },
+                            item.kind === 'completed' && { color: tc.secondaryText, textDecorationLine: 'line-through' },
+                          ]} numberOfLines={1}>
                             {projected ? `${item.title} · ${projectedDisplayLabel}` : item.title}
                           </Text>
                         </Pressable>
@@ -1228,7 +1257,7 @@ export function CalendarView() {
                   }
                   const timedLayouts = buildTimedCalendarLayouts(timedLayoutInputs);
                   return (
-                    <Pressable
+                    <Pressable unstable_pressDelay={0}
                       key={`grid-${day.toISOString()}`}
                       onPress={() => openQuickAddForDate(day)}
                       style={[styles.weekDayColumn, { width: weekColumnWidth, height: timelineHeight, borderLeftColor: tc.border }, isToday(day) && { backgroundColor: toRgba(tc.tint, isDark ? 0.1 : 0.05) }]}
@@ -1238,8 +1267,8 @@ export function CalendarView() {
                       ))}
                       {showNow && (
                         <View style={[styles.weekNowLine, { top: nowMinutes * PIXELS_PER_MINUTE }]}>
-                          <View style={styles.nowDot} />
-                          <View style={styles.nowRule} />
+                          <View style={[styles.nowDot, { backgroundColor: tc.danger }]} />
+                          <View style={[styles.nowRule, { backgroundColor: tc.danger }]} />
                         </View>
                       )}
                       <View
@@ -1282,7 +1311,7 @@ export function CalendarView() {
                               </>
                             );
                             return (
-                              <Pressable
+                              <Pressable unstable_pressDelay={0}
                                 key={item.id}
                                 onPress={(pressEvent) => {
                                   pressEvent.stopPropagation();
@@ -1307,7 +1336,7 @@ export function CalendarView() {
                           const top = ((displayStartMs - dayStartMs) / 60_000) * PIXELS_PER_MINUTE;
                           const height = Math.max(24, ((displayEndMs - displayStartMs) / 60_000) * PIXELS_PER_MINUTE);
                           return (
-                            <Pressable
+                            <Pressable unstable_pressDelay={0}
                               key={item.id}
                               disabled={projected}
                               onPress={(event) => {
@@ -1331,9 +1360,9 @@ export function CalendarView() {
                                 getTimedBlockInsetStyle(timedLayouts.get(`task:${item.task.id}`)),
                               ]}
                             >
-                              <Text style={[styles.weekTaskBlockTitle, compactWeekColumns && styles.weekTaskBlockTitleCompact, projected && { color: tc.tint }]} numberOfLines={compactWeekColumns ? 2 : 1}>{item.title}</Text>
+                              <Text style={[styles.weekTaskBlockTitle, compactWeekColumns && styles.weekTaskBlockTitleCompact, { color: projected ? tc.tint : tc.onTint }]} numberOfLines={compactWeekColumns ? 2 : 1}>{item.title}</Text>
                               {!compactWeekColumns && (
-                                <Text style={[styles.weekTaskBlockTime, projected && { color: tc.secondaryText }]} numberOfLines={1}>
+                                <Text style={[styles.weekTaskBlockTime, { color: projected ? tc.secondaryText : tc.onTint }]} numberOfLines={1}>
                                   {projected ? `${formatTimeRange(start, durationMinutes)} · ${projectedDisplayLabel}` : formatTimeRange(start, durationMinutes)}
                                 </Text>
                               )}
@@ -1349,10 +1378,10 @@ export function CalendarView() {
           </View>
         </AnimatedWeekScrollView>
 
-        <View style={[styles.weekDensityBar, { backgroundColor: tc.cardBg, borderTopColor: tc.border, paddingBottom: Math.max(12, insets.bottom + 8) }]}>
+        <View style={[styles.weekDensityBar, { backgroundColor: tc.cardBg, borderTopColor: tc.border,
+          gap: 0, paddingTop: 0, paddingBottom: Math.max(12, insets.bottom + 8) }]}>
           <GestureDetector gesture={weekDensityGesture}>
             <View
-              onLayout={handleWeekDensityTrackLayout}
               accessible
               accessibilityRole="adjustable"
               accessibilityLabel={tr('calendar.mobile.visibleWeekDays')}
@@ -1370,26 +1399,28 @@ export function CalendarView() {
                 { name: 'decrement', label: tr('calendar.mobile.showFewerDays') },
               ]}
               onAccessibilityAction={handleWeekDensityAccessibilityAction}
-              style={[styles.weekDensityTrack, { backgroundColor: tc.border }]}
+              style={{ height: 48, justifyContent: 'center' }}
             >
-              <View style={[styles.weekDensityTrackFill, { width: `${weekDensityProgress * 100}%`, backgroundColor: tc.tint }]} />
+              {/* Keep both ends of the rail above the centers of the first and last buttons. */}
               <View
-                style={[
-                  styles.weekDensityThumb,
-                  {
-                    backgroundColor: tc.tint,
-                    borderColor: tc.cardBg,
-                    left: `${weekDensityProgress * 100}%`,
-                  },
-                ]}
-              />
+                pointerEvents="none"
+                onLayout={handleWeekDensityTrackLayout}
+                style={[styles.weekDensityTrack, { backgroundColor: tc.border, marginHorizontal: `${50 / WEEK_DENSITY_VALUES.length}%` }]}
+              >
+                <View style={[styles.weekDensityTrackFill, { width: `${weekDensityProgress * 100}%`, backgroundColor: tc.tint }]} />
+                <View style={[styles.weekDensityThumb, {
+                  backgroundColor: tc.tint,
+                  borderColor: tc.cardBg,
+                  left: `${weekDensityProgress * 100}%`,
+                }]} />
+              </View>
             </View>
           </GestureDetector>
           <View style={styles.weekDensityTicks}>
             {WEEK_DENSITY_VALUES.map((value) => {
               const active = value === calendarWeekVisibleDays;
               return (
-                <Pressable
+                <AppPressable unstable_pressDelay={0}
                   key={value}
                   onPress={() => setCalendarWeekVisibleDays(value)}
                   accessibilityRole="button"
@@ -1397,30 +1428,19 @@ export function CalendarView() {
                     ? tr('calendar.mobile.show1VisibleDay')
                     : tr('calendar.mobile.showVisibleDayCount', { dayCount: value })}
                   accessibilityState={{ selected: active }}
-                  hitSlop={8}
-                  style={styles.weekDensityTick}
+                  style={[styles.weekDensityTick, { flex: 1, minHeight: 40 }]}
                 >
                   <Text style={[styles.weekDensityTickText, { color: active ? tc.tint : tc.secondaryText }]}>
                     {value}
                   </Text>
-                </Pressable>
+                </AppPressable>
               );
             })}
           </View>
         </View>
 
         {renderCalendarComposer()}
-
-        <TaskEditModal
-          visible={Boolean(editingTask)}
-          task={editingTask}
-          onClose={closeEditingTask}
-          onSave={saveEditingTask}
-          defaultTab="view"
-          onProjectNavigate={openProjectScreen}
-          onContextNavigate={openContextsScreen}
-          onTagNavigate={openContextsScreen}
-        />
+        {taskEditor}
       </View>
     );
   }
@@ -1432,14 +1452,14 @@ export function CalendarView() {
           <View style={styles.headerTopRow}>
             <View style={styles.monthTitleWrap}>
               <Text style={[styles.title, { color: tc.text }]}>{tr('calendar.scheduleResults')}</Text>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 onPress={handleScheduleToday}
                 accessibilityRole="button"
                 accessibilityLabel={tr('filters.datePreset.today')}
                 style={[styles.todayButton, { borderColor: tc.border }]}
               >
                 <Text style={[styles.todayButtonText, { color: tc.tint }]}>{tr('filters.datePreset.today')}</Text>
-              </Pressable>
+              </AppPressable>
             </View>
           </View>
           {renderModeToggle()}
@@ -1450,7 +1470,7 @@ export function CalendarView() {
           ref={scheduleScrollRef}
           data={scheduleSections}
           style={styles.scheduleScroll}
-          contentContainerStyle={styles.scheduleContent}
+          contentContainerStyle={[styles.scheduleContent, { paddingBottom: styles.scheduleContent.paddingBottom + insets.bottom }]}
           keyExtractor={(section) => section.id}
           ListHeaderComponent={selectedDate && planningTasks.length > 0 ? (
             <PlanningTaskList
@@ -1484,7 +1504,6 @@ export function CalendarView() {
                     const sourceName = calendarNameById.get(item.event.sourceId);
                     const eventStyle = [
                       styles.scheduleItem,
-                      styles.eventItem,
                       {
                         backgroundColor: tc.inputBg,
                         borderLeftColor: sourceColorForId(item.event.sourceId),
@@ -1501,7 +1520,7 @@ export function CalendarView() {
                       </View>
                     );
                     return (
-                      <Pressable
+                      <Pressable unstable_pressDelay={0}
                         key={item.id}
                         onPress={() => openExternalEvent(item.event)}
                         accessibilityRole="button"
@@ -1527,7 +1546,7 @@ export function CalendarView() {
                     ? getProjectedRecurrenceDisplayLabel(item.task, tr('calendar.projectedRecurrence'))
                     : '';
                   return (
-                    <Pressable
+                    <AppPressable unstable_pressDelay={0}
                       key={item.id}
                       disabled={projected}
                       accessibilityRole="button"
@@ -1561,30 +1580,20 @@ export function CalendarView() {
                           {projected ? `${timeLabel} · ${projectedDisplayLabel}` : timeLabel}
                         </Text>
                       </View>
-                    </Pressable>
+                    </AppPressable>
                   );
                 })}
               </View>
             </View>
           )}
-          ListEmptyComponent={planningTasks.length > 0 ? null : (
+          ListEmptyComponent={planningTasks.length > 0 ? null : areaReset ?? (
             <Text style={[styles.noTasks, { color: tc.secondaryText }]}>{t('calendar.noTasks')}</Text>
           )}
           removeClippedSubviews={false}
         />
 
         {renderCalendarComposer()}
-
-        <TaskEditModal
-          visible={Boolean(editingTask)}
-          task={editingTask}
-          onClose={closeEditingTask}
-          onSave={saveEditingTask}
-          defaultTab="view"
-          onProjectNavigate={openProjectScreen}
-          onContextNavigate={openContextsScreen}
-          onTagNavigate={openContextsScreen}
-        />
+        {taskEditor}
       </View>
     );
   }
@@ -1642,7 +1651,7 @@ export function CalendarView() {
               ].filter(Boolean);
 
               return (
-                <Pressable
+                <AppPressable unstable_pressDelay={0}
                   key={dateKey}
                   style={[
                     styles.dayCell,
@@ -1668,7 +1677,6 @@ export function CalendarView() {
                         styles.dayText,
                         selectedDate && styles.dayTextCompact,
                         { color: tc.text },
-                        isToday(date) && styles.todayText,
                         isToday(date) && { color: tc.onTint },
                       ]}
                     >
@@ -1736,12 +1744,18 @@ export function CalendarView() {
                       )}
                     </View>
                   )}
-                </Pressable>
+                </AppPressable>
               );
             })}
           </View>
         </Animated.View>
       </View>
+
+      {!selectedDate && areaReset && (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: insets.bottom }}>
+          {areaReset}
+        </ScrollView>
+      )}
 
       {selectedDate && (
         <Animated.View style={[styles.monthDetailsPane, bottomSheetStyle, { backgroundColor: tc.cardBg, borderTopColor: tc.border }]}>
@@ -1755,19 +1769,19 @@ export function CalendarView() {
               <View style={[styles.sheetHandle, { backgroundColor: tc.border }]} />
             </View>
           </GestureDetector>
-          <ScrollView contentContainerStyle={styles.monthDetailsContent} keyboardShouldPersistTaps="handled">
+          <ScrollView contentContainerStyle={[styles.monthDetailsContent, { paddingBottom: styles.monthDetailsContent.paddingBottom + insets.bottom }]} keyboardShouldPersistTaps="handled">
             <View style={styles.monthDetailsHeader}>
               <Text style={[styles.selectedDateTitle, { color: tc.text }]}>
                 {selectedDateLongLabel}
               </Text>
-              <Pressable
+              <AppPressable unstable_pressDelay={0}
                 onPress={() => openQuickAddForDate(selectedDate)}
                 accessibilityRole="button"
                 accessibilityLabel={t('calendar.addTask')}
                 style={styles.addTaskButton}
               >
                 <Text style={[styles.addTaskButtonText, { color: tc.tint }]}>{t('calendar.addTask')}</Text>
-              </Pressable>
+              </AppPressable>
             </View>
 
             <View style={styles.addTaskForm}>
@@ -1789,7 +1803,7 @@ export function CalendarView() {
                   {searchCandidates.map((task) => {
                     const slotLabel = getScheduleSlotLabel(selectedDate, task);
                     return (
-                      <Pressable
+                      <AppPressable unstable_pressDelay={0}
                         key={task.id}
                         style={[styles.taskItem, { backgroundColor: tc.inputBg, borderLeftColor: tc.tint }]}
                         onPress={() => scheduleTaskOnSelectedDate(task.id)}
@@ -1800,7 +1814,7 @@ export function CalendarView() {
                         <Text style={[styles.taskItemTime, { color: tc.secondaryText }]}>
                           {slotLabel ? `${t('calendar.scheduleAction')} · ${slotLabel}` : t('calendar.scheduleAction')}
                         </Text>
-                      </Pressable>
+                      </AppPressable>
                     );
                   })}
                 </View>
@@ -1822,7 +1836,7 @@ export function CalendarView() {
                     </Text>
                   )}
                   {selectedDateExternalEvents.map((event) => {
-                    const eventStyle = [styles.taskItem, styles.eventItem, { backgroundColor: tc.inputBg, borderLeftColor: sourceColorForId(event.sourceId) }];
+                    const eventStyle = [styles.taskItem,  { backgroundColor: tc.inputBg, borderLeftColor: sourceColorForId(event.sourceId) }];
                     const eventContent = (
                       <>
                         <View style={styles.taskItemMain}>
@@ -1842,7 +1856,7 @@ export function CalendarView() {
                       </>
                     );
                     return (
-                      <Pressable
+                      <Pressable unstable_pressDelay={0}
                         key={event.id}
                         onPress={() => openExternalEvent(event)}
                         style={eventStyle}
@@ -1860,8 +1874,12 @@ export function CalendarView() {
                   ? getProjectedRecurrenceDisplayLabel(task, tr('calendar.projectedRecurrence'))
                   : '';
                 return (
-                  <View
+                  <AppPressable
                     key={task.id}
+                    disabled={projected}
+                    onPress={() => {
+                      if (!projected) openTaskActions(task.id);
+                    }}
                     style={[
                       styles.taskItem,
                       {
@@ -1871,29 +1889,26 @@ export function CalendarView() {
                       },
                     ]}
                   >
-                    <Pressable
-                      disabled={projected}
-                      style={styles.taskItemMain}
-                      onPress={() => {
-                        if (!projected) openTaskActions(task.id);
-                      }}
-                    >
+                    <View style={styles.taskItemMain}>
                       <Text style={[styles.taskItemTitle, { color: projected ? tc.tint : tc.text }]} numberOfLines={1}>
                         {task.title}
                       </Text>
                       <Text style={[styles.taskItemTime, { color: tc.secondaryText }]}>
                         {projected ? `${t('calendar.deadline')} · ${projectedDisplayLabel}` : t('calendar.deadline')}
                       </Text>
-                    </Pressable>
+                    </View>
                     {!projected && !isTaskFinished(task) && (
-                      <Pressable
+                      <AppPressable unstable_pressDelay={0}
                         style={[styles.quickDoneButton, { borderColor: toRgba(tc.tint, 0.35), backgroundColor: toRgba(tc.tint, 0.16) }]}
-                        onPress={() => markTaskDone(task.id)}
+                        onPress={(event) => {
+                          event.stopPropagation();
+                          markTaskDone(task.id);
+                        }}
                       >
                         <Text style={[styles.quickDoneButtonText, { color: tc.tint }]}>{t('status.done')}</Text>
-                      </Pressable>
+                      </AppPressable>
                     )}
-                  </View>
+                  </AppPressable>
                 );
               })}
 
@@ -1903,7 +1918,7 @@ export function CalendarView() {
                   ? getProjectedRecurrenceDisplayLabel(task, tr('calendar.projectedRecurrence'))
                   : '';
                 return (
-                  <Pressable
+                  <AppPressable unstable_pressDelay={0}
                     key={task.id}
                     disabled={projected}
                     style={[
@@ -1936,7 +1951,7 @@ export function CalendarView() {
                       </Text>
                     </View>
                     {!projected && !isTaskFinished(task) && (
-                      <Pressable
+                      <AppPressable unstable_pressDelay={0}
                         style={[styles.quickDoneButton, { borderColor: toRgba(tc.tint, 0.35), backgroundColor: toRgba(tc.tint, 0.16) }]}
                         onPress={(event) => {
                           event.stopPropagation();
@@ -1944,34 +1959,39 @@ export function CalendarView() {
                         }}
                       >
                         <Text style={[styles.quickDoneButtonText, { color: tc.tint }]}>{t('status.done')}</Text>
-                      </Pressable>
+                      </AppPressable>
                     )}
-                  </Pressable>
+                  </AppPressable>
                 );
               })}
 
-              {selectedDateDeadlines.length === 0
+              {selectedDateCompleted.map(task => (
+                <AppPressable
+                  key={task.id}
+                  accessibilityRole="button"
+                  onPress={() => openTaskActions(task.id)}
+                  style={[styles.taskItem, { backgroundColor: tc.inputBg, borderLeftColor: tc.secondaryText }]}
+                >
+                  <View style={styles.taskItemMain}>
+                    <Text style={[styles.taskItemTitle, { color: tc.secondaryText, textDecorationLine: 'line-through' }]} numberOfLines={1}>
+                      {task.title}
+                    </Text>
+                    <Text style={[styles.taskItemTime, { color: tc.secondaryText }]}>{t('status.done')}</Text>
+                  </View>
+                </AppPressable>
+              ))}
+              {selectedDateDeadlines.length === 0 && selectedDateCompleted.length === 0
                 && selectedDateScheduled.length === 0
-                && selectedDateExternalEvents.length === 0 && (
+                && selectedDateExternalEvents.length === 0 && (areaReset ?? (
                 <Text style={[styles.noTasks, { color: tc.secondaryText }]}>{t('calendar.noTasks')}</Text>
-              )}
+              ))}
             </View>
           </ScrollView>
         </Animated.View>
       )}
 
       {renderCalendarComposer()}
-
-      <TaskEditModal
-        visible={Boolean(editingTask)}
-        task={editingTask}
-        onClose={closeEditingTask}
-        onSave={saveEditingTask}
-        defaultTab="view"
-        onProjectNavigate={openProjectScreen}
-        onContextNavigate={openContextsScreen}
-        onTagNavigate={openContextsScreen}
-      />
+      {taskEditor}
     </View>
   );
 }

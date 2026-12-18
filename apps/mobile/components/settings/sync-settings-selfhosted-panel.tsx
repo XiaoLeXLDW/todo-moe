@@ -69,7 +69,7 @@ export function SyncSelfHostedBackendPanel({
 
     return (
         <>
-            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                 <View style={styles.inputGroup}>
                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.cloudUrl')}</Text>
                     <TextInput
@@ -117,7 +117,7 @@ export function SyncSelfHostedBackendPanel({
                         <Text style={[styles.settingDescription, { color: tc.danger }]}>{t('settings.cloudTokenInvalid')}</Text>
                     )}
                 </View>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={() => onSave(settings)}
                     disabled={!canUseActions}
@@ -129,7 +129,7 @@ export function SyncSelfHostedBackendPanel({
                         <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.cloudUrl')}</Text>
                     </View>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={() => onSync(settings)}
                     disabled={isSyncing || !canUseActions}
@@ -142,7 +142,7 @@ export function SyncSelfHostedBackendPanel({
                     </View>
                     {isSyncing && <ActivityIndicator size="small" color={tc.tint} />}
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}
                     onPress={() => onTestConnection(settings)}
                     disabled={isSyncing || isTestingConnection || !canUseActions}

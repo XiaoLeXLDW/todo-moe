@@ -1,6 +1,6 @@
-import { View, Text, StyleSheet, Platform } from 'react-native';
-import { groupTasksByViewSection, shallow, sortViewSectionDefinitions, tFallback, useTaskStore } from '@mindwtr/core';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+import { groupTasksByViewSection, isAreaFilterSelectionActive, isTaskInActiveProject, shallow, sortViewSectionDefinitions, tFallback, useTaskStore } from '@mindwtr/core';
+import { useEffect, useMemo, useRef } from 'react';
 import type { Task, TaskStatus } from '@mindwtr/core';
 import { useTheme } from '../../contexts/theme-context';
 import { useLanguage } from '../../contexts/language-context';
@@ -12,10 +12,11 @@ import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
 import { compareSomedayTasks } from '@/lib/list-order';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
-import { TaskEditModal } from '../task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '../task-edit-modal-host';
 import { getBulkMoveStatusOptions } from '../task-list/TaskListBulkBar';
 import { useTaskListSelection } from '../use-task-list-selection';
 import { TaskListView } from '../task-list-view';
+import { FilteredEmptyState } from '../filtered-empty-state';
 import { DeferredProjectsSection, selectDeferredProjects } from './deferred-projects-section';
 
 
@@ -37,14 +38,14 @@ export function SomedayView() {
   }), shallow);
   const { isDark } = useTheme();
   const { t } = useLanguage();
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const router = useRouter();
   const restoreActionLabel = tFallback(t, 'trash.restoreToInbox', 'Restore');
 
   const tc = useThemeColors();
   const insets = useSafeAreaInsets();
-  const { areaById, resolvedAreaFilter, visibleTasks } = useVisibleTaskContext();
-  const navBarInset = Platform.OS === 'android' && insets.bottom >= 24 ? insets.bottom : 0;
+  const { areaById, resolvedAreaFilter, visibleTasks, projectById, setAreaFilter } = useVisibleTaskContext();
+  const navBarInset = Math.max(0, insets.bottom);
   const tasksById = useMemo(() => {
     return tasks.reduce((acc, task) => {
       acc[task.id] = task;
@@ -63,6 +64,9 @@ export function SomedayView() {
     () => selectDeferredProjects(projects, 'someday', resolvedAreaFilter, areaById),
     [projects, resolvedAreaFilter, areaById],
   );
+  const areaHidesAll = !deferredProjects.length && !somedayTasks.length && isAreaFilterSelectionActive(resolvedAreaFilter)
+    && (projects.some(project => project.status === 'someday' && !project.deletedAt)
+      || tasks.some(task => task.status === 'someday' && !task.deletedAt && isTaskInActiveProject(task, projectById)));
   const somedaySections = useMemo(
     () => sortViewSectionDefinitions(settings?.gtd?.viewSections?.someday ?? []),
     [settings?.gtd?.viewSections?.someday],
@@ -90,7 +94,7 @@ export function SomedayView() {
   const bulkMoveStatusOptions = useMemo(() => getBulkMoveStatusOptions('someday'), []);
 
   const handleStatusChange = (task: Task, status: TaskStatus) => {
-    return updateTask(task.id, { status });
+    return updateTask(task.id, { status }, { captureUpdatedTask: true });
   };
   const handleActivateProject = (projectId: string) => {
     updateProject(projectId, { status: 'active' });
@@ -140,7 +144,7 @@ export function SomedayView() {
         isDark={isDark}
         themeColors={tc}
         t={t}
-        onPressTask={setEditingTask}
+        onPressTask={openTaskEditor}
         onChangeTaskStatus={handleStatusChange}
         onDeleteTask={(task) => deleteTask(task.id)}
         highlightTaskId={highlightTaskId}
@@ -150,6 +154,7 @@ export function SomedayView() {
         ListHeaderComponent={(
           <View>
             <DeferredProjectsSection
+              selectionMode={selection.selectionMode}
               projects={deferredProjects}
               areaById={areaById}
               themeColors={tc}
@@ -159,7 +164,7 @@ export function SomedayView() {
             />
           </View>
         )}
-        ListEmptyComponent={deferredProjects.length === 0 ? (
+        ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> : deferredProjects.length === 0 ? (
           <View style={styles.emptyState}>
             <Lightbulb size={48} color={tc.secondaryText} strokeWidth={1.5} style={styles.emptyIcon} />
             <Text style={[styles.emptyTitle, { color: tc.text }]}>{t('someday.empty')}</Text>
@@ -170,10 +175,8 @@ export function SomedayView() {
         ) : null}
       />
 
-      <TaskEditModal
-        visible={editingTask !== null}
-        task={editingTask}
-        onClose={() => setEditingTask(null)}
+      <TaskEditModalHost
+        editorRef={editorRef}
         onSave={handleSaveTask}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}

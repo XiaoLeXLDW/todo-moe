@@ -46,7 +46,7 @@ export function ListEmptyState({
         </CompactText>
       ) : null}
       {actionLabel && onAction ? (
-        <TouchableOpacity
+        <TouchableOpacity delayPressIn={0}
           style={[styles.action, { borderColor: textColor }]}
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
@@ -68,8 +68,8 @@ const styles = StyleSheet.create({
     paddingVertical: 36,
     paddingHorizontal: 20,
     alignItems: 'center',
-    borderRadius: 12,
-    borderWidth: 1,
+    borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth,
   },
   text: {
     fontSize: 15,

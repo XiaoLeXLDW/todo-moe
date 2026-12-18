@@ -940,6 +940,28 @@ afterEvaluate { project ->
   });
 });
 
+describe('alarm diagnostics', () => {
+  it('guards payloads and receipts on fresh and previously patched sources, keeping real failures visible', () => {
+    const guard = transformFor('alarm-logging-AlarmDatabase');
+    const traces = [
+      'Log.e(TAG, "insert alarm: " + data);',
+      'Log.e(TAG, "update alarm: " + data);',
+      'Log.e(TAG, "get alarm -> id:" + id + ", active:" + active + ", " + data);',
+      'Log.d(TAG, "alarm start: " + alarm.toString());',
+      'Log.e(TAG, "alarm snoozed: " + alarm.toString());',
+      'Log.d(TAG, "ACTION_DISMISS id=" + id + " alarmFound=" + (alarm != null));',
+    ];
+    const error = 'Log.e(TAG, "failed to send notification", e);';
+    const source = [...traces, error].join('\n');
+    const guarded = guard(source);
+    expect(guarded.split('\n')).toEqual([
+      ...traces.map((call) => 'if (com.facebook.react.common.build.ReactBuildConfig.DEBUG) ' + call),
+      error,
+    ]);
+    expect(guard(guarded)).toBe(guarded);
+  });
+});
+
 describe('PATCHES registry completeness', () => {
   // Pinned verbatim from the original per-candidate loops this task replaced
   // (17 (file, transform) call sites from 16 distinct transforms —
@@ -979,6 +1001,11 @@ describe('PATCHES registry completeness', () => {
     // reminders" is denied, so the settings screens silently stop offering the
     // fix and every reminder stays inexact.
     ['ANModule.java', 'applyAlarmExactPermissionModulePatchToSource'],
+    ['AlarmDatabase.java', 'guardAlarmDiagnostics'],
+    ['AlarmReceiver.java', 'guardAlarmDiagnostics'],
+    ['AlarmUtil.java', 'guardAlarmDiagnostics'],
+    ['AudioInterface.java', 'guardAlarmDiagnostics'],
+    ['AlarmBootReceiver.java', 'guardAlarmDiagnostics'],
   ];
 
   it('has exactly one registry entry per original call site — none dropped in the collapse', () => {
@@ -992,7 +1019,7 @@ describe('PATCHES registry completeness', () => {
   });
 
   it('every entry declares required/firstMatchOnly explicitly', () => {
-    expect(PATCHES).toHaveLength(22);
+    expect(PATCHES).toHaveLength(27);
     for (const patch of PATCHES) {
       expect(typeof patch.id).toBe('string');
       expect(typeof patch.required).toBe('boolean');
@@ -1023,6 +1050,13 @@ describe('applyPatches (registry-driven fixture tree)', () => {
   const writeFixture = (filePath, content) => {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     fs.writeFileSync(filePath, content);
+  };
+
+  const copyInstalledSources = (from, to) => {
+    // A local prebuild also leaves Gradle caches and binaries in the package.
+    for (const entry of ['android/build.gradle', 'android/src/main/java', 'ios/RnAlarmNotification.m']) {
+      fs.cpSync(path.join(from, entry), path.join(to, entry), { recursive: true });
+    }
   };
 
   it("throws naming the patch id when a required patch's anchor no longer matches upstream", () => {
@@ -1077,8 +1111,7 @@ describe('applyPatches (registry-driven fixture tree)', () => {
       const projectRoot = path.join(tmpRoot, 'apps', 'mobile');
       const hoistedDest = path.join(tmpRoot, 'node_modules', 'react-native-alarm-notification');
       fs.mkdirSync(projectRoot, { recursive: true });
-      fs.mkdirSync(path.dirname(hoistedDest), { recursive: true });
-      fs.cpSync(realPackageRoot, hoistedDest, { recursive: true });
+      copyInstalledSources(realPackageRoot, hoistedDest);
 
       const snapshot = () => PATCHES
         .flatMap((patch) => patch.getCandidates(projectRoot))
@@ -1115,8 +1148,7 @@ describe('applyPatches (registry-driven fixture tree)', () => {
       const projectRoot = path.join(tmpRoot, 'apps', 'mobile');
       const hoistedDest = path.join(tmpRoot, 'node_modules', 'react-native-alarm-notification');
       fs.mkdirSync(projectRoot, { recursive: true });
-      fs.mkdirSync(path.dirname(hoistedDest), { recursive: true });
-      fs.cpSync(realPackageRoot, hoistedDest, { recursive: true });
+      copyInstalledSources(realPackageRoot, hoistedDest);
 
       applyPatches(projectRoot, PATCHES);
 

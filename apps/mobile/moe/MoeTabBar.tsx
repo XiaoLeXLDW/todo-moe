@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CommonActions } from '@react-navigation/native';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CommonActions, useIsFocused, type ParamListBase } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { CalendarDays, Folder, Inbox, Mic, Plus } from 'lucide-react-native';
 import { AppState, Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -19,6 +20,10 @@ import { useMoePreferences } from './preferences';
 import { moeHaptic } from './haptics';
 import { MOE_TABS, moeTabLabel } from './navigation';
 import { MOE_VISUAL } from './visual-system';
+import { cubicRelease } from './completion-motion';
+import { requestMotionFrames } from './frame-rate';
+import { useHasOpenPageSheet } from './MoePageSheetHost';
+import { useTabHasSelection } from './MoeSelectionChrome';
 import { clampLensCenter, lensSlotAt, lensSlotCenter } from './tab-lens';
 
 type Props = BottomTabBarProps & {
@@ -32,57 +37,106 @@ const BAR = MOE_VISUAL.bar;
 const SPRING = MOE_VISUAL.motion.lensSpring;
 const TAB_COUNT = MOE_TABS.length;
 
+function useTabsCovered(navigation: BottomTabBarProps['navigation'], reduced: boolean) {
+  const focused = useIsFocused();
+  const stack = navigation.getParent<NativeStackNavigationProp<ParamListBase> | undefined>();
+  const [covered, setCovered] = useState(!focused);
+  // Focus returns before the native pop has finished. Keep the last backdrop
+  // through the slide, including a direct link that started above the tabs.
+  useEffect(() => {
+    if (!stack || Platform.OS !== 'android') return;
+    const start = stack.addListener('transitionStart', ({ data }) => {
+      if (data.closing) setCovered(true);
+    });
+    const end = stack.addListener('transitionEnd', ({ data }) => {
+      if (!data.closing) setCovered(false);
+    });
+    return () => { start(); end(); };
+  }, [stack]);
+  useEffect(() => {
+    if (!focused || !covered || !stack || Platform.OS !== 'android') return;
+    // A cancelled transition or a frozen route can miss onAppear. Never
+    // leave the refocused tabs permanently disabled in that case.
+    const timeout = setTimeout(() => setCovered(false), 500);
+    return () => clearTimeout(timeout);
+  }, [covered, focused, stack]);
+  return !focused || (Platform.OS === 'android' && !!stack && !reduced && covered);
+}
+
 export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCapture, closeMoreSheet, defaultAutoRecord, captureVisible = false }: Props) {
   const tc = useThemeColors();
   const safeArea = useSafeAreaInsets();
   const { isDark } = useThemeTokens();
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
   const chinese = language.startsWith('zh');
   const preferences = useMoePreferences();
   const reduced = useReducedMotion();
   const materialLens = preferences.glass === 'liquid' && !reduced && glassCapabilities().liquid;
   const longPress = useRef(false);
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(() => Keyboard.isVisible?.() ?? false);
   const [appActive, setAppActive] = useState(AppState.currentState === 'active');
   const [measuredWidth, setMeasuredWidth] = useState(1);
+  const previousWidth = useRef(1);
   const [selectionRevision, setSelectionRevision] = useState(0);
+  const selectionVisible = useTabHasSelection(state.routes[state.index]?.key);
+  const unavailable = keyboardVisible || captureVisible || selectionVisible || !appActive;
+  const pageSheetOpen = useHasOpenPageSheet();
+  const covered = useTabsCovered(navigation, reduced);
+  const retainBackdrop = pageSheetOpen || covered;
+  const samplingEnabled = !unavailable && !retainBackdrop;
+  const disabled = unavailable || covered;
   const selectedIndex = Math.max(0, MOE_TABS.findIndex((name) => name === state.routes[state.index]?.name));
   const width = useSharedValue(1);
   const center = useSharedValue(lensSlotCenter(selectedIndex, 1, TAB_COUNT, BAR.inset));
   const lensWidth = useSharedValue(1 / TAB_COUNT);
+  const capturePress = useSharedValue(0);
+  const captureCenter = useSharedValue(0.5);
+  const captureWidth = useSharedValue(0.94);
+  const captureVelocity = useSharedValue(0);
+  const captureLens = useMemo(() => ({ center: captureCenter, width: captureWidth, height: 0.94,
+    press: capturePress, velocity: captureVelocity }), [captureCenter, captureWidth, capturePress, captureVelocity]);
   const press = useSharedValue(0);
   const velocity = useSharedValue(0);
   const selected = useSharedValue(selectedIndex);
   const dragging = useSharedValue(false);
   const suppressTap = useSharedValue(false);
-  const hidden = useSharedValue(0);
+  const hidden = useSharedValue(Number(unavailable));
+  const wasUnavailable = useRef(unavailable);
 
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardVisible(true));
     const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardVisible(false));
-    const app = AppState.addEventListener('change', (next) => setAppActive(next === 'active'));
+    const app = AppState.addEventListener('change', (next) => {
+      if (next === 'active') setKeyboardVisible(Keyboard.isVisible?.() ?? false);
+      setAppActive(next === 'active');
+    });
     return () => { show.remove(); hide.remove(); app.remove(); };
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const resized = previousWidth.current !== measuredWidth;
+    previousWidth.current = measuredWidth;
     width.value = measuredWidth;
     lensWidth.value = Math.max(1, (measuredWidth - 2 * BAR.inset) / TAB_COUNT) / Math.max(1, measuredWidth);
     selected.value = selectedIndex;
     dragging.value = false;
     velocity.value = 0;
     const destination = lensSlotCenter(selectedIndex, measuredWidth, TAB_COUNT, BAR.inset);
-    center.value = reduced ? destination : withSpring(destination, SPRING);
+    center.value = reduced || resized ? destination : withSpring(destination, SPRING);
   }, [center, dragging, lensWidth, measuredWidth, reduced, selected, selectedIndex, velocity, width]);
 
   useEffect(() => {
-    const unavailable = keyboardVisible || captureVisible || !appActive;
     dragging.value = false;
     press.value = 0;
     velocity.value = 0;
     const destination = lensSlotCenter(selected.value, width.value, TAB_COUNT, BAR.inset);
     center.value = reduced || unavailable ? destination : withSpring(destination, SPRING);
-    hidden.value = reduced ? Number(unavailable) : withTiming(Number(unavailable), { duration: MOE_VISUAL.motion.keyboardMs });
-  }, [appActive, captureVisible, center, dragging, hidden, keyboardVisible, press, reduced, selected, velocity, width]);
+    if (reduced || unavailable) capturePress.value = 0;
+    if (!reduced && appActive && wasUnavailable.current !== unavailable) requestMotionFrames(MOE_VISUAL.motion.keyboardMs);
+    wasUnavailable.current = unavailable;
+    hidden.value = reduced || !appActive ? Number(unavailable) :
+      withTiming(Number(unavailable), { duration: MOE_VISUAL.motion.keyboardMs, easing: cubicRelease });
+  }, [appActive, capturePress, center, dragging, hidden, press, reduced, selected, unavailable, velocity, width]);
 
   const selectTab = useCallback((index: number) => {
     const name = MOE_TABS[index];
@@ -96,22 +150,23 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
     }
     closeMoreSheet();
     if (state.routes[state.index]?.key === route.key) return;
-    moeHaptic();
+    moeHaptic('tabSelected');
     navigation.dispatch({ ...CommonActions.navigate(route), target: state.key });
   }, [center, closeMoreSheet, measuredWidth, navigation, reduced, selectedIndex, state]);
 
   const pan = useMemo(() => Gesture.Pan()
-    .enabled(appActive && !keyboardVisible && !captureVisible && measuredWidth > 1)
+    .enabled(!disabled && measuredWidth > 1)
     .activeOffsetX([-8, 8])
     .failOffsetY([-16, 16])
     .onStart(() => {
+      if (!reduced) runOnJS(requestMotionFrames)(600);
       dragging.value = true;
       suppressTap.value = true;
       press.value = reduced ? 0 : withTiming(1, { duration: MOE_VISUAL.motion.pressMs });
     })
     .onUpdate((event) => {
       if (!dragging.value) return;
-      center.value = clampLensCenter(event.x, width.value, TAB_COUNT, BAR.inset);
+      if (!reduced) center.value = clampLensCenter(event.x, width.value, TAB_COUNT, BAR.inset);
       velocity.value = reduced ? 0 : Math.max(-3, Math.min(3, event.velocityX / width.value));
     })
     .onEnd((event, succeeded) => {
@@ -129,11 +184,15 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
       dragging.value = false;
       press.value = reduced ? 0 : withTiming(0, { duration: MOE_VISUAL.motion.settleMs });
       velocity.value = reduced ? 0 : withSpring(0, SPRING);
-    }), [appActive, captureVisible, center, dragging, keyboardVisible, measuredWidth, press, reduced, selectTab, selected, suppressTap, velocity, width]);
+    }), [center, disabled, dragging, measuredWidth, press, reduced, selectTab, selected, suppressTap, velocity, width]);
 
+  const captureIconStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${reduced ? 0 : -12 * capturePress.value}deg` },
+      { scale: reduced ? 1 : 1 - 0.09 * capturePress.value }],
+  }));
   const shellStyle = useAnimatedStyle(() => ({
     opacity: 1 - hidden.value,
-    transform: [{ translateY: hidden.value * (BAR.height + tabBarBottomInset + 24) }],
+    transform: [{ translateY: reduced ? 0 : hidden.value * (BAR.height + tabBarBottomInset + 24) }],
   }));
   const lensStyle = useAnimatedStyle(() => ({
     width: lensWidth.value * width.value,
@@ -144,23 +203,22 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
     ],
   }));
   const lens = useMemo(() => ({ center, width: lensWidth, press, velocity, height: (BAR.height - BAR.inset * 2) / BAR.height }), [center, lensWidth, press, velocity]);
-  const unavailable = keyboardVisible || captureVisible || !appActive;
   const capture = (audio: boolean) => { closeMoreSheet(); moeHaptic(); openQuickCapture({ autoRecord: audio }); };
 
   return (
     <View pointerEvents="box-none" style={[styles.container, {
-      paddingBottom: Math.max(8, tabBarBottomInset), paddingLeft: Math.max(16, safeArea.left), paddingRight: Math.max(16, safeArea.right),
+      paddingBottom: BAR.bottomGap + tabBarBottomInset, paddingLeft: Math.max(MOE_VISUAL.pageGutter, safeArea.left), paddingRight: Math.max(MOE_VISUAL.pageGutter, safeArea.right),
     }]}>
-      <Animated.View style={[styles.shell, shellStyle]} pointerEvents={unavailable ? 'none' : 'auto'}
-        accessibilityElementsHidden={unavailable} importantForAccessibility={unavailable ? 'no-hide-descendants' : 'auto'}>
+      <Animated.View style={[styles.shell, shellStyle]} pointerEvents={disabled ? 'none' : 'auto'}
+        accessibilityElementsHidden={disabled} importantForAccessibility={disabled ? 'no-hide-descendants' : 'auto'}>
         {NativeLiquidTabBar ? (
           <NativeLiquidTabBar labels={MOE_TABS.map(name => moeTabLabel(name, chinese))}
             selectedIndex={selectedIndex} selectionRevision={selectionRevision} dark={isDark} accentColor={tc.tint}
-            surfaceColor={tc.cardBg} contentColor={tc.secondaryText}
-            mode={preferences.glass} reducedMotion={reduced} samplingEnabled={!unavailable}
+            surfaceColor={tc.cardBg} contentColor={tc.text}
+            mode={preferences.glass} reducedMotion={reduced} samplingEnabled={samplingEnabled} retainBackdrop={retainBackdrop}
             style={styles.barFrame}
             onSelect={({ nativeEvent }) => {
-              if (!unavailable && Number.isInteger(nativeEvent.index)
+              if (!disabled && Number.isInteger(nativeEvent.index)
                   && nativeEvent.index >= 0 && nativeEvent.index < TAB_COUNT) {
                 selectTab(nativeEvent.index);
                 setSelectionRevision(revision => revision + 1);
@@ -168,7 +226,7 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
             }} />
         ) : <GestureDetector gesture={pan}>
           <View testID="moe-tab-gesture-surface" style={styles.barFrame} onLayout={(event) => setMeasuredWidth(event.nativeEvent.layout.width)} collapsable={false}>
-            <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={!unavailable}
+            <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={samplingEnabled} retainBackdrop={retainBackdrop}
               cornerRadius={BAR.height / 2} lens={lens} style={styles.glass}>
               <Animated.View pointerEvents="none" style={[styles.lens, lensStyle, {
                 backgroundColor: materialLens ? 'transparent' : (isDark ? '#FFFFFF18' : '#515CC714'),
@@ -181,23 +239,24 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
                   const focused = state.routes[state.index]?.key === route.key;
                   const Icon = name === 'focus' ? CalendarDays : name === 'projects' ? Folder : Inbox;
                   return (
-                    <Pressable key={name} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={moeTabLabel(name, chinese)}
+                    <Pressable key={name} unstable_pressDelay={0} accessibilityRole="tab" accessibilityState={{ selected: focused }} accessibilityLabel={moeTabLabel(name, chinese)}
                       accessibilityActions={[{ name: 'activate' }]}
                       onAccessibilityAction={({ nativeEvent }) => { if (nativeEvent.actionName === 'activate') selectTab(index); }}
                       testID={`moe-tab-${name}`} style={styles.tab}
                       onPressIn={() => {
+                        if (!reduced) requestMotionFrames(360);
                         // Pressability may deliver press-in and press in one JS turn.
                         // Clear the previous pointer's gate on UI before press reads it.
                         runOnUISync((isDragging, blockedTap) => {
                           'worklet';
                           if (!isDragging.value) blockedTap.value = false;
                         }, dragging, suppressTap);
-                        press.value = reduced ? 0 : withTiming(1, { duration: MOE_VISUAL.motion.pressMs });
+                        press.value = reduced ? 0 : withTiming(1, { duration: MOE_VISUAL.motion.pressMs, easing: cubicRelease });
                       }}
-                      onPressOut={() => { if (!dragging.value) press.value = withTiming(0, { duration: MOE_VISUAL.motion.settleMs }); }}
+                      onPressOut={() => { if (!dragging.value) press.value = reduced ? 0 : withSpring(0, MOE_VISUAL.motion.controlSpring); }}
                       onPress={() => { if (!suppressTap.value) selectTab(index); }}
                       onLongPress={() => navigation.emit({ type: 'tabLongPress', target: route.key })}>
-                      <Icon size={22} strokeWidth={1.9} color={focused ? tc.tint : tc.secondaryText} />
+                      <Icon size={22} strokeWidth={focused ? 2.5 : 2.15} opacity={focused ? 1 : 0.78} color={focused ? tc.tint : tc.secondaryText} />
                       <Text numberOfLines={1} maxFontSizeMultiplier={1.35} style={[styles.label, { color: focused ? tc.tint : tc.secondaryText }]}>{moeTabLabel(name, chinese)}</Text>
                     </Pressable>
                   );
@@ -206,12 +265,24 @@ export function MoeTabBar({ state, navigation, tabBarBottomInset, openQuickCaptu
             </GlassSurface>
           </View>
         </GestureDetector>}
-        <AppPressable accessibilityRole="button" accessibilityLabel={chinese ? '新增任务；长按语音记录' : 'Add task; hold for voice capture'}
-          testID="moe-capture" style={[styles.capture, { backgroundColor: tc.tint, shadowColor: tc.tint }]}
-          onPressIn={() => { longPress.current = false; }}
+        <AppPressable accessibilityRole="button"
+          accessibilityLabel={defaultAutoRecord ? t('quickAdd.audioCaptureLabel') : t('nav.addTask')}
+          accessibilityHint={defaultAutoRecord ? t('quickAdd.holdForText') : t('quickAdd.holdForVoice')}
+          testID="moe-capture" style={[styles.capture, { shadowColor: tc.tint }]}
+          onPressIn={() => {
+            longPress.current = false;
+            capturePress.value = reduced ? 0 : withTiming(1, { duration: MOE_VISUAL.motion.pressMs, easing: cubicRelease });
+          }}
+          onPressOut={() => { capturePress.value = reduced ? 0 : withSpring(0, MOE_VISUAL.motion.controlSpring); }}
           onPress={() => { if (!longPress.current) capture(defaultAutoRecord); }}
           onLongPress={() => { longPress.current = true; capture(!defaultAutoRecord); }}>
-          {defaultAutoRecord ? <Mic size={25} strokeWidth={1.9} color={tc.onTint} /> : <Plus size={29} strokeWidth={1.9} color={tc.onTint} />}
+          <GlassSurface mode={preferences.glass} dark={isDark} reducedMotion={reduced} samplingEnabled={samplingEnabled} retainBackdrop={retainBackdrop}
+            accent lens={captureLens} cornerRadius={BAR.captureSize / 2} style={styles.captureGlass}>
+            <View pointerEvents="none" style={styles.captureRim} />
+            <Animated.View pointerEvents="none" style={captureIconStyle}>{defaultAutoRecord
+              ? <Mic size={26} strokeWidth={2.2} color={tc.onTint} />
+              : <Plus size={28} strokeWidth={2.5} color={tc.onTint} />}</Animated.View>
+          </GlassSurface>
         </AppPressable>
       </Animated.View>
     </View>
@@ -226,6 +297,9 @@ const styles = StyleSheet.create({
   lens: { position: 'absolute', left: 0, top: BAR.inset, height: BAR.height - BAR.inset * 2, borderRadius: BAR.height / 2, borderWidth: StyleSheet.hairlineWidth },
   tab: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', minWidth: 0 },
   label: { fontSize: 11, marginTop: 1, fontWeight: '500' },
+  captureGlass: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
+  captureRim: { ...StyleSheet.absoluteFillObject, margin: 1.5, borderRadius: BAR.captureSize / 2,
+    borderWidth: 1, borderColor: '#FFFFFF14', borderTopColor: '#FFFFFF94', borderBottomColor: '#D8F6FF66' },
   capture: { height: BAR.captureSize, width: BAR.captureSize, borderRadius: BAR.captureSize / 2, alignItems: 'center', justifyContent: 'center',
-    shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.16, shadowRadius: 12, elevation: 3 },
+    shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.26, shadowRadius: 10, elevation: 5 },
 });

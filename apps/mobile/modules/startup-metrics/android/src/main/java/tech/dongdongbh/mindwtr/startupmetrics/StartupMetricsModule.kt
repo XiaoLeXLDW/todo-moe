@@ -73,7 +73,9 @@ class StartupMetricsModule : Module() {
       } else {
         activity.reportFullyDrawn()
         reportedActivity = WeakReference(activity)
-        Log.i("MindwtrStartup", "phase=native.fully_drawn uptimeMs=${SystemClock.elapsedRealtime()}")
+        if (activity.packageName.endsWith(".dev")) {
+          Log.i("MindwtrStartup", "phase=native.fully_drawn uptimeMs=${SystemClock.elapsedRealtime()}")
+        }
         true
       }
     }.runOnQueue(Queues.MAIN)

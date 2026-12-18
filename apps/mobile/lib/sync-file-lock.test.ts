@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SyncFileLockBusyError, SyncFileLockUnavailableError } from '@mindwtr/core';
 
-vi.mock('expo-modules-core', () => ({
-  requireNativeModule: vi.fn(() => { throw new Error('native module unavailable'); }),
-}));
-
 import {
   acquireMobileFileSyncLease,
   revalidateMobileFileSyncLease,
@@ -12,6 +8,10 @@ import {
   setSyncFileLockNativeModuleForTests,
   SyncFileLockIdentityLostError,
 } from './sync-file-lock';
+
+vi.mock('expo-modules-core', () => ({
+  requireNativeModule: vi.fn(() => { throw new Error('native module unavailable'); }),
+}));
 
 afterEach(() => {
   setSyncFileLockNativeModuleForTests(undefined);

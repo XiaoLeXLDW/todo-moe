@@ -3,6 +3,10 @@ import { parseMoePreferences } from './preference-model';
 import { colorContrast, customTheme, resolveMoeTheme } from './themes';
 
 describe('appearance migration and semantic colors', () => {
+  it('matches the Android starting window when using the default seed', () => {
+    expect(customTheme('#6750A4', false).bg).toBe('#F8F7FA');
+    expect(customTheme('#6750A4', true).bg).toBe('#100F13');
+  });
   it('migrates old families without resetting interaction preferences', () => {
     for (const theme of ['soft', 'ink', 'family']) for (const followSystem of [false, true]) {
       const migrated = parseMoePreferences({ theme, followSystem, glass: 'off', motion: 'simple', haptics: 'off', celebration: false });

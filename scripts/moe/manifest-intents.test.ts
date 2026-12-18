@@ -1,12 +1,14 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
+import { verifyGeneratedSplash } from './apk-splash.mjs';
 
 const { AndroidConfig } = require('@expo/config-plugins');
 const brand = require('../../apps/mobile/moe/brand/with-todo-moe.cjs');
 const shortcuts = require('../../apps/mobile/plugins/android-app-shortcuts');
 const context = require('../../apps/mobile/plugins/android-manifest-fixes');
 const widget = require('../../apps/mobile/plugins/android-widget');
+const tile = require('../../apps/mobile/plugins/android-quick-settings-tile');
 const { removeOtherChannelLegacyWidgetReceiver } = require('../../apps/mobile/moe/brand/manifest-intents.cjs');
 const share = require('../../node_modules/expo-share-intent/plugin/build/android/withAndroidIntentFilters').withAndroidIntentFilters;
 const generatedScheme = require('../../node_modules/expo-dev-client/plugin/build/withGeneratedAndroidScheme').setGeneratedAndroidScheme;
@@ -45,10 +47,10 @@ async function fixture(manifest: any = fresh()) {
     await AndroidConfig.Manifest.writeAndroidManifestAsync(file, manifest);
     return { directory, platform, file };
 }
-async function finalize(f: Awaited<ReturnType<typeof fixture>>, development = true) {
+async function finalize(f: Awaited<ReturnType<typeof fixture>>, development = true, plugins: unknown[] = []) {
     const scheme = development ? 'todomoe-dev' : 'todomoe';
     const packageName = `io.github.xiaolexldw.todomoe${development ? '.dev' : ''}`;
-    const config = brand({ android: { package: packageName } }, { scheme });
+    const config = brand({ android: { package: packageName }, plugins }, { scheme });
     await config.mods.android.finalized({ ...config, modRequest: { projectRoot: f.directory, platformProjectRoot: f.platform, platform: 'android', modName: 'finalized' } });
     return AndroidConfig.Manifest.readAndroidManifestAsync(f.file);
 }
@@ -68,6 +70,89 @@ async function cycle(f: Awaited<ReturnType<typeof fixture>>, development = true,
 }
 function filters(manifest: any) { return manifest.manifest.application[0].activity.find((entry: any) => entry.$['android:name'] === '.MainActivity')['intent-filter']; }
 function contextFilters(manifest: any) { return manifest.manifest.application[0].receiver.find((entry: any) => entry.$['android:name'].endsWith('.ContextAutomationReceiver'))['intent-filter']; }
+
+// Two full PNG generations plus pixel comparisons at all densities can take
+// over 15s on a throttled Windows host. Do not tear down a live fixture.
+test('the real finalized mod refreshes stale splash images and all qualified styles on repeated prebuilds', async () => {
+    const f = await fixture();
+    const res = join(f.platform, 'app/src/main/res');
+    const mobile = resolve(import.meta.dir, '../../apps/mobile');
+    const options = require('../../apps/mobile/app.json').expo.plugins.find((entry: any) => entry[0] === 'expo-splash-screen')[1];
+    const image = resolve(mobile, options.image);
+    const plugins = [['expo-splash-screen', { ...options, image, dark: { ...options.dark, image } }]];
+    const Jimp = require('jimp-compact');
+    const style = '<style name="Theme.App.SplashScreen" parent="Theme.SplashScreen"><item name="android:windowSplashScreenBehavior">icon_preferred</item><item name="postSplashScreenTheme">@style/AppTheme</item></style>';
+    const sibling = '<style name="Other"><item name="android:windowSplashScreenBehavior">icon_preferred</item></style>';
+    for (const dir of ['values', 'values-night-v31']) {
+        mkdirSync(join(res, dir), { recursive: true });
+        writeFileSync(join(res, dir, 'styles.xml'), '<resources>' + style + sibling + '</resources>');
+    }
+    const stale = join(res, 'drawable-mdpi');
+    mkdirSync(stale, { recursive: true });
+    await new Jimp(288, 288, 0x141a20ff).writeAsync(join(stale, 'splashscreen_logo.png'));
+    for (const [dir, color] of [['values', options.backgroundColor], ['values-night', options.dark.backgroundColor]]) {
+        mkdirSync(join(res, dir), { recursive: true });
+        writeFileSync(join(res, dir, 'colors.xml'), '<resources><color name="splashscreen_background">' + color + '</color></resources>');
+    }
+    await expect(verifyGeneratedSplash(res)).rejects.toThrow('Stale forced splash icon');
+    await finalize(f, true, plugins);
+    const firstRun = readFileSync(join(stale, 'splashscreen_logo.png'));
+    await finalize(f, true, plugins);
+    expect(await verifyGeneratedSplash(res)).toHaveLength(10);
+    expect(readFileSync(join(stale, 'splashscreen_logo.png'))).toEqual(firstRun);
+    for (const dir of ['values', 'values-night-v31']) {
+        const xml = await AndroidConfig.Resources.readResourcesXMLAsync({ path: join(res, dir, 'styles.xml') });
+        const [splash, other] = xml.resources.style;
+        expect(splash.item).toEqual([{ $: { name: 'postSplashScreenTheme' }, _: '@style/AppTheme' }]);
+        expect(other.item[0]._).toBe('icon_preferred');
+    }
+    for (const [density, scale] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 })) {
+        const day = readFileSync(join(res, 'drawable-' + density, 'splashscreen_logo.png'));
+        expect(day.equals(readFileSync(join(res, 'drawable-night-' + density, 'splashscreen_logo.png')))).toBe(true);
+        const bitmap = await Jimp.read(day);
+        const side = 288 * scale;
+        expect([bitmap.bitmap.width, bitmap.bitmap.height]).toEqual([side, side]);
+        const alpha = (x: number, y: number) => bitmap.getPixelColor(x, y) & 255;
+        expect([alpha(0, 0), alpha(side - 1, 0), alpha(0, side - 1), alpha(side - 1, side - 1)]).toEqual([0, 0, 0, 0]);
+        expect(alpha(side / 2, side / 2)).toBe(255);
+    }
+    expect(readFileSync(join(res, 'values-v31/moe_splash.xml'), 'utf8')).toContain('@android:color/system_neutral1_50');
+    expect(readFileSync(join(res, 'values-night-v31/moe_splash.xml'), 'utf8')).toContain('@android:color/system_neutral1_900');
+}, 60_000);
+
+test('launcher shortcuts, notification shade tile and 1x1 picker use Simplified Chinese resources', async () => {
+    const f = await fixture();
+    const config = { android: { package: 'io.github.xiaolexldw.todomoe.dev' } };
+    const request = { projectRoot: resolve(import.meta.dir, '../../apps/mobile'), platformProjectRoot: f.platform, platform: 'android' };
+    let manifest = await AndroidConfig.Manifest.readAndroidManifestAsync(f.file);
+    for (const plugin of [shortcuts, tile, widget]) {
+        const configured = plugin(structuredClone(config), { label: 'Todo Moe Dev' });
+        manifest = (await configured.mods.android.manifest({ ...configured, modResults: manifest,
+            modRequest: { ...request, modName: 'manifest' } })).modResults;
+        await configured.mods.android.dangerous({ ...configured, modRequest: { ...request, modName: 'dangerous' } });
+    }
+    await AndroidConfig.Manifest.writeAndroidManifestAsync(f.file, manifest);
+    const branded = await finalize(f);
+    const res = join(f.platform, 'app/src/main/res');
+    const values = (dir: string) => readdirSync(join(res, dir)).filter(file => file.endsWith('.xml'))
+        .map(file => readFileSync(join(res, dir, file), 'utf8')).join('\n');
+    const chinese = values('values-b+zh+Hans');
+    const defaults = values('values');
+    const labels = {
+        shortcut_open_focus_short: '今天', shortcut_add_task_short: '新增', shortcut_open_calendar_short: '日历',
+        quick_settings_capture_tile_label: '快速记录', mindwtr_quick_capture_widget_label: '快速记录',
+        mindwtr_quick_capture_widget_description: '快速记录任务到收件箱',
+    };
+    const shortcutsXml = readFileSync(join(res, 'xml/mindwtr_shortcuts.xml'), 'utf8');
+    const pickerXml = readFileSync(join(res, 'xml/mindwtr_quick_capture_widget_info.xml'), 'utf8');
+    const app = branded.manifest.application[0];
+    for (const [key, label] of Object.entries(labels)) {
+        expect(chinese).toContain(`name="${key}">${label}</string>`);
+        expect(defaults).toContain(`name="${key}">`);
+        const consumer = key.startsWith('shortcut_') ? shortcutsXml : key.endsWith('_description') ? pickerXml : JSON.stringify(app);
+        expect(consumer).toContain(`@string/${key}`);
+    }
+});
 
 test('real shortcut/context/share plugins plus final brand transform remain idempotent over repeated Dev prebuild cycles', async () => {
     const f = await fixture();
@@ -90,7 +175,7 @@ test('Dev -> Stable -> Dev with real plugins preserves identities without duplic
     expect(await cycle(f, true)).toEqual(dev);
 });
 
-test('real Expo scheme insertion and channel rewrite deduplicate data while preserving distinct exp schemes', async () => {
+test('repeated Expo prebuilds keep the Dev launcher scheme out of Stable', async () => {
     const f = await fixture();
     await cycle(f, true, true);
     const stable = await cycle(f, false, true);
@@ -101,11 +186,14 @@ test('real Expo scheme insertion and channel rewrite deduplicate data while pres
         }
     };
     assertNoRepeatedData(stable);
+    expect(JSON.stringify(stable)).not.toContain('exp+todo-moe');
+    expect(JSON.stringify(stable)).not.toContain('todomoe-dev');
+    expect(JSON.stringify(stable)).toContain('"android:scheme":"todomoe"');
     expect(await cycle(f, false, true)).toEqual(stable);
     const dev = await cycle(f, true, true); assertNoRepeatedData(dev);
     expect(await cycle(f, true, true)).toEqual(dev);
     const schemes = filters(dev).flatMap((filter: any) => (filter.data ?? []).map((entry: any) => entry.$['android:scheme']));
-    expect(schemes).toContain('exp+todo-moe');
+    expect(schemes).not.toContain('exp+todo-moe');
     expect(schemes).toContain('exp+todo-moe-dev');
 });
 
@@ -142,14 +230,14 @@ test('removes only exact nodes/filters and preserves all attributes, unknown tag
     expect(readFileSync(f.file, 'utf8')).toBe(once);
 });
 
-async function widgetCycle(f: Awaited<ReturnType<typeof fixture>>, development: boolean) {
+async function widgetCycle(f: Awaited<ReturnType<typeof fixture>>, development: boolean, finalizeBrand = true) {
     const config = widget({ android: { package: `io.github.xiaolexldw.todomoe${development ? '.dev' : ''}` } });
     const manifest = (await config.mods.android.manifest({ ...config,
         modResults: await AndroidConfig.Manifest.readAndroidManifestAsync(f.file),
         modRequest: { projectRoot: f.directory, platformProjectRoot: f.platform, platform: 'android', modName: 'manifest' },
     })).modResults;
     await AndroidConfig.Manifest.writeAndroidManifestAsync(f.file, manifest);
-    return finalize(f, development);
+    return finalizeBrand ? finalize(f, development) : manifest;
 }
 
 test('real widget plugin Dev -> Stable -> Dev retains only the current channel legacy receiver', async () => {
@@ -163,6 +251,19 @@ test('real widget plugin Dev -> Stable -> Dev retains only the current channel l
         expect(names).toContain('tech.dongdongbh.mindwtr.androidwidget.TasksWidgetProvider');
         expect(names).toContain('tech.dongdongbh.mindwtr.androidwidget.CompactWidgetProvider');
         expect(names).toContain('tech.dongdongbh.mindwtr.androidwidget.QuickCaptureWidgetProvider');
+    }
+});
+
+test.each([
+    [false, 'io.github.xiaolexldw.todomoe.action.CAPTURE'],
+    [true, 'io.github.xiaolexldw.todomoe.dev.action.CAPTURE'],
+] as const)('widget manifest registers exactly the installed capture action (development=%s)', async (development, expected) => {
+    const f = await fixture();
+    const manifest = await widgetCycle(f, development, false);
+    for (const result of [manifest, await finalize(f, development)]) {
+        const receiver = result.manifest.application[0].receiver.find((entry: any) =>
+            entry.$['android:name'] === 'tech.dongdongbh.mindwtr.androidwidget.CaptureIntentReceiver');
+        expect(receiver['intent-filter']).toEqual([{ action: [node(expected)] }]);
     }
 });
 

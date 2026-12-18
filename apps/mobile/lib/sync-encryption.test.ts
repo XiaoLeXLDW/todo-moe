@@ -1,8 +1,75 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
 import * as nodeCrypto from 'node:crypto';
 import { argon2id } from '@noble/hashes/argon2.js';
-import type { AppData, SyncEncryptionRemotePort, SyncRemoteMutationFenceLease } from '@mindwtr/core';
+import {
+  deriveSyncKeyMaterial,
+  inspectSyncArtifact,
+  SYNC_CRYPTO_DEFAULT_KDF_PARAMS,
+  SyncEncryptionRemotePlaintextError,
+  SyncEncryptionRemoteConflictError,
+  SyncEncryptionTerminalError,
+  SyncRemoteMutationFenceBusyError,
+  SyncRemoteMutationFenceLostError,
+  encryptSyncArtifact,
+  runSerializedSyncDocumentOperation,
+  type AppData,
+  type SyncEncryptionRemotePort,
+  type SyncKeyMaterial,
+  type SyncRemoteMutationFenceLease,
+} from '@mindwtr/core';
+import {
+  FILE_SYNC_ABSENT_FINGERPRINT,
+  readSyncFile,
+  readSyncFileVersioned,
+  writeSyncFile,
+} from './storage-file';
+import {
+  createFileSyncEncryptionRemotePort,
+  padBytesForNonTruncatingOverwrite,
+  readSyncArtifactBytes,
+  writeSyncArtifactBytes,
+} from './storage-file-encryption';
+import {
+  mobileSyncCryptoPrimitives,
+  setSyncCryptoNativeModuleForTests,
+  type SyncCryptoNativeModule,
+} from './sync-crypto-native';
+import {
+  __resetSyncEncryptionStateForTests,
+  flushSyncEncryptionLocalState,
+  logSyncEncryptionDiagnosticsBlock,
+  getMobileSyncEncryptionStatus,
+  getSyncEncryptionMaterial,
+  isSyncEncryptionBlocked,
+  isSyncEncryptionPostureUnestablished,
+  SyncEncryptionStateUnavailableError,
+  SyncEncryptionKeyMissingError,
+  SyncEncryptionNoKeyError,
+  syncEncryptionKeyCache,
+  syncEncryptionLocalState,
+} from './sync-encryption-state';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  __syncEncryptionServiceTestUtils,
+  changeSyncEncryptionPassphrase,
+  disableSyncEncryption,
+  enableSyncEncryption,
+  isSyncEncryptionBackendPending,
+  provideSyncEncryptionPassphrase,
+  SyncEncryptionCleanupDeferredError,
+} from './sync-encryption-service';
+import { __resetSecureSecretStoreForTests } from './secure-secret-store';
+import {
+  acquireMobileFileSyncLease,
+  revalidateMobileFileSyncLease,
+  releaseMobileFileSyncLease,
+  setSyncFileLockNativeModuleForTests,
+  SyncFileLockIdentityLostError,
+} from './sync-file-lock';
+import { SYNC_BACKEND_KEY, SYNC_ENCRYPTION_STATE_KEY, SYNC_PATH_KEY } from './sync-constants';
+import { readActiveSyncLocationScope } from './sync-location-scope';
+
+vi.mock('expo-constants', () => ({ default: { expoConfig: {} } }));
 
 // ---------------------------------------------------------------------------
 // In-memory filesystem shared by the `./file-system` (legacy + SAF) and
@@ -178,71 +245,6 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
     removeItem: vi.fn(async (key: string) => { asyncStorage.delete(key); }),
   },
 }));
-
-import {
-  deriveSyncKeyMaterial,
-  inspectSyncArtifact,
-  SYNC_CRYPTO_DEFAULT_KDF_PARAMS,
-  SyncEncryptionRemotePlaintextError,
-  SyncEncryptionRemoteConflictError,
-  SyncEncryptionTerminalError,
-  SyncRemoteMutationFenceBusyError,
-  SyncRemoteMutationFenceLostError,
-  encryptSyncArtifact,
-  type SyncKeyMaterial,
-} from '@mindwtr/core';
-import {
-  FILE_SYNC_ABSENT_FINGERPRINT,
-  readSyncFile,
-  readSyncFileVersioned,
-  writeSyncFile,
-} from './storage-file';
-import {
-  createFileSyncEncryptionRemotePort,
-  padBytesForNonTruncatingOverwrite,
-  readSyncArtifactBytes,
-  writeSyncArtifactBytes,
-} from './storage-file-encryption';
-import {
-  mobileSyncCryptoPrimitives,
-  setSyncCryptoNativeModuleForTests,
-  type SyncCryptoNativeModule,
-} from './sync-crypto-native';
-import {
-  __resetSyncEncryptionStateForTests,
-  flushSyncEncryptionLocalState,
-  logSyncEncryptionDiagnosticsBlock,
-  getMobileSyncEncryptionStatus,
-  getSyncEncryptionMaterial,
-  isSyncEncryptionBlocked,
-  isSyncEncryptionPostureUnestablished,
-  SyncEncryptionStateUnavailableError,
-  SyncEncryptionKeyMissingError,
-  SyncEncryptionNoKeyError,
-  syncEncryptionKeyCache,
-  syncEncryptionLocalState,
-} from './sync-encryption-state';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { runSerializedSyncDocumentOperation } from '@mindwtr/core';
-import {
-  __syncEncryptionServiceTestUtils,
-  changeSyncEncryptionPassphrase,
-  disableSyncEncryption,
-  enableSyncEncryption,
-  isSyncEncryptionBackendPending,
-  provideSyncEncryptionPassphrase,
-  SyncEncryptionCleanupDeferredError,
-} from './sync-encryption-service';
-import { __resetSecureSecretStoreForTests } from './secure-secret-store';
-import {
-  acquireMobileFileSyncLease,
-  revalidateMobileFileSyncLease,
-  releaseMobileFileSyncLease,
-  setSyncFileLockNativeModuleForTests,
-  SyncFileLockIdentityLostError,
-} from './sync-file-lock';
-import { SYNC_BACKEND_KEY, SYNC_ENCRYPTION_STATE_KEY, SYNC_PATH_KEY } from './sync-constants';
-import { readActiveSyncLocationScope } from './sync-location-scope';
 
 // Same node-backed stand-in for react-native-quick-crypto as sync-crypto-native.test.ts
 // (its Node-compatible cipher surface plus quick-crypto's argon2 callback shape).
@@ -1507,6 +1509,33 @@ describe('File Sync transitions through core orchestration', () => {
     expect(fs.files.get(canonicalUri)).toEqual(peer);
     expect([...fs.files.entries()].find(([uri]) => uri.includes('.mindwtr-et-q-'))?.[1]).toEqual(peer);
     expect([...fs.files.keys()].some((uri) => uri.includes('.mindwtr-et-s-'))).toBe(true);
+  });
+
+  it.each([true, false])('keeps the SAF target intact when local recovery starts during CAS preparation (existing: %s)', async (exists) => {
+    const canonical = 'content://provider/tree/root/document/root/data.json';
+    const original = new Uint8Array([1, 2, 3]);
+    if (exists) fs.files.set(canonical, original);
+    let generation = 0;
+    const { StorageAccessFramework } = await import('./file-system');
+    const list = vi.mocked(StorageAccessFramework!.readDirectoryAsync!);
+    const options = {
+      onMutationPoint: (point: string) => {
+        if (exists && point === 'before-quarantine') {
+          // Recovery completes while the provider is resolving the exact target to rename.
+          list.mockImplementationOnce(async (uri) => { generation += 2; return childUrisOf(uri); });
+        } else if (!exists && point === 'before-install') {
+          generation += 2;
+        }
+      },
+      assertSourceCurrent: () => { if (generation !== 0) throw new Error('local source changed'); },
+    };
+    const port = await createFileSyncEncryptionRemotePort(SAF_SYNC_URI, options);
+    const baseline = await port!.read('data.json');
+    const write = port!.write('data.json', new Uint8Array([4, 5, 6]), baseline.version);
+    await expect(write).rejects.toThrow('local source changed');
+    expect(generation).toBe(2);
+    expect(fs.files.get(canonical)).toEqual(exists ? original : undefined);
+    expect([...fs.files.keys()].some((uri) => uri.includes('.mindwtr-et-'))).toBe(false);
   });
 
   it('seals every retained plaintext transition generation before retry enable commits', async () => {

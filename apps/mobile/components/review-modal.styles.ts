@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
@@ -12,9 +13,10 @@ export const styles = StyleSheet.create({
         borderBottomWidth: 1,
     },
     closeButton: {
-        padding: 4,
-        minWidth: 28,
-        minHeight: 28,
+        width: 44,
+        height: 44,
+        marginLeft: -10,
+        borderRadius: MOE_VISUAL.pillRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -114,7 +116,7 @@ export const styles = StyleSheet.create({
         backgroundColor: '#3B82F6',
         paddingHorizontal: 32,
         paddingVertical: 14,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
     },
     primaryButtonText: {
         fontSize: 16,
@@ -132,7 +134,7 @@ export const styles = StyleSheet.create({
     },
     infoBox: {
         padding: 16,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.cardRadius,
         borderWidth: 1,
         marginBottom: 16,
     },
@@ -147,7 +149,7 @@ export const styles = StyleSheet.create({
     },
     mindSweepNudge: {
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.cardRadius,
         padding: 12,
         marginBottom: 16,
         gap: 10,
@@ -198,6 +200,9 @@ export const styles = StyleSheet.create({
         marginTop: 12,
     },
     scheduledToggle: {
+        borderRadius: MOE_VISUAL.controlRadius,
+        paddingHorizontal: 8,
+        marginHorizontal: -8,
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,
@@ -213,22 +218,18 @@ export const styles = StyleSheet.create({
         flexDirection: 'row',
         gap: 12,
         padding: 12,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.fieldRadius,
         borderWidth: 1,
         marginBottom: 10,
     },
     aiCheckbox: {
-        width: 18,
-        height: 18,
-        borderRadius: 4,
-        borderWidth: 1,
+        width: 20,
+        height: 20,
+        borderRadius: 7,
+        borderWidth: 1.65,
         alignItems: 'center',
         justifyContent: 'center',
         marginTop: 2,
-    },
-    aiCheckboxText: {
-        fontSize: 12,
-        fontWeight: '700',
     },
     aiItemTitle: {
         fontSize: 15,
@@ -256,7 +257,7 @@ export const styles = StyleSheet.create({
     },
     calendarDayCard: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.cardRadius,
         padding: 8,
         gap: 6,
     },
@@ -288,7 +289,7 @@ export const styles = StyleSheet.create({
     reviewAddTaskButton: {
         alignSelf: 'flex-start',
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 10,
         paddingVertical: 6,
         marginBottom: 10,
@@ -312,7 +313,7 @@ export const styles = StyleSheet.create({
     },
     projectItem: {
         padding: 12,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.cardRadius,
         borderWidth: 1,
         marginBottom: 8,
     },
@@ -334,7 +335,7 @@ export const styles = StyleSheet.create({
     },
     reviewProjectAddTaskButton: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 8,
         paddingVertical: 4,
         marginRight: 8,
@@ -345,7 +346,7 @@ export const styles = StyleSheet.create({
     },
     contextGroupCard: {
         borderWidth: 1,
-        borderRadius: 10,
+        borderRadius: MOE_VISUAL.cardRadius,
         marginBottom: 10,
         overflow: 'hidden',
     },
@@ -388,7 +389,7 @@ export const styles = StyleSheet.create({
     },
     promptCard: {
         width: '100%',
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.cardRadius,
         borderWidth: 1,
         padding: 16,
     },
@@ -403,7 +404,7 @@ export const styles = StyleSheet.create({
     promptInput: {
         marginTop: 12,
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.fieldRadius,
         paddingHorizontal: 10,
         paddingVertical: 10,
         fontSize: 15,
@@ -417,7 +418,7 @@ export const styles = StyleSheet.create({
     },
     promptButton: {
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 12,
         paddingVertical: 8,
     },
@@ -426,7 +427,7 @@ export const styles = StyleSheet.create({
         fontWeight: '600',
     },
     promptButtonPrimary: {
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 12,
         paddingVertical: 8,
     },
@@ -437,7 +438,7 @@ export const styles = StyleSheet.create({
     statusBadge: {
         paddingHorizontal: 8,
         paddingVertical: 4,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.pillRadius,
     },
     statusText: {
         fontSize: 12,

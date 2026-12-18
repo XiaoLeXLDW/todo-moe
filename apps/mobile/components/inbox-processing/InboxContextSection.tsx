@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
+import { AppPressable } from '@/components/app-pressable';
 
 import { styles } from '../inbox-processing-modal.styles';
 import { InboxSuggestionList } from './InboxSuggestionList';
@@ -76,13 +77,13 @@ export function InboxContextSection({
           <Text style={{ fontSize: 12, color: tc.tint, marginBottom: 4 }}>{t('inbox.selectedLabel')}</Text>
           <View style={styles.selectedTokensRow}>
             {selectedContexts.map((ctx) => (
-              <TouchableOpacity
+              <AppPressable
                 key={ctx}
                 onPress={() => toggleContext(ctx)}
                 style={[styles.selectedTokenChip, styles.selectedContextChip, { backgroundColor: tc.tint }]}
               >
                 <Text style={[styles.selectedTokenText, { color: tc.onTint }]}>{ctx} x</Text>
-              </TouchableOpacity>
+              </AppPressable>
             ))}
           </View>
         </View>
@@ -92,13 +93,13 @@ export function InboxContextSection({
           <Text style={{ fontSize: 12, color: tc.tint, marginBottom: 4 }}>{t('taskEdit.tagsLabel')}</Text>
           <View style={styles.selectedTokensRow}>
             {selectedTags.map((tag) => (
-              <TouchableOpacity
+              <AppPressable
                 key={tag}
                 onPress={() => toggleTag(tag)}
                 style={[styles.selectedTokenChip, styles.selectedTagChip, { backgroundColor: tc.tint }]}
               >
                 <Text style={[styles.selectedTokenText, { color: tc.onTint }]}>{tag} x</Text>
-              </TouchableOpacity>
+              </AppPressable>
             ))}
           </View>
         </View>
@@ -112,7 +113,7 @@ export function InboxContextSection({
           onChangeText={setNewContext}
           onSubmitEditing={addToken}
         />
-        <TouchableOpacity
+        <AppPressable
           accessibilityRole="button"
           accessibilityLabel={t('common.add')}
           style={[
@@ -123,7 +124,7 @@ export function InboxContextSection({
           disabled={!newContext.trim()}
         >
           <Text style={[styles.addContextButtonText, { color: tc.onTint }]}>+</Text>
-        </TouchableOpacity>
+        </AppPressable>
       </View>
       <InboxSuggestionList suggestions={visibleTokenSuggestions} onSelect={applyTokenSuggestion} tc={tc} />
       {showContextsField && visibleContextCopilotSuggestions.length > 0 && (
@@ -131,13 +132,13 @@ export function InboxContextSection({
           <Text style={[styles.tokenSectionTitle, { color: tc.secondaryText }]}>{suggestedContextsLabel}</Text>
           <View style={styles.tokenChipWrap}>
             {visibleContextCopilotSuggestions.map((token) => (
-              <TouchableOpacity
+              <AppPressable
                 key={`ctx-${token}`}
                 style={[styles.suggestionChip, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                 onPress={() => applyTokenSuggestion(token)}
               >
                 <Text style={[styles.tokenSuggestionText, { color: tc.text }]}>{token}</Text>
-              </TouchableOpacity>
+              </AppPressable>
             ))}
           </View>
         </View>
@@ -147,13 +148,13 @@ export function InboxContextSection({
           <Text style={[styles.tokenSectionTitle, { color: tc.secondaryText }]}>{suggestedTagsLabel}</Text>
           <View style={styles.tokenChipWrap}>
             {visibleTagCopilotSuggestions.map((token) => (
-              <TouchableOpacity
+              <AppPressable
                 key={`tag-${token}`}
                 style={[styles.suggestionChip, { borderColor: tc.border, backgroundColor: tc.filterBg }]}
                 onPress={() => applyTokenSuggestion(token)}
               >
                 <Text style={[styles.tokenSuggestionText, { color: tc.text }]}>{token}</Text>
-              </TouchableOpacity>
+              </AppPressable>
             ))}
           </View>
         </View>

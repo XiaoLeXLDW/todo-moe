@@ -1,3 +1,4 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { HelpCircle, ExternalLink, X } from 'lucide-react-native';
@@ -22,9 +23,10 @@ function TopicHelp({ topic, autoReveal, t, tc }: Props) {
     const [error, setError] = useState(false);
     const interacted = React.useRef(false);
     useEffect(() => {
+        if (!autoReveal) return;
         let active = true;
         void isMobileHintDismissed(topic).then((dismissed) => {
-            if (active && !interacted.current) setExpanded(Boolean(autoReveal && !dismissed));
+            if (active && !interacted.current) setExpanded(!dismissed);
         });
         return () => { active = false; };
     }, [topic, autoReveal]);
@@ -38,7 +40,7 @@ function TopicHelp({ topic, autoReveal, t, tc }: Props) {
     return (
         <View style={styles.root}>
             <View style={styles.row}>
-                <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={label}
+                <Pressable unstable_pressDelay={0} accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={label}
                     onPress={() => {
                         interacted.current = true;
                         if (expanded) close(); else setExpanded(true);
@@ -47,14 +49,14 @@ function TopicHelp({ topic, autoReveal, t, tc }: Props) {
                     <HelpCircle size={16} color={tc.secondaryText} />
                     {expanded && <Text style={[styles.label, { color: tc.secondaryText }]}>{label}</Text>}
                 </Pressable>
-                {expanded && <Pressable accessibilityRole="button" accessibilityLabel={t('common.dismiss')}
+                {expanded && <Pressable unstable_pressDelay={0} accessibilityRole="button" accessibilityLabel={t('common.dismiss')}
                     onPress={close} style={styles.control}>
                     <X size={18} color={tc.secondaryText} />
                 </Pressable>}
             </View>
             {expanded && <View style={styles.body}>
                 <Text style={[styles.copy, { color: tc.secondaryText }]}>{t(copy.body)}</Text>
-                <Pressable accessibilityRole="link"
+                <Pressable unstable_pressDelay={0} accessibilityRole="link"
                     onPress={() => {
                         setError(false);
                         void Linking.openURL(getOnboardingGuideUrl(topic, 'mobile')).catch(() => setError(true));
@@ -72,7 +74,7 @@ const styles = StyleSheet.create({
     root: { paddingVertical: 4 },
     row: { flexDirection: 'row', alignItems: 'flex-start', gap: 4 },
     heading: { flex: 1, justifyContent: 'flex-start' },
-    control: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 8 },
+    control: { minHeight: 44, minWidth: 44, paddingHorizontal: 8, paddingVertical: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: MOE_VISUAL.controlRadius },
     label: { fontSize: 14, flexShrink: 1 },
     copy: { fontSize: 14, lineHeight: 21 },
     body: { paddingHorizontal: 8, paddingBottom: 4 },

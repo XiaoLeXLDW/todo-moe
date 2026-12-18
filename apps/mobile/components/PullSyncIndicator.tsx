@@ -1,6 +1,10 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import React, { useLayoutEffect } from 'react';
+import { StyleSheet, View } from 'react-native';
+import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 
+import { cubicRelease } from '@/moe/completion-motion';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
@@ -11,44 +15,43 @@ type PullSyncIndicatorProps = {
 };
 
 export function PullSyncIndicator({ state }: PullSyncIndicatorProps) {
+  return state === 'idle' ? null : <SyncPhase key={state} state={state} />;
+}
+
+function SyncPhase({ state }: PullSyncIndicatorProps) {
   const tc = useThemeColors();
   const reduced = useReducedMotion();
-  const phase = useRef(new Animated.Value(state === 'idle' ? 0 : 1)).current;
-
-  useEffect(() => {
-    phase.stopAnimation();
-    if (state === 'idle' || reduced) {
-      phase.setValue(state === 'idle' ? 0 : 1);
-      return;
-    }
-    phase.setValue(0);
-    const animation = state === 'success'
-      ? Animated.spring(phase, { toValue: 1, damping: 9, stiffness: 250, mass: 0.55, useNativeDriver: true })
-      : Animated.timing(phase, { toValue: 1, duration: state === 'error' ? 340 : 520, useNativeDriver: true });
-    animation.start();
-    return () => animation.stop();
+  const phase = useSharedValue(reduced ? 1 : 0);
+  useLayoutEffect(() => {
+    if (reduced) { phase.value = 1; return; }
+    requestMotionFrames(350);
+    phase.value = state === 'success'
+      ? withSpring(1, MOE_VISUAL.motion.controlSpring)
+      : withTiming(1, { duration: 340, easing: state === 'error' ? Easing.linear : cubicRelease });
+    return () => cancelAnimation(phase);
   }, [phase, reduced, state]);
-
-  if (state === 'idle') return null;
-
   const color = state === 'error'
     ? tc.danger
     : state === 'success'
       ? tc.success
       : tc.tint;
 
+  const motion = useAnimatedStyle(() => {
+    const remaining = reduced ? 0 : 1 - phase.value;
+    return {
+      backgroundColor: color,
+      opacity: Math.min(1, 1 - 0.55 * remaining),
+      transform: [
+        { translateY: -4 * remaining },
+        { translateX: state === 'error' && !reduced ? -9 * Math.sin(phase.value * 3 * Math.PI) * remaining : 0 },
+        { scaleX: 1 - (state === 'success' ? 0.18 : 0.65) * remaining },
+      ],
+    };
+  });
+
   return (
     <View pointerEvents="none" style={styles.root}>
-      <Animated.View testID="pull-sync-motion-bar" style={[styles.bar, { backgroundColor: color,
-        opacity: phase.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
-        transform: [
-          { translateY: phase.interpolate({ inputRange: [0, 1], outputRange: [-4, 0] }) },
-          { translateX: state === 'error'
-            ? phase.interpolate({ inputRange: [0, 0.25, 0.5, 0.75, 1], outputRange: [0, -7, 6, -3, 0] })
-            : 0 },
-          { scaleX: phase.interpolate({ inputRange: [0, 1], outputRange: state === 'success' ? [0.82, 1] : [0.35, 1] }) },
-        ],
-      }]} />
+      <Animated.View testID="pull-sync-motion-bar" style={[styles.bar, motion]} />
     </View>
   );
 }

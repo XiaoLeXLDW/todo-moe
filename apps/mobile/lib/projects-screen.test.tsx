@@ -19,6 +19,7 @@ const asyncStorageMock = vi.hoisted(() => ({
 }));
 
 const routeParams = vi.hoisted(() => ({ current: {} as Record<string, string> }));
+const area = vi.hoisted(() => ({ restricted: false, setAreaFilter: vi.fn() }));
 const detailModal = vi.hoisted(() => ({ props: null as Record<string, any> | null }));
 const taskEditModal = vi.hoisted(() => ({ props: null as Record<string, any> | null }));
 const focusEffect = vi.hoisted(() => ({ callback: null as null | (() => void | (() => void)) }));
@@ -79,6 +80,9 @@ const storeState: {
   _allProjects: [testProject],
   tasks: [],
   _allTasks: [],
+  get _tasksById() {
+    return new Map((this._allTasks as Task[]).map(task => [task.id, task]));
+  },
   sections: [],
   _allSections: [],
   settings: {},
@@ -110,6 +114,7 @@ const storeState: {
 };
 
 beforeEach(() => {
+  area.restricted = false;
   storeState.addProject.mockReset().mockResolvedValue(testProject);
   showToastMock.mockClear();
   routeParams.current = {};
@@ -137,11 +142,14 @@ vi.mock('@react-native-async-storage/async-storage', () => ({
   default: asyncStorageMock,
 }));
 
+const observedSelectors = vi.hoisted(() => new Set<(state: typeof storeState) => unknown>());
 vi.mock('@mindwtr/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mindwtr/core')>();
-  const useTaskStore = Object.assign((selector?: (state: typeof storeState) => unknown) => (
-    typeof selector === 'function' ? selector(storeState) : storeState
-  ), {
+  const useTaskStore = Object.assign((selector?: (state: typeof storeState) => unknown) => {
+    if (!selector) return storeState;
+    observedSelectors.add(selector);
+    return selector(storeState);
+  }, {
     getState: () => storeState,
   });
   return {
@@ -221,9 +229,10 @@ vi.mock('@/hooks/use-theme-colors', () => ({
 
 vi.mock('@/hooks/use-mobile-area-filter', () => ({
   useMobileAreaFilter: () => ({
-    areaById: new Map<string, Area>(),
-    resolvedAreaFilter: { included: [], excluded: [] },
-    sortedAreas: [],
+    areaById: area.restricted ? new Map([[testArea.id, testArea]]) : new Map<string, Area>(),
+    resolvedAreaFilter: { included: area.restricted ? [testArea.id] : [], excluded: [] },
+    sortedAreas: area.restricted ? [testArea] : [],
+    setAreaFilter: area.setAreaFilter,
   }),
 }));
 
@@ -231,7 +240,7 @@ vi.mock('@/hooks/use-project-filtering', () => ({
   useProjectFiltering: () => ({
     areaUsage: new Map(),
     focusedCount: 0,
-    groupedActiveProjects: [
+    groupedActiveProjects: area.restricted ? [] : [
       {
         areaId: testArea.id,
         projects: [testProject],
@@ -522,6 +531,24 @@ describe('ProjectsScreen archived task inspection', () => {
     expect(storeState.updateTask).not.toHaveBeenCalled();
   });
 
+  it('changes sessions for a new route token even if the same task is still visible', async () => {
+    routeParams.current = { projectId: testProject.id, taskId: archivedTask.id, openToken: 'first', taskTab: 'task' };
+    storeState.tasks = storeState._allTasks = [archivedTask];
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<ProjectsScreen />); });
+    const first = taskEditModal.props!;
+    expect(first).toMatchObject({ visible: true, defaultTab: 'task', task: archivedTask });
+    await act(async () => { tree.update(<ProjectsScreen />); });
+    expect(taskEditModal.props?.sessionId).toBe(first.sessionId);
+
+    routeParams.current = { ...routeParams.current, openToken: 'second', taskTab: 'view' };
+    await act(async () => { tree.update(<ProjectsScreen />); });
+    expect(taskEditModal.props?.sessionId).not.toBe(first.sessionId);
+    act(() => first.onClose());
+    expect(taskEditModal.props).toMatchObject({ visible: true, defaultTab: 'view', task: archivedTask });
+    act(() => tree.unmount());
+  });
+
   it('keeps an open task inspector visible and flips it read-only when sync archives the project', async () => {
     routeParams.current = {
       projectId: testProject.id,
@@ -623,6 +650,41 @@ describe('ProjectsScreen view state hydration', () => {
     expect(asyncStorageMock.getItem).toHaveBeenCalledWith('mindwtr:view:projects:v1');
     const hydratedList = tree.root.findByType(FlatList);
     expect(hydratedList.props.data.some((row: { type: string }) => row.type === 'project')).toBe(false);
+  });
+
+  it('still offers a reset above a real, empty folder with a create row', async () => {
+    area.restricted = true;
+    let tree!: ReturnType<typeof create>;
+    await act(async () => { tree = create(<ProjectsScreen />); });
+    const list = tree.root.findByType(FlatList);
+    expect(list.props.data.some((row: { type: string }) => row.type === 'empty-area')).toBe(true);
+    expect(list.props.keyboardShouldPersistTaps).toBe('handled');
+    let header!: ReturnType<typeof create>;
+    act(() => { header = create(list.props.ListHeaderComponent); });
+    act(() => header.root.findByProps({ accessibilityLabel: 'Show all areas' }).props.onPress());
+    expect(area.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+    act(() => header.unmount());
+    act(() => tree.unmount());
+  });
+
+  it('does not rebuild task summaries when a frozen tab receives a store notification', async () => {
+    observedSelectors.clear();
+    const derive = vi.spyOn(storeState, 'getDerivedState');
+    let tree!: ReturnType<typeof create>;
+    try {
+      await act(async () => { tree = create(<ProjectsScreen />); });
+      expect(derive).toHaveBeenCalled();
+      expect(observedSelectors.size).toBeGreaterThan(0);
+      derive.mockClear();
+      const next = { ...storeState, tasks: [...storeState.tasks] };
+      for (const select of observedSelectors) select(next);
+      expect(derive).not.toHaveBeenCalled();
+      act(() => tree.update(<ProjectsScreen />));
+      expect(derive).toHaveBeenCalled();
+    } finally {
+      derive.mockRestore();
+      act(() => tree.unmount());
+    }
   });
 
   it('passes the store\'s live projectTaskSummaryById through to each project row', async () => {

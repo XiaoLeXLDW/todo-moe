@@ -1,5 +1,5 @@
 import React from 'react';
-import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,7 @@ vi.mock('@/contexts/toast-context', () => ({
 vi.mock('@/moe/glass/GlassSurface', () => ({ GlassSurface: (props: Record<string, unknown>) => React.createElement(View, props) }));
 vi.mock('@/moe/preferences', () => ({ useMoePreferences: () => ({ glass: 'soft', motion: 'standard' }) }));
 vi.mock('@/hooks/use-reduced-motion', () => ({ useReducedMotion: () => false }));
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isDark: true, isMaterial: false }) }));
 
 const tc: any = {
   cardBg: '#111827',
@@ -116,7 +117,7 @@ describe('Quick capture modal composition', () => {
       );
     });
 
-    const controls = tree.root.findAllByType(TouchableOpacity);
+    const controls = tree.root.findAllByType(Pressable);
     const closeControls = controls.filter((node) => node.props.accessibilityLabel === 'Close');
     const save = controls.find((node) => node.props.accessibilityLabel === 'Save');
     expect(closeControls.length).toBeGreaterThan(0);
@@ -331,6 +332,9 @@ describe('Quick capture modal composition', () => {
     expect(modal.props.transparent).toBe(true);
     expect(modal.props.animationType).toBe('none');
     expect(modal.props.hardwareAccelerated).toBe(true);
+    const surface = flattenStyle(tree.root.findByProps({ testID: 'quick-capture-surface' }).props.style);
+    expect(surface.opacity).toBe(1);
+    expect(surface.transform).toEqual([{ translateY: expect.any(Number) }]);
     expect(modal.props.onRequestClose).toBe(handleRequestClose);
     const keyboardAvoiding = tree.root.findByType(KeyboardAvoidingView);
     expect(keyboardAvoiding.props.behavior).toBeUndefined();
@@ -435,6 +439,15 @@ describe('Quick capture modal composition', () => {
       // The probe must retain the full window frame, outside the reduced viewport.
       let ancestor = probe.parent;
       while (ancestor) { expect(ancestor.props.testID).not.toBe('quick-capture-visible-viewport'); ancestor = ancestor.parent; }
+      const title = tree.root.findByType(TextInput);
+      // A landscape IME leaves 150dp for the entire sheet. The same focused
+      // title and the save action must both be reachable inside that viewport.
+      act(() => { probe.props.onInsetsChange({ nativeEvent: {
+        ...frame, hostHeightPx: 1000, keyboardTopPx: 450, density: 3,
+      } }); });
+      const form = tree.root.findAllByType(ScrollView).find(node => node.props.scrollEnabled === true && node.findAllByType(TextInput).includes(title));
+      expect(form).toBeDefined();
+      expect(form!.findAll(node => node.props.accessibilityLabel === 'common.save').length).toBeGreaterThan(0);
       act(() => { probe.props.onInsetsChange({ nativeEvent: { ...frame, hostHeightPx: 1511 } }); });
       expect(flattenStyle(viewport().props.style).marginBottom).toBe(0);
       act(() => { probe.props.onInsetsChange({ nativeEvent: { ...frame, imeVisible: false } }); });
@@ -460,7 +473,7 @@ describe('Quick capture modal composition', () => {
           contextInputRef={{ current: null }}
           contextOptionsLoading={false}
           contextQuery=""
-          contextTags={[]}
+          contextTags={Array.from({ length: 20 }, (_, index) => `@tag-${index}`)}
           dueDate={null}
           filteredContexts={['@home']}
           filteredProjects={[]}
@@ -507,6 +520,10 @@ describe('Quick capture modal composition', () => {
 
     const overlay = tree.root.find((node) => node.props.accessibilityViewIsModal === true);
     expect(flattenStyle(overlay.props.style).paddingBottom).toBe(280);
+    const selected = overlay.findByType(ScrollView);
+    expect(selected.props.keyboardShouldPersistTaps).toBe('handled');
+    expect(flattenStyle(selected.props.style).maxHeight).toBe(84);
+    expect(selected.findAllByType(Pressable)).toHaveLength(20);
   });
 
   it('creates an area from the quick capture area picker query', () => {
@@ -668,16 +685,21 @@ describe('Quick capture modal composition', () => {
     const more = tree.root.findAllByProps({ testID: 'quick-capture-more' })[0];
     expect(more.props.pointerEvents).toBe('none');
     expect(more.props.importantForAccessibility).toBe('no-hide-descendants');
-    expect(more.findAllByProps({ accessibilityLabel: 'Contexts: @computer' }).length).toBeGreaterThan(0);
-    expect(more.findAllByProps({ accessibilityLabel: 'Area: Work' }).length).toBeGreaterThan(0);
-    expect(more.findAllByProps({ accessibilityLabel: 'Priority: High' }).length).toBeGreaterThan(0);
-    expect(more.findAllByProps({ testID: 'quick-capture-project' })).toHaveLength(0);
+    expect(more.findAllByProps({ accessibilityLabel: 'Contexts: @computer' })).toHaveLength(0);
     expect(tree.root.findAllByProps({ testID: 'quick-capture-project' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Today' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Tomorrow' }).length).toBeGreaterThan(0);
     expect(tree.root.findAllByProps({ accessibilityLabel: 'Next week' })).toHaveLength(0);
-    expect(more.findAllByType(Text).some((node) => node.props.children === "Today's focus")).toBe(true);
     expect(tree.root.findAllByType(Text).some((node) => node.props.children === 'More')).toBe(true);
+    const original = tree.root.findByType(QuickCaptureSheetBody).props as React.ComponentProps<typeof QuickCaptureSheetBody>;
+    act(() => tree.update(<QuickCaptureSheetBody {...original} optionsExpanded />));
+    const expanded = tree.root.findAllByProps({ testID: 'quick-capture-more' })[0];
+    expect(expanded.props.pointerEvents).toBe('auto');
+    expect(expanded.findAllByProps({ accessibilityLabel: 'Contexts: @computer' }).length).toBeGreaterThan(0);
+    expect(expanded.findAllByProps({ accessibilityLabel: 'Area: Work' }).length).toBeGreaterThan(0);
+    expect(expanded.findAllByProps({ accessibilityLabel: 'Priority: High' }).length).toBeGreaterThan(0);
+    expect(expanded.findAllByProps({ testID: 'quick-capture-project' })).toHaveLength(0);
+    expect(expanded.findAllByType(Text).some((node) => node.props.children === "Today's focus")).toBe(true);
   });
 
   it('folds the quick-add syntax reference behind a toggle in the expanded panel (#1120)', () => {
@@ -747,6 +769,7 @@ describe('Quick capture modal composition', () => {
       .some((node) => node.props.children === helpText);
     expect(hasHelpText()).toBe(false);
     const toggle = tree.root.findByProps({ testID: 'quick-capture-syntax-help-toggle' });
+    expect(toggle.props.hitSlop).toBe(8);
     expect(toggle.props.accessibilityState).toEqual({ expanded: false });
     act(() => {
       toggle.props.onPress();
@@ -829,7 +852,7 @@ describe('Quick capture modal composition', () => {
     expect(tree.root.findAllByProps({ accessibilityLabel: 'More' }).length).toBeGreaterThan(0);
   });
 
-  it('bounds compact sheet text scaling so tablet controls cannot overlap', () => {
+  it('keeps compact controls bounded while the multiline title follows system font size and scrolls', () => {
     let tree!: ReturnType<typeof create>;
 
     act(() => {
@@ -882,8 +905,11 @@ describe('Quick capture modal composition', () => {
       );
     });
 
-    expect(tree.root.findByType(TextInput).props.maxFontSizeMultiplier).toBe(1.2);
-    expect(tree.root.findByType(TextInput).props.textAlignVertical).toBe('center');
+    const title = tree.root.findByType(TextInput);
+    expect(title.props.maxFontSizeMultiplier).toBe(0);
+    expect(title.props.scrollEnabled).toBe(true);
+    expect(title.props.multiline).toBe(true);
+    expect(title.props.textAlignVertical).toBe('center');
     const compactTexts = tree.root
       .findAllByType(Text)
       .filter((node) => typeof node.props.children === 'string');
@@ -1109,6 +1135,7 @@ describe('Quick capture modal composition', () => {
 
     expect(labels).toContain('Project: Inbox');
     expect(labels).toContain('Due date: Tomorrow');
+    expect(tree.root.findByProps({ accessibilityLabel: 'Due date: Tomorrow' }).props.hitSlop).toBe(3);
     expect(labels).not.toContain('taskEdit.project: Inbox');
     expect(labels).not.toContain('taskEdit.dueDate: Tomorrow');
   });
@@ -1170,8 +1197,7 @@ describe('Quick capture modal composition', () => {
         );
       });
 
-      const scroll = tree.root.findByType(ScrollView);
-      expect(scroll.props.testID).toBe('quick-capture-scroll');
+      const scroll = tree.root.findAllByType(ScrollView).find(node => node.props.testID === 'quick-capture-scroll')!;
       expect(scroll.props.keyboardShouldPersistTaps).toBe('handled');
       // The More panel scrolls, but the title input must stay OUTSIDE it: a focused
       // TextInput inside an iOS ScrollView gets auto-scrolled above the keyboard and
@@ -1244,8 +1270,7 @@ describe('Quick capture modal composition', () => {
       // More keeps the Android keyboard visible while the user continues typing. The measured lift then shrinks the space left for
       // a sheet whose expanded content is taller than the screen, so the More panel has
       // to scroll inside the sheet instead of pushing the title off the top (#1120).
-      const scroll = tree.root.findByType(ScrollView);
-      expect(scroll.props.testID).toBe('quick-capture-scroll');
+      const scroll = tree.root.findAllByType(ScrollView).find(node => node.props.testID === 'quick-capture-scroll')!;
       expect(scroll.findAllByType(TextInput).map((node) => node.props.accessibilityLabel))
         .toEqual([]);
       const sheet = tree.root
@@ -1461,6 +1486,33 @@ describe('Quick capture modal composition', () => {
     expect(triggerFlag('medium').map((node) => node.props.color)).toContain('#ca8a04');
     expect(triggerFlag(null).map((node) => node.props.color)).toContain(tc.text);
     expect(triggerFlag(null).map((node) => node.props.color)).not.toContain('#ca8a04');
+  });
+
+  it('offers Android clear only for an existing date or time', () => {
+    const originalOs = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      const picker = (date: Date | null, time: boolean, hasTime = false) => {
+        const props = {
+          showDatePicker: !time, showDueTimePicker: time, dueDate: date, dueDateHasTime: hasTime,
+          t: (key: string) => key, pickerLayer: 'date',
+        } as React.ComponentProps<typeof QuickCaptureSheetPickers>;
+        return <QuickCaptureSheetPickers {...props} />;
+      };
+      let tree!: ReactTestRenderer;
+      act(() => { tree = create(picker(null, false)); });
+      const clear = () => tree.root.find(node => String(node.type) === 'DateTimePicker').props.neutralButton;
+      expect(clear()).toBeUndefined();
+      act(() => tree.update(picker(new Date(), false)));
+      expect(clear()).toEqual({ label: 'common.clear' });
+      act(() => tree.update(picker(new Date(), true)));
+      expect(clear()).toBeUndefined();
+      act(() => tree.update(picker(new Date(), true, true)));
+      expect(clear()).toEqual({ label: 'common.clear' });
+      act(() => tree.unmount());
+    } finally {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalOs });
+    }
   });
 
   it('distinguishes same-name projects by their folders while selecting the original project ID', () => {

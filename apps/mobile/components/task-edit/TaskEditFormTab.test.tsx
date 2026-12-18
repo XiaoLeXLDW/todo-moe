@@ -3,8 +3,12 @@ import { Dimensions, Keyboard, KeyboardAvoidingView, Platform, Pressable, Scroll
 import { act, create } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTaskDraft } from '@mindwtr/core/task-draft';
+import * as motion from '@/hooks/use-reduced-motion';
 
 import { TaskEditFormTab } from './TaskEditFormTab';
+import { CollapsibleSection } from './CollapsibleSection';
+
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 
 const mockScrollTo = vi.hoisted(() => vi.fn());
 const mockFindNodeHandle = vi.hoisted(() => vi.fn(() => 9001));
@@ -233,6 +237,8 @@ describe('TaskEditFormTab keyboard handling', () => {
     expect(sectionHeaders('taskEdit.scheduling')).toHaveLength(0);
     expect(sectionHeaders('taskEdit.organization').length).toBeGreaterThan(0);
     expect(sectionHeaders('taskEdit.details')).toHaveLength(0);
+    expect(renderField).not.toHaveBeenCalled();
+    act(() => sectionHeaders('taskEdit.organization')[0].props.onPress());
     expect(renderField).toHaveBeenCalledWith('project');
   });
 
@@ -741,6 +747,118 @@ describe('TaskEditFormTab keyboard handling', () => {
     expect(renderField).toHaveBeenCalledWith('location');
   });
 
+  it.each([
+    ['basic', false], ['scheduling', false], ['organization', false], ['details', false], ['details', true],
+  ] as const)(
+    'reveals the checklist in %s once without focusing an input (reduced motion %s)',
+    (section, reduced) => {
+      vi.spyOn(motion, 'useReducedMotion').mockReturnValue(reduced);
+      const measureLayout = vi.fn();
+      const focus = vi.fn();
+      let tree!: ReturnType<typeof create>;
+      act(() => {
+        tree = create(
+          <TaskEditFormTab {...baseProps} initialSection="checklist"
+            {...{ [`${section}Fields`]: ['checklist'] }}
+            renderField={() => <TextInput accessibilityLabel="Step" />}
+          />,
+          { createNodeMock: ({ props }: any) => props.testID === 'task-edit-checklist-anchor' ? { measureLayout } : { focus } }
+        );
+      });
+      if (section !== 'basic') {
+        const header = tree.root.findByProps({ accessibilityLabel: `taskEdit.${section}` });
+        expect(header.props.accessibilityState.expanded).toBe(true);
+      }
+      expect(tree.root.findByProps({ accessibilityLabel: 'Step' }).props.autoFocus).toBeFalsy();
+      const anchor = tree.root.findByProps({ testID: 'task-edit-checklist-anchor' });
+      const layout = (y: number) => ({ nativeEvent: { layout: { y } } });
+      const field = () => anchor.props.onLayout(layout(section === 'basic' ? 620 : 72));
+      if (section === 'basic') {
+        act(field);
+      } else {
+        const containers = tree.root.findByType(CollapsibleSection).findAllByType(View)
+          .filter(node => node.props.onLayout && node.props.testID !== 'task-edit-checklist-anchor');
+        expect(containers).toHaveLength(2);
+        const outer = () => containers[0].props.onLayout(layout(500));
+        const inner = () => containers[1].props.onLayout(layout(48));
+        act(section === 'details' ? outer : field);
+        act(inner);
+        expect(mockScrollTo).not.toHaveBeenCalled();
+        act(section === 'details' ? field : outer);
+      }
+      act(field);
+      expect(measureLayout).not.toHaveBeenCalled();
+      expect(mockScrollTo).toHaveBeenCalledExactlyOnceWith({ y: 608, animated: false });
+      expect(focus).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    }
+  );
+
+  it.each(['basic', 'scheduling', 'organization', 'details'] as const)(
+    'keeps a short %s checklist as the direct native anchor while prepending the rest of the form',
+    section => {
+      setPlatform('android');
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation(callback => frames.push(callback));
+      const renderField = vi.fn((id: string) => <TextInput accessibilityLabel={id} />);
+      const render = (opening: boolean) => (
+        <TaskEditFormTab {...baseProps} initialSection="checklist" opening={opening}
+          basicFields={['status']} {...{ [`${section}Fields`]: ['tags', 'description', 'checklist'] }}
+          renderField={renderField} />
+      );
+      let tree!: ReturnType<typeof create>;
+      act(() => { tree = create(render(true)); });
+      const scroll = () => findScrollContainer(tree);
+      const anchor = () => tree.root.findByProps({ testID: 'task-edit-checklist-anchor' });
+      const held = anchor();
+      const input = held.findByType(TextInput);
+      expect(renderField.mock.calls.map(([id]) => id)).toEqual(['checklist']);
+      expect(held.props.collapsable).toBe(false);
+      expect(scroll().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+      const layout = (height: number) => ({ nativeEvent: { layout: { height, y: 0 } } });
+      act(() => {
+        scroll().props.onLayout(layout(700));
+        held.props.onLayout(layout(180));
+        scroll().props.onScrollBeginDrag();
+      });
+      expect(renderField).toHaveBeenCalledOnce();
+      act(() => tree.update(render(false)));
+      expect(scroll().findAllByType(View).some(view => view.props.style?.height === 488)).toBe(true);
+      expect(anchor()).toBe(held);
+      expect(held.findByType(TextInput)).toBe(input);
+      expect(renderField).toHaveBeenCalledWith('tags');
+      expect(renderField).toHaveBeenCalledWith('description');
+      expect(scroll().props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+      for (let node = held.parent; node && node !== scroll(); node = node.parent) {
+        expect(node.type).not.toBe(View);
+      }
+      act(() => frames.splice(0).forEach(frame => frame(16)));
+      expect(scroll().props.maintainVisibleContentPosition).toBeUndefined();
+      expect(mockScrollTo).not.toHaveBeenCalled();
+      if (section !== 'basic') {
+        const header = () => tree.root.findByProps({ accessibilityLabel: `taskEdit.${section}` });
+        act(() => header().props.onPress());
+        expect(tree.root.findAllByProps({ testID: 'task-edit-checklist-anchor' })).toHaveLength(0);
+        act(() => header().props.onPress());
+        expect(anchor()).toBeTruthy();
+      }
+      act(() => tree.unmount());
+    }
+  );
+
+  it('does not reposition the checklist after a manual drag starts', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => {
+      tree = create(<TaskEditFormTab {...baseProps} initialSection="checklist" basicFields={['checklist']} />);
+    });
+    act(() => {
+      findScrollContainer(tree).props.onScrollBeginDrag();
+      tree.root.findByProps({ testID: 'task-edit-checklist-anchor' }).props.onLayout({ nativeEvent: { layout: { y: 400 } } });
+    });
+    expect(mockScrollTo).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
   it('keeps empty detail fields collapsed by default', () => {
     const renderField = vi.fn((fieldId) => (
       <TextInput accessibilityLabel={fieldId} value={`field:${fieldId}`} />
@@ -762,8 +880,36 @@ describe('TaskEditFormTab keyboard handling', () => {
     const renderedInputs = tree.root.findAllByType(TextInput);
 
     expect(detailsHeader?.props.accessibilityState).toMatchObject({ expanded: false });
+    expect(detailsHeader?.props.unstable_pressDelay).toBe(0);
     expect(renderedInputs.some((input) => input.props.accessibilityLabel === 'description')).toBe(false);
     expect(renderedInputs.some((input) => input.props.accessibilityLabel === 'checklist')).toBe(false);
+    act(() => detailsHeader?.props.onPress());
+    expect(detailsHeader?.props.accessibilityState).toMatchObject({ expanded: true });
+    expect(tree.root.findByProps({ accessibilityLabel: 'checklist' })).toBeTruthy();
+    act(() => detailsHeader?.props.onPress());
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'checklist' })).toHaveLength(0);
+  });
+
+  it('enables section transitions only after a toggle in the current session', () => {
+    vi.spyOn(motion, 'useReducedMotion').mockReturnValue(false);
+    const render = (session: number) => (
+      <CollapsibleSection title="Details" defaultExpanded resetKey={session}>
+        <TextInput />
+      </CollapsibleSection>
+    );
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(render(1)); });
+    const animations = () => tree.root.findAllByType(View)
+      .flatMap(node => [node.props.layout, node.props.entering, node.props.exiting]).filter(Boolean);
+    const toggle = () => tree.root.findByProps({ accessibilityLabel: 'Details' }).props.onPress();
+    expect(animations()).toHaveLength(0);
+    act(toggle);
+    expect(animations()).toHaveLength(1);
+    act(toggle);
+    expect(animations()).toHaveLength(3);
+    act(() => tree.update(render(2)));
+    expect(animations()).toHaveLength(0);
+    act(() => tree.unmount());
   });
 
   it('opens details when a collapsed detail section contains task data', () => {

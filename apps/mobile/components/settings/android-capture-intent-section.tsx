@@ -1,9 +1,12 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useToast } from '@/contexts/toast-context';
+import { getAppIdentity } from '@/lib/app-identity';
+import { getCaptureIntentAction } from '@/moe/brand/config.cjs';
 import {
     getCaptureIntentConfig,
     isSupported,
@@ -94,6 +97,9 @@ export function AndroidCaptureIntentSection() {
                 onChange={(enabled) => { void updateEnabled(enabled); }}
                 switchTestID="android-capture-intent-switch"
             />
+            <Text selectable testID="android-capture-intent-action" style={[localStyles.action, { color: tc.secondaryText }]}>
+                {getCaptureIntentAction(getAppIdentity().packageName)}
+            </Text>
             {config?.enabled && config.token ? (
                 <View style={[localStyles.tokenRow, { borderTopColor: tc.border }]}>
                     <Text style={[localStyles.tokenLabel, { color: tc.text }]}>{tokenLabel}</Text>
@@ -104,7 +110,7 @@ export function AndroidCaptureIntentSection() {
                     >
                         {config.token}
                     </Text>
-                    <TouchableOpacity
+                    <TouchableOpacity delayPressIn={0}
                         accessibilityRole="button"
                         testID="android-capture-intent-copy"
                         style={[localStyles.copyButton, { borderColor: tc.tint }]}
@@ -122,6 +128,12 @@ export function AndroidCaptureIntentSection() {
 const localStyles = StyleSheet.create({
     card: {
         marginTop: 12,
+    },
+    action: {
+        paddingHorizontal: 16,
+        paddingBottom: 12,
+        fontSize: 13,
+        fontFamily: 'monospace',
     },
     tokenRow: {
         borderTopWidth: StyleSheet.hairlineWidth,
@@ -145,7 +157,7 @@ const localStyles = StyleSheet.create({
     copyButton: {
         alignSelf: 'flex-start',
         borderWidth: 1,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 12,
         paddingVertical: 8,
     },

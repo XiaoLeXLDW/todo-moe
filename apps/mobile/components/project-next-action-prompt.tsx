@@ -7,6 +7,7 @@ import { useToast } from '../contexts/toast-context';
 import { useThemeColors } from '../hooks/use-theme-colors';
 import { getMoePreferences } from '../moe/preferences';
 import { ProjectNextActionPromptModal } from './swipeable-task-item/ProjectNextActionPromptModal';
+import { MoeModalPresence } from '@/moe/MoeModal';
 import { settleStoreAction } from './store-action-result';
 
 type ProjectNextActionPromptState = {
@@ -180,6 +181,7 @@ export function ProjectNextActionPromptProvider({ children }: { children: React.
     return (
         <>
             {children}
+            <MoeModalPresence>
             {prompt ? (
                 <ProjectNextActionPromptModal
                     visible
@@ -198,6 +200,7 @@ export function ProjectNextActionPromptProvider({ children }: { children: React.
                     onNewTitleChange={setNewTitle}
                 />
             ) : null}
+            </MoeModalPresence>
         </>
     );
 }

@@ -1,5 +1,7 @@
+import { AppPressable } from '@/components/app-pressable';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Modal, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -19,6 +21,7 @@ import {
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { CompactText } from '@/components/compact-text';
 
+import { settingsSubpageTitle } from './settings.constants';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
@@ -80,8 +83,10 @@ function CollapsibleSection({
 }) {
     return (
         <View style={{ marginBottom: 16 }}>
-            <TouchableOpacity
+            <AppPressable
                 testID={testID}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: open }}
                 onPress={onToggle}
                 style={[
                     styles.settingCard,
@@ -96,15 +101,15 @@ function CollapsibleSection({
                 <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={16} color={tc.secondaryText} />
                 <Text style={[styles.settingLabel, { color: tc.text, flex: 1, marginLeft: 8 }]}>{title}</Text>
                 <Text style={{ fontSize: 13, color: tc.secondaryText }}>{count}</Text>
-            </TouchableOpacity>
-            {open && <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 1 }]}>{children}</View>}
+            </AppPressable>
+            {open && <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 1 }]}>{children}</View>}
         </View>
     );
 }
 
 export function ManageSettingsScreen() {
     const tc = useThemeColors();
-    const { t } = useSettingsLocalization();
+    const { language, t } = useSettingsLocalization();
     const scrollContentStyle = useSettingsScrollContent();
     const areas = useTaskStore((state) => state.areas);
     const people = useTaskStore((state) => state.people);
@@ -367,16 +372,16 @@ export function ManageSettingsScreen() {
     };
 
     const ManageRow = ({ label, onRename, onDelete }: { label: string; onRename?: () => void; onDelete: () => void }) => (
-        <View style={[styles.settingRow, { borderBottomWidth: 1, borderBottomColor: tc.border }]}>
+        <View style={[styles.settingRow, styles.manageRow, { borderBottomWidth: 1, borderBottomColor: tc.border }]}>
             <Text style={[styles.settingLabel, { color: tc.text, flex: 1 }]} numberOfLines={1}>{label}</Text>
             {onRename && (
-                <TouchableOpacity onPress={onRename} style={{ padding: 8 }}>
+                <AppPressable onPress={onRename} accessibilityRole="button" accessibilityLabel={t('common.edit')} style={styles.manageRowAction}>
                     <Ionicons name="pencil-outline" size={18} color={tc.secondaryText} />
-                </TouchableOpacity>
+                </AppPressable>
             )}
-            <TouchableOpacity onPress={onDelete} style={{ padding: 8 }}>
+            <AppPressable onPress={onDelete} accessibilityRole="button" accessibilityLabel={t('common.delete')} style={styles.manageRowAction}>
                 <Ionicons name="trash-outline" size={18} color="#ef4444" />
-            </TouchableOpacity>
+            </AppPressable>
         </View>
     );
 
@@ -390,7 +395,7 @@ export function ManageSettingsScreen() {
         return (
             <View
                 testID={`manage-person-row-${person.id}`}
-                style={[styles.settingRow, { borderBottomWidth: 1, borderBottomColor: tc.border }]}
+                style={[styles.settingRow, styles.manageRow, { borderBottomWidth: 1, borderBottomColor: tc.border }]}
             >
                 <View
                     style={{
@@ -413,35 +418,35 @@ export function ManageSettingsScreen() {
                     </Text>
                 </View>
                 {canOpenReferenceLink ? (
-                    <TouchableOpacity
+                    <AppPressable
                         accessibilityLabel={resolveText('people.openReference', 'Open reference link')}
                         accessibilityRole="button"
-                        hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
+                        hitSlop={2}
                         onPress={() => openPersonReferenceLink(referenceLink)}
-                        style={{ padding: 8 }}
+                        style={styles.manageRowAction}
                     >
                         <Ionicons name="open-outline" size={18} color={tc.secondaryText} />
-                    </TouchableOpacity>
+                    </AppPressable>
                 ) : null}
-                <TouchableOpacity
+                <AppPressable
                     accessibilityLabel={t('common.edit')}
                     accessibilityRole="button"
-                    hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
+                    hitSlop={2}
                     onPress={() => openPersonEditor(person)}
-                    style={{ padding: 8 }}
+                    style={styles.manageRowAction}
                     testID={`manage-person-edit-${person.id}`}
                 >
                     <Ionicons name="pencil-outline" size={18} color={tc.secondaryText} />
-                </TouchableOpacity>
-                <TouchableOpacity
+                </AppPressable>
+                <AppPressable
                     accessibilityLabel={t('common.delete')}
                     accessibilityRole="button"
-                    hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
+                    hitSlop={2}
                     onPress={() => confirmDelete(person.name, () => void deletePerson(person.id), 'people.deleteConfirm')}
-                    style={{ padding: 8 }}
+                    style={styles.manageRowAction}
                 >
                     <Ionicons name="trash-outline" size={18} color="#ef4444" />
-                </TouchableOpacity>
+                </AppPressable>
             </View>
         );
     };
@@ -449,7 +454,7 @@ export function ManageSettingsScreen() {
     const UnassignedAreaRow = () => (
         <View
             testID="manage-unassigned-area-color"
-            style={[styles.settingRow, { borderBottomWidth: 1, borderBottomColor: tc.border }]}
+            style={[styles.settingRow, styles.manageRow, { borderBottomWidth: 1, borderBottomColor: tc.border }]}
         >
             <View style={{ width: 24, height: 24, borderRadius: 6, backgroundColor: unassignedAreaColor, marginRight: 12 }} />
             <View style={{ flex: 1 }}>
@@ -458,31 +463,37 @@ export function ManageSettingsScreen() {
                     {unassignedAreaDescription}
                 </Text>
             </View>
-            <TouchableOpacity
+            <AppPressable
                 onPress={openUnassignedAreaEditor}
-                style={{ padding: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.edit')}
+                style={styles.manageRowAction}
             >
                 <Ionicons name="pencil-outline" size={18} color={tc.secondaryText} />
-            </TouchableOpacity>
+            </AppPressable>
         </View>
     );
 
     const AreaRow = ({ area }: { area: typeof sortedAreas[number] }) => (
-        <View style={[styles.settingRow, { borderBottomWidth: 1, borderBottomColor: tc.border }]}>
+        <View style={[styles.settingRow, styles.manageRow, { borderBottomWidth: 1, borderBottomColor: tc.border }]}>
             <View style={{ width: 24, height: 24, borderRadius: 6, backgroundColor: area.color || DEFAULT_AREA_COLOR, marginRight: 12 }} />
             <Text style={[styles.settingLabel, { color: tc.text, flex: 1 }]} numberOfLines={1}>{area.name}</Text>
-            <TouchableOpacity
+            <AppPressable
                 onPress={() => openAreaEditor(area)}
-                style={{ padding: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.edit')}
+                style={styles.manageRowAction}
             >
                 <Ionicons name="pencil-outline" size={18} color={tc.secondaryText} />
-            </TouchableOpacity>
-            <TouchableOpacity
+            </AppPressable>
+            <AppPressable
                 onPress={() => confirmDelete(area.name, () => void deleteArea(area.id), 'areas.deleteConfirm')}
-                style={{ padding: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={t('common.delete')}
+                style={styles.manageRowAction}
             >
                 <Ionicons name="trash-outline" size={18} color="#ef4444" />
-            </TouchableOpacity>
+            </AppPressable>
         </View>
     );
 
@@ -497,29 +508,29 @@ export function ManageSettingsScreen() {
                     {resolveText('areas.newHint', 'Create an area for related projects and tasks.')}
                 </Text>
             </View>
-            <Pressable
+            <AppPressable unstable_pressDelay={0}
                 accessibilityLabel={resolveText('areas.new', 'New Area')}
                 accessibilityRole="button"
                 hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
                 onPress={openNewAreaEditor}
                 style={[
                     styles.manageEditorButton,
-                    styles.manageEditorButtonPrimary,
+                    { backgroundColor: tc.tint, borderColor: tc.tint },
                     { minWidth: 86, flexDirection: 'row', gap: 6 },
                 ]}
                 testID="manage-area-add"
             >
-                <Ionicons name="add" size={17} color="#FFFFFF" />
-                <Text style={[styles.manageEditorButtonText, styles.manageEditorButtonPrimaryText]}>
+                <Ionicons name="add" size={17} color={tc.onTint} />
+                <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>
                     {resolveText('common.add', 'Add')}
                 </Text>
-            </Pressable>
+            </AppPressable>
         </View>
     );
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
-            <SettingsTopBar title={t('settings.manage')} />
+            <SettingsTopBar title={settingsSubpageTitle('manage', language)} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                 <CollapsibleSection
                     testID="manage-section-toggle-areas"
@@ -613,23 +624,23 @@ export function ManageSettingsScreen() {
                                 {resolveText('people.newHint', 'Add someone you delegate or wait on.')}
                             </Text>
                         </View>
-                        <Pressable
+                        <AppPressable unstable_pressDelay={0}
                             accessibilityLabel={resolveText('people.new', 'New Person')}
                             accessibilityRole="button"
                             hitSlop={{ top: 10, right: 10, bottom: 10, left: 10 }}
                             onPress={openNewPersonEditor}
                             style={[
                                 styles.manageEditorButton,
-                                styles.manageEditorButtonPrimary,
+                                { backgroundColor: tc.tint, borderColor: tc.tint },
                                 { minWidth: 86, flexDirection: 'row', gap: 6 },
                             ]}
                             testID="manage-person-add"
                         >
-                            <Ionicons name="add" size={17} color="#FFFFFF" />
-                            <Text style={[styles.manageEditorButtonText, styles.manageEditorButtonPrimaryText]}>
+                            <Ionicons name="add" size={17} color={tc.onTint} />
+                            <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>
                                 {resolveText('common.add', 'Add')}
                             </Text>
-                        </Pressable>
+                        </AppPressable>
                     </View>
                 </CollapsibleSection>
 
@@ -681,14 +692,13 @@ export function ManageSettingsScreen() {
                     ))}
                 </CollapsibleSection>
             </ScrollView>
-            <Modal
+            <MoeModal
                 visible={Boolean(editorTarget)}
                 transparent
-                animationType="fade"
                 onRequestClose={closeEditor}
             >
-                <Pressable style={styles.pickerOverlay} onPress={closeEditor}>
-                    <Pressable
+                <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={closeEditor}>
+                    <MoeModalPanel pressable
                         style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                         onPress={(event) => event.stopPropagation()}
                     >
@@ -775,13 +785,16 @@ export function ManageSettingsScreen() {
                         {editorTarget?.type === 'area' || editorTarget?.type === 'newArea' || editorTarget?.type === 'unassignedArea' ? (
                             <View style={styles.manageColorPicker}>
                                 {AREA_PRESET_COLORS.map((color) => (
-                                    <TouchableOpacity
+                                    <AppPressable
                                         key={color}
+                                        hitSlop={4}
+                                        accessibilityState={{ selected: editorColor === color }}
                                         onPress={() => setEditorColor(color)}
                                         style={[
                                             styles.manageColorOption,
+                                            { borderColor: tc.border },
                                             { backgroundColor: color },
-                                            editorColor === color && styles.manageColorOptionSelected,
+                                            editorColor === color && { borderColor: tc.text, borderWidth: 2 },
                                         ]}
                                         accessibilityRole="button"
                                         accessibilityLabel={`${t('projects.changeColor')}: ${color}`}
@@ -789,20 +802,20 @@ export function ManageSettingsScreen() {
                                         {editorColor === color ? (
                                             <Ionicons name="checkmark" size={16} color="#FFFFFF" />
                                         ) : null}
-                                    </TouchableOpacity>
+                                    </AppPressable>
                                 ))}
                             </View>
                         ) : null}
                         <View style={styles.manageEditorActions}>
-                            <TouchableOpacity
+                            <AppPressable
                                 onPress={closeEditor}
                                 style={[styles.manageEditorButton, { borderColor: tc.border }]}
                             >
                                 <Text style={[styles.manageEditorButtonText, { color: tc.secondaryText }]}>
                                     {t('common.cancel')}
                                 </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
+                            </AppPressable>
+                            <AppPressable
                                 testID="manage-editor-save"
                                 disabled={editorTarget?.type !== 'unassignedArea' && !editorName.trim()}
                                 onPress={() => {
@@ -810,18 +823,18 @@ export function ManageSettingsScreen() {
                                 }}
                                 style={[
                                     styles.manageEditorButton,
-                                    styles.manageEditorButtonPrimary,
+                                    { backgroundColor: tc.tint, borderColor: tc.tint },
                                     editorTarget?.type !== 'unassignedArea' && !editorName.trim() && styles.manageEditorButtonDisabled,
                                 ]}
                             >
-                                <Text style={[styles.manageEditorButtonText, styles.manageEditorButtonPrimaryText]}>
+                                <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>
                                     {t('common.save')}
                                 </Text>
-                            </TouchableOpacity>
+                            </AppPressable>
                         </View>
-                    </Pressable>
+                    </MoeModalPanel>
                 </Pressable>
-            </Modal>
+            </MoeModal>
         </SafeAreaView>
     );
 }

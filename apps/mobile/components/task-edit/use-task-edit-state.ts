@@ -2,9 +2,14 @@ import React from 'react';
 import {
     areDraftAttachmentsDirty,
     flushPendingSave,
+    isDeepJsonEqual,
+    isTaskVisible,
+    replayStartupEntityEdit,
+    runAfterStoreWriteLock,
+    toVisibleTask,
+    useTaskStore,
     type Attachment,
     type AttachmentDraftSettlementInput,
-    type RecurrenceWeekday,
     type Task,
 } from '@mindwtr/core';
 import {
@@ -17,10 +22,10 @@ import {
     createTaskEditDraft,
     buildTaskEditUpdatePatch,
     isTaskEditDraftDirty,
-    type TaskEditDraft,
 } from './task-edit-draft-adapter';
 import { parseTokenList } from './task-edit-token-utils';
 import {
+    getActionErrorCode,
     getActionFailureMessage,
     getUnknownErrorMessage,
     isActionFailure,
@@ -63,10 +68,55 @@ type UseTaskEditStateParams = {
     resetCopilotStateRef: React.MutableRefObject<() => void>;
     settleAttachmentDraft?: (input: AttachmentDraftSettlementInput) => void;
     sections: { id: string; projectId?: string; deletedAt?: string | null }[];
+    sessionId?: number;
     task: Task | null;
     tasks: Task[];
+    tasksById?: ReadonlyMap<string, Task>;
     visible: boolean;
 };
+
+type DatePicker = 'start' | 'start-time' | 'due' | 'due-time' | 'review' | 'recurrence-end';
+type AiModal = {
+    title: string;
+    message?: string;
+    actions: { label: string; variant?: 'primary' | 'secondary'; onPress: () => void }[];
+};
+
+function initialEditorState(
+    task: Task | null,
+    defaultTab: TaskEditTab | undefined,
+    sections: UseTaskEditStateParams['sections'],
+    session: { id?: number },
+) {
+    const taskEditDraft = task ? createTaskEditDraft(task) : null;
+    if (taskEditDraft?.draft.sectionId) {
+        const { projectId, sectionId } = taskEditDraft.draft;
+        if (!projectId || !sections.some((section) =>
+            section.id === sectionId && section.projectId === projectId && !section.deletedAt
+        )) {
+            taskEditDraft.draft = setTaskDraftField(taskEditDraft.draft, 'sectionId', '');
+        }
+    }
+    return {
+        session,
+        source: task,
+        taskEditDraft,
+        titleDraft: taskEditDraft?.draft.title ?? '',
+        descriptionDraft: taskEditDraft?.draft.description ?? '',
+        contextInputDraft: taskEditDraft?.draft.contexts ?? '',
+        tagInputDraft: taskEditDraft?.draft.tags ?? '',
+        customWeekdays: getRecurrenceByDayValue(task?.recurrence),
+        editTab: resolveInitialTaskEditTab(defaultTab, task),
+        showDescriptionPreview: false,
+        isContextInputFocused: false,
+        isTagInputFocused: false,
+        showDatePicker: null as DatePicker | null,
+        pendingStartDate: null as Date | null,
+        pendingDueDate: null as Date | null,
+        isAIWorking: false,
+        aiModal: null as AiModal | null,
+    };
+}
 
 export function useTaskEditState({
     defaultTab,
@@ -76,68 +126,103 @@ export function useTaskEditState({
     resetCopilotStateRef,
     settleAttachmentDraft = NOOP_ATTACHMENT_DRAFT_SETTLEMENT,
     sections,
+    sessionId,
     task,
     tasks,
+    tasksById,
     visible,
 }: UseTaskEditStateParams) {
     const liveTask = React.useMemo(() => {
         if (!task?.id) return task ?? null;
-        return tasks.find((item) => item.id === task.id) ?? task;
-    }, [task, tasks]);
+        if (!tasksById) return tasks.find((item) => item.id === task.id) ?? task;
+        // The store index includes tombstones. Match the visible collection.
+        const indexed = tasksById.get(task.id);
+        return indexed && isTaskVisible(indexed) ? toVisibleTask(indexed) : task;
+    }, [task, tasks, tasksById]);
 
-    const [taskEditDraft, setTaskEditDraftState] = React.useState<TaskEditDraft | null>(null);
-    const taskEditDraftRef = React.useRef<TaskEditDraft | null>(null);
-    taskEditDraftRef.current = taskEditDraft;
+    const source = visible ? liveTask : null;
     const isDirtyRef = React.useRef(false);
-    const baseTaskRef = React.useRef<Task | null>(null);
-    const attachmentDraftSettledRef = React.useRef(true);
-    const saveAwaitingDurabilityRef = React.useRef(false);
+    const [stored, setEditor] = React.useState(() => initialEditorState(source, defaultTab, sections, { id: sessionId }));
+    const newSession = stored.source?.id !== source?.id || stored.session.id !== sessionId;
+    const refresh = !newSession && stored.source !== source && !isDirtyRef.current && !isDeepJsonEqual(stored.source, source);
+    // Return the new draft even on the render that requests the reset. The
+    // retained native window never commits a placeholder or the previous page.
+    const editor = newSession || refresh
+        ? initialEditorState(source, defaultTab, sections, newSession ? { id: sessionId } : stored.session)
+        : stored;
+    if (editor !== stored) setEditor(editor);
+
+    const {
+        session, taskEditDraft, titleDraft, descriptionDraft, contextInputDraft, tagInputDraft, customWeekdays,
+        editTab, showDescriptionPreview, isContextInputFocused, isTagInputFocused, showDatePicker,
+        pendingStartDate, pendingDueDate, isAIWorking, aiModal,
+    } = editor;
+    const activeSession = React.useRef(session);
+    const taskEditDraftRef = React.useRef(taskEditDraft);
+    const baseTaskRef = React.useRef(source);
+    const attachmentDraftSettledRef = React.useRef(!source);
+    const pendingDurability = React.useRef(new Set<string>());
+    const titleDraftRef = React.useRef(titleDraft);
+    const titleDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const descriptionDraftRef = React.useRef(descriptionDraft);
+    const descriptionDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+    const {
+        setTaskEditDraftState, setTitleDraft, setDescriptionDraft, setEditTab, setShowDescriptionPreview,
+        setContextInputDraft, setTagInputDraft, setIsContextInputFocused, setIsTagInputFocused, setCustomWeekdays,
+        setShowDatePicker, setPendingStartDate, setPendingDueDate, setIsAIWorking, setAiModal,
+    } = React.useMemo(() => {
+        // Late picker or async callbacks from a previous opening cannot edit
+        // the next draft, including when both openings target the same task.
+        function bind<K extends keyof typeof stored>(key: K, dirty = false) {
+            return (value: React.SetStateAction<typeof stored[K]>, markDirty = dirty) => {
+                if (activeSession.current !== session) return;
+                if (markDirty) isDirtyRef.current = true;
+                setEditor((current) => {
+                    if (current.session !== session) return current;
+                    const next = typeof value === 'function' ? value(current[key]) : value;
+                    return Object.is(next, current[key]) ? current : { ...current, [key]: next };
+                });
+            };
+        }
+        return {
+            setTaskEditDraftState: bind('taskEditDraft'),
+            setTitleDraft: bind('titleDraft', true),
+            setDescriptionDraft: bind('descriptionDraft', true),
+            setEditTab: bind('editTab'),
+            setShowDescriptionPreview: bind('showDescriptionPreview'),
+            setContextInputDraft: bind('contextInputDraft'),
+            setTagInputDraft: bind('tagInputDraft'),
+            setIsContextInputFocused: bind('isContextInputFocused'),
+            setIsTagInputFocused: bind('isTagInputFocused'),
+            setCustomWeekdays: bind('customWeekdays'),
+            setShowDatePicker: bind('showDatePicker'),
+            setPendingStartDate: bind('pendingStartDate'),
+            setPendingDueDate: bind('pendingDueDate'),
+            setIsAIWorking: bind('isAIWorking'),
+            setAiModal: bind('aiModal'),
+        };
+    }, [session]);
     const setDraftField = React.useCallback<SetTaskEditDraftField>((field, value, markDirty = true) => {
-        if (markDirty) isDirtyRef.current = true;
         setTaskEditDraftState((current) => {
             if (!current) return current;
             const draft = setTaskDraftField(current.draft, field, value);
             return draft === current.draft ? current : { ...current, draft };
-        });
-    }, []);
+        }, markDirty);
+    }, [setTaskEditDraftState]);
     const setChecklist = React.useCallback<SetTaskEditDraftValue<Task['checklist']>>((value, markDirty = true) => {
-        if (markDirty) isDirtyRef.current = true;
         setTaskEditDraftState((current) => {
             if (!current) return current;
             const checklist = typeof value === 'function' ? value(current.checklist) : value;
             return checklist === current.checklist ? current : { ...current, checklist };
-        });
-    }, []);
+        }, markDirty);
+    }, [setTaskEditDraftState]);
     const setAttachments = React.useCallback<SetTaskEditDraftValue<Attachment[] | undefined>>((value, markDirty = true) => {
-        if (markDirty) isDirtyRef.current = true;
         setTaskEditDraftState((current) => {
             if (!current) return current;
             const attachments = typeof value === 'function' ? value(current.attachments) : value;
             return attachments === current.attachments ? current : { ...current, attachments };
-        });
-    }, []);
-
-    const [showDatePicker, setShowDatePicker] = React.useState<'start' | 'start-time' | 'due' | 'due-time' | 'review' | 'recurrence-end' | null>(null);
-    const [pendingStartDate, setPendingStartDate] = React.useState<Date | null>(null);
-    const [pendingDueDate, setPendingDueDate] = React.useState<Date | null>(null);
-    const [editTab, setEditTab] = React.useState<TaskEditTab>(() => resolveInitialTaskEditTab(defaultTab, task));
-    const [showDescriptionPreview, setShowDescriptionPreview] = React.useState(false);
-    const [showAreaPicker, setShowAreaPicker] = React.useState(false);
-    const [titleDraft, setTitleDraft] = React.useState('');
-    const titleDraftRef = React.useRef('');
-    const titleDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-    const [descriptionDraft, setDescriptionDraft] = React.useState('');
-    const descriptionDraftRef = React.useRef('');
-    const descriptionDebounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-    const [contextInputDraft, setContextInputDraft] = React.useState('');
-    const [tagInputDraft, setTagInputDraft] = React.useState('');
-    const [isContextInputFocused, setIsContextInputFocused] = React.useState(false);
-    const [isTagInputFocused, setIsTagInputFocused] = React.useState(false);
-    const [showProjectPicker, setShowProjectPicker] = React.useState(false);
-    const [showSectionPicker, setShowSectionPicker] = React.useState(false);
-    const [customWeekdays, setCustomWeekdays] = React.useState<RecurrenceWeekday[]>([]);
-    const [isAIWorking, setIsAIWorking] = React.useState(false);
-    const [aiModal, setAiModal] = React.useState<{ title: string; message?: string; actions: { label: string; variant?: 'primary' | 'secondary'; onPress: () => void }[] } | null>(null);
+        }, markDirty);
+    }, [setTaskEditDraftState]);
 
     const clearPendingTextChanges = React.useCallback(() => {
         if (titleDebounceRef.current) {
@@ -155,8 +240,8 @@ export function useTaskEditState({
         // A successful store action is still optimistic: its immediate SQLite
         // write may be in flight. On a durability failure preserve every file
         // that either the old snapshot or the retrying new snapshot can own.
-        if (saveAwaitingDurabilityRef.current) return;
-        const baselineTask = baseTaskRef.current ?? liveTask;
+        const baselineTask = baseTaskRef.current;
+        if (baselineTask && pendingDurability.current.has(baselineTask.id)) return;
         const currentDraft = taskEditDraftRef.current;
         if (baselineTask && currentDraft) {
             settleAttachmentDraft({
@@ -166,38 +251,65 @@ export function useTaskEditState({
             });
         }
         attachmentDraftSettledRef.current = true;
-    }, [liveTask, settleAttachmentDraft]);
+    }, [settleAttachmentDraft]);
     const settleCurrentAttachmentDraftRef = React.useRef(settleCurrentAttachmentDraft);
-    settleCurrentAttachmentDraftRef.current = settleCurrentAttachmentDraft;
+    const committedSource = React.useRef(editor.source);
+    React.useLayoutEffect(() => {
+        const switched = activeSession.current !== session;
+        if (switched || committedSource.current !== editor.source) {
+            // Settle with both old references intact, never during render.
+            if (switched) settleCurrentAttachmentDraftRef.current(baseTaskRef.current?.attachments);
+            clearPendingTextChanges();
+            activeSession.current = session;
+            committedSource.current = editor.source;
+            baseTaskRef.current = editor.source;
+            attachmentDraftSettledRef.current = !editor.source;
+            isDirtyRef.current = false;
+            titleDraftRef.current = titleDraft;
+            descriptionDraftRef.current = descriptionDraft;
+            if (!switched) resetCopilotStateRef.current();
+        }
+        taskEditDraftRef.current = taskEditDraft;
+        settleCurrentAttachmentDraftRef.current = settleCurrentAttachmentDraft;
+    }, [clearPendingTextChanges, descriptionDraft, editor.source, resetCopilotStateRef, session,
+        settleCurrentAttachmentDraft, taskEditDraft, titleDraft]);
 
     React.useEffect(() => () => {
+        clearPendingTextChanges();
         settleCurrentAttachmentDraftRef.current(baseTaskRef.current?.attachments);
-    }, []);
+    }, [clearPendingTextChanges]);
 
     const writePatch = React.useCallback((taskId: string, updates: Partial<Task>): boolean | Promise<boolean> => {
         // This prop boundary intentionally retains its synchronous branch:
         // void-returning modal callbacks must close in the same tick.
         const settle = (result: unknown) => {
             if (!isActionFailure(result)) return true;
-            onSaveError(getActionFailureMessage(result));
+            onSaveError(getActionErrorCode(result) ?? getActionFailureMessage(result));
             return false;
         };
+        const baseline = baseTaskRef.current;
         try {
-            const result = onSave(taskId, updates);
+            const result = runAfterStoreWriteLock(() => {
+                const current = useTaskStore.getState()._tasksById.get(taskId);
+                return onSave(taskId, baseline && current && current !== baseline
+                    ? replayStartupEntityEdit(baseline, current, updates)
+                    : updates);
+            });
             if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
                 return Promise.resolve(result).then(settle).catch((error) => {
-                    onSaveError(getUnknownErrorMessage(error));
+                    onSaveError(getActionErrorCode(error) ?? getUnknownErrorMessage(error));
                     return false;
                 });
             }
             return settle(result);
         } catch (error) {
-            onSaveError(getUnknownErrorMessage(error));
+            onSaveError(getActionErrorCode(error) ?? getUnknownErrorMessage(error));
         }
         return false;
     }, [onSave, onSaveError]);
 
     const saveDraft = React.useCallback(async (mode: 'save' | 'cancel' = 'save'): Promise<boolean> => {
+        if (activeSession.current !== session) return false;
         const currentTask = baseTaskRef.current ?? liveTask;
         if (!currentTask || !taskEditDraft) return Promise.resolve(false);
         clearPendingTextChanges();
@@ -230,22 +342,20 @@ export function useTaskEditState({
                 completedAt: undefined,
             };
         }
-        const wasAwaitingDurability = saveAwaitingDurabilityRef.current;
+        const wasAwaitingDurability = pendingDurability.current.has(currentTask.id);
         if (updates && Object.keys(updates).length > 0) {
             const attachmentSaveRequiresDurability = areDraftAttachmentsDirty(
                 saveDraftState.attachments,
                 currentTask,
             );
-            saveAwaitingDurabilityRef.current = wasAwaitingDurability
-                || attachmentSaveRequiresDurability
-                || mode === 'cancel';
+            if (attachmentSaveRequiresDurability || mode === 'cancel') pendingDurability.current.add(currentTask.id);
             const saved = await Promise.resolve(writePatch(currentTask.id, updates));
             if (!saved) {
-                saveAwaitingDurabilityRef.current = wasAwaitingDurability;
+                if (!wasAwaitingDurability) pendingDurability.current.delete(currentTask.id);
                 return false;
             }
         }
-        if (saveAwaitingDurabilityRef.current) {
+        if (pendingDurability.current.has(currentTask.id)) {
             try {
                 await flushPendingSave();
             } catch (error) {
@@ -256,7 +366,8 @@ export function useTaskEditState({
                 return false;
             }
         }
-        saveAwaitingDurabilityRef.current = false;
+        pendingDurability.current.delete(currentTask.id);
+        if (activeSession.current !== session) return false;
         if (mode === 'cancel') {
             void logInfo('Mobile task cancellation draft saved', {
                 scope: 'task-edit',
@@ -275,6 +386,7 @@ export function useTaskEditState({
         onClose,
         onSaveError,
         sections,
+        session,
         settleCurrentAttachmentDraft,
         taskEditDraft,
         writePatch,
@@ -283,11 +395,12 @@ export function useTaskEditState({
     const cancelDraft = React.useCallback(() => saveDraft('cancel'), [saveDraft]);
 
     const discardDraft = React.useCallback(() => {
+        if (activeSession.current !== session) return;
         clearPendingTextChanges();
         const currentTask = baseTaskRef.current ?? liveTask;
         settleCurrentAttachmentDraft(currentTask?.attachments);
         onClose();
-    }, [clearPendingTextChanges, liveTask, onClose, settleCurrentAttachmentDraft]);
+    }, [clearPendingTextChanges, liveTask, onClose, session, settleCurrentAttachmentDraft]);
 
     const hasPendingChanges = React.useCallback(() => {
         const currentTask = baseTaskRef.current ?? liveTask;
@@ -321,7 +434,7 @@ export function useTaskEditState({
 
     const convertToReference = React.useCallback((): Promise<boolean> => {
         const currentTask = baseTaskRef.current ?? liveTask;
-        if (!currentTask) return Promise.resolve(false);
+        if (!currentTask || activeSession.current !== session) return Promise.resolve(false);
         const referenceUpdate: Partial<Task> = {
             status: 'reference',
             startTime: undefined,
@@ -335,7 +448,7 @@ export function useTaskEditState({
             pushCount: 0,
         };
         const applyReference = (saved: boolean) => {
-            if (!saved) return false;
+            if (!saved || activeSession.current !== session) return false;
             const nextBaseTask = { ...currentTask, ...referenceUpdate };
             baseTaskRef.current = nextBaseTask;
             setTaskEditDraftState((current) => {
@@ -361,7 +474,7 @@ export function useTaskEditState({
         return saved instanceof Promise
             ? saved.then(applyReference)
             : Promise.resolve(applyReference(saved));
-    }, [liveTask, writePatch]);
+    }, [liveTask, session, setTaskEditDraftState, writePatch]);
 
     const draftLifecycle = React.useMemo<TaskEditDraftLifecycle>(() => ({
         cancel: cancelDraft,
@@ -372,109 +485,12 @@ export function useTaskEditState({
     }), [cancelDraft, convertToReference, discardDraft, hasPendingChanges, saveDraft]);
 
     React.useEffect(() => {
-        if (!visible) {
-            const currentTask = baseTaskRef.current ?? liveTask;
-            settleCurrentAttachmentDraft(currentTask?.attachments);
-            setTaskEditDraftState(null);
-            baseTaskRef.current = null;
-            isDirtyRef.current = false;
-            setShowDescriptionPreview(false);
-            if (titleDebounceRef.current) {
-                clearTimeout(titleDebounceRef.current);
-                titleDebounceRef.current = null;
-            }
-            titleDraftRef.current = '';
-            setTitleDraft('');
-            descriptionDraftRef.current = '';
-            setDescriptionDraft('');
-            setContextInputDraft('');
-            setTagInputDraft('');
-            setIsContextInputFocused(false);
-            setIsTagInputFocused(false);
-            setEditTab(resolveInitialTaskEditTab(defaultTab, null));
-            setCustomWeekdays([]);
-            return;
-        }
-
-        if (liveTask) {
-            const byDay = getRecurrenceByDayValue(liveTask.recurrence);
-            const taskChanged = baseTaskRef.current?.id !== liveTask.id;
-            const updatedChanged = baseTaskRef.current?.updatedAt !== liveTask.updatedAt;
-            if (taskChanged || (!isDirtyRef.current && updatedChanged)) {
-                if (taskChanged) {
-                    settleCurrentAttachmentDraft(baseTaskRef.current?.attachments);
-                }
-                setCustomWeekdays(byDay);
-                setTaskEditDraftState(createTaskEditDraft(liveTask));
-                baseTaskRef.current = liveTask;
-                attachmentDraftSettledRef.current = false;
-                isDirtyRef.current = false;
-                setShowDescriptionPreview(false);
-                const nextTitle = String(liveTask.title ?? '');
-                if (titleDebounceRef.current) {
-                    clearTimeout(titleDebounceRef.current);
-                    titleDebounceRef.current = null;
-                }
-                titleDraftRef.current = nextTitle;
-                setTitleDraft(nextTitle);
-                const nextDescription = String(liveTask.description ?? '');
-                descriptionDraftRef.current = nextDescription;
-                setDescriptionDraft(nextDescription);
-                setContextInputDraft((liveTask.contexts ?? []).join(', '));
-                setTagInputDraft((liveTask.tags ?? []).join(', '));
-                setIsContextInputFocused(false);
-                setIsTagInputFocused(false);
-                setEditTab(resolveInitialTaskEditTab(defaultTab, liveTask));
-                resetCopilotStateRef.current();
-            }
-        } else {
-            setTaskEditDraftState(null);
-            baseTaskRef.current = null;
-            isDirtyRef.current = false;
-            setShowDescriptionPreview(false);
-            if (titleDebounceRef.current) {
-                clearTimeout(titleDebounceRef.current);
-                titleDebounceRef.current = null;
-            }
-            titleDraftRef.current = '';
-            setTitleDraft('');
-            descriptionDraftRef.current = '';
-            setDescriptionDraft('');
-            setContextInputDraft('');
-            setTagInputDraft('');
-            setIsContextInputFocused(false);
-            setIsTagInputFocused(false);
-            setEditTab(resolveInitialTaskEditTab(defaultTab, null));
-            setCustomWeekdays([]);
-        }
-    }, [defaultTab, liveTask, resetCopilotStateRef, settleCurrentAttachmentDraft, visible]);
-
-    React.useEffect(() => {
-        if (!visible) {
-            setAiModal(null);
-        }
-    }, [visible]);
-
-    React.useEffect(() => {
-        if (!visible) {
-            if (titleDebounceRef.current) {
-                clearTimeout(titleDebounceRef.current);
-                titleDebounceRef.current = null;
-            }
-            if (descriptionDebounceRef.current) {
-                clearTimeout(descriptionDebounceRef.current);
-                descriptionDebounceRef.current = null;
-            }
-        }
-    }, [visible]);
-
-    React.useEffect(() => {
         if (!visible || isContextInputFocused) return;
         const normalized = taskEditDraft?.draft.contexts ?? '';
         if (contextInputDraft !== normalized) {
             setContextInputDraft(normalized);
         }
-    }, [contextInputDraft, isContextInputFocused, taskEditDraft?.draft.contexts, visible]);
+    }, [contextInputDraft, isContextInputFocused, setContextInputDraft, taskEditDraft?.draft.contexts, visible]);
 
     React.useEffect(() => {
         if (!visible || isTagInputFocused) return;
@@ -482,18 +498,7 @@ export function useTaskEditState({
         if (tagInputDraft !== normalized) {
             setTagInputDraft(normalized);
         }
-    }, [isTagInputFocused, tagInputDraft, taskEditDraft?.draft.tags, visible]);
-
-    React.useEffect(() => () => {
-        if (titleDebounceRef.current) {
-            clearTimeout(titleDebounceRef.current);
-            titleDebounceRef.current = null;
-        }
-        if (descriptionDebounceRef.current) {
-            clearTimeout(descriptionDebounceRef.current);
-            descriptionDebounceRef.current = null;
-        }
-    }, []);
+    }, [isTagInputFocused, setTagInputDraft, tagInputDraft, taskEditDraft?.draft.tags, visible]);
 
     return {
         aiModal,
@@ -523,18 +528,12 @@ export function useTaskEditState({
         setIsTagInputFocused,
         setPendingDueDate,
         setPendingStartDate,
-        setShowAreaPicker,
         setShowDatePicker,
         setShowDescriptionPreview,
-        setShowProjectPicker,
-        setShowSectionPicker,
         setTagInputDraft,
         setTitleDraft,
-        showAreaPicker,
         showDatePicker,
         showDescriptionPreview,
-        showProjectPicker,
-        showSectionPicker,
         tagInputDraft,
         taskEditDraft,
         draftLifecycle,

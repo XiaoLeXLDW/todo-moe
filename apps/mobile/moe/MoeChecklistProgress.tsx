@@ -1,9 +1,14 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useLayoutEffect, useRef } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withSequence, withSpring, withTiming } from 'react-native-reanimated';
 import { ChevronDown, ListChecks } from 'lucide-react-native';
 
+import { AppPressable } from '../components/app-pressable';
 import type { ThemeColors } from '../hooks/use-theme-colors';
+import { requestMotionFrames } from './frame-rate';
 import { useReducedMotion } from '../hooks/use-reduced-motion';
+import { cubicRelease } from './completion-motion';
+import { MOE_VISUAL } from './visual-system';
 
 type Progress = { completed: number; percent: number; total: number };
 
@@ -16,85 +21,68 @@ export function MoeChecklistProgress({ disabled = false, expanded, label, onPres
   tc: ThemeColors;
 }) {
   const reduced = useReducedMotion();
-  const fill = useRef(new Animated.Value(progress.percent)).current;
-  const countScale = useRef(new Animated.Value(1)).current;
-  const chevron = useRef(new Animated.Value(expanded ? 1 : 0)).current;
-
-  useEffect(() => {
-    fill.stopAnimation();
-    countScale.stopAnimation();
-    if (reduced) {
-      fill.setValue(progress.percent);
-      countScale.setValue(1);
+  const fill = useSharedValue(progress.percent);
+  const countScale = useSharedValue(1);
+  const chevron = useSharedValue(Number(expanded));
+  const lastCompleted = useRef(progress.completed);
+  const lastExpanded = useRef(expanded);
+  const complete = progress.total > 0 && progress.completed === progress.total;
+  useLayoutEffect(() => {
+    const changed = progress.completed !== lastCompleted.current;
+    lastCompleted.current = progress.completed;
+    if (reduced || !changed) {
+      fill.value = progress.percent;
+      countScale.value = 1;
       return;
     }
-    countScale.setValue(0.82);
-    Animated.parallel([
-      Animated.spring(fill, {
-        toValue: progress.percent,
-        damping: 18,
-        stiffness: 210,
-        mass: 0.7,
-        useNativeDriver: true,
-      }),
-      Animated.spring(countScale, {
-        toValue: 1,
-        damping: 13,
-        stiffness: 260,
-        mass: 0.55,
-        useNativeDriver: true,
-      }),
-    ]).start();
-  }, [countScale, fill, progress.completed, progress.percent, reduced]);
+    requestMotionFrames(340);
+    fill.value = withSpring(progress.percent, MOE_VISUAL.motion.controlSpring);
+    countScale.value = withSequence(
+      withTiming(complete ? 1.15 : 1.07, { duration: 78, easing: cubicRelease }),
+      withSpring(1, MOE_VISUAL.motion.controlSpring),
+    );
+  }, [complete, countScale, fill, progress.completed, progress.percent, reduced]);
 
-  useEffect(() => {
-    chevron.stopAnimation();
-    if (reduced) chevron.setValue(expanded ? 1 : 0);
-    else Animated.spring(chevron, {
-      toValue: expanded ? 1 : 0,
-      damping: 18,
-      stiffness: 220,
-      mass: 0.7,
-      useNativeDriver: true,
-    }).start();
+  useLayoutEffect(() => {
+    const changed = lastExpanded.current !== expanded;
+    lastExpanded.current = expanded;
+    if (reduced || !changed) { chevron.value = Number(expanded); return; }
+    requestMotionFrames(300);
+    chevron.value = withSpring(Number(expanded), MOE_VISUAL.motion.controlSpring);
   }, [chevron, expanded, reduced]);
 
+  const fillStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: Math.min(1, Math.max(0, fill.value)) }] }));
+  const countStyle = useAnimatedStyle(() => ({ transform: [{ scale: countScale.value }] }));
+  const chevronStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${180 * chevron.value}deg` }] }));
+
   return (
-    <Pressable
+    <AppPressable
+      unstable_pressDelay={0}
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled, expanded }}
+      accessibilityValue={{ text: `${progress.completed}/${progress.total}` }}
       disabled={disabled}
       hitSlop={4}
-      onPress={(event) => {
+      onPress={event => {
         event?.stopPropagation?.();
         if (!disabled) onPress();
       }}
-      style={({ pressed }) => [styles.root, pressed ? styles.pressed : null]}
+      style={styles.root}
     >
-      <ListChecks size={15} color={tc.tint} strokeWidth={2.2} />
+      <ListChecks size={15} color={complete ? tc.success : tc.tint} strokeWidth={2.2} />
       <View style={[styles.track, { backgroundColor: tc.border }]}>
-        <Animated.View
-          style={[
-            styles.fill,
-            {
-              backgroundColor: progress.completed === progress.total ? tc.success : tc.tint,
-              transform: [{ scaleX: fill }],
-            },
-          ]}
-        />
+        <Animated.View style={[styles.fill, { backgroundColor: complete ? tc.success : tc.tint }, fillStyle]} />
       </View>
-      <Animated.View style={{ transform: [{ scale: countScale }] }}>
-        <Text style={[styles.count, { color: tc.secondaryText }]}>
+      <Animated.View style={!reduced && countStyle}>
+        <Text style={[styles.count, { color: complete ? tc.success : tc.secondaryText }]}>
           {progress.completed}/{progress.total}
         </Text>
       </Animated.View>
-      <Animated.View style={{ transform: [{ rotate: chevron.interpolate({
-        inputRange: [0, 1], outputRange: ['0deg', '180deg'], extrapolate: 'clamp',
-      }) }] }}>
+      <Animated.View style={chevronStyle}>
         <ChevronDown size={15} color={tc.secondaryText} strokeWidth={2.2} />
       </Animated.View>
-    </Pressable>
+    </AppPressable>
   );
 }
 
@@ -108,9 +96,8 @@ const styles = StyleSheet.create({
     marginTop: 3,
     paddingHorizontal: 5,
     marginLeft: -5,
-    borderRadius: 10,
+    borderRadius: 999,
   },
-  pressed: { opacity: 0.72 },
   track: { width: 46, height: 4, borderRadius: 999, overflow: 'hidden' },
   fill: {
     width: '100%',

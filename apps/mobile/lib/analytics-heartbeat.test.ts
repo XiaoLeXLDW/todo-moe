@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  isMobileAnalyticsHeartbeatConfigured,
+  resolveMobileAnalyticsVersion,
+  sendMobileAnalyticsOptOut,
+  sendMobileDailyHeartbeat,
+} from './analytics-heartbeat';
+
 const {
   asyncStorageGetItem,
   asyncStorageSetItem,
@@ -31,13 +38,6 @@ vi.mock('@mindwtr/core', () => ({
 vi.mock('expo-application', () => ({
   getInstallReferrerAsync: vi.fn(async () => ''),
 }));
-
-import {
-  isMobileAnalyticsHeartbeatConfigured,
-  resolveMobileAnalyticsVersion,
-  sendMobileAnalyticsOptOut,
-  sendMobileDailyHeartbeat,
-} from './analytics-heartbeat';
 
 describe('sendMobileDailyHeartbeat', () => {
   const config = {

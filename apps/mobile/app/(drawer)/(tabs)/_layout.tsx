@@ -1,8 +1,9 @@
-import { Link, Tabs, useRouter } from 'expo-router';
+import { Link, Tabs, useFocusEffect, useRouter } from 'expo-router';
 import { Search, Inbox, Calendar, Circle, ClipboardCheck, Folder, Menu, Settings, Target } from 'lucide-react-native';
-import { Animated, Dimensions, PanResponder, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import Animated, { cancelAnimation, Easing, runOnJS, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 import { IconSymbol } from '@/components/ui/icon-symbol';
 import { MobileAreaSwitcher } from '@/components/mobile-area-switcher';
@@ -11,20 +12,29 @@ import { useMobileSyncBadge } from '@/hooks/use-mobile-sync-badge';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { MOBILE_HOME_TAB_ROUTE } from '@/lib/home-route';
+import { addHardwareBackPressListener } from '@/lib/hardware-back';
 import { useLanguage } from '../../../contexts/language-context';
 import { QuickCaptureSheet } from '@/components/quick-capture-sheet';
 import { beginCaptureProfile, endCaptureProfile } from '@/lib/capture-profiler';
 import { QuickCaptureProvider, useQuickCapture, type QuickCaptureOptions } from '../../../contexts/quick-capture-context';
 import { useToastBottomOffset } from '../../../contexts/toast-context';
-import { getDefaultTaskAreaMode, useTaskStore, type MobileQuickAccessView, type SavedSearch, type Task } from '@mindwtr/core';
+import { getDefaultTaskAreaMode, useTaskStore, type SavedSearch, type Task } from '@mindwtr/core';
 import {
   MOBILE_QUICK_ACCESS_STACK_ROUTE,
 } from '@/lib/mobile-quick-access-view';
 import { COMPACT_NAV_TEXT_MAX_SCALE } from '@/constants/text-scale';
+import { AppPressable } from '@/components/app-pressable';
+import { MOE_VISUAL } from '@/moe/visual-system';
+import { GlassSurface } from '@/moe/glass/GlassSurface';
+import { useMoePreferences } from '@/moe/preferences';
+import { useThemeTokens } from '@/hooks/use-theme-tokens';
+import { requestMotionFrames } from '@/moe/frame-rate';
+import { useSheetDismissGesture, useSheetSlide } from '@/moe/useSheetDismissGesture';
 import { MoeTabBar } from '@/moe/MoeTabBar';
-import { moeTabLabel } from '@/moe/navigation';
-import { MoeCelebration } from '@/moe/MoeCelebration';
-import { MOE_TAB_BOTTOM_PADDING, MoeTabInsetContext } from '@/moe/tab-insets';
+import { MoeSelectionChromeProvider } from '@/moe/MoeSelectionChrome';
+import { moeTabLabel, tabHeaderLayout } from '@/moe/navigation';
+import { MoeTabScene } from '@/moe/MoeTabScene';
+import { MOE_TAB_BOTTOM_PADDING, MOE_TAB_OCCUPIED, MoeTabInsetContext } from '@/moe/tab-insets';
 
 type IconSymbolName = Parameters<typeof IconSymbol>[0]['name'];
 type Translate = (key: string) => string;
@@ -32,16 +42,10 @@ type Translate = (key: string) => string;
 type MoreDestination = {
   id: string;
   label: string;
-  displayLabel?: string;
   icon: IconSymbolName;
   iconColor: string;
-  route?: string;
-  onPress?: () => void;
+  route: string;
 };
-
-function compactSlashLabel(label: string) {
-  return label.split('/')[0]?.trim() || label;
-}
 
 function MoreSheetTile({
   item,
@@ -53,25 +57,13 @@ function MoreSheetTile({
   tc: ReturnType<typeof useThemeColors>;
 }) {
   return (
-    <Pressable
+    <AppPressable
       accessibilityRole="button"
       accessibilityLabel={item.label}
-      onPress={() => {
-        if (item.route) {
-          onNavigate(item.route);
-          return;
-        }
-        item.onPress?.();
-      }}
-      style={({ pressed }) => [
-        styles.moreTile,
-        {
-          backgroundColor: pressed ? tc.filterBg : tc.cardBg,
-          borderColor: tc.border,
-        },
-      ]}
+      onPress={() => onNavigate(item.route)}
+      style={[styles.moreTile, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
     >
-      <View style={[styles.moreTileIcon, { backgroundColor: tc.filterBg }]}>
+      <View style={[styles.moreTileIcon, { backgroundColor: item.iconColor + '24' }]}>
         <IconSymbol name={item.icon} size={24} color={item.iconColor} />
       </View>
       <Text
@@ -81,9 +73,9 @@ function MoreSheetTile({
         minimumFontScale={0.78}
         maxFontSizeMultiplier={COMPACT_NAV_TEXT_MAX_SCALE}
       >
-        {item.displayLabel ?? item.label}
+        {item.label}
       </Text>
-    </Pressable>
+    </AppPressable>
   );
 }
 
@@ -99,25 +91,13 @@ function MoreSheetCompactItem({
   tc: ReturnType<typeof useThemeColors>;
 }) {
   return (
-    <Pressable
+    <AppPressable
       accessibilityRole="button"
       accessibilityLabel={item.label}
-      onPress={() => {
-        if (item.route) {
-          onNavigate(item.route);
-          return;
-        }
-        item.onPress?.();
-      }}
-      style={({ pressed }) => [
-        styles.moreCompactItem,
-        itemStyle,
-        { backgroundColor: pressed ? tc.filterBg : 'transparent' },
-      ]}
+      onPress={() => onNavigate(item.route)}
+      style={[styles.moreCompactItem, itemStyle]}
     >
-      <View style={styles.moreCompactIcon}>
-        <IconSymbol name={item.icon} size={18} color={item.iconColor} />
-      </View>
+      <IconSymbol name={item.icon} size={18} color={item.iconColor} />
       <Text
         style={[styles.moreCompactLabel, { color: tc.secondaryText }]}
         numberOfLines={2}
@@ -125,163 +105,149 @@ function MoreSheetCompactItem({
         minimumFontScale={0.72}
         maxFontSizeMultiplier={1}
       >
-        {item.displayLabel ?? item.label}
+        {item.label}
       </Text>
-    </Pressable>
+    </AppPressable>
   );
 }
 
 function MoreNavigationSheet({
   closeRequestId,
   onClose,
-  onNavigate,
   savedSearches,
   t,
   tabBarHeight,
   tc,
-  visible,
-  quickAccessView,
 }: {
   closeRequestId: number;
-  onClose: () => void;
-  onNavigate: (route: string) => void;
+  onClose: (route?: string) => void;
   savedSearches: SavedSearch[];
   t: Translate;
   tabBarHeight: number;
   tc: ReturnType<typeof useThemeColors>;
-  visible: boolean;
-  quickAccessView: MobileQuickAccessView;
 }) {
   const reducedMotion = useReducedMotion();
-  const sheetTranslateY = useRef(new Animated.Value(Dimensions.get('window').height)).current;
+  const { glass } = useMoePreferences();
+  const { isDark } = useThemeTokens();
+  const { width } = useWindowDimensions();
+  const { left, right, top } = useSafeAreaInsets();
+  const sideInset = Math.max(left, right);
+  const narrow = width - 2 * sideInset < 376;
+  const progress = useSharedValue(Number(reducedMotion));
+  const scrollTop = useRef(0);
+  const fallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastCloseRequestIdRef = useRef(closeRequestId);
-  const hiddenTranslateY = Dimensions.get('window').height;
+  const closing = useRef(false);
+  const destination = useRef<string | undefined>(undefined);
+  const mounted = useRef(true);
   const iconColors = {
     board: '#4F8CF7',
-    review: '#22C55E',
     calendar: '#35B8B1',
     projects: '#10B981',
     contexts: '#8B5CF6',
-    waiting: '#F2B705',
+    waiting: isDark ? '#F2B705' : '#A86A07',
     someday: '#6366F1',
-    reference: '#0EA5E9',
-    done: '#22C55E',
-    archived: '#64748B',
-    trash: '#EF4444',
-    settings: '#64748B',
     saved: '#4F8CF7',
   };
 
-  const animateClosed = useCallback(() => {
-    if (reducedMotion) {
-      sheetTranslateY.setValue(hiddenTranslateY);
-      onClose();
+  const animateClosed = useCallback((route?: string) => {
+    if (closing.current) {
+      // Back or a tab change supersedes a pending destination. Ignore double taps.
+      if (!route) destination.current = undefined;
       return;
     }
-    Animated.timing(sheetTranslateY, {
-      toValue: hiddenTranslateY,
-      duration: 180,
-      useNativeDriver: true,
-    }).start(() => {
-      onClose();
+    closing.current = true;
+    destination.current = route;
+    if (reducedMotion) {
+      onClose(route);
+      return;
+    }
+    const finish = () => {
+      if (!mounted.current || fallback.current === undefined) return;
+      clearTimeout(fallback.current);
+      fallback.current = undefined;
+      onClose(destination.current);
+    };
+    const duration = MOE_VISUAL.motion.exitMs;
+    requestMotionFrames(duration);
+    fallback.current = setTimeout(finish, duration + 150);
+    progress.value = withTiming(0, { duration, easing: Easing.quad }, (finished) => {
+      if (finished) runOnJS(finish)();
     });
-  }, [hiddenTranslateY, onClose, reducedMotion, sheetTranslateY]);
-  const animateOpen = useCallback(() => {
-    if (reducedMotion) {
-      sheetTranslateY.setValue(0);
-      return;
-    }
-    sheetTranslateY.setValue(hiddenTranslateY);
-    Animated.timing(sheetTranslateY, {
-      toValue: 0,
-      duration: 220,
-      useNativeDriver: true,
-    }).start();
-  }, [hiddenTranslateY, reducedMotion, sheetTranslateY]);
-  const restoreOpenPosition = useCallback(() => {
-    if (reducedMotion) {
-      sheetTranslateY.setValue(0);
-      return;
-    }
-    Animated.timing(sheetTranslateY, {
-      toValue: 0,
-      duration: 140,
-      useNativeDriver: true,
-    }).start();
-  }, [reducedMotion, sheetTranslateY]);
+  }, [onClose, progress, reducedMotion]);
   const closeSheet = useCallback(() => {
     animateClosed();
   }, [animateClosed]);
-  const settleSheetGesture = useCallback((gestureState: { dy: number; vy: number }) => {
-    if (gestureState.dy > 72 || (gestureState.dy > 24 && gestureState.vy > 0.75)) {
-      closeSheet();
-      return;
+  const drag = useSheetDismissGesture({
+    enabled: !closing.current,
+    presented: true,
+    reduced: reducedMotion,
+    onDismiss: closeSheet,
+    bottomInset: 8,
+    canStart: () => !closing.current && scrollTop.current <= 0,
+  });
+  const { backdropStyle, sheetStyle: menuStyle } = useSheetSlide(progress, drag, reducedMotion);
+
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(fallback.current);
+      cancelAnimation(progress);
+    };
+  }, [progress]);
+  useLayoutEffect(() => {
+    if (closing.current) return;
+    if (reducedMotion) progress.value = 1;
+    else {
+      requestMotionFrames(380);
+      progress.value = withSpring(1, MOE_VISUAL.motion.sheetSpring);
     }
-    restoreOpenPosition();
-  }, [closeSheet, restoreOpenPosition]);
-  const sheetPanResponder = useMemo(() => PanResponder.create({
-    onMoveShouldSetPanResponder: (_event, gestureState) => (
-      gestureState.dy > 12
-      && gestureState.dy > Math.abs(gestureState.dx)
-    ),
-    onPanResponderMove: (_event, gestureState) => {
-      sheetTranslateY.setValue(Math.max(0, gestureState.dy));
-    },
-    onPanResponderRelease: (_event, gestureState) => settleSheetGesture(gestureState),
-    onPanResponderTerminate: (_event, gestureState) => settleSheetGesture(gestureState),
-  }), [settleSheetGesture, sheetTranslateY]);
+  }, [progress, reducedMotion]);
 
-  useEffect(() => {
-    if (visible) animateOpen();
-  }, [animateOpen, visible]);
+  useFocusEffect(useCallback(() => {
+    const subscription = addHardwareBackPressListener(() => {
+      closeSheet();
+      return true;
+    });
+    return () => {
+      destination.current = undefined;
+      subscription.remove();
+    };
+  }, [closeSheet]));
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (lastCloseRequestIdRef.current === closeRequestId) return;
     lastCloseRequestIdRef.current = closeRequestId;
-    if (visible) animateClosed();
-  }, [animateClosed, closeRequestId, visible]);
+    animateClosed();
+  }, [animateClosed, closeRequestId]);
 
-  if (!visible) return null;
-
-  const quickAccessItems: Record<MobileQuickAccessView, MoreDestination> = {
-    review: { id: 'review', label: t('nav.review'), icon: 'clipboard.fill', iconColor: iconColors.review, route: MOBILE_QUICK_ACCESS_STACK_ROUTE.review },
-    projects: { id: 'projects', label: t('nav.projects'), icon: 'folder.fill', iconColor: iconColors.projects, route: MOBILE_QUICK_ACCESS_STACK_ROUTE.projects },
-    calendar: { id: 'calendar', label: t('nav.calendar'), icon: 'calendar', iconColor: iconColors.calendar, route: MOBILE_QUICK_ACCESS_STACK_ROUTE.calendar },
-    contexts: { id: 'contexts', label: t('nav.contexts'), icon: 'circle', iconColor: iconColors.contexts, route: MOBILE_QUICK_ACCESS_STACK_ROUTE.contexts },
-  };
-  const moreQuickAccessItem = (view: Exclude<MobileQuickAccessView, 'review'>) => (
-    quickAccessView === view ? quickAccessItems.review : quickAccessItems[view]
-  );
   const primaryItems: MoreDestination[] = [
     { id: 'waiting', label: t('nav.waiting'), icon: 'pause.circle.fill', iconColor: iconColors.waiting, route: '/waiting' },
     { id: 'board', label: t('nav.board'), icon: 'square.grid.2x2.fill', iconColor: iconColors.board, route: '/board' },
-    moreQuickAccessItem('projects'),
-    {
-      id: 'someday',
-      label: t('nav.someday'),
-      displayLabel: compactSlashLabel(t('nav.someday')),
-      icon: 'arrow.up.circle.fill',
-      iconColor: iconColors.someday,
-      route: '/someday',
-    },
-    moreQuickAccessItem('contexts'),
-    moreQuickAccessItem('calendar'),
+    { id: 'projects', label: t('nav.projects'), icon: 'folder.fill', iconColor: iconColors.projects, route: '/(drawer)/(tabs)/projects' },
+    { id: 'someday', label: t('nav.someday'), icon: 'arrow.up.circle.fill', iconColor: iconColors.someday, route: '/someday' },
+    { id: 'contexts', label: t('nav.contexts'), icon: 'circle', iconColor: iconColors.contexts, route: MOBILE_QUICK_ACCESS_STACK_ROUTE.contexts },
+    { id: 'calendar', label: t('nav.calendar'), icon: 'calendar', iconColor: iconColors.calendar, route: MOBILE_QUICK_ACCESS_STACK_ROUTE.calendar },
   ];
   const secondaryItems: MoreDestination[] = [
-    { id: 'trash', label: t('nav.trash'), icon: 'trash.fill', iconColor: iconColors.trash, route: '/trash' },
-    { id: 'archived', label: t('nav.archived'), icon: 'archivebox.fill', iconColor: iconColors.archived, route: '/archived' },
-    { id: 'done', label: t('nav.done'), icon: 'checkmark.circle.fill', iconColor: iconColors.done, route: '/done' },
-    { id: 'reference', label: t('nav.reference'), icon: 'book.closed.fill', iconColor: iconColors.reference, route: '/reference' },
-    { id: 'settings', label: t('nav.settings'), icon: 'gearshape.fill', iconColor: iconColors.settings, route: '/settings' },
+    { id: 'done', label: t('nav.done'), icon: 'checkmark.circle.fill', iconColor: tc.secondaryText, route: '/done' },
+    { id: 'reference', label: t('nav.reference'), icon: 'book.closed.fill', iconColor: tc.secondaryText, route: '/reference' },
+    { id: 'review', label: t('nav.review'), icon: 'clipboard.fill', iconColor: tc.secondaryText, route: MOBILE_QUICK_ACCESS_STACK_ROUTE.review },
+    { id: 'archived', label: t('nav.archived'), icon: 'archivebox.fill', iconColor: tc.secondaryText, route: '/archived' },
+    { id: 'trash', label: t('nav.trash'), icon: 'trash.fill', iconColor: tc.secondaryText, route: '/trash' },
+    { id: 'settings', label: t('nav.settings'), icon: 'gearshape.fill', iconColor: tc.secondaryText, route: '/settings' },
   ];
 
   return (
     <>
-      <View pointerEvents="box-none" style={[styles.moreOverlayContainer, { bottom: tabBarHeight }]}>
+      <View pointerEvents="box-none" style={[styles.moreOverlayContainer, { bottom: tabBarHeight, top }]}>
+        <Animated.View style={[styles.moreBackdrop, backdropStyle]} pointerEvents="none" />
         <Pressable
+          unstable_pressDelay={0}
           accessibilityRole="button"
           accessibilityLabel={t('common.close')}
-          style={styles.moreBackdrop}
+          style={StyleSheet.absoluteFill}
           onPress={closeSheet}
         />
         <Animated.View
@@ -289,26 +255,39 @@ function MoreNavigationSheet({
           style={[
             styles.moreSheet,
             {
-              backgroundColor: tc.cardBg,
               borderColor: tc.border,
-              bottom: 0,
-              transform: [{ translateY: sheetTranslateY }],
+              left: sideInset + 12,
+              right: sideInset + 12,
+              bottom: 8,
             },
+            menuStyle,
           ]}
-          {...sheetPanResponder.panHandlers}
+          onLayout={drag.onLayout}
+          {...drag.panHandlers}
         >
+          <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <GlassSurface mode={glass} dark={isDark} reducedMotion={reducedMotion} cornerRadius={MOE_VISUAL.panelRadius} style={StyleSheet.absoluteFill} />
+          </View>
           <View style={[styles.moreSheetHandle, { backgroundColor: tc.border }]} />
           <ScrollView
             showsVerticalScrollIndicator={false}
+            onScroll={(event) => { scrollTop.current = event.nativeEvent.contentOffset.y; }}
+            scrollEventThrottle={32}
             contentContainerStyle={styles.moreSheetContent}
           >
+            <View style={styles.morePrimaryGrid}>
+              {primaryItems.map((item) => (
+                <MoreSheetTile key={item.id} item={item} onNavigate={animateClosed} tc={tc} />
+              ))}
+            </View>
+            <View style={[styles.moreDivider, { backgroundColor: tc.border }]} />
             <View style={styles.moreUtilityRow}>
               {secondaryItems.map((item) => (
                 <MoreSheetCompactItem
                   key={item.id}
                   item={item}
-                  itemStyle={styles.moreUtilityRowItem}
-                  onNavigate={onNavigate}
+                  itemStyle={narrow ? styles.moreUtilityWrappedItem : styles.moreUtilityRowItem}
+                  onNavigate={animateClosed}
                   tc={tc}
                 />
               ))}
@@ -335,7 +314,7 @@ function MoreNavigationSheet({
                         route: `/saved-search/${search.id}`,
                       }}
                       itemStyle={styles.moreUtilityScrollItem}
-                      onNavigate={onNavigate}
+                      onNavigate={animateClosed}
                       tc={tc}
                     />
                   ))}
@@ -343,13 +322,6 @@ function MoreNavigationSheet({
               </View>
             ) : null}
 
-            <View style={[styles.moreDivider, { backgroundColor: tc.border }]} />
-
-            <View style={styles.morePrimaryGrid}>
-              {primaryItems.map((item) => (
-                <MoreSheetTile key={item.id} item={item} onNavigate={onNavigate} tc={tc} />
-              ))}
-            </View>
           </ScrollView>
         </Animated.View>
       </View>
@@ -363,16 +335,17 @@ export default function TabLayout() {
   const { t, language = 'en' } = useLanguage();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const header = tabHeaderLayout(width, Math.max(insets.left, insets.right));
   // The root layout's provider, which presents capture as a pushed route.
   const { openQuickCapture: openRouteQuickCapture } = useQuickCapture();
   const settings = useTaskStore((state) => state.settings);
   const { selectedAreaIdForNewTasks } = useMobileAreaFilter();
   const defaultAreaMode = getDefaultTaskAreaMode(settings);
   const tabBarBottomInset = Math.max(0, insets.bottom);
-  const tabBarBottomOffset = 0;
-  const tabBarHeight = 80 + tabBarBottomInset;
+  const tabBarHeight = MOE_TAB_OCCUPIED + tabBarBottomInset;
   // Undo toasts must sit above the tab bar, not on top of it (#1044).
-  useToastBottomOffset(tabBarHeight + tabBarBottomOffset);
+  useToastBottomOffset(tabBarHeight);
   const [captureState, setCaptureState] = useState<{
     visible: boolean;
     presented: boolean;
@@ -431,31 +404,32 @@ export default function TabLayout() {
       return { ...prev, presented: false, initialValue: '', initialProps: null, autoRecord: false };
     });
   }, []);
-  const closeMoreSheet = useCallback(() => setMoreSheetVisible(false), []);
-  const toggleMoreSheet = useCallback(() => {
-    if (moreSheetVisible) {
-      setMoreSheetCloseRequestId((prev) => prev + 1);
-      return;
-    }
-    setMoreSheetVisible(true);
+  const closeMoreSheet = useCallback(() => {
+    if (moreSheetVisible) setMoreSheetCloseRequestId((prev) => prev + 1);
   }, [moreSheetVisible]);
-  const navigateFromMoreSheet = useCallback((route: string) => {
+  const toggleMoreSheet = useCallback(() => {
+    if (moreSheetVisible) closeMoreSheet();
+    else setMoreSheetVisible(true);
+  }, [closeMoreSheet, moreSheetVisible]);
+  const finishMoreSheetExit = useCallback((route?: string) => {
     setMoreSheetVisible(false);
-    router.push(route as never);
+    if (route === '/(drawer)/(tabs)/projects') router.navigate(route);
+    else if (route) router.push(route as never);
   }, [router]);
 
   const iconTint = tc.tabIconSelected;
   const inactiveTint = tc.tabIconDefault;
   const defaultCapture = settings.gtd?.defaultCaptureMethod ?? 'text';
   const defaultAutoRecord = defaultCapture === 'audio';
-  const quickAccessView = 'projects' as const;
   const { syncBadgeAccessibilityLabel, syncBadgeColor } = useMobileSyncBadge();
 
   return (
     <QuickCaptureProvider value={{ openQuickCapture }}>
+    <MoeSelectionChromeProvider>
     <MoeTabInsetContext.Provider value={MOE_TAB_BOTTOM_PADDING + Math.max(0, insets.bottom)}>
       <Tabs
         initialRouteName={MOBILE_HOME_TAB_ROUTE}
+        screenLayout={MoeTabScene}
         tabBar={(props) => (
           <MoeTabBar
             {...props}
@@ -467,6 +441,11 @@ export default function TabLayout() {
           />
         )}
         screenOptions={{
+        animation: 'none',
+        // Two suspended sibling tabs can keep React 19 retrying at idle.
+        // Override the root enableFreeze default and gate list projections.
+        freezeOnBlur: false,
+        sceneStyle: { backgroundColor: tc.bg },
         tabBarActiveTintColor: iconTint,
         tabBarInactiveTintColor: inactiveTint,
         tabBarShowLabel: false,
@@ -490,17 +469,21 @@ export default function TabLayout() {
           />
         ),
         headerLeft: () => (
-          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-            <TouchableOpacity onPress={toggleMoreSheet} style={styles.headerIconButton} accessibilityRole="button"
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1 }}>
+            <AppPressable onPress={toggleMoreSheet} style={styles.headerIconButton} accessibilityRole="button"
               accessibilityLabel={language.startsWith('zh') ? '高级 GTD 视图' : 'Advanced GTD views'} accessibilityState={{ expanded: moreSheetVisible }}>
               <Menu size={22} color={tc.text} />
-              {syncBadgeColor ? <View style={[styles.menuSyncDot, { backgroundColor: syncBadgeColor }]} /> : null}
-            </TouchableOpacity>
-            <MobileAreaSwitcher />
+              {syncBadgeColor ? <View style={[styles.menuSyncDot, { backgroundColor: syncBadgeColor, borderColor: tc.bg }]} /> : null}
+            </AppPressable>
+            <MobileAreaSwitcher maxWidth={header.areaWidth} />
           </View>
         ),
         headerLeftContainerStyle: {
-          paddingLeft: 16,
+          marginStart: header.side,
+        },
+        headerTitleContainerStyle: {
+          width: header.titleWidth,
+          marginHorizontal: header.gap,
         },
         headerTintColor: tc.text,
         headerTitle: ({ children }) => (
@@ -521,18 +504,18 @@ export default function TabLayout() {
         headerRight: () => (
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Link href="/global-search" asChild>
-              <TouchableOpacity style={styles.headerIconButton} accessibilityLabel={t('search.title')} accessibilityRole="button">
+              <AppPressable style={styles.headerIconButton} accessibilityLabel={t('search.title')} accessibilityRole="button">
                 <Search size={22} color={tc.text} />
-              </TouchableOpacity>
+              </AppPressable>
             </Link>
-            <TouchableOpacity onPress={() => router.push('/settings')} style={styles.headerIconButton}
+            <AppPressable onPress={() => router.push('/settings')} style={styles.headerIconButton}
               accessibilityLabel={t('nav.settings')} accessibilityRole="button">
               <Settings size={22} color={tc.text} />
-            </TouchableOpacity>
+            </AppPressable>
           </View>
         ),
         headerRightContainerStyle: {
-          paddingRight: 16,
+          marginEnd: header.side,
         },
       }}
       >
@@ -623,19 +606,16 @@ export default function TabLayout() {
         onClose={closeQuickCapture}
         onDidHide={() => finishQuickCaptureExit(captureState.openRequestId)}
       />}
-    <MoeCelebration />
-    <MoreNavigationSheet
+    {moreSheetVisible && <MoreNavigationSheet
       closeRequestId={moreSheetCloseRequestId}
-      onClose={closeMoreSheet}
-      onNavigate={navigateFromMoreSheet}
+      onClose={finishMoreSheetExit}
       savedSearches={settings?.savedSearches ?? []}
       t={t}
       tabBarHeight={tabBarHeight}
       tc={tc}
-      visible={moreSheetVisible}
-      quickAccessView={quickAccessView}
-    />
+    />}
     </MoeTabInsetContext.Provider>
+    </MoeSelectionChromeProvider>
     </QuickCaptureProvider>
   );
 }
@@ -643,8 +623,8 @@ export default function TabLayout() {
 const styles = StyleSheet.create({
   menuSyncDot: {
     position: 'absolute',
-    top: -2,
-    right: -7,
+    top: 10,
+    right: 8,
     width: 7,
     height: 7,
     borderRadius: 3.5,
@@ -652,6 +632,7 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   headerIconButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
     minWidth: 48,
     minHeight: 48,
     alignItems: 'center',
@@ -679,12 +660,9 @@ const styles = StyleSheet.create({
   },
   moreSheet: {
     position: 'absolute',
-    left: 0,
-    right: 0,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderRadius: MOE_VISUAL.panelRadius,
+    overflow: 'hidden',
     borderWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: 0,
     maxHeight: '82%',
     paddingTop: 10,
     paddingHorizontal: 18,
@@ -706,11 +684,11 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   moreTile: {
-    borderRadius: 8,
-    borderWidth: 1,
+    borderRadius: MOE_VISUAL.cardRadius,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: 'center',
     justifyContent: 'center',
-    flexBasis: '31%',
+    flexBasis: '30%',
     flexGrow: 1,
     minHeight: 104,
     paddingHorizontal: 8,
@@ -719,7 +697,7 @@ const styles = StyleSheet.create({
   moreTileIcon: {
     width: 44,
     height: 44,
-    borderRadius: 8,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
@@ -737,6 +715,7 @@ const styles = StyleSheet.create({
   },
   moreUtilityRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 4,
   },
   moreUtilityStripContent: {
@@ -745,7 +724,7 @@ const styles = StyleSheet.create({
     paddingRight: 2,
   },
   moreCompactItem: {
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 58,
@@ -754,13 +733,15 @@ const styles = StyleSheet.create({
   },
   moreUtilityRowItem: {
     flex: 1,
-    minWidth: 0,
+    minWidth: 48,
+  },
+  moreUtilityWrappedItem: {
+    flexGrow: 1,
+    flexBasis: '30%',
+    minWidth: 48,
   },
   moreUtilityScrollItem: {
     width: 76,
-  },
-  moreCompactIcon: {
-    opacity: 0.64,
   },
   moreCompactLabel: {
     fontSize: 10,

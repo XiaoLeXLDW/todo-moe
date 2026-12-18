@@ -1,17 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Modal, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, Platform, Pressable, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
 import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { areDueDateRemindersEnabled,
     areStartDateRemindersEnabled,
     areTaskRemindersEnabled,
+    isSandboxMode,
     isWeeklyReviewReminderEnabled,
     normalizeDateFormatSetting,
     resolveDateLocaleTag,
     useTaskStore, tFallback, } from '@mindwtr/core';
 
-import { requestNotificationPermission, startMobileNotifications } from '@/lib/notification-service';
+import { useToast } from '@/contexts/toast-context';
+import { requestNotificationPermission, sendMobileImmediateNotification, startMobileNotifications } from '@/lib/notification-service';
 import {
     applyPersistentCaptureNotification,
     isPersistentCaptureSupported,
@@ -22,13 +25,42 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 
 import { ExactAlarmNoticeRow, useExactAlarmPermission } from './exact-alarm-notice';
 import { SettingRow, SettingToggleRow } from './setting-row';
+import { settingsSubpageTitle } from './settings.constants';
 import { useSettingsLocalization, useSettingsScrollContent } from './settings.hooks';
 import { SettingsTopBar } from './settings.shell';
 import { styles } from './settings.styles';
+import { useSystemNotificationPermission } from './use-system-notification-permission';
+
+const ANDROID_NOTIFICATION_SETTINGS_ACTION = 'android.settings.APP_NOTIFICATION_SETTINGS';
+const testNotificationMessages = {
+    submitted: 'settings.testNotificationSubmitted',
+    unavailable: 'settings.testNotificationUnavailable',
+    'permission-denied': 'settings.testNotificationPermissionDenied',
+    'permission-unknown': 'settings.permissionStatusUnavailable',
+    failed: 'settings.testNotificationFailed',
+} as const;
+
+async function openSystemNotificationSettings() {
+    if (Number(Platform.Version) >= 26) {
+        try {
+            const { applicationId } = await import('expo-application');
+            if (applicationId) {
+                await Linking.sendIntent(ANDROID_NOTIFICATION_SETTINGS_ACTION, [
+                    { key: 'android.provider.extra.APP_PACKAGE', value: applicationId },
+                ]);
+                return;
+            }
+        } catch {
+            // Some Android variants expose notification settings only through app details.
+        }
+    }
+    await Linking.openSettings();
+}
 
 export function NotificationsSettingsScreen() {
     const tc = useThemeColors();
     const { language, t } = useSettingsLocalization();
+    const { showToast } = useToast();
     const { settings, updateSettings } = useTaskStore();
     const scrollContentStyle = useSettingsScrollContent();
     const [digestTimePicker, setDigestTimePicker] = useState<'morning' | 'evening' | null>(null);
@@ -38,7 +70,23 @@ export function NotificationsSettingsScreen() {
     const [weeklyReviewDayPickerOpen, setWeeklyReviewDayPickerOpen] = useState(false);
 
     const notificationsEnabled = areTaskRemindersEnabled(settings);
-    const { showNotice: showExactAlarmNotice } = useExactAlarmPermission(notificationsEnabled);
+    const showSystemPermissions = Platform.OS === 'android' && !isSandboxMode();
+    const { allowed: exactAlarmAllowed, showNotice: showExactAlarmNotice } = useExactAlarmPermission(showSystemPermissions);
+    const { permission, trackPermission, refreshPermission } = useSystemNotificationPermission(showSystemPermissions);
+    const sendTestNotification = async () => {
+        const title = t('settings.testNotification');
+        const result = await sendMobileImmediateNotification(title, t('settings.testImmediateNotificationOnly'), { kind: 'test' })
+            .catch(() => 'failed' as const);
+        showToast({ title, message: t(testNotificationMessages[result]), tone: result === 'submitted' ? 'info' : 'warning' });
+        if (result === 'permission-denied' || result === 'permission-unknown') {
+            await refreshPermission();
+        }
+    };
+    const permissionDescription = permission?.granted === null
+        ? t('settings.permissionStatusUnavailable')
+        : permission?.granted
+        ? t('settings.calendarSystemPermissionGranted')
+        : permission?.canAskAgain ? t('settings.permissionNotGranted') : t('settings.calendarSystemPermissionDenied');
     const startDateNotificationsEnabled = areStartDateRemindersEnabled(settings);
     const dueDateNotificationsEnabled = areDueDateRemindersEnabled(settings);
     const dailyDigestMorningEnabled = settings.dailyDigestMorningEnabled === true;
@@ -77,13 +125,18 @@ export function NotificationsSettingsScreen() {
     }, [locale]);
 
     const ensureNotificationsPermission = useCallback(async () => {
-        const result = await requestNotificationPermission();
+        if (showSystemPermissions && permission && !permission.granted && !permission.canAskAgain) {
+            await openSystemNotificationSettings();
+            return false;
+        }
+        const request = requestNotificationPermission();
+        const result = showSystemPermissions ? await trackPermission(request) : await request;
         if (result.granted) {
             startMobileNotifications().catch(console.error);
             return true;
         }
         return false;
-    }, []);
+    }, [permission, showSystemPermissions, trackPermission]);
 
     const [persistentCaptureEnabled, setPersistentCaptureEnabled] = useState(false);
     useEffect(() => {
@@ -177,10 +230,28 @@ export function NotificationsSettingsScreen() {
 
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
-            <SettingsTopBar title={t('settings.notifications')} />
+            <SettingsTopBar title={settingsSubpageTitle('notifications', language)} />
             <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+                    {showSystemPermissions && permission && (
+                        <SettingRow
+                            label={t('settings.systemNotificationPermission')}
+                            description={permissionDescription}
+                        >
+                            {!permission.granted && (
+                                <TouchableOpacity delayPressIn={0}
+                                    style={[styles.manageEditorButton, { backgroundColor: tc.tint, borderColor: tc.tint }]}
+                                    onPress={() => openSystemNotificationSettings().catch(console.error)}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={t('settings.openSystemNotificationSettings')}
+                                >
+                                    <Text style={[styles.manageEditorButtonText, { color: tc.onTint }]}>{t('settings.openSystemNotificationSettings')}</Text>
+                                </TouchableOpacity>
+                            )}
+                        </SettingRow>
+                    )}
                     <SettingToggleRow
+                        divider={showSystemPermissions && permission !== null}
                         label={t('settings.notificationsEnable')}
                         description={t('settings.notificationsDesc')}
                         value={notificationsEnabled}
@@ -243,9 +314,19 @@ export function NotificationsSettingsScreen() {
                     {showExactAlarmNotice && (
                         <ExactAlarmNoticeRow
                             divider
-                            label={t('settings.exactAlarmsLabel')}
+                            label={t('settings.exactAlarmPermission')}
                             description={t('settings.exactAlarmsDesc')}
                             actionLabel={t('settings.exactAlarmsAllow')}
+                        />
+                    )}
+                    {exactAlarmAllowed !== undefined && !showExactAlarmNotice && (
+                        <SettingRow divider label={t('settings.exactAlarmPermission')}
+                            description={exactAlarmAllowed ? t('settings.calendarSystemPermissionGranted') : t('settings.permissionStatusUnavailable')}
+                        />
+                    )}
+                    {showSystemPermissions && permission?.granted && (
+                        <SettingRow divider label={t('settings.sendTestNotification')} description={t('settings.testImmediateNotificationOnly')}
+                            onPress={sendTestNotification}
                         />
                     )}
 
@@ -260,7 +341,7 @@ export function NotificationsSettingsScreen() {
                     )}
                 </View>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingToggleRow
                         label={t('settings.weeklyReview')}
                         description={t('settings.weeklyReviewDesc')}
@@ -298,14 +379,13 @@ export function NotificationsSettingsScreen() {
                     />
                 </View>
 
-                <Modal
+                <MoeModal
                     transparent
                     visible={weeklyReviewDayPickerOpen}
-                    animationType="fade"
                     onRequestClose={() => setWeeklyReviewDayPickerOpen(false)}
                 >
-                    <Pressable style={styles.pickerOverlay} onPress={() => setWeeklyReviewDayPickerOpen(false)}>
-                        <View
+                    <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={() => setWeeklyReviewDayPickerOpen(false)}>
+                        <MoeModalPanel
                             style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                             onStartShouldSetResponder={() => true}
                         >
@@ -315,7 +395,7 @@ export function NotificationsSettingsScreen() {
                                     const label = getWeekdayLabel(idx);
                                     const selected = weeklyReviewDay === idx;
                                     return (
-                                        <TouchableOpacity
+                                        <TouchableOpacity delayPressIn={0}
                                             key={label}
                                             style={[
                                                 styles.pickerOption,
@@ -334,11 +414,11 @@ export function NotificationsSettingsScreen() {
                                     );
                                 })}
                             </ScrollView>
-                        </View>
+                        </MoeModalPanel>
                     </Pressable>
-                </Modal>
+                </MoeModal>
 
-                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 12 }]}>
+                <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 12 }]}>
                     <SettingRow
                         label={t('settings.dailyDigest')}
                         description={t('settings.dailyDigestDesc')}
@@ -402,9 +482,9 @@ export function NotificationsSettingsScreen() {
                 </View>
 
                 {digestTimePicker && Platform.OS === 'ios' && (
-                    <Modal transparent visible animationType="fade" onRequestClose={closeDigestTimePicker}>
-                        <Pressable style={styles.pickerOverlay} onPress={closeDigestTimePicker}>
-                            <View
+                    <MoeModal transparent visible onRequestClose={closeDigestTimePicker}>
+                        <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={closeDigestTimePicker}>
+                            <MoeModalPanel
                                 style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                 onStartShouldSetResponder={() => true}
                             >
@@ -421,20 +501,20 @@ export function NotificationsSettingsScreen() {
                                     }}
                                 />
                                 <View style={[styles.timePickerActions, { borderTopColor: tc.border }]}>
-                                    <TouchableOpacity onPress={closeDigestTimePicker} style={styles.timePickerActionButton}>
+                                    <TouchableOpacity delayPressIn={0} onPress={closeDigestTimePicker} style={styles.timePickerActionButton}>
                                         <Text style={[styles.timePickerActionText, { color: tc.secondaryText }]}>
                                             {tFallback(t, 'common.cancel', 'Cancel')}
                                         </Text>
                                     </TouchableOpacity>
-                                    <TouchableOpacity onPress={saveDigestTimePicker} style={styles.timePickerActionButton}>
+                                    <TouchableOpacity delayPressIn={0} onPress={saveDigestTimePicker} style={styles.timePickerActionButton}>
                                         <Text style={[styles.timePickerActionText, { color: tc.tint }]}>
                                             {tFallback(t, 'common.done', 'Done')}
                                         </Text>
                                     </TouchableOpacity>
                                 </View>
-                            </View>
+                            </MoeModalPanel>
                         </Pressable>
-                    </Modal>
+                    </MoeModal>
                 )}
 
                 {digestTimePicker && Platform.OS === 'android' && (
@@ -453,9 +533,9 @@ export function NotificationsSettingsScreen() {
                 )}
 
                 {weeklyReviewTimePicker && Platform.OS === 'ios' && (
-                    <Modal transparent visible animationType="fade" onRequestClose={closeWeeklyReviewTimePicker}>
-                        <Pressable style={styles.pickerOverlay} onPress={closeWeeklyReviewTimePicker}>
-                            <View
+                    <MoeModal transparent visible onRequestClose={closeWeeklyReviewTimePicker}>
+                        <Pressable unstable_pressDelay={0} style={styles.pickerOverlay} onPress={closeWeeklyReviewTimePicker}>
+                            <MoeModalPanel
                                 style={[styles.pickerCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                 onStartShouldSetResponder={() => true}
                             >
@@ -470,20 +550,20 @@ export function NotificationsSettingsScreen() {
                                     }}
                                 />
                                 <View style={[styles.timePickerActions, { borderTopColor: tc.border }]}>
-                                    <TouchableOpacity onPress={closeWeeklyReviewTimePicker} style={styles.timePickerActionButton}>
+                                    <TouchableOpacity delayPressIn={0} onPress={closeWeeklyReviewTimePicker} style={styles.timePickerActionButton}>
                                         <Text style={[styles.timePickerActionText, { color: tc.secondaryText }]}>
                                             {tFallback(t, 'common.cancel', 'Cancel')}
                                         </Text>
                                     </TouchableOpacity>
-                                    <TouchableOpacity onPress={saveWeeklyReviewTimePicker} style={styles.timePickerActionButton}>
+                                    <TouchableOpacity delayPressIn={0} onPress={saveWeeklyReviewTimePicker} style={styles.timePickerActionButton}>
                                         <Text style={[styles.timePickerActionText, { color: tc.tint }]}>
                                             {tFallback(t, 'common.done', 'Done')}
                                         </Text>
                                     </TouchableOpacity>
                                 </View>
-                            </View>
+                            </MoeModalPanel>
                         </Pressable>
-                    </Modal>
+                    </MoeModal>
                 )}
 
                 {weeklyReviewTimePicker && Platform.OS === 'android' && (

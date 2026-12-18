@@ -1,12 +1,16 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { MOE_VISUAL } from '@/moe/visual-system';
 import React, { useMemo, useRef, useState, useCallback } from 'react';
 import { View, Text, FlatList, StyleSheet, RefreshControl, TouchableOpacity, Alert } from 'react-native';
 import { useLocalSearchParams, router } from 'expo-router';
 import { useTaskStore, filterTasksBySearch, shallow, sortTasksBy, type Task, type TaskStatus, tFallback } from '@mindwtr/core';
 import { SwipeableTaskItem, type TaskRowActions } from '@/components/swipeable-task-item';
 import { TASK_LIST_WINDOWING_PROPS } from '@/components/task-list-windowing';
-import { TaskEditModal } from '@/components/task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from '@/components/task-edit-modal-host';
 import { useLanguage } from '@/contexts/language-context';
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
+import { FilteredEmptyState } from '@/components/filtered-empty-state';
 import { useTheme } from '@/contexts/theme-context';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { taskMatchesAreaFilterSelection } from '@mindwtr/core';
@@ -38,7 +42,8 @@ export default function SavedSearchScreen() {
   const { t } = useLanguage();
   const { isDark } = useTheme();
   const tc = useThemeColors();
-  const { areaById, resolvedAreaFilter } = useMobileAreaFilter();
+  const insets = useSafeAreaInsets();
+  const { areaById, resolvedAreaFilter, setAreaFilter } = useMobileAreaFilter();
 
   const goBackOrInbox = useCallback(() => {
     if (router.canGoBack()) router.back();
@@ -49,19 +54,20 @@ export default function SavedSearchScreen() {
   const query = savedSearch?.query || '';
   const sortBy = resolveNonDoneTaskSortBy(settings?.taskSortBy, settings);
 
-  const filteredTasks = useMemo(() => {
-    if (!query) return [];
+  const { filteredTasks, areaHidesAll } = useMemo(() => {
+    if (!query) return { filteredTasks: [], areaHidesAll: false };
     const projectMap = new Map(projects.map((project) => [project.id, project]));
-    return sortTasksBy(
-      filterTasksBySearch(tasks, projects, query).filter((task) => (
+    const matches = filterTasksBySearch(tasks, projects, query);
+    const filteredTasks = sortTasksBy(
+      matches.filter((task) => (
         taskMatchesAreaFilterSelection(task, resolvedAreaFilter, projectMap, areaById)
       )),
       sortBy,
     );
+    return { filteredTasks, areaHidesAll: matches.length > 0 && filteredTasks.length === 0 };
   }, [tasks, projects, query, sortBy, resolvedAreaFilter, areaById]);
 
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
-  const [isModalVisible, setIsModalVisible] = useState(false);
+  const { editorRef, openTaskEditor } = useTaskEditor();
   const [refreshing, setRefreshing] = useState(false);
 
   const onRefresh = useCallback(async () => {
@@ -101,13 +107,10 @@ export default function SavedSearchScreen() {
   const rowSourcesRef = useRef({ updateTask, deleteTask });
   rowSourcesRef.current = { updateTask, deleteTask };
   const rowActions = useMemo<TaskRowActions>(() => ({
-    edit: (task) => {
-      setEditingTask(task);
-      setIsModalVisible(true);
-    },
-    changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }),
+    edit: openTaskEditor,
+    changeStatus: (task, status) => rowSourcesRef.current.updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
     remove: (task) => rowSourcesRef.current.deleteTask(task.id),
-  }), []);
+  }), [openTaskEditor]);
 
   const renderTask = useCallback(({ item }: { item: Task }) => (
     <SwipeableTaskItem
@@ -136,7 +139,7 @@ export default function SavedSearchScreen() {
             ) : null}
           </View>
           {savedSearch && (
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={handleDeleteSearch}
               style={styles.deleteButton}
               accessibilityLabel={t('common.delete')}
@@ -148,28 +151,29 @@ export default function SavedSearchScreen() {
       </View>
 
       <FlatList
+        onScrollBeginDrag={closeOpenSwipe}
         data={filteredTasks}
         renderItem={renderTask}
         keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: 16 + insets.bottom }]}
         {...TASK_LIST_WINDOWING_PROPS}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
-        ListEmptyComponent={
+        ListEmptyComponent={areaHidesAll ? <FilteredEmptyState setAreaFilter={setAreaFilter} /> :
           <View style={styles.emptyContainer}>
             <Text style={[styles.emptyText, { color: tc.secondaryText }]}>
               {emptyMessage}
             </Text>
             {!savedSearch && (
               <View style={styles.emptyActions}>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   onPress={() => router.replace('/inbox')}
                   style={[styles.actionButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                 >
                   <Text style={[styles.actionText, { color: tc.text }]}>{t('nav.inbox')}</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                   onPress={goBackOrInbox}
                   style={[styles.actionButton, { borderColor: tc.border, backgroundColor: tc.cardBg }]}
                 >
@@ -181,24 +185,14 @@ export default function SavedSearchScreen() {
         }
       />
 
-      <TaskEditModal
-        visible={isModalVisible}
-        task={editingTask}
-        onClose={() => setIsModalVisible(false)}
-        onSave={(taskId, updates) => {
-          const result = updateTask(taskId, updates);
-          setIsModalVisible(false);
-          setEditingTask(null);
-          return result;
-        }}
+      <TaskEditModalHost
+        editorRef={editorRef}
+        onSave={updateTask}
         defaultTab="view"
         onProjectNavigate={openProjectScreen}
         onContextNavigate={openContextsScreen}
         onTagNavigate={openContextsScreen}
-        onFocusMode={(taskId) => {
-          setIsModalVisible(false);
-          router.push(`/check-focus?id=${taskId}`);
-        }}
+        onFocusMode={(taskId) => router.push(`/check-focus?id=${taskId}`)}
       />
     </View>
   );
@@ -251,7 +245,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingVertical: 10,
     paddingHorizontal: 14,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
   },
   actionText: {
     fontSize: 14,

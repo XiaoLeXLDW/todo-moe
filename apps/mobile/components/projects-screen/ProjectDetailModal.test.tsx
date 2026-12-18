@@ -1,8 +1,9 @@
 import React from 'react';
-import { Alert, Dimensions, Keyboard, KeyboardAvoidingView, Modal, Platform, Text, TextInput } from 'react-native';
+import { Alert, Dimensions, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, Text, TextInput } from 'react-native';
 import { act, create } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project, Section, Task } from '@mindwtr/core';
+import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
 
 const mockScrollTo = vi.hoisted(() => vi.fn());
 const mockScrollToOffset = vi.hoisted(() => vi.fn());
@@ -151,6 +152,7 @@ vi.mock('lucide-react-native', () => ({
     CheckCircle2: () => null,
     ClipboardCheck: () => null,
     GripVertical: () => null,
+    Zap: () => null,
     X: () => null,
 }));
 
@@ -378,6 +380,19 @@ describe('ProjectDetailModal safe area handling', () => {
 });
 
 describe('ProjectDetailModal progressive disclosure', () => {
+    it('does not subscribe to keyboard changes or mount a workspace while closed on Android', () => {
+        Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+        const listen = vi.spyOn(Keyboard, 'addListener');
+        let tree!: ReturnType<typeof create>;
+        act(() => { tree = create(<ProjectDetailModal {...createProjectDetailModalProps({ project: null })} />); });
+        expect(listen).not.toHaveBeenCalled();
+        expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+        act(() => tree.update(<ProjectDetailModal {...createProjectDetailModalProps()} />));
+        expect(listen).toHaveBeenCalledWith('keyboardDidShow', expect.any(Function));
+        expect(tree.root.findByProps({ testID: 'project-details-summary' })).toBeTruthy();
+        act(() => tree.unmount());
+    });
+
     it('keeps tasks near the top with a compact collapsed project summary', () => {
         let tree!: ReturnType<typeof create>;
 
@@ -395,6 +410,7 @@ describe('ProjectDetailModal progressive disclosure', () => {
         });
 
         const summary = tree.root.findByProps({ testID: 'project-details-summary' });
+        expect(tree.root.findAllByType(Modal)).toHaveLength(1);
         expect(summary.props.children).toBe('Someday · Parallel · Personal · 3 Sections');
         expect(tree.root.findAllByProps({ testID: 'project-status-picker' })).toHaveLength(0);
         expect(tree.root.findAllByProps({ testID: 'project-actions-section' })).toHaveLength(0);
@@ -460,6 +476,34 @@ describe('ProjectDetailModal notes editing', () => {
 });
 
 describe('ProjectDetailModal section management', () => {
+    it('reserves separate thumb targets for adjacent order arrows and date controls', () => {
+        expect(projectsScreenStyles.sectionManagerIconButton).toMatchObject({ width: 40, height: 40 });
+        expect(projectsScreenStyles.projectMetadataClearButton).toMatchObject({ width: 40, height: 40 });
+        expect(projectsScreenStyles.projectMetadataValueButton.minHeight).toBeGreaterThanOrEqual(40);
+        expect(projectsScreenStyles.sectionManagerRow.flexWrap).toBe('wrap');
+    });
+
+    it('keeps section controls tappable during typing and backs out of the editor before the manager', () => {
+        let tree!: ReturnType<typeof create>;
+        const onClose = vi.fn();
+        act(() => {
+            tree = create(<ProjectDetailModal {...createProjectDetailModalProps({
+                sections: [section('section-1', 'Planning')], onClose,
+            })} />);
+        });
+        expandProjectDetails(tree);
+        act(() => tree.root.findByProps({ testID: 'project-sections-button' }).props.onPress());
+        act(() => tree.root.findByProps({ testID: 'project-section-edit-section-1' }).props.onPress());
+        const manager = () => findContainingModal(tree.root.findByProps({ testID: 'project-section-add-button' }));
+        expect(manager().findByType(ScrollView).props.keyboardShouldPersistTaps).toBe('handled');
+        act(() => manager().props.onRequestClose());
+        expect(tree.root.findAllByProps({ testID: 'project-section-title-input' })).toHaveLength(0);
+        act(() => manager().props.onRequestClose());
+        expect(tree.root.findAllByProps({ testID: 'project-section-add-button' })).toHaveLength(0);
+        expect(onClose).not.toHaveBeenCalled();
+        act(() => tree.unmount());
+    });
+
     it('creates a section from project details', async () => {
         storeActions.addSection.mockResolvedValue(section('section-created', 'Grammar'));
         let tree!: ReturnType<typeof create>;
@@ -579,6 +623,24 @@ describe('ProjectDetailModal section management', () => {
         expect(storeActions.deleteSection).toHaveBeenCalledWith('section-1');
     });
 
+    it('keeps the section draft and reports a rejected delete', async () => {
+        const alert = vi.spyOn(Alert, 'alert').mockImplementation(() => {});
+        storeActions.deleteSection.mockResolvedValueOnce({ success: false });
+        let tree!: ReturnType<typeof create>;
+        act(() => {
+            tree = create(<ProjectDetailModal {...createProjectDetailModalProps({ sections: [section('section-1', 'Planning')] })} />);
+        });
+        expandProjectDetails(tree);
+        act(() => tree.root.findByProps({ testID: 'project-sections-button' }).props.onPress());
+        act(() => tree.root.findByProps({ testID: 'project-section-edit-section-1' }).props.onPress());
+        act(() => tree.root.findByProps({ testID: 'project-section-title-input' }).props.onChangeText('New name'));
+        act(() => tree.root.findByProps({ testID: 'project-section-delete-section-1' }).props.onPress());
+        await act(async () => { await alert.mock.lastCall?.[2]?.[1]?.onPress?.(); });
+        expect(alert).toHaveBeenLastCalledWith('Sections', 'Could not delete section. Please try again.');
+        expect(tree.root.findByProps({ testID: 'project-section-title-input' }).props.value).toBe('New name');
+        act(() => tree.unmount());
+    });
+
     it('reorders sections from project details', async () => {
         storeActions.reorderSections.mockResolvedValue(undefined);
         let tree!: ReturnType<typeof create>;
@@ -606,6 +668,19 @@ describe('ProjectDetailModal section management', () => {
 });
 
 describe('ProjectDetailModal metadata pickers', () => {
+    it.each(['start', 'due', 'review'])('does not write a %s date when Android dismisses with the original value', (field) => {
+        setPlatform('android');
+        let tree!: ReturnType<typeof create>;
+        act(() => { tree = create(<ProjectDetailModal {...createProjectDetailModalProps()} />); });
+        expandProjectDetails(tree);
+        act(() => tree.root.findByProps({ testID: `project-${field}-date-picker` }).props.onPress());
+        const picker = tree.root.findByType(DateTimePicker);
+        act(() => picker.props.onChange({ type: 'dismissed' }, picker.props.value));
+        expect(tree.root.findAllByType(DateTimePicker)).toHaveLength(0);
+        expect(storeActions.updateProject).not.toHaveBeenCalled();
+        act(() => tree.unmount());
+    });
+
     it('commits the visible title draft instead of restoring the stale store title', async () => {
         storeActions.updateProject.mockResolvedValue({ success: true });
         const onProjectChange = vi.fn();
@@ -715,7 +790,7 @@ describe('ProjectDetailModal metadata pickers', () => {
         expect(tree.root.findAllByType(DateTimePicker)).toHaveLength(1);
 
         act(() => {
-            tree.root.findByType(DateTimePicker).props.onChange({}, new Date(2026, 7, 1, 23, 30));
+            tree.root.findByType(DateTimePicker).props.onChange({ type: 'set' }, new Date(2026, 7, 1, 23, 30));
         });
 
         expect(storeActions.updateProject).toHaveBeenCalledWith('project-1', { dueDate: '2026-08-01' });
@@ -754,7 +829,7 @@ describe('ProjectDetailModal metadata pickers', () => {
             tree.root.findByProps({ testID: 'project-start-date-picker' }).props.onPress();
         });
         act(() => {
-            tree.root.findByType(DateTimePicker).props.onChange({}, new Date(2026, 9, 5, 0, 30));
+            tree.root.findByType(DateTimePicker).props.onChange({ type: 'set' }, new Date(2026, 9, 5, 0, 30));
         });
 
         expect(storeActions.updateProject).toHaveBeenCalledWith('project-1', { startDate: '2026-10-05' });
@@ -982,12 +1057,14 @@ describe('ProjectDetailModal task sorting', () => {
         expect(taskListPropsSpy.mock.calls.at(-1)?.[0].project.includeDone).toBe(true);
     });
 
-    it('pins project bulk selection actions above the scrolling task list', () => {
+    it('floats project bulk selection actions over the scrolling task list', () => {
         const onOpenOrganize = vi.fn();
+        const onExitSelectionMode = vi.fn();
+        const onClose = vi.fn();
         let tree!: ReturnType<typeof create>;
 
         act(() => {
-            tree = create(<ProjectDetailModal {...createProjectDetailModalProps()} />);
+            tree = create(<ProjectDetailModal {...createProjectDetailModalProps({ onClose })} />);
         });
 
         const taskListProps = taskListPropsSpy.mock.calls.at(-1)?.[0];
@@ -1002,7 +1079,7 @@ describe('ProjectDetailModal task sorting', () => {
                 handleBatchDelete: vi.fn(),
                 handleBatchMove: vi.fn(),
                 hasSelection: true,
-                onExitSelectionMode: vi.fn(),
+                onExitSelectionMode,
                 onOpenOrganize,
                 onOpenTagModal: vi.fn(),
                 onToggleRangeSelectMode: vi.fn(),
@@ -1021,6 +1098,13 @@ describe('ProjectDetailModal task sorting', () => {
         });
 
         expect(onOpenOrganize).toHaveBeenCalledTimes(1);
+        const projectWindow = () => tree.root.findAllByType(Modal).find(item => item.props.onShow)!;
+        act(() => projectWindow().props.onRequestClose());
+        expect(onExitSelectionMode).toHaveBeenCalledOnce();
+        expect(onClose).not.toHaveBeenCalled();
+        act(() => taskListProps.onBulkBarPropsChange(null));
+        act(() => projectWindow().props.onRequestClose());
+        expect(onClose).toHaveBeenCalledOnce();
     });
 
     it('reflects the active in-sheet filter count on the pinned filter button badge', () => {
@@ -1063,9 +1147,7 @@ describe('ProjectDetailModal project task scrolling', () => {
         });
 
         act(() => {
-            taskListPropsSpy.mock.calls.at(-1)?.[0].onListScroll({
-                nativeEvent: { contentOffset: { y: 720 } },
-            });
+            taskListPropsSpy.mock.calls.at(-1)?.[0].listRef.current.scrollToOffset({ offset: 720, animated: false });
         });
 
         taskListPropsSpy.mockClear();
@@ -1094,16 +1176,14 @@ describe('ProjectDetailModal project task scrolling', () => {
     // #784: exiting reorder mode must NOT restore the pre-reorder offset —
     // TaskList scrolls to the region the reorder view was showing instead, and
     // a restore here would yank the viewport away from the dropped task. The
-    // saved offset is reset so it cannot leak into a later bulk-bar restore.
+    // parent also leaves that position alone when its selection dock appears.
     it('drops the pre-reorder scroll offset when exiting reorder mode', () => {
         act(() => {
             create(<ProjectDetailModal {...createProjectDetailModalProps()} />);
         });
 
         act(() => {
-            taskListPropsSpy.mock.calls.at(-1)?.[0].onListScroll({
-                nativeEvent: { contentOffset: { y: 480 } },
-            });
+            taskListPropsSpy.mock.calls.at(-1)?.[0].listRef.current.scrollToOffset({ offset: 480, animated: false });
         });
 
         act(() => {
@@ -1140,15 +1220,13 @@ describe('ProjectDetailModal project task scrolling', () => {
         expect(mockScrollToOffset).not.toHaveBeenCalledWith({ offset: 480, animated: false });
     });
 
-    it('restores the project task scroll offset when the external bulk bar appears', () => {
+    it('keeps the current viewport when the external floating dock opens and closes', () => {
         act(() => {
             create(<ProjectDetailModal {...createProjectDetailModalProps()} />);
         });
 
         act(() => {
-            taskListPropsSpy.mock.calls.at(-1)?.[0].onListScroll({
-                nativeEvent: { contentOffset: { y: 480 } },
-            });
+            taskListPropsSpy.mock.calls.at(-1)?.[0].listRef.current.scrollToOffset({ offset: 480, animated: false });
         });
 
         const taskListProps = taskListPropsSpy.mock.calls.at(-1)?.[0];
@@ -1172,7 +1250,8 @@ describe('ProjectDetailModal project task scrolling', () => {
             });
         });
 
-        expect(mockScrollToOffset).toHaveBeenCalledWith({ offset: 480, animated: false });
+        act(() => taskListProps.onBulkBarPropsChange(null));
+        expect(mockScrollToOffset).not.toHaveBeenCalled();
     });
 });
 
@@ -1372,8 +1451,7 @@ describe('ProjectDetailModal lifecycle actions', () => {
             tree = create(<ProjectDetailModal {...createProjectDetailModalProps()} />);
         });
 
-        const hiddenArchiveAction = findOptionButton(tree.root, 'project-archive-button');
-        expect(findContainingModal(hiddenArchiveAction)?.props.visible).toBe(false);
+        expect(tree.root.findAllByProps({ testID: 'project-archive-button' })).toHaveLength(0);
 
         act(() => {
             tree.root.findByProps({ testID: 'project-actions-menu-button' }).props.onPress();
@@ -1599,31 +1677,48 @@ describe('ProjectDetailModal reorder option under a custom sort', () => {
 
 
 describe('project reward native-window placement', () => {
-    it('activates only on native onShow, scopes by project, and leaves Toast/alerts above the reward', () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.useRealTimers();
+    });
+    it('mounts rewards only after entry, below Toast, with Android alerts left to the root', () => {
+        setPlatform('android');
+        vi.stubEnv('NODE_ENV', 'production');
+        vi.useFakeTimers();
         const props = createProjectDetailModalProps(); let tree!: ReturnType<typeof create>;
         act(() => { tree = create(<ProjectDetailModal {...props} />); });
-        const reward = () => tree.root.findByType(MoeCelebration);
-        const modal = () => tree.root.findAllByType(Modal).find(item => item.props.presentationStyle === 'fullScreen' || item.props.presentationStyle === 'pageSheet')!;
-        expect(reward().props).toMatchObject({ active: false, projectId: 'project-1' });
+        const reward = () => tree.root.findAllByType(MoeCelebration);
+        const modal = () => tree.root.findAllByType(Modal)[0];
+        expect(reward()).toHaveLength(0);
         const originalShow = modal().props.onShow;
-        act(() => originalShow()); expect(reward().props.active).toBe(true);
+        act(() => originalShow());
+        expect(reward()).toHaveLength(0);
+        act(() => { vi.advanceTimersByTime(20); });
+        expect(reward()[0].props).toMatchObject({ active: true, projectId: 'project-1' });
         const children = React.Children.toArray(tree.root.findByType(GestureHandlerRootView).props.children) as React.ReactElement[];
-        expect(children.findIndex(child => child.type === MoeCelebration)).toBeLessThan(children.findIndex(child => child.type === ToastViewport));
-        expect(children.findIndex(child => child.type === ToastViewport)).toBeLessThan(children.findIndex(child => child.type === ThemedAlertHost));
+        const host = children.findIndex(child => child.type === MoeCompletionFeedbackHost);
+        expect(host).toBeGreaterThanOrEqual(0);
+        expect(host).toBeLessThan(children.findIndex(child => child.type === ToastViewport));
+        expect(children.some(child => child.type === ThemedAlertHost)).toBe(false);
         act(() => tree.update(<ProjectDetailModal {...props} project={null} />));
-        act(() => originalShow()); expect(reward().props.active).toBe(false);
+        act(() => originalShow());
+        expect(tree.root.findAllByType(Modal)).toHaveLength(0);
+        expect(tree.root.findAllByType(MoeCelebration)).toHaveLength(0);
         act(() => tree.update(<ProjectDetailModal {...props} project={{ ...props.project!, id: 'project-2' }} />));
-        expect(reward().props).toMatchObject({ active: false, projectId: 'project-2' });
-        act(() => modal().props.onShow()); expect(reward().props.active).toBe(true);
+        expect(reward()).toHaveLength(0);
+        act(() => modal().props.onShow());
+        expect(reward()).toHaveLength(0);
+        act(() => { vi.advanceTimersByTime(20); });
+        expect(reward()[0].props).toMatchObject({ active: true, projectId: 'project-2' });
         act(() => tree.unmount());
     });
-    it('pauses the reward while the existing full-screen notes modal covers the project', () => {
+    it('retains the project reward across temporary child windows', () => {
         const props = createProjectDetailModalProps(); let tree!: ReturnType<typeof create>;
         act(() => { tree = create(<ProjectDetailModal {...props} />); });
         const modal = tree.root.findAllByType(Modal).find(item => item.props.presentationStyle === 'fullScreen' || item.props.presentationStyle === 'pageSheet')!;
         act(() => modal.props.onShow());
         act(() => tree.update(<ProjectDetailModal {...props} notes={{ ...props.notes, notesFullscreen: true }} />));
-        expect(tree.root.findByType(MoeCelebration).props.active).toBe(false);
+        expect(tree.root.findByType(MoeCelebration).props).toMatchObject({ active: true, projectId: 'project-1' });
         act(() => tree.update(<ProjectDetailModal {...props} />));
         expect(tree.root.findByType(MoeCelebration).props.active).toBe(true);
         act(() => tree.unmount());

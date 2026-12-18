@@ -1,5 +1,12 @@
+import { closeOpenSwipe } from '@/moe/use-swipe-row';
+import { MOE_VISUAL } from '@/moe/visual-system';
+import { AppPressable } from './app-pressable';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, FlatList, Modal, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { MoeModal, MoeModalContent } from '@/moe/MoeModal';
+import { MoeCompletionFeedbackHost } from '@/moe/MoeCompletionFeedback';
+import { MoeCelebration } from '@/moe/MoeCelebration';
+import { MoeToastFooter } from '@/moe/MoeToastFooter';
 import { workspaceSessionStorage as AsyncStorage } from '@/lib/workspace-session-storage';
 import { router } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -32,7 +39,7 @@ import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useFilledButtonColors } from '@/hooks/use-filled-button-colors';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
 import { SwipeableTaskItem, type TaskRowActions } from './swipeable-task-item';
-import { TaskEditModal } from './task-edit-modal';
+import { TaskEditModalHost, useTaskEditor } from './task-edit-modal-host';
 import { InboxProcessingModal } from './inbox-processing-modal';
 import { ErrorBoundary } from './ErrorBoundary';
 import { SandboxWorkspaceCue } from './sandbox-workspace-cue';
@@ -91,8 +98,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
         sessionTouchedRef.current = true;
         setReviewSession((session) => ({ ...session, step }));
     }, []);
-    const [editingTask, setEditingTask] = useState<Task | null>(null);
-    const [isTaskModalVisible, setIsTaskModalVisible] = useState(false);
+    const { editorRef, openTaskEditor } = useTaskEditor();
     const [showInboxProcessing, setShowInboxProcessing] = useState(false);
     const [externalEvents, setExternalEvents] = useState<ExternalCalendarEvent[]>([]);
     const [externalLoading, setExternalLoading] = useState(false);
@@ -269,23 +275,14 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
         }
     }, [onClose]);
 
-    const openTask = useCallback((task: Task) => {
-        setEditingTask(task);
-        setIsTaskModalVisible(true);
-    }, []);
-
     // One object for every row across every step, so re-rendering a step does
     // not hand each row a fresh set of arrows (#766).
     const rowActions = useMemo<TaskRowActions>(() => ({
-        edit: openTask,
-        changeStatus: (task, status) => updateTask(task.id, { status: status as TaskStatus }),
+        edit: openTaskEditor,
+        changeStatus: (task, status) => updateTask(task.id, { status: status as TaskStatus }, { captureUpdatedTask: true }),
         remove: (task) => deleteTask(task.id),
-    }), [deleteTask, openTask, updateTask]);
+    }), [deleteTask, openTaskEditor, updateTask]);
 
-    const closeTask = () => {
-        setIsTaskModalVisible(false);
-        setEditingTask(null);
-    };
     const handleFollowUpToday = useCallback((task: Task) => {
         void updateTask(task.id, { reviewAt: followUpTodayReviewAt });
     }, [followUpTodayReviewAt, updateTask]);
@@ -298,7 +295,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
         for (const task of waitingTasks) {
             const reviewDue = isDueForReview(task.reviewAt, today);
             byTaskId.set(task.id, (
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     style={[
                         styles.followUpButton,
                         { backgroundColor: tc.filterBg, opacity: reviewDue ? 0.7 : 1 },
@@ -325,18 +322,17 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
     }, [followUpTodayLabel, handleFollowUpToday, reviewDueLabel, tc, today, waitingTasks]);
 
     const handleNavigateToProject = (projectId: string) => {
-        closeTask();
         onClose();
         openProjectScreen(projectId);
     };
     const handleNavigateToToken = (token: string) => {
-        closeTask();
         onClose();
         openContextsScreen(token);
     };
 
     const renderTaskList = (list: Task[], options?: RenderTaskListOptions) => (
         <FlatList
+            onScrollBeginDrag={closeOpenSwipe}
             testID={options?.testID}
             data={list}
             renderItem={({ item: task }) => (
@@ -415,7 +411,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                                 <Text style={[styles.guideText, { color: tc.secondaryText }]}>{t('dailyReview.todayDesc')}</Text>
                             </View>
                             <View style={styles.calendarSection}>
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.calendarToggleButton, { backgroundColor: tc.cardBg, borderColor: tc.border }]}
                                     onPress={() => setCalendarExpanded((expanded) => !expanded)}
                                     activeOpacity={0.75}
@@ -501,7 +497,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                                 <Text style={[styles.guideText, { color: tc.secondaryText }]}>{t('dailyReview.inboxDesc')}</Text>
                             </View>
                             {inboxTasks.length > 0 && (
-                                <TouchableOpacity
+                                <TouchableOpacity delayPressIn={0}
                                     style={[styles.processButton, { backgroundColor: filledButton.backgroundColor }]}
                                     onPress={() => setShowInboxProcessing(true)}
                                     hitSlop={8}
@@ -547,7 +543,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                     <View style={styles.centerContent}>
                         <CheckCircle2 size={56} color={tc.tint} strokeWidth={1.5} style={styles.bigIcon} />
                         <Text style={[styles.description, { color: tc.secondaryText }]}>{t('dailyReview.completeDesc')}</Text>
-                        <TouchableOpacity style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor }]} onPress={finishReview}>
+                        <TouchableOpacity delayPressIn={0} style={[styles.primaryButton, { backgroundColor: filledButton.backgroundColor }]} onPress={finishReview}>
                             <Text style={[styles.primaryButtonText, { color: filledButton.textColor ?? tc.onTint }]}>{t('review.finish')}</Text>
                         </TouchableOpacity>
                     </View>
@@ -564,15 +560,15 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
             <SafeAreaView style={[styles.modalContainer, { backgroundColor: tc.bg }]} edges={['top']}>
                 <SandboxWorkspaceCue />
                 <View style={[styles.header, { borderBottomColor: tc.border }]}>
-                    <TouchableOpacity
+                    <AppPressable
                         onPress={onClose}
                         style={styles.closeButton}
                         accessibilityRole="button"
                         accessibilityLabel={t('common.close')}
-                        hitSlop={8}
+                        hitSlop={4}
                     >
                         <X size={22} color={tc.text} strokeWidth={2} />
-                    </TouchableOpacity>
+                    </AppPressable>
                     <View style={styles.headerCenter}>
                         <Text style={[styles.headerEyebrow, { color: tc.secondaryText }]}>
                             {t('dailyReview.title')}
@@ -584,13 +580,13 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                             {t('review.step')} {safeActiveStepIndex + 1} {t('review.of')} {activeSteps.length}
                         </Text>
                     </View>
-                    <View style={{ width: 28 }} />
+                    <View style={{ width: 34 }} />
                 </View>
 
                 <View style={styles.content}>{renderStep()}</View>
 
                 {displayedStep !== 'completed' && (
-                    <View
+                    <MoeToastFooter
                         testID="daily-review-footer"
                         style={[
                             styles.footer,
@@ -601,7 +597,7 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                             },
                         ]}
                     >
-                        <TouchableOpacity
+                        <TouchableOpacity delayPressIn={0}
                             onPress={back}
                             disabled={!previousStepId}
                             accessibilityState={{ disabled: !previousStepId }}
@@ -609,10 +605,10 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                         >
                             <Text style={[styles.footerButtonText, { color: tc.text }]}>{t('review.back')}</Text>
                         </TouchableOpacity>
-                        <TouchableOpacity onPress={next} style={[styles.footerButton, { backgroundColor: filledButton.backgroundColor }]}>
+                        <TouchableOpacity delayPressIn={0} onPress={next} style={[styles.footerButton, { backgroundColor: filledButton.backgroundColor }]}>
                             <Text style={[styles.footerPrimaryText, { color: filledButton.textColor ?? tc.onTint }]}>{t('review.nextStepBtn')}</Text>
                         </TouchableOpacity>
-                    </View>
+                    </MoeToastFooter>
                 )}
                 <ErrorBoundary>
                     <InboxProcessingModal
@@ -622,23 +618,14 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
                 </ErrorBoundary>
 
                 <ErrorBoundary>
-                    <TaskEditModal
-                        visible={isTaskModalVisible}
-                        task={editingTask}
-                        onClose={closeTask}
-                        onSave={(taskId, updates) => {
-                            const result = updateTask(taskId, updates);
-                            closeTask();
-                            return result;
-                        }}
+                    <TaskEditModalHost
+                        editorRef={editorRef}
+                        onSave={updateTask}
                         defaultTab="view"
                         onProjectNavigate={handleNavigateToProject}
                         onContextNavigate={handleNavigateToToken}
                         onTagNavigate={handleNavigateToToken}
-                        onFocusMode={(taskId) => {
-                            closeTask();
-                            router.push(`/check-focus?id=${taskId}`);
-                        }}
+                        onFocusMode={(taskId) => router.push(`/check-focus?id=${taskId}`)}
                     />
                 </ErrorBoundary>
             </SafeAreaView>
@@ -648,16 +635,22 @@ function DailyReviewFlow({ onClose }: { onClose: () => void }) {
 
 export function DailyReviewModal({ visible, onClose }: DailyReviewModalProps) {
     return (
-        <Modal
+        <MoeModal
             visible={visible}
-            animationType="slide"
+            live
+            page
             presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
             allowSwipeDismissal
             onRequestClose={onClose}
         >
-            {visible ? <DailyReviewFlow onClose={onClose} /> : null}
+            <MoeCompletionFeedbackHost active={visible}>
+                <MoeModalContent visible={visible}>
+                    {visible ? <DailyReviewFlow onClose={onClose} /> : null}
+                </MoeModalContent>
+                <MoeCelebration active={visible} />
+            </MoeCompletionFeedbackHost>
             <ToastViewport />
-        </Modal>
+        </MoeModal>
     );
 }
 
@@ -678,8 +671,10 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
     },
     closeButton: {
-        width: 28,
-        height: 28,
+        width: 44,
+        height: 44,
+        marginLeft: -10,
+        borderRadius: MOE_VISUAL.pillRadius,
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -726,7 +721,7 @@ const styles = StyleSheet.create({
     primaryButton: {
         paddingHorizontal: 18,
         paddingVertical: 12,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         marginTop: 8,
     },
     primaryButtonText: {
@@ -739,7 +734,7 @@ const styles = StyleSheet.create({
     },
     infoBox: {
         borderWidth: 1,
-        borderRadius: 14,
+        borderRadius: MOE_VISUAL.cardRadius,
         padding: 14,
         gap: 8,
     },
@@ -760,7 +755,7 @@ const styles = StyleSheet.create({
     calendarToggleButton: {
         minHeight: 44,
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.pillRadius,
         paddingHorizontal: 12,
         paddingVertical: 10,
         flexDirection: 'row',
@@ -794,7 +789,7 @@ const styles = StyleSheet.create({
     },
     calendarCard: {
         borderWidth: 1,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.cardRadius,
         padding: 12,
         gap: 8,
     },
@@ -858,7 +853,7 @@ const styles = StyleSheet.create({
     followUpButton: {
         alignSelf: 'flex-start',
         minHeight: 32,
-        borderRadius: 8,
+        borderRadius: MOE_VISUAL.controlRadius,
         paddingHorizontal: 9,
         paddingVertical: 6,
         flexDirection: 'row',
@@ -893,7 +888,7 @@ const styles = StyleSheet.create({
     footerButton: {
         flex: 1,
         paddingVertical: 12,
-        borderRadius: 12,
+        borderRadius: MOE_VISUAL.controlRadius,
         alignItems: 'center',
     },
     footerButtonText: {

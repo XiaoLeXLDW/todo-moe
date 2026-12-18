@@ -1,5 +1,5 @@
 import React from 'react';
-import { TouchableOpacity } from 'react-native';
+import { Pressable } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { safeFormatDate } from '@mindwtr/core';
 import { describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { FALLBACK_THEME_COLORS } from '@/hooks/use-theme-colors';
 
 import { InboxDateSelectorRow } from './InboxDateSelectorRow';
+
+vi.mock('@/contexts/theme-context', () => ({ useTheme: () => ({ isDark: false }) }));
 
 const value = new Date('2026-08-27T12:00:00.000Z');
 
@@ -64,7 +66,7 @@ describe('InboxDateSelectorRow accessibility', () => {
     'gives the %s controls field-specific button names and a selected value',
     (label) => {
       const { actions, tree } = renderRow({ label });
-      const buttons = tree.root.findAllByType(TouchableOpacity);
+      const buttons = tree.root.findAllByType(Pressable);
       const open = buttons.find((button) => button.props.accessibilityLabel === label);
       const clear = buttons.find((button) => button.props.accessibilityLabel === `${label}: Clear`);
       const dateOnly = buttons.find((button) => button.props.accessibilityLabel === `${label}: Date only`);

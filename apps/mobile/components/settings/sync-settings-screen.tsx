@@ -16,6 +16,7 @@ import {
 import { useMobileSyncBadge } from '@/hooks/use-mobile-sync-badge';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useToast } from '@/contexts/toast-context';
+import { AppPressable } from '@/components/app-pressable';
 import { CompactText } from '@/components/compact-text';
 import { isCloudKitAvailable } from '@/lib/cloudkit-sync';
 import {
@@ -123,6 +124,7 @@ function SyncSettingsView({
     const [gettingStartedBusy, setGettingStartedBusy] = useState(false);
     const [recoverySnapshots, setRecoverySnapshots] = useState<string[]>([]);
     const [recoverySnapshotsOpen, setRecoverySnapshotsOpen] = useState(false);
+    const [snapshotLoadFailed, setSnapshotLoadFailed] = useState(false);
     const [isLoadingRecoverySnapshots, setIsLoadingRecoverySnapshots] = useState(false);
     const [sandboxBusy, setSandboxBusy] = useState(false);
     const [sandboxFailed, setSandboxFailed] = useState(false);
@@ -354,10 +356,12 @@ function SyncSettingsView({
     ]);
 
     const refreshRecoverySnapshots = useCallback(async () => {
+        setSnapshotLoadFailed(false);
         setIsLoadingRecoverySnapshots(true);
         try {
             setRecoverySnapshots(await listLocalDataSnapshots());
         } catch (error) {
+            setSnapshotLoadFailed(true);
             logSettingsError(error);
         } finally {
             setIsLoadingRecoverySnapshots(false);
@@ -365,14 +369,14 @@ function SyncSettingsView({
     }, []);
 
     useEffect(() => {
-        void refreshRecoverySnapshots();
-    }, [refreshRecoverySnapshots]);
+        if (mode === 'data' && recoverySnapshotsOpen) void refreshRecoverySnapshots();
+    }, [mode, recoverySnapshotsOpen, refreshRecoverySnapshots]);
 
     const renderSyncHistory = () => {
         if (syncHistoryEntries.length === 0) return null;
         return (
             <View style={{ marginTop: 6 }}>
-                <TouchableOpacity onPress={() => setSyncHistoryExpanded((value) => !value)} activeOpacity={0.7}>
+                <TouchableOpacity delayPressIn={0} onPress={() => setSyncHistoryExpanded((value) => !value)} activeOpacity={0.7}>
                     <Text style={[styles.settingDescription, { color: tc.secondaryText, fontWeight: '600' }]}>
                         {t('settings.syncHistory')} ({syncHistoryEntries.length}) {syncHistoryExpanded ? '▾' : '▸'}
                     </Text>
@@ -576,7 +580,7 @@ function SyncSettingsView({
         addGettingStartedContent(options);
     }, [addGettingStartedContent]);
     const onboardingHandoffCard = onboardingHandoff ? (
-        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginBottom: 12 }]}>
+        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginBottom: 12 }]}>
             <View style={styles.settingRowColumn}>
                 <Text style={[styles.settingLabel, { color: tc.text }]}>
                     {t('settings.gettingStartedContentContinueTitle')}
@@ -584,7 +588,7 @@ function SyncSettingsView({
                 <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>
                     {t('settings.gettingStartedContentContinueDesc')}
                 </Text>
-                <TouchableOpacity
+                <TouchableOpacity delayPressIn={0}
                     accessibilityRole="button"
                     accessibilityState={{
                         busy: gettingStartedBusy,
@@ -664,7 +668,7 @@ function SyncSettingsView({
                 handleSelectSyncBackend(option);
         }
     }, [handleSelectCloudProvider, handleSelectSyncBackend]);
-    const dataLabel = t('settings.data');
+    const dataLabel = tr('mobile.backup.title');
 
     useEffect(() => {
         void refreshSyncBadgeConfig();
@@ -705,11 +709,11 @@ function SyncSettingsView({
     return (
         <SafeAreaView style={[styles.container, { backgroundColor: tc.bg }]} edges={['bottom']}>
             <SettingsTopBar title={mode === 'sync' ? t('settings.sync') : dataLabel} />
-            <ScrollView style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
+            <ScrollView keyboardShouldPersistTaps="handled" style={styles.scrollView} contentContainerStyle={scrollContentStyle}>
                 {onboardingHandoffCard}
                 {mode === 'sync' ? (
                     <>
-                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginBottom: 12 }]}>
+                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginBottom: 12 }]}>
                             <View style={styles.settingRowColumn}>
                                 <View style={styles.settingInfo}>
                                     <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.syncBackend')}</Text>
@@ -734,7 +738,7 @@ function SyncSettingsView({
                                     {backendControlOptions.map((backend) => {
                                         const selected = isBackendOptionSelected(backend);
                                         return (
-                                            <TouchableOpacity
+                                            <TouchableOpacity delayPressIn={0}
                                                 key={backend}
                                                 style={[
                                                     styles.backendOption,
@@ -892,20 +896,23 @@ function SyncSettingsView({
                             tc={tc}
                         />
 
-                        <RecoverySnapshotsCard
-                            backupAction={backupAction}
-                            formatRecoverySnapshotLabel={formatRecoverySnapshotLabel}
-                            handleRestoreRecoverySnapshot={(snapshot) => void handleRestoreRecoverySnapshot(snapshot)}
-                            isBackupBusy={isBackupBusy}
-                            isLoadingRecoverySnapshots={isLoadingRecoverySnapshots}
-                            isSyncing={isSyncing}
-                            tr={tr}
-                            recoverySnapshots={recoverySnapshots}
-                            recoverySnapshotsOpen={recoverySnapshotsOpen}
-                            setRecoverySnapshotsOpen={setRecoverySnapshotsOpen}
-                            t={t}
-                            tc={tc}
-                        />
+                        {pendingRemoteDeleteCount > 0 && (
+                            <View style={[styles.settingCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
+                                <SettingRow
+                                    label={tr('settings.syncMobile.pendingRemoteDeletes')}
+                                    description={String(pendingRemoteDeleteCount)}
+                                >
+                                    <AppPressable scaleOnPress={false} accessibilityRole="button"
+                                        onPress={handleClearPendingRemoteDeletes}
+                                        style={{ minHeight: 44, minWidth: 44, alignItems: 'center', justifyContent: 'center' }}
+                                    >
+                                        <CompactText style={[styles.linkText, { color: tc.tint }]} numberOfLines={2}>
+                                            {tr('filters.clear')}
+                                        </CompactText>
+                                    </AppPressable>
+                                </SettingRow>
+                            </View>
+                        )}
                     </>
                 ) : (
                     <>
@@ -940,6 +947,22 @@ function SyncSettingsView({
                             tc={tc}
                         />
 
+                        <RecoverySnapshotsCard
+                            backupAction={backupAction}
+                            formatRecoverySnapshotLabel={formatRecoverySnapshotLabel}
+                            handleRestoreRecoverySnapshot={(snapshot) => void handleRestoreRecoverySnapshot(snapshot)}
+                            isBackupBusy={isBackupBusy}
+                            snapshotLoadFailed={snapshotLoadFailed}
+                            isLoadingRecoverySnapshots={isLoadingRecoverySnapshots}
+                            isSyncing={isSyncing}
+                            tr={tr}
+                            recoverySnapshots={recoverySnapshots}
+                            recoverySnapshotsOpen={recoverySnapshotsOpen}
+                            setRecoverySnapshotsOpen={setRecoverySnapshotsOpen}
+                            t={t}
+                            tc={tc}
+                        />
+
                         <AppleRemindersImportSection
                             addTask={addTask}
                             disabled={isBackupBusy || isSyncing}
@@ -949,27 +972,7 @@ function SyncSettingsView({
                             tc={tc}
                         />
 
-                        <View style={[styles.settingCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
-                            <SettingRow
-                                label={tr('settings.syncMobile.pendingRemoteDeletes')}
-                                description={String(pendingRemoteDeleteCount)}
-                            >
-                                <TouchableOpacity
-                                    disabled={pendingRemoteDeleteCount === 0}
-                                    onPress={handleClearPendingRemoteDeletes}
-                                    style={{ opacity: pendingRemoteDeleteCount === 0 ? 0.45 : 1 }}
-                                >
-                                    <CompactText
-                                        style={[styles.linkText, { color: pendingRemoteDeleteCount === 0 ? tc.secondaryText : tc.tint }]}
-                                        numberOfLines={2}
-                                    >
-                                        {tr('filters.clear')}
-                                    </CompactText>
-                                </TouchableOpacity>
-                            </SettingRow>
-                        </View>
-
-                        <View style={[styles.menuCard, { backgroundColor: tc.cardBg, marginTop: 16 }]}>
+                        <View style={[styles.menuCard, { backgroundColor: tc.cardBg, borderColor: tc.border, marginTop: 16 }]}>
                             <MenuItem
                                 title={sandboxBusy ? t('sandbox.switching') : t('sandbox.open')}
                                 description={sandboxFailed ? t('sandbox.switchFailed') : t('sandbox.description')}

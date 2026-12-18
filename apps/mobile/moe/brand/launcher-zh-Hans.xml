@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_add_task_short">新增</string>
+    <string name="shortcut_add_task_long">新增收件箱任务</string>
+    <string name="shortcut_open_focus_short">今天</string>
+    <string name="shortcut_open_focus_long">打开今天</string>
+    <string name="shortcut_open_calendar_short">日历</string>
+    <string name="shortcut_open_calendar_long">打开日历</string>
+    <string name="quick_settings_capture_tile_label">快速记录</string>
+    <string name="quick_settings_capture_tile_description">打开 %1$s 快速记录</string>
+    <string name="mindwtr_quick_capture_widget_label">快速记录</string>
+    <string name="mindwtr_quick_capture_widget_description">快速记录任务到收件箱</string>
+</resources>

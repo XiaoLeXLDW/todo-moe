@@ -1,6 +1,6 @@
+import { useMemo } from 'react';
 import {
   isTaskVisibleInArea,
-  useTaskStore,
   type Area,
   type AreaFilterSelection,
   type AreaVisibilityContext,
@@ -9,6 +9,7 @@ import {
 } from '@mindwtr/core';
 
 import { useMobileAreaFilter } from '@/hooks/use-mobile-area-filter';
+import { useTabTaskStore } from '@/moe/use-tab-task-store';
 
 export type VisibleTaskContext = {
   areaById: Map<string, Area>;
@@ -101,11 +102,13 @@ const deriveVisibleTaskContext = createVisibleTaskContextDeriver();
  * The projection is shared by store snapshot so mounted-but-inactive routes do
  * not repeat the same O(tasks + projects) work.
  */
-export function useVisibleTaskContext(): VisibleTaskContext {
-  const tasks = useTaskStore((state) => state.tasks);
-  const projects = useTaskStore((state) => state.projects);
-  const areas = useTaskStore((state) => state.areas ?? []);
-  const { resolvedAreaFilter } = useMobileAreaFilter();
+export function useVisibleTaskContext() {
+  const tasks = useTabTaskStore((state) => state.tasks);
+  const projects = useTabTaskStore((state) => state.projects);
+  const areas = useTabTaskStore((state) => state.areas ?? []);
+  const { resolvedAreaFilter, setAreaFilter } = useMobileAreaFilter();
 
-  return deriveVisibleTaskContext({ areas, projects, resolvedAreaFilter, tasks });
+  const context = deriveVisibleTaskContext({ areas, projects, resolvedAreaFilter, tasks });
+  // The projection is shared, but the setter closes over this render's settings.
+  return useMemo(() => ({ ...context, setAreaFilter }), [context, setAreaFilter]);
 }

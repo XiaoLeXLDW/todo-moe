@@ -1,4 +1,5 @@
 import React from 'react';
+import { NavigationContext } from '@react-navigation/core';
 import { Alert, AppState, Modal, SectionList, Text, TextInput, View } from 'react-native';
 import { act, create, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +7,9 @@ import type { AppData, AppSettings, Project, StorageAdapter, Task } from '@mindw
 
 import FocusScreen from '../app/(drawer)/(tabs)/focus';
 import { SwipeableTaskItem } from '@/components/swipeable-task-item';
+import { useSwipeableChecklist } from '@/components/swipeable-task-item/useSwipeableChecklist';
+import { focusItemLayoutKey, type FocusLayoutSection } from '@/components/focus/focus-list-layout';
+import * as nativeTestShim from '../shims/react-native';
 
 const showToastMock = vi.hoisted(() => vi.fn());
 const openProjectScreenMock = vi.hoisted(() => vi.fn());
@@ -19,6 +23,9 @@ const hapticsMock = vi.hoisted(() => ({
 }));
 const dragMock = vi.hoisted(() => vi.fn());
 const backHandlerMock = vi.hoisted(() => vi.fn());
+const area = vi.hoisted(() => ({
+  areaById: new Map(), resolvedAreaFilter: { included: [] as string[], excluded: [] as string[] }, setAreaFilter: vi.fn(),
+}));
 
 vi.mock('@/lib/hardware-back', () => ({
   addHardwareBackPressListener: backHandlerMock,
@@ -50,6 +57,8 @@ const makeProject = (id: string, overrides: Partial<Project> = {}): Project => (
 const storeState: {
   tasks: Task[];
   projects: Project[];
+  _sectionsById: Map<string, unknown>;
+  getFocusedCount: () => number;
   settings: AppSettings;
   updateTask: ReturnType<typeof vi.fn>;
   deleteTask: ReturnType<typeof vi.fn>;
@@ -63,6 +72,8 @@ const storeState: {
     makeTask('next-task'),
   ],
   projects: [],
+  _sectionsById: new Map(),
+  getFocusedCount: () => storeState.tasks.filter(task => task.isFocusedToday).length,
   settings: { appearance: {}, features: {} },
   updateTask: vi.fn(),
   deleteTask: vi.fn(),
@@ -90,6 +101,8 @@ const createImmediatePromise = <T,>(value: T): Promise<T> => ({
 }) as Promise<T>;
 
 beforeEach(() => {
+  area.resolvedAreaFilter = { included: [], excluded: [] };
+  area.setAreaFilter.mockClear();
   storeState.tasks = [
     makeTask('focus-task', { isFocusedToday: true, dueDate: '2000-01-01' }),
     makeTask('next-task'),
@@ -273,7 +286,7 @@ vi.mock('react-native-safe-area-context', () => ({
 }));
 
 vi.mock('@/hooks/use-mobile-area-filter', () => ({
-  useMobileAreaFilter: () => ({ areaById: new Map(), resolvedAreaFilter: { included: [], excluded: [] } }),
+  useMobileAreaFilter: () => area,
 }));
 
 vi.mock('@/lib/task-meta-navigation', () => ({
@@ -402,7 +415,7 @@ describe('FocusScreen', () => {
       tree.update(<FocusScreen />);
     });
 
-    expect(storeState.updateTask).toHaveBeenCalledWith('stale-next', { status: 'done' });
+    expect(storeState.updateTask).toHaveBeenCalledWith('stale-next', { status: 'done' }, { captureUpdatedTask: true });
     expect(tree.root.findByType(SectionList).props.extraData).not.toEqual(initialListVersion);
     expect(
       tree.root.findAllByType(SwipeableTaskItem).map((node) => node.props.task.id),
@@ -476,7 +489,7 @@ describe('FocusScreen', () => {
       focusedRow?.props.onLongPressAction(focusedRow.props.task);
     });
 
-    const buttons = alertSpy.mock.calls[0]?.[2] as Array<{ text?: string; onPress?: () => void }>;
+    const buttons = alertSpy.mock.calls[0]?.[2] as { text?: string; onPress?: () => void }[];
     const tomorrow = buttons.find((button) => button.text === 'Tomorrow');
     expect(tomorrow?.onPress).toBeTypeOf('function');
 
@@ -528,7 +541,7 @@ describe('FocusScreen', () => {
       row?.props.onLongPressAction(row.props.task);
     });
 
-    const buttons = alertSpy.mock.calls[0]?.[2] as Array<{ text?: string; onPress?: () => void }>;
+    const buttons = alertSpy.mock.calls[0]?.[2] as { text?: string; onPress?: () => void }[];
     const nextWeek = buttons.find((button) => button.text === 'Next week');
     expect(nextWeek?.onPress).toBeTypeOf('function');
 
@@ -571,6 +584,42 @@ describe('FocusScreen', () => {
     expect(row?.props.onLongPressActionLabel).toBeUndefined();
   });
 
+  it('shares the row context across sections and retains it on a sibling checklist write', () => {
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<FocusScreen />); });
+    const rows = () => tree.root.findAllByType(SwipeableTaskItem);
+    const shared = rows()[0].props.rowContext;
+    expect(shared).toMatchObject({ sectionById: storeState._sectionsById, focusedCount: 1, updateTask: storeState.updateTask });
+    expect(rows().length).toBeGreaterThan(1);
+    storeState.tasks = storeState.tasks.map((task, index) => index ? task : {
+      ...task, checklist: [{ id: 'step', title: 'Step', isCompleted: true }],
+    });
+    act(() => tree.update(<FocusScreen />));
+    for (const row of rows()) expect(row.props.rowContext).toBe(shared);
+    act(() => tree.unmount());
+  });
+
+  it('isolates editor open and close from SectionList and releases the closed editor', () => {
+    const renders = vi.spyOn(nativeTestShim, 'SectionList');
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<FocusScreen />); });
+    const rows = tree.root.findAllByType(SwipeableTaskItem);
+    expect(rows.length).toBeGreaterThan(1);
+    const modal = () => tree.root.findByType('TaskEditModal' as unknown as React.ElementType);
+    const closed = () => expect(tree.root.findAllByType('TaskEditModal' as unknown as React.ElementType)).toHaveLength(0);
+    closed();
+    expect(renders).toHaveBeenCalled();
+    renders.mockClear();
+    for (const row of rows.slice(0, 2)) {
+      act(() => row.props.actions.edit(row.props.task));
+      expect(modal().props).toMatchObject({ visible: true, task: row.props.task, defaultTab: 'view' });
+      act(() => modal().props.onClose());
+      closed();
+    }
+    expect(renders).not.toHaveBeenCalled();
+    act(() => tree.unmount());
+  });
+
   it('bounds SectionList rendering for larger Focus lists', () => {
     let tree!: ReturnType<typeof create>;
 
@@ -594,9 +643,9 @@ describe('FocusScreen', () => {
 
     const list = tree.root.findByType(SectionList);
     expect(list.props.contentContainerStyle).toEqual(
-      expect.arrayContaining([expect.objectContaining({ paddingBottom: 174 })])
+      expect.arrayContaining([expect.objectContaining({ paddingBottom: 120 })])
     );
-    expect(list.props.scrollIndicatorInsets).toEqual(expect.objectContaining({ bottom: 174 }));
+    expect(list.props.scrollIndicatorInsets).toEqual(expect.objectContaining({ bottom: 120 }));
   });
 
   it('uses a compact lead-in before the first visible Focus section', () => {
@@ -725,6 +774,23 @@ describe('FocusScreen', () => {
 
     expect(tree.root.findByType(SectionList).props.sections).toEqual([]);
     expect(tree.root.findByProps({ children: 'All clear' })).toBeTruthy();
+  });
+
+  it('only offers all folders if a reset will produce an actual Focus section', () => {
+    area.resolvedAreaFilter = { included: ['work'], excluded: [] };
+    storeState.tasks = [makeTask('inbox', { status: 'inbox' }), makeTask('far', { startTime: '2099-05-01' })];
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<FocusScreen />); });
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all areas' })).toHaveLength(0);
+    storeState.tasks = [...storeState.tasks, makeTask('next')];
+    act(() => tree.update(<FocusScreen />));
+    act(() => findButtonByLabel(tree, 'Show all areas').props.onPress());
+    expect(area.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+    storeState.tasks = [makeTask('starred', { isFocusedToday: true })];
+    act(() => tree.update(<FocusScreen />));
+    expect(tree.root.findAllByType(SwipeableTaskItem).map(node => node.props.task.id)).toEqual(['starred']);
+    expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all areas' })).toHaveLength(0);
+    act(() => tree.unmount());
   });
 
   it('renders the Upcoming section instead of the empty state when it is the only Focus content', () => {
@@ -1169,6 +1235,92 @@ describe('FocusScreen', () => {
     expect(
       tree.root.findAllByType(SwipeableTaskItem).map((node) => node.props.task.id),
     ).toEqual(['no-context-next', 'home-next', 'work-next']);
+  });
+
+  it.each(['tag', 'context'] as const)('keeps both %s copies of 500 tasks independent when measuring an expanded checklist', async (focusGroupBy) => {
+    storeState.settings = { gtd: { focusGroupBy } };
+    storeState.tasks = Array.from({ length: 500 }, (_, index) => makeTask(`checklist-${index}`, {
+      contexts: ['@home', '@work'],
+      tags: ['#first', '#second'],
+      checklist: [{ id: 'step', title: 'One step', isCompleted: false }],
+    }));
+    // Keep the entire SectionList data and getItemLayout contract, mounting
+    // only the two copies whose native measurements this window supplies.
+    const renderWindow = nativeTestShim.SectionList;
+    let showCopies = true;
+    vi.spyOn(nativeTestShim, 'SectionList').mockImplementation((props) => renderWindow({
+      ...props,
+      sections: props.sections.map((section: FocusLayoutSection) => ({
+        ...section, data: showCopies ? section.data.filter((item) => item.type === 'task' && item.task.id === 'checklist-0') : [],
+      })),
+    }));
+    const commitStep = vi.fn();
+    const rows = await import('@/components/swipeable-task-item');
+    vi.spyOn(rows, 'SwipeableTaskItem').mockImplementation(function WindowChecklist(props) {
+      const { showChecklist, toggleChecklist } = useSwipeableChecklist(
+        props.task, commitStep, false, props.checklistRowKey, props.expandedChecklistRows,
+      );
+      return React.createElement('WindowChecklist', {
+        ...props, testID: 'measured-checklist', expanded: showChecklist, onPress: toggleChecklist,
+      });
+    });
+    let tree!: ReturnType<typeof create>;
+    act(() => { tree = create(<FocusScreen />); });
+    const list = tree.root.findByType(SectionList);
+    const sections = list.props.sections as FocusLayoutSection[];
+    const nextIndex = sections.findIndex((section) => section.type === 'next');
+    const next = sections[nextIndex];
+    const tasks = next.data.filter((item) => item.type === 'task');
+    expect(tasks).toHaveLength(1000);
+    expect.soft(new Set(tasks.map(list.props.keyExtractor)).size).toBe(1000);
+    expect(new Set(tasks.map((item) => focusItemLayoutKey('next', item))).size).toBe(1000);
+
+    const copies = next.data.flatMap((item, index) => item.type === 'task' && item.task.id === 'checklist-0' ? [index] : []);
+    expect(copies).toHaveLength(2);
+    const displayed = tree.root.findAllByProps({ testID: 'measured-checklist' });
+    expect(displayed).toHaveLength(2);
+    act(() => displayed[0].props.onPress());
+    expect(displayed.map((row) => row.props.expanded)).toEqual([true, false]);
+    expect(commitStep).not.toHaveBeenCalled();
+    // SectionList reserves a header and footer slot for each preceding section.
+    const start = 1 + sections.slice(0, nextIndex).reduce((sum, section) => sum + section.data.length + 2, 0);
+    const frame = (index: number) => list.props.getItemLayout(null, start + index);
+    const initialOffsets = next.data.map((_, index) => frame(index).offset);
+    act(() => {
+      copies.forEach((index, copy) => {
+        const wrapper = list.props.renderItem({ section: next, item: next.data[index], index });
+        wrapper.props.onLayout({ nativeEvent: { layout: { height: displayed[copy].props.expanded ? 300 : 94 } } });
+      });
+    });
+    expect(frame(copies[0]).length).toBe(300);
+    expect(frame(copies[1]).length).toBe(94);
+    expect(next.data.map((_, index) => frame(index).offset)).toEqual(
+      initialOffsets.map((offset, index) => index > copies[0] ? offset + 206 : offset),
+    );
+    showCopies = false;
+    act(() => tree.update(<FocusScreen />));
+    expect(tree.root.findAllByProps({ testID: 'measured-checklist' })).toHaveLength(0);
+    expect(frame(copies[0]).length).toBe(300);
+    expect(frame(copies[1]).length).toBe(94);
+    showCopies = true;
+    act(() => tree.update(<FocusScreen />));
+    const remounted = tree.root.findAllByProps({ testID: 'measured-checklist' });
+    // No second native onLayout has arrived yet.
+    expect(remounted.map((row) => row.props.expanded)).toEqual([true, false]);
+    expect(next.data.map((_, index) => frame(index).offset)).toEqual(
+      initialOffsets.map((offset, index) => index > copies[0] ? offset + 206 : offset),
+    );
+    await act(async () => { await remounted[1].props.actions.changeStatus(remounted[1].props.task, 'done'); });
+    expect(storeState.updateTask).toHaveBeenCalledWith('checklist-0', { status: 'done' }, { captureUpdatedTask: true });
+    const allTasks = storeState.tasks;
+    storeState.tasks = allTasks.filter((task) => task.id !== 'checklist-0');
+    act(() => tree.update(<FocusScreen />));
+    expect(tree.root.findAllByProps({ testID: 'measured-checklist' })).toHaveLength(0);
+    storeState.tasks = allTasks;
+    act(() => tree.update(<FocusScreen />));
+    expect(tree.root.findAllByProps({ testID: 'measured-checklist' }).map((row) => row.props.expanded)).toEqual([false, false]);
+    expect(copies.map((index) => frame(index).length)).toEqual([94, 94]);
+    act(() => tree.unmount());
   });
 
   it('updates the mobile Focus list identity when grouping changes to a single context group', () => {
@@ -2593,14 +2745,17 @@ describe('FocusScreen', () => {
     });
 
     let tree!: ReturnType<typeof create>;
+    const isFocused = vi.fn(() => false);
     act(() => {
-      tree = create(<FocusScreen />);
+      tree = create(<NavigationContext.Provider value={{ isFocused } as never}><FocusScreen /></NavigationContext.Provider>);
     });
     act(() => {
       tree.root.findByProps({ testID: 'focus-reorder-toggle' }).props.onPress();
     });
 
     expect(backHandler).toBeDefined();
+    expect(backHandler?.()).toBe(false);
+    isFocused.mockReturnValue(true);
     act(() => {
       expect(backHandler?.()).toBe(true);
     });

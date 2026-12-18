@@ -4,7 +4,7 @@ import Constants from 'expo-constants';
 import { isDevelopmentBuild } from './app-identity';
 import { assertDevelopmentSyncTarget, readStoredDevSyncTarget } from './dev-sync-guard';
 import { AppData, SYNC_ENCRYPTION_LOG_EVENTS, buildSyncEncryptionActivationExtra, buildSyncEncryptionErrorExtra, buildSyncEncryptionRemoteReadExtra, buildSyncEncryptionStateExtra, type SyncEncryptionState, type SyncEncryptionStateDecision, acquireSyncRemoteMutationFence, clearIdleSyncCycleSnapshot, createDropboxSyncRemoteMutationFencePort, createSyncOrchestrator, createWebdavSyncRemoteMutationFencePort, webdavMutationFenceUrl, probeWebdavSyncCompatibility, runSerializedSyncDocumentOperation, runSharedSyncCycle, useTaskStore, isSandboxMode, isWorkspaceTransitionActive, webdavGetSyncDocument, webdavHeadFile, webdavPutSyncDocument, syncEncryptedArtifactName, markRemoteEncryptionDiscovered, markRemotePlaintextDiscovered, SyncEncryptionRemoteConflictError, SyncEncryptionRemotePlaintextError, SyncEncryptionRemoteVersionUnavailableError, SyncEncryptionTerminalError, SyncEncryptionTransitionIncompleteError, SyncFileLockUnavailableError, SyncRemoteWriteConflict, type SyncKeyMaterial, cloudGetJson, cloudHeadJson, cloudPutJson, flushPendingSave, performSyncCycle, withRetry, isRetryableError, isRetryableWebdavReadError, isWebdavInvalidJsonError, normalizeStrongWebdavEtag, normalizeWebdavUrl, normalizeCloudUrl, createSyncBackendIO, buildFastSyncScope, hasPendingSyncSideEffects, injectExternalCalendars as injectExternalCalendarsForSync, persistExternalCalendars as persistExternalCalendarsForSync, getInMemoryAppDataSnapshot, createAbortableFetch, normalizeCloudProvider as normalizeCoreCloudProvider, isDropboxUnauthorizedError, parseFastSyncState, serializeFastSyncState, summarizeTaskLifecycleCounts, decodeUriSafe, buildSyncPayloadTraceExtra, isSyncPayloadTraceEnabled, SYNC_TRACE_EVENT_MESSAGES, SYNC_FILE_NAME, SYNC_REMOTE_MUTATION_REQUEST_HORIZON_MS, CLOUD_PROVIDER_DROPBOX, CLOUD_PROVIDER_SELF_HOSTED, type Attachment, type CloudProvider, type FastSyncState, type SyncBackendContext, type SyncBackendIO, type SyncRunDiagnosticEvent, type SyncRunNotifier, type SyncRunPlatformHooks, type SyncRunResult, type SyncRunStorage, type SyncTransport } from '@mindwtr/core';
-import { mobileStorage } from './storage-adapter';
+import { isMobileStorageReloadRequired, mobileStorage } from './storage-adapter';
 import { logInfo, logSyncError, logWarn, sanitizeLogMessage } from './app-log';
 import { readSyncFileVersioned, resolveSyncFileUri, writeSyncFile } from './storage-file';
 import { isSyncPathBookmarksAvailable, resolveSyncPathBookmark } from './sync-path-bookmarks';
@@ -62,9 +62,7 @@ import {
   syncEncryptionLocalState,
 } from './sync-encryption-state';
 
-// Phase 3 imports the sync-encryption surface from the sync-service layer (pinned API
-// location); the implementation lives next door in sync-encryption-service.ts.
-export {
+import {
   changeSyncEncryptionPassphrase,
   declineSyncEncryptionPassphrase,
   disableSyncEncryption,
@@ -73,16 +71,6 @@ export {
   provideSyncEncryptionPassphrase,
   type SyncEncryptionTransitionOptions,
 } from './sync-encryption-service';
-
-/** Encryption-class failures must never be mistaken for transport failures (they must
- *  not feed the WebDAV rate limiter) nor for generic permission errors in the toast
- *  mapping — see classifySyncFailure in sync-service-utils.ts. */
-const isSyncEncryptionError = (error: unknown): boolean =>
-  error instanceof SyncEncryptionNoKeyError
-  || error instanceof SyncEncryptionStateUnavailableError
-  || error instanceof SyncEncryptionRemotePlaintextError
-  || error instanceof SyncEncryptionTerminalError
-  || error instanceof SyncEncryptionTransitionIncompleteError;
 import { getMobileCloudRequestOptions, getMobileWebDavRequestOptions } from './webdav-request-options';
 import { ensureWebdavCapabilityProof } from './webdav-capability-proof';
 import {
@@ -93,6 +81,27 @@ import {
 import { backgroundSafeFetch, setBackgroundSafeFetchDeadline } from './background-safe-fetch';
 import './js-timers';
 
+// Keep the public sync-encryption API on the sync-service layer.
+export {
+  changeSyncEncryptionPassphrase,
+  declineSyncEncryptionPassphrase,
+  disableSyncEncryption,
+  enableSyncEncryption,
+  getSyncEncryptionStatus,
+  provideSyncEncryptionPassphrase,
+  type SyncEncryptionTransitionOptions,
+};
+
+/** Encryption-class failures must never be mistaken for transport failures (they must
+ *  not feed the WebDAV rate limiter) nor for generic permission errors in the toast
+ *  mapping — see classifySyncFailure in sync-service-utils.ts. */
+const isSyncEncryptionError = (error: unknown): boolean =>
+  error instanceof SyncEncryptionNoKeyError
+  || error instanceof SyncEncryptionStateUnavailableError
+  || error instanceof SyncEncryptionRemotePlaintextError
+  || error instanceof SyncEncryptionTerminalError
+  || error instanceof SyncEncryptionTransitionIncompleteError;
+
 const DEFAULT_SYNC_TIMEOUT_MS = 30_000;
 const WEBDAV_RETRY_OPTIONS = { maxAttempts: 5, baseDelayMs: 2000, maxDelayMs: 30_000 };
 const WEBDAV_READ_RETRY_OPTIONS = { ...WEBDAV_RETRY_OPTIONS, shouldRetry: isRetryableWebdavReadError };
@@ -100,6 +109,8 @@ const DROPBOX_RETRY_OPTIONS = { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 8
 const SYNC_CONFIG_CACHE_TTL_MS = 30_000;
 const FAST_SYNC_STATE_KEY = '@mindwtr_fast_sync_state_v1';
 const LOCAL_SYNC_STATUS_KEY = '@mindwtr_local_sync_status_v1';
+const STORAGE_RECOVERY_SYNC_ERROR = 'Sync is paused until the local library finishes recovering.';
+
 const syncConfigCache = new Map<string, { value: string | null; readAt: number }>();
 
 type LocalSyncStatus = Pick<AppData['settings'], 'lastSyncAt' | 'lastSyncStatus' | 'lastSyncError' | 'lastSyncStats' | 'lastSyncHistory'>;
@@ -588,7 +599,27 @@ class MobileSyncRun {
   private lastOfflineNetworkStatus: MobileNetworkStatus | null = null;
   private networkSubscription: { remove?: () => void } | null = null;
   private readonly requestAbortController = new AbortController();
+  private readonly storageGeneration = mobileStorage.getRecoveryState?.().generation;
   private readonly fetchWithAbort = createAbortableFetch(backgroundSafeFetch, { baseSignal: this.requestAbortController.signal });
+
+  private sourceIsRecovering(): boolean {
+    const state = mobileStorage.getRecoveryState?.();
+    return isMobileStorageReloadRequired() || state?.readOnly === true || state?.generation !== this.storageGeneration;
+  }
+
+  private assertSourceCurrent(snapshot?: AppData): void {
+    if (this.sourceIsRecovering() || (snapshot && mobileStorage.isReadOnlySnapshot?.(snapshot))) {
+      throw Object.assign(new Error(STORAGE_RECOVERY_SYNC_ERROR), { code: 'storage.recoveryRequired' });
+    }
+  }
+
+  private guardRemoteMutation(fence?: (minRemainingMs?: number) => Promise<void>) {
+    return async (minRemainingMs?: number) => {
+      this.assertSourceCurrent();
+      await fence?.(minRemainingMs);
+      this.assertSourceCurrent();
+    };
+  }
 
   private webdavConfig: MobileWebDavSyncConfig | null = null;
   private cloudConfig: MobileCloudSyncConfig | null = null;
@@ -672,7 +703,19 @@ class MobileSyncRun {
     logSyncInfo('Sync diagnostic start', { backend });
     let result: MobileSyncResult;
     let fileSyncLockCleanupDeferred = false;
+    const unsubscribeRecovery = mobileStorage.subscribeRecoveryState?.(() => {
+      if (this.sourceIsRecovering()) {
+        clearIdleSyncCycleSnapshot();
+        this.requestAbortController.abort();
+      }
+    });
     try {
+      // Headless jobs share no foreground boot gate. A known recovery also
+      // invalidates any idle-cycle snapshot that could otherwise skip the read.
+      if (this.sourceIsRecovering()) {
+        clearIdleSyncCycleSnapshot();
+        return { success: false, error: STORAGE_RECOVERY_SYNC_ERROR };
+      }
       this.subscribeNetworkListener();
       const cycleResult = await runSharedSyncCycle({
         options: {
@@ -710,7 +753,13 @@ class MobileSyncRun {
       result = this.activationProof ? { ...cycleResult, activationProof: this.activationProof } : cycleResult;
       await this.logActivationOutcome();
     } finally {
+      unsubscribeRecovery?.();
       fileSyncLockCleanupDeferred = await this.releaseResources();
+    }
+    if (this.sourceIsRecovering()) {
+      // The shared cycle can publish an idle snapshot after the recovery event.
+      clearIdleSyncCycleSnapshot();
+      return { success: false, error: STORAGE_RECOVERY_SYNC_ERROR };
     }
     return result.success && fileSyncLockCleanupDeferred
       ? { ...result, fileSyncLockDeferred: 'cleanup' }
@@ -1025,9 +1074,16 @@ class MobileSyncRun {
 
   private createStorage(): SyncRunStorage {
     return {
-      readPersistedLocal: async () => mergeLocalSyncStatus(await mobileStorage.getData()),
+      readPersistedLocal: async () => {
+        const snapshot = await mobileStorage.getData();
+        // Merging the cached sync status can clone the object, losing the
+        // adapter's identity-based read-only marker.
+        this.assertSourceCurrent(snapshot);
+        return mergeLocalSyncStatus(snapshot);
+      },
       persistLocal: async (data) => {
         await this.assertFileSyncLeaseHeld();
+        this.assertSourceCurrent();
         await mobileStorage.saveData(data);
         await this.assertFileSyncLeaseHeld();
       },
@@ -1433,7 +1489,7 @@ class MobileSyncRun {
           cloudProvider: this.cloudProvider,
           fetcher: this.fetchWithAbort,
           ensureLocalSnapshotFresh: () => context.ensureLocalSnapshotFresh(),
-          assertRemoteMutationFenceHeld: context.assertRemoteMutationFenceHeld,
+          assertRemoteMutationFenceHeld: this.guardRemoteMutation(context.assertRemoteMutationFenceHeld),
           deleteDropboxAttachment: (cloudKey, ensureBeforeProviderDelete) =>
             this.runDropboxOperation(async (accessToken) => {
               const { rev } = await getDropboxFileMetadata(
@@ -1446,7 +1502,7 @@ class MobileSyncRun {
               // Token refresh can yield long enough for a local edit. Guard at
               // the final provider call, not only before resolving credentials.
               ensureBeforeProviderDelete();
-              await context.assertRemoteMutationFenceHeld(35_000);
+              await this.guardRemoteMutation(context.assertRemoteMutationFenceHeld)(35_000);
               return deleteDropboxFileVersioned(
                 accessToken,
                 cloudKey,
@@ -1770,7 +1826,7 @@ class MobileSyncRun {
           const material = this.encryptionMaterial;
           return await withRetry(
             async () => {
-              await assertRemoteMutationFenceHeld?.(SYNC_REMOTE_MUTATION_REQUEST_HORIZON_MS);
+              await this.guardRemoteMutation(assertRemoteMutationFenceHeld)(SYNC_REMOTE_MUTATION_REQUEST_HORIZON_MS);
               return webdavPutSyncDocument(webdavConfig.url, sanitized, {
                 ...requestOptions,
                 material: material ?? undefined,
@@ -1804,7 +1860,7 @@ class MobileSyncRun {
         };
         this.ensureWebdavSyncNotRateLimited();
         try {
-          await assertRemoteMutationFenceHeld?.(SYNC_REMOTE_MUTATION_REQUEST_HORIZON_MS);
+          await this.guardRemoteMutation(assertRemoteMutationFenceHeld)(SYNC_REMOTE_MUTATION_REQUEST_HORIZON_MS);
           // Deliberately one-shot: retrying an unconditional legacy PUT after an
           // ambiguous transport failure could overwrite a peer generation.
           return await webdavPutSyncDocument(webdavConfig.url, sanitized, {
@@ -1852,6 +1908,7 @@ class MobileSyncRun {
         });
       },
       cloudPut: async (sanitized) => {
+        this.assertSourceCurrent();
         const cloudConfig = this.cloudConfig;
         if (!cloudConfig?.url) throw new Error('Self-hosted URL not configured');
         return cloudPutJson(cloudConfig.url, sanitized, {
@@ -1899,9 +1956,11 @@ class MobileSyncRun {
         }
         await this.assertFileSyncLeaseHeld();
         try {
+          this.assertSourceCurrent();
           await writeSyncFile(fileSyncPath, sanitized, {
             bookmark: this.fileSyncBookmark,
             expectedFingerprint,
+            assertSourceCurrent: () => this.assertSourceCurrent(),
             ...(this.encryptionMaterial ? { material: this.encryptionMaterial } : {}),
           });
           await this.assertFileSyncLeaseHeld();
@@ -1914,6 +1973,7 @@ class MobileSyncRun {
       },
       cloudKitRead: async () => readRemoteCloudKit({ signal: this.requestAbortController.signal }),
       cloudKitWrite: async (sanitized) => {
+        this.assertSourceCurrent();
         await writeRemoteCloudKit(sanitized, { signal: this.requestAbortController.signal });
       },
       resolveDropboxToken: (forceRefresh) => this.runDropboxTransientRetry(
@@ -1974,7 +2034,7 @@ class MobileSyncRun {
         const material = this.encryptionMaterial;
         const result = await this.runDropboxTransientRetry(
           async () => {
-            await assertRemoteMutationFenceHeld?.(SYNC_REMOTE_MUTATION_REQUEST_HORIZON_MS);
+            await this.guardRemoteMutation(assertRemoteMutationFenceHeld)(SYNC_REMOTE_MUTATION_REQUEST_HORIZON_MS);
             return uploadDropboxAppData(
               token,
               sanitized,
@@ -2001,7 +2061,7 @@ class MobileSyncRun {
           activationProbe: helpers.activationProbe,
           activationContinuation: helpers.activationContinuation,
           phase: helpers.phase,
-          assertRemoteMutationFenceHeld: helpers.assertRemoteMutationFenceHeld,
+          assertRemoteMutationFenceHeld: this.guardRemoteMutation(helpers.assertRemoteMutationFenceHeld),
           onTransferBatchDeferred: helpers.onTransferBatchDeferred,
           ...(this.encryptionMaterial ? { material: this.encryptionMaterial } : {}),
         });
@@ -2017,7 +2077,7 @@ class MobileSyncRun {
         return syncCloudAttachments(data, cloudConfig, baseSyncUrl, {
           activationProbe: helpers.activationProbe,
           assertCurrent: () => helpers.ensureLocalSnapshotFresh(),
-          assertRemoteMutationFenceHeld: helpers.assertRemoteMutationFenceHeld,
+          assertRemoteMutationFenceHeld: this.guardRemoteMutation(helpers.assertRemoteMutationFenceHeld),
           phase: helpers.phase,
           signal: this.requestAbortController.signal,
         });
@@ -2027,7 +2087,7 @@ class MobileSyncRun {
         phase: helpers.phase,
         resolveAccessToken: (forceRefresh) => this.resolveDropboxAccessToken(forceRefresh),
         signal: this.requestAbortController.signal,
-        assertRemoteMutationFenceHeld: helpers.assertRemoteMutationFenceHeld,
+        assertRemoteMutationFenceHeld: this.guardRemoteMutation(helpers.assertRemoteMutationFenceHeld),
         ...(this.encryptionMaterial ? { material: this.encryptionMaterial } : {}),
       }),
       syncFileAttachments: async (data, helpers) => {
@@ -2057,6 +2117,10 @@ class MobileSyncRun {
     const io = createSyncBackendIO(ctx, this.createBackendTransport(ctx));
     return {
       ...io,
+      writeRemote: (...args) => {
+        this.assertSourceCurrent();
+        return io.writeRemote(...args);
+      },
       // `this.syncUrl` is set during `resolveWebdavBackendConfig`/
       // `resolveCloudBackendConfig` (setup, before this IO exists) and by the
       // ladder itself thereafter via `ctx.syncUrl` — `getSyncUrl` must reflect

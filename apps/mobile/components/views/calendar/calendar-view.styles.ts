@@ -1,17 +1,15 @@
+import { MOE_VISUAL } from '@/moe/visual-system';
 import { StyleSheet } from 'react-native';
 
 export const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F9FAFB',
   },
   header: {
     gap: 8,
     paddingHorizontal: 16,
     paddingVertical: 8,
-    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -29,7 +27,6 @@ export const styles = StyleSheet.create({
   title: {
     fontSize: 17,
     fontWeight: 'bold',
-    color: '#111827',
   },
   todayButton: {
     borderWidth: 1,
@@ -44,14 +41,14 @@ export const styles = StyleSheet.create({
   modeToggle: {
     flexDirection: 'row',
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     padding: 2,
     gap: 2,
   },
   modeToggleButton: {
     flex: 1,
     alignItems: 'center',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingVertical: 6,
   },
   modeToggleText: {
@@ -62,7 +59,7 @@ export const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     marginTop: 8,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingVertical: 6,
     paddingHorizontal: 10,
   },
@@ -71,12 +68,16 @@ export const styles = StyleSheet.create({
     fontWeight: '800',
   },
   navButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 40,
+    minHeight: 40,
     paddingVertical: 4,
     paddingHorizontal: 10,
   },
   navButtonText: {
     fontSize: 26,
-    color: '#3B82F6',
     fontWeight: 'bold',
   },
   monthCalendar: {
@@ -122,7 +123,7 @@ export const styles = StyleSheet.create({
   addTaskButton: {
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
   },
   addTaskButtonText: {
     fontSize: 12,
@@ -133,10 +134,8 @@ export const styles = StyleSheet.create({
   },
   dayHeaders: {
     flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
     paddingVertical: 4,
     borderBottomWidth: 1,
-    borderBottomColor: '#E5E7EB',
   },
   dayHeader: {
     flex: 1,
@@ -145,7 +144,6 @@ export const styles = StyleSheet.create({
   dayHeaderText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#6B7280',
   },
   calendarGrid: {
     flexDirection: 'row',
@@ -167,12 +165,6 @@ export const styles = StyleSheet.create({
     aspectRatio: 0.88,
     padding: 3,
   },
-  todayCell: {
-    backgroundColor: '#EFF6FF',
-  },
-  selectedCell: {
-    backgroundColor: '#DBEAFE',
-  },
   dayNumber: {
     width: 32,
     height: 32,
@@ -186,21 +178,17 @@ export const styles = StyleSheet.create({
     borderRadius: 14,
   },
   todayNumber: {
-    backgroundColor: '#3B82F6',
   },
   dayText: {
     fontSize: 14,
-    color: '#111827',
   },
   dayTextCompact: {
     fontSize: 13,
   },
   todayText: {
-    color: '#FFFFFF',
     fontWeight: 'bold',
   },
   taskDot: {
-    backgroundColor: '#3B82F6',
     paddingHorizontal: 4,
     paddingVertical: 1,
     borderRadius: 8,
@@ -209,7 +197,6 @@ export const styles = StyleSheet.create({
   },
   taskDotText: {
     fontSize: 10,
-    color: '#FFFFFF',
     fontWeight: '600',
   },
   indicatorRow: {
@@ -220,7 +207,6 @@ export const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   eventDot: {
-    backgroundColor: '#6B7280',
     paddingHorizontal: 4,
     paddingVertical: 1,
     borderRadius: 8,
@@ -229,7 +215,6 @@ export const styles = StyleSheet.create({
   },
   eventDotText: {
     fontSize: 10,
-    color: '#FFFFFF',
     fontWeight: '600',
   },
   monthPreviewList: {
@@ -250,10 +235,9 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
   },
   selectedDateSection: {
-    backgroundColor: '#FFFFFF',
     margin: 16,
     padding: 16,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
@@ -263,7 +247,6 @@ export const styles = StyleSheet.create({
   selectedDateTitle: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#111827',
     marginBottom: 12,
   },
   addTaskForm: {
@@ -274,12 +257,9 @@ export const styles = StyleSheet.create({
   input: {
     flex: 1,
     borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.fieldRadius,
     padding: 12,
     fontSize: 14,
-    backgroundColor: '#F9FAFB',
-    color: '#111827',
   },
   tasksList: {
     gap: 8,
@@ -303,13 +283,8 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     padding: 12,
-    backgroundColor: '#F9FAFB',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.cardRadius,
     borderLeftWidth: 3,
-    borderLeftColor: '#3B82F6',
-  },
-  eventItem: {
-    borderLeftColor: '#6B7280',
   },
   taskItemMain: {
     flex: 1,
@@ -317,12 +292,10 @@ export const styles = StyleSheet.create({
   },
   taskItemTitle: {
     fontSize: 14,
-    color: '#111827',
     flexShrink: 1,
   },
   taskItemTime: {
     fontSize: 12,
-    color: '#6B7280',
   },
   quickDoneButton: {
     borderWidth: 1,
@@ -337,7 +310,6 @@ export const styles = StyleSheet.create({
   },
   noTasks: {
     textAlign: 'center',
-    color: '#9CA3AF',
     fontSize: 14,
     paddingVertical: 16,
   },
@@ -388,7 +360,7 @@ export const styles = StyleSheet.create({
   },
   allDayCard: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 12,
   },
   allDayPinned: {
@@ -416,7 +388,7 @@ export const styles = StyleSheet.create({
   },
   timelineCard: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     overflow: 'hidden',
   },
   timelineArea: {
@@ -449,12 +421,10 @@ export const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#EF4444',
   },
   nowRule: {
     flex: 1,
     height: 2,
-    backgroundColor: '#EF4444',
   },
   hourLine: {
     position: 'absolute',
@@ -480,7 +450,7 @@ export const styles = StyleSheet.create({
     position: 'absolute',
     left: 56,
     right: 12,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
@@ -497,7 +467,7 @@ export const styles = StyleSheet.create({
     position: 'absolute',
     left: 56,
     right: 12,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderWidth: 1,
@@ -505,7 +475,6 @@ export const styles = StyleSheet.create({
   taskBlockTitle: {
     fontSize: 13,
     fontWeight: '800',
-    color: '#FFFFFF',
   },
   taskBlockTitleCompact: {
     fontSize: 12,
@@ -514,11 +483,10 @@ export const styles = StyleSheet.create({
   taskBlockTime: {
     fontSize: 11,
     marginTop: 2,
-    color: 'rgba(255,255,255,0.9)',
   },
   dayScheduleCard: {
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.cardRadius,
     padding: 12,
     gap: 12,
   },
@@ -693,7 +661,6 @@ export const styles = StyleSheet.create({
   weekTaskBlockTitle: {
     fontSize: 12,
     fontWeight: '900',
-    color: '#FFFFFF',
   },
   weekTaskBlockTitleCompact: {
     fontSize: 9,
@@ -702,7 +669,6 @@ export const styles = StyleSheet.create({
   weekTaskBlockTime: {
     fontSize: 10,
     marginTop: 1,
-    color: 'rgba(255,255,255,0.9)',
   },
   weekDensityBar: {
     borderTopWidth: 1,
@@ -754,6 +720,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   weekDensityTick: {
+    borderRadius: MOE_VISUAL.pillRadius,
     minWidth: 32,
     minHeight: 28,
     alignItems: 'center',
@@ -788,7 +755,7 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     padding: 12,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.cardRadius,
     borderLeftWidth: 3,
   },
   composerBackdrop: {
@@ -819,6 +786,7 @@ export const styles = StyleSheet.create({
     marginTop: 2,
   },
   composerCloseButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
     width: 36,
     height: 36,
     alignItems: 'center',
@@ -832,14 +800,14 @@ export const styles = StyleSheet.create({
   composerModeToggle: {
     flexDirection: 'row',
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     padding: 2,
     gap: 2,
   },
   composerModeButton: {
     flex: 1,
     alignItems: 'center',
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingVertical: 8,
   },
   composerModeText: {
@@ -863,7 +831,7 @@ export const styles = StyleSheet.create({
   },
   composerResultItem: {
     borderLeftWidth: 3,
-    borderRadius: 8,
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 10,
     paddingVertical: 10,
     marginBottom: 6,
@@ -925,14 +893,14 @@ export const styles = StyleSheet.create({
   composerCancelButton: {
     minWidth: 96,
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 14,
     paddingVertical: 11,
   },
   composerSaveButton: {
     minWidth: 96,
     alignItems: 'center',
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.pillRadius,
     paddingHorizontal: 14,
     paddingVertical: 11,
   },

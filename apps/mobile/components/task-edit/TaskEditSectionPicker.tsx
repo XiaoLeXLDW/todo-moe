@@ -1,6 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import type { Section } from '@mindwtr/core';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { AppPressable } from '../app-pressable';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
+import { tFallback, type Section } from '@mindwtr/core';
+import { TaskEditPickerSearch } from './TaskEditPickerSearch';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { styles } from './task-edit-modal.styles';
 import { logError } from '../../lib/app-log';
@@ -28,11 +31,17 @@ export function TaskEditSectionPicker({
     onCreateSection,
 }: TaskEditSectionPickerProps) {
     const [sectionQuery, setSectionQuery] = useState('');
+    const [createError, setCreateError] = useState(false);
+    const [isCreating, setIsCreating] = useState(false);
+    const pending = useRef<symbol | null>(null);
     const keyboardInset = useAndroidKeyboardInset(visible);
 
     useEffect(() => {
         if (visible) setSectionQuery('');
-    }, [visible]);
+        setCreateError(false);
+        setIsCreating(false);
+        return () => { pending.current = null; };
+    }, [visible, projectId]);
 
     const projectSections = useMemo(() => {
         if (!projectId) return [];
@@ -60,7 +69,7 @@ export function TaskEditSectionPicker({
     }, [projectSections, normalizedQuery]);
 
     const handleCreateSection = async () => {
-        if (!projectId) return;
+        if (!projectId || pending.current) return;
         const title = sectionQuery.trim();
         if (!title) return;
         if (hasExactMatch) {
@@ -71,61 +80,82 @@ export function TaskEditSectionPicker({
             onClose();
             return;
         }
+        const attempt = Symbol();
+        pending.current = attempt;
+        setIsCreating(true);
+        setCreateError(false);
         try {
             const created = await onCreateSection(projectId, title);
-            if (created) {
-                onSelectSection(created.id);
+            if (pending.current !== attempt) return;
+            if (!created) {
+                setCreateError(true);
+                return;
             }
+            onSelectSection(created.id);
             onClose();
         } catch (error) {
+            if (pending.current !== attempt) return;
+            setCreateError(true);
             void logError(error, { scope: 'project', extra: { message: 'Failed to create section' } });
+        } finally {
+            if (pending.current === attempt) {
+                pending.current = null;
+                setIsCreating(false);
+            }
         }
     };
 
     return (
-        <Modal
+        <MoeModal
             visible={visible}
             transparent
-            animationType="fade"
-            onRequestClose={onClose}
+            onRequestClose={() => { if (!pending.current) onClose(); }}
             accessibilityViewIsModal
         >
             <View style={keyboardInset > 0 ? [styles.overlay, { paddingBottom: keyboardInset }] : styles.overlay}>
-                <View style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
+                <MoeModalPanel style={[styles.modalCard, { backgroundColor: tc.cardBg, borderColor: tc.border }]}>
                     <Text style={[styles.modalTitle, { color: tc.text }]} accessibilityRole="header">
                         {t('taskEdit.sectionLabel')}
                     </Text>
-                    <TextInput
-                        value={sectionQuery}
-                        onChangeText={setSectionQuery}
-                        placeholder={t('common.search')}
-                        placeholderTextColor={tc.secondaryText}
-                        style={[styles.modalInput, { backgroundColor: tc.inputBg, borderColor: tc.border, color: tc.text }]}
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                        returnKeyType="done"
-                        blurOnSubmit
-                        onSubmitEditing={handleCreateSection}
-                        accessibilityLabel={t('taskEdit.sectionLabel')}
-                        accessibilityHint={t('common.search')}
+                    <TaskEditPickerSearch
+                        tc={tc}
+                        t={t}
+                        label={t('taskEdit.sectionLabel')}
+                        query={sectionQuery}
+                        onChange={(value) => {
+                            setSectionQuery(value);
+                            setCreateError(false);
+                        }}
+                        onSubmit={handleCreateSection}
+                        disabled={isCreating}
                     />
                     {!hasExactMatch && sectionQuery.trim() && projectId && (
-                        <Pressable
+                        <AppPressable
                             onPress={handleCreateSection}
                             style={styles.pickerItem}
                             accessibilityRole="button"
-                            accessibilityLabel={`${t('projects.create')}: ${sectionQuery.trim()}`}
+                            disabled={isCreating}
+                            accessibilityState={{ busy: isCreating, disabled: isCreating }}
+                            accessibilityLabel={`${t('projects.addSection')}: ${sectionQuery.trim()}`}
                         >
-                            <Text style={[styles.pickerItemText, { color: tc.tint }]}>
-                                + {t('projects.create')} &quot;{sectionQuery.trim()}&quot;
-                            </Text>
-                        </Pressable>
+                            {isCreating ? <ActivityIndicator size="small" color={tc.tint} /> : (
+                                <Text style={[styles.pickerItemText, { color: tc.tint }]}>
+                                    + {t('projects.addSection')} &quot;{sectionQuery.trim()}&quot;
+                                </Text>
+                            )}
+                        </AppPressable>
+                    )}
+                    {createError && (
+                        <Text style={[styles.pickerItemText, { color: tc.danger }]} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+                            {tFallback(t, 'projects.sectionSaveFailed', 'Could not save section.')}
+                        </Text>
                     )}
                     <ScrollView
+                        keyboardShouldPersistTaps="handled"
                         style={[styles.pickerList, { borderColor: tc.border, backgroundColor: tc.inputBg }]}
-                        contentContainerStyle={{ paddingVertical: 4 }}
+                        contentContainerStyle={{ padding: 4 }}
                     >
-                        <Pressable
+                        <AppPressable
                             onPress={() => {
                                 onSelectSection(undefined);
                                 onClose();
@@ -133,11 +163,12 @@ export function TaskEditSectionPicker({
                             style={styles.pickerItem}
                             accessibilityRole="button"
                             accessibilityLabel={t('taskEdit.noSectionOption')}
+                            disabled={isCreating}
                         >
                             <Text style={[styles.pickerItemText, { color: tc.text }]}>{t('taskEdit.noSectionOption')}</Text>
-                        </Pressable>
+                        </AppPressable>
                         {filteredSections.map((section) => (
-                            <Pressable
+                            <AppPressable
                                 key={section.id}
                                 onPress={() => {
                                     onSelectSection(section.id);
@@ -146,9 +177,10 @@ export function TaskEditSectionPicker({
                                 style={styles.pickerItem}
                                 accessibilityRole="button"
                                 accessibilityLabel={section.title}
+                                disabled={isCreating}
                             >
                                 <Text style={[styles.pickerItemText, { color: tc.text }]}>{section.title}</Text>
-                            </Pressable>
+                            </AppPressable>
                         ))}
                         {filteredSections.length === 0 && normalizedQuery ? (
                             <View style={styles.pickerItem}>
@@ -163,17 +195,18 @@ export function TaskEditSectionPicker({
                         ) : null}
                     </ScrollView>
                     <View style={styles.modalButtons}>
-                        <TouchableOpacity
+                        <AppPressable
                             onPress={onClose}
                             style={styles.modalButton}
                             accessibilityRole="button"
                             accessibilityLabel={t('common.cancel')}
+                            disabled={isCreating}
                         >
                             <Text style={[styles.modalButtonText, { color: tc.secondaryText }]}>{t('common.cancel')}</Text>
-                        </TouchableOpacity>
+                        </AppPressable>
                     </View>
-                </View>
+                </MoeModalPanel>
             </View>
-        </Modal>
+        </MoeModal>
     );
 }

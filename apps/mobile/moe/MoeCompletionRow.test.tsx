@@ -1,10 +1,11 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Animated as NativeAnimated, AppState } from 'react-native';
+import { AppState } from 'react-native';
 import { NavigationContext } from '@react-navigation/core';
 import { withTiming } from 'react-native-reanimated';
 import { runOnUISync } from 'react-native-worklets';
+import { markTaskEntry } from './motion';
 import { MoeCompletionRow, MoeCompletionTitle, useMoeCompletionListLayout, useMoeCompletionRow } from './MoeCompletionRow';
 
 const mocks = vi.hoisted(() => ({ preference: 'standard' as 'simple' | 'standard' | 'lively', reduced: false, deferWrites: false, onUI: false, appListeners: new Set<(state: string) => void>() }));
@@ -54,6 +55,19 @@ beforeEach(() => { mocks.preference = 'standard'; mocks.reduced = false; mocks.d
 afterEach(() => { for (const tree of mounted.splice(0)) act(() => tree.unmount()); mocks.appListeners.clear(); vi.useRealTimers(); });
 
 describe('completion-only native row configuration (not a Fabric animation simulation)', () => {
+    it('animates only the first focused insertion and consumes reduced-motion receipts', () => {
+        expect(mount('existing-row').handle.current.entering).toBeUndefined();
+        markTaskEntry('new-row');
+        const row = mount('new-row');
+        expect(row.handle.current.entering!().initialValues).toMatchObject({ transform: [{ translateY: 14 }, { scale: 0.968 }] });
+        act(() => row.tree.unmount());
+        expect(mount('new-row').handle.current.entering).toBeUndefined();
+        mocks.reduced = true;
+        markTaskEntry('quiet-row');
+        expect(mount('quiet-row').handle.current.entering).toBeUndefined();
+        mocks.reduced = false;
+        expect(mount('quiet-row').handle.current.entering).toBeUndefined();
+    });
     it('overrides an unfinished restoration entry when the intermediate row leaves', () => {
         const old = mount('undo-intermediate');
         act(() => { old.handle.current.arm(22); old.tree.unmount(); });
@@ -69,7 +83,8 @@ describe('completion-only native row configuration (not a Fabric animation simul
         mocks.deferWrites = true;
         const { handle } = mount('ui-gate');
         const write = vi.fn(() => {
-            expect(handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 300 });
+            expect(handle.current.checkExit!().initialValues.opacity).toBe(1);
+            expect(handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 160 });
         });
         act(() => { handle.current.arm(20); write(); });
         expect(write).toHaveBeenCalledOnce();
@@ -94,22 +109,24 @@ describe('completion-only native row configuration (not a Fabric animation simul
         const write = vi.fn(() => { expect(a.handle.current.exiting().animations).not.toEqual({ opacity: 0 }); });
         act(() => { a.handle.current.arm(1); write(); });
         expect(write).toHaveBeenCalledOnce();
-        expect(vi.mocked(withTiming).mock.calls.some(([value, config]) => value === 10 && config?.duration === 300)).toBe(true);
+        expect(vi.mocked(withTiming).mock.calls.some(([value, config]) => value === 28 && config?.duration === 160)).toBe(true);
         expect(b.handle.current.exiting().animations).toEqual({ opacity: 0 });
         act(() => b.handle.current.arm(2));
-        expect(b.handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 300 });
+        expect(b.handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 160 });
         expect(a.handle.current.exiting().animations).toEqual({ opacity: 0 });
     });
     it('a synchronous successful action does not disarm before React commits removal', () => {
         const { tree, handle } = mount('commit-race');
         const transition = handle.current;
         act(() => { transition.arm(11); transition.settle(11, true); tree.unmount(); });
-        expect(transition.exiting().animations.opacity).toEqual({ target: 0, duration: 300 });
+        expect(transition.exiting().animations.opacity).toEqual({ target: 0, duration: 160 });
+        expect(transition.checkExit!().initialValues.opacity).toBe(1);
     });
     it('retained Done rows and failed operations do not arm later unrelated removal', () => {
         const row = mount('retained');
         act(() => { row.handle.current.arm(3); row.tree.update(<Harness id="retained" completed capture={row.capture} />); });
         expect(row.handle.current.exiting().animations).toEqual({ opacity: 0 });
+        expect(row.handle.current.checkExit!().initialValues.opacity).toBe(0);
         act(() => { row.handle.current.arm(4); row.handle.current.settle(4, false); });
         expect(row.handle.current.exiting().animations).toEqual({ opacity: 0 });
     });
@@ -118,16 +135,16 @@ describe('completion-only native row configuration (not a Fabric animation simul
         act(() => { previous.arm(5); old.tree.unmount(); });
         act(() => previous.cancel(5, true));
         const replacement = mount('undo-same-key');
-        expect(replacement.handle.current.entering?.().animations.opacity).toEqual({ target: 1, duration: 220 });
+        expect(replacement.handle.current.entering?.().animations).toMatchObject({ opacity: { target: 1, duration: 220 } });
         act(() => { replacement.handle.current.arm(6); previous.settle(5, false); previous.cancel(5); });
-        expect(replacement.handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 300 });
+        expect(replacement.handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 160 });
         // This checks JS handle isolation, NOT cancellation of an old native node.
         expect(previous.exiting().animations).toEqual({ opacity: 0 });
     });
     it('stale operations do not cancel a newer operation on the same mounted row', () => {
         const { handle } = mount('new-operation');
         act(() => { handle.current.arm(7); handle.current.arm(8); handle.current.settle(7, false); });
-        expect(handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 300 });
+        expect(handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 160 });
     });
     it('failed Undo clears its visual entry request without queuing any task data', () => {
         const old = mount('failed-undo');
@@ -156,13 +173,53 @@ describe('completion-only native row configuration (not a Fabric animation simul
         act(() => tree.unmount());
         expect(callbacks.size).toBe(0); expect(mocks.appListeners.size).toBe(0); expect(vi.getTimerCount()).toBe(0);
     });
-    it('honors Simple/system reduction and keeps the lively row and feedback lifetime aligned', () => {
+    it.each([false, true])('60 idle rows (completed=%s) do not synchronize with UI on mount, blur, or background', (completed) => {
+        const blurListeners = new Set<() => void>();
+        const navigation = { isFocused: () => true, addListener: (name: string, listener: () => void) => {
+            if (name === 'blur') blurListeners.add(listener);
+            return () => blurListeners.delete(listener);
+        } };
+        let activeRow!: Transition;
+        let tree!: ReactTestRenderer;
+        act(() => { tree = create(<NavigationContext.Provider value={navigation as any}>
+            {Array.from({ length: 60 }, (_, index) => <Harness key={index} id={`visible-${index}`} completed={completed}
+                capture={(value) => { if (index === 0) activeRow = value; }} />)}
+        </NavigationContext.Provider>); });
+        mounted.push(tree);
+        expect(blurListeners.size).toBe(60);
+        expect.soft(runOnUISync).not.toHaveBeenCalled();
+        vi.mocked(runOnUISync).mockClear();
+        act(() => blurListeners.forEach((listener) => listener()));
+        expect.soft(runOnUISync).not.toHaveBeenCalled();
+        vi.mocked(runOnUISync).mockClear();
+        act(() => mocks.appListeners.forEach((listener) => listener('background')));
+        expect.soft(runOnUISync).not.toHaveBeenCalled();
+
+        // A completion that is still armed must hide synchronously on blur.
+        act(() => activeRow.arm(120));
+        vi.mocked(runOnUISync).mockClear();
+        act(() => blurListeners.forEach((listener) => listener()));
+        expect.soft(runOnUISync).toHaveBeenCalledTimes(1);
+        expect(activeRow.exiting().animations).toEqual({ opacity: 0 });
+        vi.mocked(runOnUISync).mockClear();
+        act(() => mocks.appListeners.forEach((listener) => listener('background')));
+        expect(runOnUISync).not.toHaveBeenCalled();
+    });
+    it('honors Simple/system reduction and finishes the lively glide within one reflow', () => {
         mocks.preference = 'simple'; const simple = mount('simple'); act(() => simple.handle.current.arm(12));
         expect(simple.handle.current.exiting().animations).toEqual({ opacity: 0 });
         mocks.preference = 'standard'; mocks.reduced = true; const reduced = mount('system'); act(() => reduced.handle.current.arm(13));
         expect(reduced.handle.current.exiting().animations).toEqual({ opacity: 0 });
         mocks.reduced = false; mocks.preference = 'lively'; const lively = mount('lively'); act(() => lively.handle.current.arm(14));
-        expect(lively.handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 460 });
+        expect(lively.handle.current.exiting().animations.opacity).toEqual({ target: 0, duration: 160 });
+    });
+    it('crossfades an outgoing recurring occurrence without sliding across its successor', () => {
+        const { handle } = mount('repeat');
+        act(() => handle.current.arm(16, undefined, true));
+        expect(handle.current.exiting().animations).toMatchObject({
+            opacity: { target: 0, duration: 160 },
+            transform: [{ translateX: { target: 0, duration: 160 } }],
+        });
     });
     it('keeps list reflow quick when a task is removed', () => {
         let result: any;
@@ -173,16 +230,16 @@ describe('completion-only native row configuration (not a Fabric animation simul
         expect(result).toBeUndefined();
     });
     it('the title uses the shared fade target and returns to full opacity on rollback', () => {
-        const timing = vi.spyOn(NativeAnimated, 'timing');
+        const timing = vi.mocked(withTiming).mockClear();
         let tree!: ReactTestRenderer;
         act(() => { tree = create(<MoeCompletionTitle completed={false}>Visible task text</MoeCompletionTitle>); });
         mounted.push(tree);
+        expect(timing).not.toHaveBeenCalled();
         act(() => tree.update(<MoeCompletionTitle completed>Visible task text</MoeCompletionTitle>));
-        expect(timing).toHaveBeenLastCalledWith(expect.anything(), { toValue: 0.5, duration: 180, useNativeDriver: true });
+        expect(timing).toHaveBeenLastCalledWith(0.5, { duration: 180, easing: expect.any(Function) });
         act(() => tree.update(<MoeCompletionTitle completed={false}>Visible task text</MoeCompletionTitle>));
-        expect(timing).toHaveBeenLastCalledWith(expect.anything(), { toValue: 1, duration: 180, useNativeDriver: true });
+        expect(timing).toHaveBeenLastCalledWith(1, { duration: 180, easing: expect.any(Function) });
         act(() => tree.unmount());
         expect(vi.getTimerCount()).toBe(0);
-        timing.mockRestore();
     });
 });

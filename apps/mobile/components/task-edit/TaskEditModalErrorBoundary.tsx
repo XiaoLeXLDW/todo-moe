@@ -47,6 +47,7 @@ export class TaskEditModalErrorBoundary extends React.Component<TaskEditModalErr
                     {this.props.t('common.error')}
                 </Text>
                 <TouchableOpacity
+                    delayPressIn={0}
                     onPress={this.props.onClose}
                     style={{
                         paddingHorizontal: 16,

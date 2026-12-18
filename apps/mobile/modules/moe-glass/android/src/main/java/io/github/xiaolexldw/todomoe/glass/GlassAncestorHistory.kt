@@ -9,10 +9,14 @@ internal class GlassAncestorHistory<T : Any> {
   var revision = 0L
     private set
 
+  fun remember(view: T) {
+    if (ancestors.put(view, true) == null) revision++
+  }
+
   fun markAncestors(glass: T, parentOf: (T) -> T?) {
     var current = parentOf(glass)
     while (current != null) {
-      if (ancestors.put(current, true) == null) revision++
+      remember(current)
       // A previously marked container may have moved under a new parent.
       current = parentOf(current)
     }

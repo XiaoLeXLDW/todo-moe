@@ -32,6 +32,8 @@ import {
   isProjectedRecurringTask,
   isProjectedRecurringTaskId,
   isTaskFinished,
+  isAreaFilterSelectionActive,
+  isTaskInActiveProject,
   isTaskInCalendarHistoryProject,
   parseCalendarTimeOnDate,
   safeFormatDate,
@@ -72,6 +74,7 @@ import {
 } from '@mindwtr/core/calendar-day-items';
 
 import { useTheme } from '../../../contexts/theme-context';
+import type { OpenTaskEditor } from '../../task-edit-modal-host';
 import { useToast } from '../../../contexts/toast-context';
 import { useThemeColors } from '@/hooks/use-theme-colors';
 import { useVisibleTaskContext } from '@/hooks/use-visible-tasks';
@@ -185,7 +188,7 @@ export function useCalendarViewController() {
   const { showToast } = useToast();
   const tc = useThemeColors();
   const { t, language } = useLanguage();
-  const { areaById, projectById, resolvedAreaFilter, visibleTasks: areaVisibleTasks } = useVisibleTaskContext();
+  const { areaById, projectById, resolvedAreaFilter, setAreaFilter, visibleTasks: areaVisibleTasks } = useVisibleTaskContext();
   const quickAddParseOptions = useMemo(
     () => buildQuickAddParseOptions(settings, { tasks, people }),
     [people, settings, tasks],
@@ -241,7 +244,7 @@ export function useCalendarViewController() {
   const lastDayTimelineRestoreKeyRef = useRef('');
   const [pendingScrollMinutes, setPendingScrollMinutes] = useState<number | null>(null);
   const lastDefaultTimelineScrollKeyRef = useRef('');
-  const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const editorRef = useRef<OpenTaskEditor>(null);
   const [calendarComposer, setCalendarComposer] = useState<CalendarTaskComposerState | null>(null);
 
   const logCalendarError = (error: unknown) => {
@@ -952,7 +955,18 @@ export function useCalendarViewController() {
 
   const openTaskActions = (taskId: string) => {
     const task = visibleTasks.find((item) => item.id === taskId);
-    if (!task) return;
+    if (!task) {
+      // The history projection includes archived rows that aren't schedulable.
+      // Never offer unschedule or mutation actions for these entries.
+      for (const entries of completedTasksByDate.values()) {
+        const historyTask = entries.find(item => item.id === taskId);
+        if (historyTask) {
+          editorRef.current?.(historyTask, undefined, 'view');
+          break;
+        }
+      }
+      return;
+    }
     if (isProjectedRecurringTask(task)) {
       Alert.alert(
         task.title,
@@ -966,7 +980,7 @@ export function useCalendarViewController() {
     const buttons = [
       {
         text: t('common.edit'),
-        onPress: () => setEditingTask(task),
+        onPress: () => editorRef.current?.(task),
       },
     ] as Parameters<typeof Alert.alert>[2];
 
@@ -1094,8 +1108,12 @@ export function useCalendarViewController() {
     [getExternalEventsForDate, selectedDate],
   );
   const selectedDateDeadlines = useMemo(
-    () => (selectedDate ? getDeadlinesForDate(selectedDate) : []),
-    [getDeadlinesForDate, selectedDate],
+    () => selectedDate ? getCalendarItemsForDate(selectedDate).flatMap(item => item.kind === 'deadline' ? [item.task] : []) : [],
+    [getCalendarItemsForDate, selectedDate],
+  );
+  const selectedDateCompleted = useMemo(
+    () => (selectedDate ? getCompletedForDate(selectedDate) : []),
+    [getCompletedForDate, selectedDate],
   );
   const selectedDateScheduled = useMemo(
     () => (selectedDate ? getScheduledForDate(selectedDate) : []),
@@ -1165,10 +1183,52 @@ export function useCalendarViewController() {
     return sections;
   }, [currentMonthDate, getCalendarItemsForDate, selectedDate]);
 
-  const closeEditingTask = () => setEditingTask(null);
-  const saveEditingTask = (taskId: string, updates: Partial<Task>) => updateTask(taskId, updates);
+  // Check only empty windows. Cache the all-folder date index by the actual
+  // recurrence range, not the selected day or the timeline's minute ticker.
+  const gridDates = viewMode === 'week' ? weekDays : viewMode === 'month' && !selectedDate ? monthDates : null;
+  const emptyWindow = useMemo(() => {
+    if (!isAreaFilterSelectionActive(resolvedAreaFilter)) return false;
+    if (viewMode === 'schedule') return scheduleSections.length === 0 && planningTasks.length === 0;
+    const dayIsEmpty = (day: Date) => !getTaskCountForDate(day) && !getExternalEventsForDate(day).length;
+    return gridDates ? gridDates.every(dayIsEmpty) : selectedDate !== null && dayIsEmpty(selectedDate);
+  }, [getExternalEventsForDate, getTaskCountForDate, gridDates, planningTasks.length, resolvedAreaFilter, scheduleSections.length, selectedDate, viewMode]);
+  const unfilteredDates = useMemo(() => {
+    if (!emptyWindow) return null;
+    const days = new Set<string>();
+    const add = (date: Date | null) => { if (date) days.add(calendarDateKey(date)); };
+    const candidates = tasks.filter(task => isSchedulableCalendarTask(task) && isTaskInActiveProject(task, projectById));
+    const expanded = expandCalendarRecurringTaskSetInRange(candidates, {
+      startIso: new Date(externalRangeStartMs).toISOString(),
+      endIso: new Date(externalRangeEndMs).toISOString(),
+    }, recurrenceProjectedAtIso);
+    for (const task of expanded) {
+      if (task.startTime) add(safeParseDate(task.startTime));
+      if (task.dueDate) add(safeParseDueDate(task.dueDate));
+    }
+    if (showCompleted) {
+      for (const task of allTasks) {
+        if (isCompletedCalendarTask(task) && isTaskInCalendarHistoryProject(task, projectById)) add(getTaskCompletionInstant(task));
+      }
+    }
+    return days;
+  }, [allTasks, emptyWindow, externalRangeEndMs, externalRangeStartMs, projectById, recurrenceProjectedAtIso, showCompleted, tasks]);
+  const areaHidesAll = useMemo(() => {
+    if (!unfilteredDates) return false;
+    if (gridDates) return gridDates.some(day => unfilteredDates.has(calendarDateKey(day)));
+    if (viewMode !== 'schedule') return Boolean(selectedDate && unfilteredDates.has(calendarDateKey(selectedDate)));
+    const date = new Date(selectedDate ?? currentMonthDate);
+    for (let offset = 0; offset < 45; offset++) {
+      if (unfilteredDates.has(calendarDateKey(date))) return true;
+      date.setDate(date.getDate() + 1);
+    }
+    return selectedDate !== null && getCalendarPlanningCandidates(tasks, {
+      limit: 1, now: new Date(recurrenceProjectedAtIso), projects, sections, prioritizeByPriority: prioritiesEnabled,
+    }).length > 0;
+  }, [currentMonthDate, gridDates, prioritiesEnabled, projects, recurrenceProjectedAtIso, sections, selectedDate, tasks, unfilteredDates, viewMode]);
 
   return {
+    areaHidesAll,
+    setAreaFilter,
     DAY_END_HOUR,
     DAY_START_HOUR,
     PIXELS_PER_MINUTE,
@@ -1182,10 +1242,9 @@ export function useCalendarViewController() {
     calendarWeekVisibleDays,
     calendarNameById,
     closeCalendarComposer,
-    closeEditingTask,
     commitTaskDrag,
     dayNames,
-    editingTask,
+    editorRef,
     externalCalendars,
     externalError,
     formatHourLabel,
@@ -1213,11 +1272,12 @@ export function useCalendarViewController() {
     openQuickAddForDate,
     openExternalEvent,
     openTaskActions,
-    saveEditingTask,
+    saveEditingTask: updateTask,
     scheduleQuery,
     scheduleTaskOnSelectedDate,
     searchCandidates,
     selectedDate,
+    selectedDateCompleted,
     selectedDateDeadlines,
     selectedDateExternalEvents,
     selectedDateLongLabel,
@@ -1242,7 +1302,6 @@ export function useCalendarViewController() {
     setCalendarWeekVisibleDays,
     showCompleted,
     toggleShowCompleted,
-    setEditingTask,
     setScheduleQuery,
     setSelectedDate,
     setTimelineScrollEnabled,

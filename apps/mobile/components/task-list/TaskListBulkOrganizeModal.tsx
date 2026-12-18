@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { MoeModal, MoeModalPanel } from '@/moe/MoeModal';
+import { AppPressable } from '../app-pressable';
 import { ChevronRight, ClipboardCheck, X } from 'lucide-react-native';
 import {
   createBulkOrganizeArea,
@@ -186,7 +188,7 @@ export function TaskListBulkOrganizeModal({
   const isBusy = isApplying || isCreatingDestination;
 
   const renderChip = (label: string, selected: boolean, onPress: () => void, disabled = false) => (
-    <TouchableOpacity
+    <TouchableOpacity delayPressIn={0}
       key={label}
       accessibilityRole="button"
       accessibilityState={{ selected, disabled: disabled || isBusy }}
@@ -220,7 +222,7 @@ export function TaskListBulkOrganizeModal({
     testID: string;
     value: string;
   }) => (
-    <TouchableOpacity
+    <TouchableOpacity delayPressIn={0}
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={`${label}: ${value}`}
@@ -274,17 +276,16 @@ export function TaskListBulkOrganizeModal({
   };
 
   return (
-    <Modal
+    <MoeModal
       visible={visible}
       transparent
-      animationType="fade"
       onRequestClose={closeModal}
     >
-      <Pressable
+      <Pressable unstable_pressDelay={0}
         style={keyboardInset > 0 ? [styles.modalOverlay, { paddingBottom: keyboardInset }] : styles.modalOverlay}
         onPress={closeModal}
       >
-        <Pressable
+        <MoeModalPanel pressable
           style={[styles.bulkOrganizeCard, { backgroundColor: themeColors.cardBg, borderColor: themeColors.border }]}
           onPress={(event) => event.stopPropagation()}
         >
@@ -300,7 +301,7 @@ export function TaskListBulkOrganizeModal({
                 </Text>
               </View>
             </View>
-            <TouchableOpacity
+            <AppPressable
               accessibilityRole="button"
               accessibilityLabel={tFallback(t, 'common.close', 'Close')}
               accessibilityState={{ disabled: isBusy }}
@@ -310,7 +311,7 @@ export function TaskListBulkOrganizeModal({
               style={styles.bulkOrganizeCloseButton}
             >
               <X size={20} color={themeColors.secondaryText} />
-            </TouchableOpacity>
+            </AppPressable>
           </View>
 
           <ScrollView
@@ -322,7 +323,7 @@ export function TaskListBulkOrganizeModal({
               <Text style={[styles.bulkOrganizeLabel, { color: themeColors.secondaryText }]}>
                 {tFallback(t, 'bulk.organizeStatus', 'Status')}
               </Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkOrganizeChipRow}>
+              <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.bulkOrganizeChipRow}>
                 {renderChip(
                   tFallback(t, 'bulk.keepStatus', 'Keep status'),
                   status === KEEP_VALUE,
@@ -481,7 +482,7 @@ export function TaskListBulkOrganizeModal({
           </ScrollView>
 
           <View style={[styles.bulkOrganizeFooter, { borderTopColor: themeColors.border }]}>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={closeModal}
               disabled={isBusy}
               style={styles.bulkOrganizeFooterButton}
@@ -492,7 +493,7 @@ export function TaskListBulkOrganizeModal({
                 {tFallback(t, 'common.cancel', 'Cancel')}
               </Text>
             </TouchableOpacity>
-            <TouchableOpacity
+            <TouchableOpacity delayPressIn={0}
               onPress={apply}
               disabled={isBusy || selectedCount === 0}
               style={[
@@ -510,7 +511,7 @@ export function TaskListBulkOrganizeModal({
               </Text>
             </TouchableOpacity>
           </View>
-        </Pressable>
+        </MoeModalPanel>
       </Pressable>
 
       <TaskEditProjectPicker
@@ -554,6 +555,6 @@ export function TaskListBulkOrganizeModal({
         onSelectArea={(areaId?: string) => { void selectDestination('area', areaId); }}
         onCreateArea={(name) => runDestinationCreate(() => createBulkOrganizeArea(name))}
       />
-    </Modal>
+    </MoeModal>
   );
 }

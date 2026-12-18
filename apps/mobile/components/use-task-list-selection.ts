@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { Alert } from 'react-native';
+import { useFocusedBackHandler } from './use-focused-back-handler';
 import {
   buildBulkOrganizeTaskUpdates,
   buildBulkTaskTokenUpdates,
@@ -26,6 +27,8 @@ type UseTaskListSelectionParams = {
 type ToggleMultiSelectOptions = {
   visibleTaskIds?: readonly string[];
 };
+
+export { useFocusedBackHandler as useSelectionBackHandler };
 
 // Core batch actions (batchDeleteTasks/batchUpdateTasks/…) are all-or-nothing:
 // on a bad input (e.g. an id removed by a sync merge between opening the confirm
@@ -86,6 +89,8 @@ export function useTaskListSelection({
     setRangeSelectMode(false);
     rangeSelectionAnchorIdRef.current = null;
   }, []);
+
+  useFocusedBackHandler(selectionMode, exitSelectionMode);
 
   const runBulkAction = useCallback(async (label: string, action: () => Promise<void>) => {
     if (bulkActionLoading) return;

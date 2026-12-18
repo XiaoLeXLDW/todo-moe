@@ -17,21 +17,37 @@ android_sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk
 cmdline_tools_dir="${android_sdk_root}/cmdline-tools/${cmdline_tools_short_version}"
 sdkmanager_bin="${cmdline_tools_dir}/bin/sdkmanager"
 latest_cmdline_tools_dir="${android_sdk_root}/cmdline-tools/latest"
-latest_source_properties="${latest_cmdline_tools_dir}/source.properties"
-latest_sdkmanager_bin="${latest_cmdline_tools_dir}/bin/sdkmanager"
+
+has_requested_tools() {
+    [[ -x "$1/bin/sdkmanager" && -f "$1/source.properties" ]] &&
+        grep -Fxq "Pkg.Revision=${cmdline_tools_short_version}" "$1/source.properties"
+}
 
 mkdir -p "${android_sdk_root}/cmdline-tools"
 
-if [ ! -x "${sdkmanager_bin}" ]; then
-    if [ -x "${latest_sdkmanager_bin}" ] && [ -f "${latest_source_properties}" ] && grep -Fq "Pkg.Revision=${cmdline_tools_short_version}" "${latest_source_properties}"; then
-        sdkmanager_bin="${latest_sdkmanager_bin}"
+if ! has_requested_tools "${cmdline_tools_dir}"; then
+    if has_requested_tools "${latest_cmdline_tools_dir}"; then
+        sdkmanager_bin="${latest_cmdline_tools_dir}/bin/sdkmanager"
     else
+        # https://dl.google.com/android/repository/repository2-3.xml identifies
+        # Linux 12266719 by size (165618711) and SHA-1 (47e61d3bb57b5e907a74f225a767a767a8b4d7a5).
+        # Pin the SHA-256 of the same archive before extraction.
+        if [[ "${cmdline_tools_version}" == 12266719 ]]; then
+            archive_sha256="3fab261d5219d582321db0c5670b3bbafd563096bce3f6277eb358807fc15f6e"
+        else
+            archive_sha256="${ANDROID_CMDLINE_TOOLS_SHA256:-}"
+        fi
+        if [[ ! "${archive_sha256}" =~ ^[[:xdigit:]]{64}$ ]]; then
+            echo "Set ANDROID_CMDLINE_TOOLS_SHA256 to the pinned SHA-256 for build ${cmdline_tools_version}" >&2
+            exit 1
+        fi
         archive_url="https://dl.google.com/android/repository/commandlinetools-linux-${cmdline_tools_version}_latest.zip"
         temp_dir="$(mktemp -d)"
         archive_path="${temp_dir}/commandlinetools.zip"
         trap 'rm -rf "${temp_dir}"' EXIT
 
         curl -fsSL "${archive_url}" -o "${archive_path}"
+        printf '%s  %s\n' "${archive_sha256}" "${archive_path}" | sha256sum --check --strict
         unzip -q -o "${archive_path}" -d "${temp_dir}"
 
         rm -rf "${cmdline_tools_dir}"

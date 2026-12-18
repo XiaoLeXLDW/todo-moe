@@ -10,7 +10,10 @@ import {
 } from './project-next-action-prompt';
 
 const promptPreference = vi.hoisted(() => ({ enabled: true }));
-vi.mock('../moe/preferences', () => ({ getMoePreferences: () => ({ nextActionPrompt: promptPreference.enabled }) }));
+vi.mock('../moe/preferences', () => ({
+    getMoePreferences: () => ({ nextActionPrompt: promptPreference.enabled }),
+    useMoePreferences: () => ({ motion: 'standard' }),
+}));
 
 const { addTask, updateTask, updateProject, showToast, parseNextActionInput, storeState } = vi.hoisted(() => ({
     addTask: vi.fn(),
@@ -66,6 +69,7 @@ vi.mock('../contexts/language-context', () => ({
     useLanguage: () => ({ t: translate }),
 }));
 
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 vi.mock('../hooks/use-theme-colors', () => ({
     useThemeColors: () => ({
         cardBg: '#ffffff',

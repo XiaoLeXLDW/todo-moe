@@ -1,11 +1,15 @@
 import React, { type ComponentProps } from 'react';
-import { Platform, Text, TextInput, TouchableOpacity } from 'react-native';
+import { Platform, Text, TextInput } from 'react-native';
+import { AppPressable } from '../app-pressable';
 import renderer, { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configureDateFormatting, type Task } from '@mindwtr/core';
 import { createTaskDraft } from '@mindwtr/core/task-draft';
 
 import { TaskEditScheduleField } from './TaskEditScheduleField';
+import { styles as modalStyles } from './task-edit-modal.styles';
+
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
 
 vi.mock('@react-native-community/datetimepicker', () => ({
     default: (props: Record<string, unknown>) => React.createElement('DateTimePicker', props),
@@ -820,7 +824,7 @@ describe('TaskEditScheduleField', () => {
         });
 
         const selectedButton = tree.root
-            .findAllByType(TouchableOpacity)
+            .findAllByType(AppPressable)
             .find((node) => node.findAllByType(Text).some((textNode) => textNode.props.children === 'T'));
         const selectedRecurrenceText = tree.root
             .findAllByType(Text)
@@ -943,8 +947,18 @@ describe('TaskEditScheduleField', () => {
         expect(timeChip.findAllByType(Text)).toHaveLength(0);
         expect(timeChip.findAll((node) => node.props?.size === 14).length).toBeGreaterThan(0);
 
-        const clearChip = tree.root.findByProps({ accessibilityLabel: 'common.clear' });
+        const clearChip = tree.root.findByProps({ accessibilityLabel: 'common.clear Due Date' });
         expect(clearChip.props.accessibilityRole).toBe('button');
         expect(clearChip.findAll((node) => node.props?.size === 14).length).toBeGreaterThan(0);
+        expect(modalStyles.clearDateBtn).toMatchObject({ minWidth: 40, minHeight: 40 });
+        act(() => clearChip.props.onPress());
+        expect(props.setDraftField).toHaveBeenCalledWith('dueDate', '');
+        for (const [fieldId, label] of [['startTime', 'Start Date'], ['reviewAt', 'taskEdit.reviewDateLabel']] as const) {
+            act(() => tree.update(<TaskEditScheduleField {...props} fieldId={fieldId}
+                draft={makeDraft({ [fieldId]: '2026-04-28' })} />));
+            act(() => tree.root.findByProps({ accessibilityLabel: `common.clear ${label}` }).props.onPress());
+            expect(props.setDraftField).toHaveBeenCalledWith(fieldId, '');
+        }
+        act(() => tree.unmount());
     });
 });

@@ -2,6 +2,11 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { describe, expect, it, vi } from 'vitest';
 import type { Task } from '@mindwtr/core';
+import SavedSearchScreen from './[id]';
+
+vi.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 22 }),
+}));
 
 const now = '2026-06-11T00:00:00.000Z';
 
@@ -16,6 +21,8 @@ const makeTask = (id: string, title: string): Task => ({
 } as Task);
 
 const storeState = vi.hoisted(() => ({
+  included: [] as string[],
+  setAreaFilter: vi.fn(),
   tasks: [] as Task[],
   projects: [],
   settings: {
@@ -67,7 +74,8 @@ vi.mock('@/hooks/use-theme-colors', () => {
 vi.mock('@/hooks/use-mobile-area-filter', () => ({
   useMobileAreaFilter: () => ({
     areaById: new Map(),
-    resolvedAreaFilter: { included: [], excluded: [] },
+    resolvedAreaFilter: { included: storeState.included, excluded: [] },
+    setAreaFilter: storeState.setAreaFilter,
     sortedAreas: [],
   }),
 }));
@@ -104,15 +112,31 @@ vi.mock('react-native', async (importOriginal) => {
               {renderItem?.({ item, index })}
             </React.Fragment>
           ))
-          : null,
+          : ListEmptyComponent,
       )
     ),
   };
 });
 
-import SavedSearchScreen from './[id]';
-
 describe('SavedSearchScreen', () => {
+  it('preserves the saved search and clears only the folder hiding a real match', () => {
+    storeState.included = ['work'];
+    storeState.tasks = [makeTask('one', 'loose ends')];
+    let tree!: ReactTestRenderer;
+    try {
+      act(() => { tree = create(<SavedSearchScreen />); });
+      act(() => tree.root.findByProps({ accessibilityLabel: 'Show all areas' }).props.onPress());
+      expect(storeState.setAreaFilter).toHaveBeenCalledExactlyOnceWith({ included: [], excluded: [] });
+      expect(storeState.updateSettings).not.toHaveBeenCalled();
+      storeState.tasks = [makeTask('unrelated', 'Unrelated')];
+      act(() => tree.update(<SavedSearchScreen />));
+      expect(tree.root.findAllByProps({ accessibilityLabel: 'Show all areas' })).toHaveLength(0);
+    } finally {
+      storeState.included = [];
+      act(() => tree?.unmount());
+    }
+  });
+
   // Rows carry the #766 memo boundary, which only holds while the screen hands
   // untouched rows the same references back.
   it('hands rows stable prop references across a re-render', async () => {

@@ -6,6 +6,7 @@ import { buildReviewSteps, getWeeklyReviewBuckets, type Project, type Task } fro
 import { CompactText } from './compact-text';
 import { ReviewModal } from './review-modal';
 import { styles } from './review-modal.styles';
+vi.mock('@/moe/MoeCelebration', () => ({ MoeCelebration: () => null }));
 
 // ToastViewport reads the owning route context. This component harness has no
 // navigator; keep the real toast code without importing RN's Flow-only runtime.
@@ -240,6 +241,7 @@ vi.mock('lucide-react-native', () => {
     };
     return {
         Brain: icon('Brain'),
+        Check: icon('Check'),
         X: icon('X'),
         History: icon('History'),
         Inbox: icon('Inbox'),
@@ -272,6 +274,7 @@ vi.mock('./ErrorBoundary', () => ({
 }));
 
 vi.mock('react-native-safe-area-context', () => ({
+    useSafeAreaInsets: () => ({ top: 0, bottom: 20, left: 0, right: 0 }),
     SafeAreaView: (props: any) => React.createElement('SafeAreaView', props, props.children),
 }));
 

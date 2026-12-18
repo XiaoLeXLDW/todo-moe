@@ -23,6 +23,10 @@ vi.mock('@mindwtr/core', async () => {
   };
 });
 
+vi.mock('@/hooks/use-theme-tokens', () => ({
+  useThemeTokens: () => ({ isMaterial: false, isDark: true }),
+}));
+
 vi.mock('@/hooks/use-theme-colors', () => ({
   useThemeColors: () => ({
     bg: '#000',

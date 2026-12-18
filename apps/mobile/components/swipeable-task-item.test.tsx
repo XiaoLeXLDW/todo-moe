@@ -1,28 +1,34 @@
 import React from 'react';
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import renderer from 'react-test-renderer';
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert, Platform, Pressable } from 'react-native';
+import type { AppData, Project, Task, TaskStatus } from '@mindwtr/core';
 
 import { SwipeableTaskItem, readTaskRowRenderCount, type TaskRowActions } from './swipeable-task-item';
 import { MoeSwipeActionsTrack } from '@/moe/MoeSwipeActionsTrack';
+import { customTheme } from '@/moe/themes';
+import { expectSwipeButtonContrast } from '@/tests/swipe-button-contrast';
 import { MoeCheckButton } from '../moe/MoeCheckButton';
+import { MoeCompletionCheck } from '../moe/MoeCompletionCheck';
+import { MoeChecklistProgress } from '../moe/MoeChecklistProgress';
 import { subscribeListCompleted } from '../moe/completion';
 import { ToastProvider } from '../contexts/toast-context';
+import { AppPressable } from './app-pressable';
+import { SwipeableTaskItemStatusMenu } from './swipeable-task-item/SwipeableTaskItemStatusMenu';
 
 const promptPreference = vi.hoisted(() => ({ enabled: false }));
-const toastMode = vi.hoisted(() => ({ realProvider: false }));
-const beginInteractiveListLayout = vi.hoisted(() => vi.fn());
+const toastMode = vi.hoisted(() => ({ realProvider: false, readStore: undefined as (() => unknown) | undefined }));
 vi.mock('react-native', async (importOriginal) => {
   const actual = await importOriginal() as any;
-  return { ...actual, Easing: { ...actual.Easing, out: (value: unknown) => value, quad: 'quad', cubic: 'cubic' } };
+  return {
+    ...actual,
+    AccessibilityInfo: { ...actual.AccessibilityInfo, announceForAccessibility: vi.fn(), getRecommendedTimeoutMillis: vi.fn(async (ms: number) => ms) },
+    Easing: { ...actual.Easing, out: (value: unknown) => value, quad: 'quad', cubic: 'cubic' },
+  };
 });
 vi.mock('../moe/preferences', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../moe/preferences')>();
   return { ...actual, getMoePreferences: () => ({ ...actual.getMoePreferences(), nextActionPrompt: promptPreference.enabled }) };
-});
-vi.mock('../moe/MoeCompletionFeedback', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../moe/MoeCompletionFeedback')>();
-  return { ...actual, useMoeInteractiveListLayout: () => beginInteractiveListLayout };
 });
 
 const { addTask, updateTask, restoreTask, undoTaskCompletion, showToast, getChecklistProgress, getTaskAgeLabel, getTaskStaleness, safeFormatDate, safeParseDate, storeState } = vi.hoisted(() => ({
@@ -135,7 +141,7 @@ vi.mock('@mindwtr/core', async (importOriginal) => {
   // Only display formatters are doubled, so rendered text stays deterministic.
   // Everything else is real core on purpose: the stubs this replaced included a
   // `getTaskDateCoherenceIssues` hardcoded to one fixture's dates.
-  return mockCore(importOriginal, () => storeState, {
+  return mockCore(importOriginal, () => toastMode.readStore?.() ?? storeState, {
     getChecklistProgress,
     getTaskAgeLabel,
     getTaskStaleness,
@@ -161,7 +167,7 @@ vi.mock('@/contexts/language-context', () => ({
 
 vi.mock('react-native-gesture-handler', () => ({
   Swipeable: ({ renderLeftActions, renderRightActions, children, ...props }: any) => {
-    const animated = { interpolate: (config: unknown) => ({ config }) };
+    const animated = { addListener: vi.fn(), removeListener: vi.fn(), interpolate: (config: unknown) => ({ config }) };
     return React.createElement(
       'Swipeable',
       props,
@@ -247,6 +253,13 @@ vi.mock('../hooks/use-theme-tokens', () => ({
 }));
 
 vi.mock('lucide-react-native', () => ({
+  ArrowLeft: (props: any) => React.createElement('ArrowLeft', props),
+  BookOpen: (props: any) => React.createElement('BookOpen', props),
+  CalendarDays: (props: any) => React.createElement('CalendarDays', props),
+  Folder: (props: any) => React.createElement('Folder', props),
+  Inbox: (props: any) => React.createElement('Inbox', props),
+  X: (props: any) => React.createElement('X', props),
+  Zap: (props: any) => React.createElement('Zap', props),
   ArrowRight: (props: any) => React.createElement('ArrowRight', props),
   Check: (props: any) => React.createElement('Check', props),
   ChevronDown: (props: any) => React.createElement('ChevronDown', props),
@@ -263,6 +276,9 @@ vi.mock('lucide-react-native', () => ({
 }));
 
 describe('SwipeableTaskItem', () => {
+  const revealActions = (tree: renderer.ReactTestRenderer) => {
+    renderer.act(() => tree.root.findByType('Swipeable' as never).props.onSwipeableOpenStartDrag('right'));
+  };
   const flattenText = (value: unknown): string => {
     if (typeof value === 'string' || typeof value === 'number') return String(value);
     if (Array.isArray(value)) return value.map((item) => flattenText(item)).join('');
@@ -372,9 +388,12 @@ describe('SwipeableTaskItem', () => {
     const press = () => tree.root.findByType(MoeCheckButton).props.onPress();
     renderer.act(() => { press(); press(); });
     expect(onStatusChange).toHaveBeenCalledExactlyOnceWith('done');
+    expect(hapticsMocks.impactAsync).toHaveBeenCalledExactlyOnceWith('rigid');
+    expect(hapticsMocks.notificationAsync).not.toHaveBeenCalled();
     expect(tree.root.findByType(MoeCheckButton).props.disabled).toBe(true);
     expect(celebration).not.toHaveBeenCalled();
     await renderer.act(async () => { finish({ success: false, error: 'disk full' }); });
+    expect(hapticsMocks.notificationAsync).not.toHaveBeenCalled();
     expect(tree.root.findByType(MoeCheckButton).props.checked).toBe(false);
     expect(tree.root.findByType(MoeCheckButton).props.disabled).toBe(false);
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error', message: 'disk full' }));
@@ -385,9 +404,87 @@ describe('SwipeableTaskItem', () => {
       finish({ success: true });
     });
     expect(celebration).toHaveBeenCalledTimes(1);
+    expect(hapticsMocks.impactAsync).toHaveBeenCalledTimes(2);
+    expect(hapticsMocks.notificationAsync).toHaveBeenCalledExactlyOnceWith('success');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ actionLabel: 'Undo' }));
     unsubscribe();
     renderer.act(() => tree.unmount());
+  });
+
+  it.each([false, true])('hands a FLUID confirmation to the actual next UUID and guards rapid taps (final step %s)', async finalStep => {
+    const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    const store = core.useTaskStore;
+    const original = store.getState();
+    const adapter = core.getStorageAdapter();
+    const started = '2026-12-15T10:00:00.000Z';
+    const parent: Task = {
+      id: 'backup', title: 'Check backups', status: 'next', createdAt: started, updatedAt: started,
+      recurrence: { rule: 'daily', strategy: 'fluid', rrule: 'FREQ=DAILY;INTERVAL=3' }, dueDate: '2026-12-17',
+      taskMode: 'list', tags: [], contexts: [],
+      checklist: ['Copy', 'Inspect', 'Verify'].map((title, i) => ({ id: title, title, isCompleted: i !== 2 })),
+    };
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(started));
+    let tree: renderer.ReactTestRenderer | undefined;
+    const status = vi.fn((id: string, status: TaskStatus) => store.getState().updateTask(id, { status }, { captureUpdatedTask: true }));
+    function Upcoming() {
+      const current = React.useSyncExternalStore(store.subscribe, store.getState);
+      const active = current.tasks.find(task => task.status === 'next')!;
+      return <SwipeableTaskItem key={active.id} task={active} isDark={false} tc={customTheme('#2563eb', false)}
+        onStatusChange={next => status(active.id, next)} />;
+    }
+    try {
+      core.setStorageAdapter({
+        getData: async () => ({ tasks: [], projects: [], sections: [], areas: [], settings: {} }),
+        saveData: async () => {},
+      });
+      store.setState({ _allTasks: [parent] });
+      toastMode.readStore = store.getState;
+      getChecklistProgress.mockImplementation(core.getChecklistProgress);
+      renderer.act(() => { tree = renderer.create(<Upcoming />); });
+      const button = () => tree!.root.findByType(MoeCheckButton);
+      const progress = () => tree!.root.findByType(MoeChecklistProgress).props.progress;
+      expect(button().props.checkExit().initialValues.opacity).toBe(0);
+      if (finalStep) {
+        renderer.act(() => tree!.root.findByType(MoeChecklistProgress).props.onPress());
+        renderer.act(() => tree!.root.find(node => node.props.accessibilityLabel === 'Verify').props.onPress());
+        await renderer.act(async () => { await vi.advanceTimersByTimeAsync(48); });
+      } else {
+        await renderer.act(async () => { button().props.onPress(); });
+      }
+      const next = store.getState().tasks.find(task => task.status === 'next')!;
+      expect(next.id).not.toBe(parent.id);
+      expect(next.dueDate).toBe('2026-12-18');
+      expect(next.checklist!.every(item => !item.isCompleted)).toBe(true);
+      expect(button().props.disabled).toBe(true);
+      expect(button().findByType(MoeCompletionCheck).props.releasing).toBe(false);
+      if (finalStep) expect(progress()).toMatchObject({ completed: 3, total: 3 });
+      expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
+        message: expect.stringContaining('Next: Dec 18'), actionLabel: 'Undo',
+      }));
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(140); });
+      expect(button().findByType(MoeCompletionCheck).props.releasing).toBe(true);
+      expect(progress()).toMatchObject({ completed: 0, total: 3 });
+      await renderer.act(async () => {
+        for (let tap = 0; tap < 6; tap++) button().props.onPress();
+      });
+      expect(status).toHaveBeenCalledTimes(finalStep ? 0 : 1);
+      expect(store.getState().tasks).toHaveLength(2);
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(120); });
+      expect(button().props.disabled).toBe(false);
+      expect(button().findAllByType(MoeCompletionCheck)).toHaveLength(0);
+      await renderer.act(async () => { button().props.onPress(); });
+      expect(store.getState().tasks).toHaveLength(3);
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(260); });
+    } finally {
+      renderer.act(() => tree?.unmount());
+      toastMode.readStore = undefined;
+      await core.flushPendingSave();
+      core.resetForTests();
+      core.setStorageAdapter(adapter);
+      store.setState(original, true);
+      vi.useRealTimers();
+    }
   });
 
   it('requires a deliberate horizontal drag before opening swipe actions', () => {
@@ -419,13 +516,73 @@ describe('SwipeableTaskItem', () => {
     });
 
     const swipeable = tree.root.find((node) => (node.type as unknown) === 'Swipeable');
-    expect(swipeable.props.friction).toBe(1.25);
+    expect(swipeable.props.friction).toBe(1);
     expect(swipeable.props.leftThreshold).toBeUndefined();
     expect(swipeable.props.rightThreshold).toBe(72);
     expect(swipeable.props.dragOffsetFromLeftEdge).toBeUndefined();
-    expect(swipeable.props.dragOffsetFromRightEdge).toBe(28);
+    expect(swipeable.props.dragOffsetFromRightEdge).toBe(12);
     expect(swipeable.props.overshootLeft).toBeUndefined();
     expect(swipeable.props.overshootRight).toBe(false);
+    expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(0);
+    revealActions(tree);
+    expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(1);
+    renderer.act(() => swipeable.props.onSwipeableClose('right'));
+    expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(0);
+  });
+
+  it('shares start and due formatting with accessibility and skips hidden ages across row updates', () => {
+    const task = { id: 'clock', title: 'Clock', status: 'next', createdAt: '2026-01-01', updatedAt: '2026-01-01',
+      dueDate: '2026-04-25T14:00:00Z', startTime: '2026-04-24T14:00:00Z' } as Task;
+    const theme = customTheme('#6750a4', false);
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => { tree = renderer.create(<SwipeableTaskItem task={task} isDark={false} tc={theme} />); });
+    expect(safeFormatDate).toHaveBeenCalledTimes(2);
+    renderer.act(() => tree.update(<SwipeableTaskItem task={task} isDark={false} tc={theme} isHighlighted />));
+    expect(safeFormatDate).toHaveBeenCalledTimes(2);
+    expect(getTaskAgeLabel).not.toHaveBeenCalled();
+    renderer.act(() => tree.unmount());
+  });
+
+  it('rechecks urgency when a timed deadline passes on the same local day', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-04-25T11:59:59Z'));
+    safeFormatDate.mockReturnValue('Noon');
+    const task = { id: 'timed', title: 'Report', status: 'next', createdAt: '2026-01-01', updatedAt: '2026-01-01',
+      dueDate: '2026-04-25T12:00:00Z' } as Task;
+    const theme = customTheme('#6750a4', false);
+    let tree!: renderer.ReactTestRenderer;
+    try {
+      renderer.act(() => { tree = renderer.create(<SwipeableTaskItem task={task} isDark={false} tc={theme} />); });
+      expect(getTextColor(tree, 'Noon')).toBe(theme.warning);
+      vi.setSystemTime(new Date('2026-04-25T12:00:01Z'));
+      renderer.act(() => tree.update(<SwipeableTaskItem task={task} isDark={false} tc={theme} isHighlighted />));
+      expect(getTextColor(tree, 'Noon')).toBe(theme.danger);
+    } finally {
+      renderer.act(() => tree.unmount());
+      vi.useRealTimers();
+    }
+  });
+
+  it('lights the star and ticks before a slow write, then restores the controlled state on failure', async () => {
+    let finish!: (result: unknown) => void;
+    updateTask.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const task = { id: 'star-pending', title: 'Slow storage', status: 'next', createdAt: '2026-01-01', updatedAt: '2026-01-01' } as Task;
+    storeState._allTasks = [task];
+    let tree!: renderer.ReactTestRenderer;
+    renderer.act(() => {
+      tree = renderer.create(<SwipeableTaskItem task={task} isDark={false} tc={customTheme('#6750a4', false)} showFocusToggle />);
+    });
+    const star = () => tree.root.findByType('Star' as never);
+    const button = tree.root.findByProps({ accessibilityLabel: 'Add to focus' });
+    renderer.act(() => button.props.onPress({ stopPropagation: vi.fn() }));
+    expect(star().props.fill).toBe('#F59E0B');
+    expect(hapticsMocks.selectionAsync).toHaveBeenCalledOnce();
+    expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { isFocusedToday: true });
+    await renderer.act(async () => finish({ success: false, error: 'disk full' }));
+    expect(star().props.fill).toBe('transparent');
+    expect(hapticsMocks.selectionAsync).toHaveBeenCalledOnce();
+    expect(showToast).toHaveBeenCalledWith(expect.objectContaining({ message: 'disk full', tone: 'error' }));
+    renderer.act(() => tree.unmount());
   });
 
 it('uses the shared rounded star treatment for focused tasks', () => {
@@ -543,14 +700,16 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     && node.props.accessibilityLabel.includes('File taxes')
   ));
   const style = flattenStyle(taskButton.props.style);
-  expect(style.borderColor).toBe('#222222');
+  expect(style.borderColor).toBe('#FFFFFF22');
+  expect(style.borderTopColor).toBe('#FFFFFF36');
   expect(style.borderWidth).not.toBe(2);
   expect(tree.root.find((node) => node.props.accessibilityLabel === 'Remove from focus')).toBeTruthy();
 });
 
-  it('deletes immediately with an undo toast instead of a confirmation', async () => {
+  it('deletes immediately and ignores the undo toast if the task has since been purged', async () => {
     const alertSpy = vi.spyOn(Alert, 'alert');
-    const onDelete = vi.fn();
+    const deletedTask = { id: 'task-1', deletedAt: '2026-06-01T12:00:00Z' };
+    const onDelete = vi.fn(() => { storeState._tasksById.set(deletedTask.id, deletedTask); });
 
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
@@ -579,6 +738,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     const deleteAction = tree.root.find(
       (node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function'
     );
@@ -596,8 +756,6 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     });
 
     expect(onDelete).toHaveBeenCalledTimes(1);
-    expect(beginInteractiveListLayout).toHaveBeenCalledTimes(1);
-    expect(beginInteractiveListLayout.mock.invocationCallOrder[0]).toBeLessThan(onDelete.mock.invocationCallOrder[0]);
     expect(hapticsMocks.impactAsync).toHaveBeenCalledWith('rigid');
     expect(showToast).toHaveBeenCalledWith(expect.objectContaining({
       message: 'Pay rent moved to Trash',
@@ -605,6 +763,10 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       onAction: expect.any(Function),
       replaceKey: 'task-undo',
     }));
+    storeState._tasksById.set(deletedTask.id, { ...deletedTask, purgedAt: '2026-06-01T12:00:01Z' });
+    const undo = showToast.mock.lastCall![0].onAction;
+    await renderer.act(async () => undo());
+    expect(restoreTask).not.toHaveBeenCalled();
   });
 
   it('does not report delete success when the action resolves to a failure', async () => {
@@ -636,6 +798,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     const deleteAction = tree.root.find(
       (node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function'
     );
@@ -653,7 +816,10 @@ it('can keep the focus star without adding a redundant focus outline', () => {
   });
 
   it('surfaces resolved failures from delete undo and focus-star actions', async () => {
-    const onDelete = vi.fn(async () => ({ success: true }));
+    const onDelete = vi.fn(async () => {
+      storeState._tasksById.set('task-1', { id: 'task-1', deletedAt: '2026-06-01T12:00:00Z' });
+      return { success: true };
+    });
     restoreTask.mockResolvedValueOnce({ success: false, error: 'Restore failed' });
     updateTask.mockResolvedValueOnce({ success: false, error: 'Focus update failed' });
     let tree!: renderer.ReactTestRenderer;
@@ -684,6 +850,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     const deleteAction = tree.root.find(
       (node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function'
     );
@@ -870,6 +1037,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
 
   it('uses long press to toggle selection when no custom long-press action is present', () => {
     const onToggleSelect = vi.fn();
+    const edit = vi.fn();
 
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
@@ -891,7 +1059,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
             tint: '#3b82f6',
             warning: '#f59e0b',
           } as any}
-          onPress={vi.fn()}
+          onPress={edit}
           onStatusChange={vi.fn()}
           onDelete={vi.fn()}
           onToggleSelect={onToggleSelect}
@@ -904,11 +1072,20 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       && typeof node.props.onLongPress === 'function'
     ));
 
+    const button = row.findByType(Pressable);
+    const event = { nativeEvent: { pageX: 36, pageY: 128 } };
     renderer.act(() => {
-      row.props.onLongPress();
+      button.props.onPressIn(event);
+      button.props.onLongPress(event);
+      button.props.onPress(event);
     });
 
     expect(onToggleSelect).toHaveBeenCalledTimes(1);
+    expect(hapticsMocks.impactAsync).toHaveBeenCalledTimes(1);
+    expect(edit).not.toHaveBeenCalled();
+    renderer.act(() => { button.props.onPressIn(event); button.props.onPress(event); });
+    expect(edit).toHaveBeenCalledOnce();
+    renderer.act(() => tree.unmount());
   });
 
   it('shows a date-coherence indicator when a task starts after its due date', () => {
@@ -1388,6 +1565,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     renderer.act(() => {
       tree.root.find((node) => node.props.accessibilityLabel === 'More' && typeof node.props.onPress === 'function').props.onPress();
     });
@@ -1544,6 +1722,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(tree.root.findByProps({ accessibilityLabel: 'Ouvrir le projet Mindwtr' })).toBeDefined();
     expect(tree.root.findByProps({ accessibilityLabel: 'Ouvrir le contexte @travail' })).toBeDefined();
     expect(tree.root.findByProps({ accessibilityLabel: 'Ouvrir le tag #urgent' })).toBeDefined();
+    revealActions(tree);
     expect(tree.root.findByProps({ accessibilityLabel: 'Plus' })).toBeDefined();
     const statusButton = tree.root.findByProps({
       accessibilityLabel: 'Changer le statut. Statut actuel : Boite de reception',
@@ -1655,14 +1834,15 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       );
     });
 
+    revealActions(tree);
     renderer.act(() => {
       tree.root.find((node) => node.props.accessibilityLabel === 'More' && typeof node.props.onPress === 'function').props.onPress();
     });
     const doneAction = tree.root.find((node) => node.props.accessibilityLabel === 'Done' && typeof node.props.onLongPress === 'function');
+    expect(doneAction.props.accessibilityHint).toBe('Long-press to complete with a different time');
     renderer.act(() => { doneAction.props.onLongPress(); });
 
     expect(hapticsMocks.selectionAsync).toHaveBeenCalledTimes(1);
-    expect(doneAction.props.accessibilityHint).toBe('Long-press to complete with a different time');
 
     const picker = tree.root.findByType('CompletedAtPicker' as any);
     expect(picker.props.showTimeSpent).toBe(true);
@@ -1676,7 +1856,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       status: 'done',
       completedAt,
       timeSpentMinutes: 45,
-    });
+    }, { captureUpdatedTask: true });
     expect(onStatusChange).not.toHaveBeenCalled();
   });
 
@@ -1728,6 +1908,178 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     });
 
     expect(onStatusChange).toHaveBeenCalledWith('reference');
+  });
+
+  describe('quick task transitions against the upstream store', () => {
+    const sample: Task = {
+      id: 'quick-task', title: 'Book the studio', status: 'inbox', tags: ['music'], contexts: ['@phone'],
+      createdAt: '2026-06-01T00:00:00Z', updatedAt: '2026-06-01T00:00:00Z',
+    };
+    const list: Project = {
+      id: 'studio', title: 'Studio', status: 'active', color: '#6750a4', order: 1, tagIds: [],
+      createdAt: sample.createdAt, updatedAt: sample.updatedAt,
+    };
+    let core: typeof import('@mindwtr/core');
+    let original: ReturnType<typeof core.useTaskStore.getState>;
+    let tree: renderer.ReactTestRenderer;
+
+    beforeEach(async () => {
+      core = await vi.importActual<typeof core>('@mindwtr/core');
+      original = core.useTaskStore.getState();
+      core.setStorageAdapter({
+        getData: async () => ({ tasks: [], projects: [], areas: [], sections: [], settings: {} }),
+        saveData: async () => {},
+      });
+      toastMode.readStore = core.useTaskStore.getState;
+      undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+    });
+    afterEach(async () => {
+      renderer.act(() => tree?.unmount());
+      toastMode.readStore = undefined;
+      await core.flushPendingSave();
+      core.resetForTests();
+      core.useTaskStore.setState(original);
+    });
+
+    function mount(task: Task, otherTasks: Task[] = [], projects: Project[] = [], interactionDisabled = false) {
+      core.useTaskStore.setState({
+        _allTasks: [task, ...otherTasks], _allProjects: projects,
+        settings: { deviceId: 'test', gtd: { focusTaskLimit: 3 } },
+      });
+      renderer.act(() => {
+        tree = renderer.create(<SwipeableTaskItem task={task} isDark={false} tc={customTheme('#6750a4', false)}
+          onStatusChange={status => core.useTaskStore.getState().updateTask(task.id, { status }, { captureUpdatedTask: true })}
+          interactionDisabled={interactionDisabled} />);
+      });
+    }
+    const latest = () => core.useTaskStore.getState()._tasksById.get(sample.id)!;
+    const more = () => {
+      revealActions(tree);
+      renderer.act(() => tree.root.findByProps({ accessibilityLabel: 'More' }).props.onPress());
+      return tree.root.findByType(SwipeableTaskItemStatusMenu);
+    };
+    const press = (node: renderer.ReactTestInstance) => renderer.act(async () => { await node.props.onPress(); });
+    const undo = async () => {
+      const receipt = showToast.mock.calls.findLast(([toast]) => toast.actionLabel === 'Undo')?.[0];
+      expect(receipt).toBeDefined();
+      await renderer.act(async () => { await receipt.onAction(); });
+    };
+
+    it.each(['inbox', 'waiting', 'someday'] as const)('moves %s from the first compact swipe button and undoes after the row unmounts', async status => {
+      mount({ ...sample, status, boardOrder: 4 });
+      revealActions(tree);
+      const rail = tree.root.findByType(MoeSwipeActionsTrack);
+      const actions = rail.findAllByType(AppPressable);
+      expect(actions.map(node => node.props.accessibilityLabel)).toEqual(['Move to Next', 'More', 'Delete task']);
+      expect(actions.map(node => flattenStyle(node.props.style).width)).toEqual([68, 68, 68]);
+      await press(actions[0]);
+      expect(latest()).toMatchObject({ status: 'next', tags: ['music'] });
+      expect(latest().boardOrder).toBeUndefined();
+      expect(hapticsMocks.impactAsync).toHaveBeenCalledTimes(1);
+      renderer.act(() => tree.unmount());
+      await undo();
+      expect(latest()).toMatchObject({ status, boardOrder: 4 });
+    });
+
+    it('moves straight to Next from the sheet and protects a subsequent edit on undo', async () => {
+      mount(sample);
+      const sheet = more();
+      expect(hasText(tree, sample.title)).toBe(true);
+      await press(sheet.findByProps({ accessibilityLabel: 'Move to Next' }));
+      expect(latest().status).toBe('next');
+      await core.useTaskStore.getState().updateTask(sample.id, { title: 'Edited elsewhere' });
+      await undo();
+      expect(latest()).toMatchObject({ title: 'Edited elsewhere', status: 'next' });
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'error' }));
+    });
+
+    it.each([false, true])('toggles the Focus star through the store and restores its previous order (already focused: %s)', async starred => {
+      const before = starred ? { ...sample, status: 'next' as const, isFocusedToday: true, focusOrder: 5 } : sample;
+      mount(before);
+      await press(more().findByProps({ accessibilityLabel: starred ? 'Remove from focus' : 'Add to focus' }));
+      expect(latest()).toMatchObject({ status: 'next', isFocusedToday: !starred });
+      await undo();
+      expect(latest().status).toBe(before.status);
+      expect(Boolean(latest().isFocusedToday)).toBe(starred);
+      expect(latest().focusOrder).toBe(before.focusOrder);
+    });
+
+    it('honors the Focus cap without promoting the inbox task or offering misleading undo', async () => {
+      const focused = [1, 2, 3].map(index => ({ ...sample, id: String(index), status: 'next' as const, isFocusedToday: true }));
+      mount(sample, focused);
+      await press(more().findByProps({ accessibilityLabel: 'Add to focus' }));
+      expect(latest().status).toBe('inbox');
+      expect(latest().isFocusedToday).toBeFalsy();
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'warning' }));
+      expect(showToast.mock.calls.some(([toast]) => toast.onAction)).toBe(false);
+    });
+
+    it('files into an active list, appends at its end, promotes the inbox and undoes the full move', async () => {
+      const previous = { ...list, id: 'previous', title: 'Previous' };
+      const archived = { ...list, id: 'archive', title: 'Archive', status: 'archived' as const };
+      const waiting = { ...list, id: 'waiting', title: 'Paused', status: 'waiting' as const };
+      mount({ ...sample, projectId: previous.id, order: 2, orderNum: 2 },
+        [{ ...sample, id: 'existing', projectId: list.id, order: 7 }], [previous, list, archived, waiting]);
+      const sheet = more();
+      await press(sheet.findByProps({ accessibilityLabel: 'File in a list…' }));
+      expect(sheet.findAllByProps({ accessibilityLabel: archived.title })).toHaveLength(0);
+      expect(sheet.findAllByProps({ accessibilityLabel: waiting.title })).toHaveLength(0);
+      await press(sheet.findByProps({ accessibilityLabel: list.title }));
+      expect(latest()).toMatchObject({ projectId: list.id, status: 'next', order: 8, orderNum: 8 });
+      await undo();
+      expect(latest()).toMatchObject({ projectId: previous.id, status: 'inbox', order: 2, orderNum: 2 });
+    });
+
+    it.each(['inbox', 'next', 'waiting', 'someday', 'done', 'reference'] as const)('commits the %s status tile and restores the source task', async target => {
+      const source: TaskStatus = target === 'inbox' ? 'next' : 'inbox';
+      mount({ ...sample, status: source, priority: 'high', dueDate: '2027-01-10', boardOrder: 2 });
+      const sheet = more();
+      const tiles = sheet.findAllByType(AppPressable).filter(node => node.props.accessibilityState?.selected !== undefined);
+      expect(tiles).toHaveLength(6);
+      expect(tiles.find(node => node.props.accessibilityState?.selected)?.props.accessibilityLabel).toBe(translate('status.' + source));
+      const button = tiles.find(node => node.props.accessibilityLabel === translate('status.' + target))!;
+      expect(button.props.accessibilityRole).toBe('button');
+      await press(button);
+      expect(latest().status).toBe(target);
+      if (target === 'reference') expect(latest().dueDate).toBeUndefined();
+      await undo();
+      expect(latest()).toMatchObject({ status: source, priority: 'high', dueDate: '2027-01-10', tags: ['music'] });
+      if (target !== 'done') expect(latest().boardOrder).toBe(2);
+    });
+
+    it('keeps a read-only row free of mutable swipe and menu controls', () => {
+      mount(sample, [], [], true);
+      expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(0);
+      expect(tree.root.findAllByType(SwipeableTaskItemStatusMenu)).toHaveLength(0);
+    });
+
+    it.each(['existing', 'edited', 'absent'] as const)('undoes reopening a completed recurring task while leaving its %s successor alone', async successorState => {
+      const completedAt = '2026-06-02T14:00:00Z';
+      const before: Task = { ...sample, status: 'done', recurrence: 'daily', dueDate: '2026-06-02', completedAt };
+      const successor: Task = { ...sample, id: 'next-occurrence', status: 'next', dueDate: '2026-06-03',
+        recurrence: { rule: 'daily', seriesId: before.id } };
+      mount(before, successorState === 'absent' ? [] : [successor]);
+      await press(more().findByProps({ accessibilityLabel: 'Next' }));
+      expect(latest().status).toBe('next');
+      if (successorState === 'edited') {
+        await core.useTaskStore.getState().updateTask(successor.id, { title: 'Rebooked for Friday', dueDate: '2026-06-05' });
+      }
+      const others = () => core.useTaskStore.getState()._allTasks.filter(task => task.id !== sample.id);
+      const expected = structuredClone(others());
+      await undo();
+      expect(latest()).toMatchObject({ status: 'done', completedAt, recurrence: before.recurrence, dueDate: before.dueDate });
+      expect(others()).toEqual(expected);
+    });
+
+    it('refuses the reopen undo after an intervening edit to the recurring parent', async () => {
+      mount({ ...sample, status: 'done', recurrence: 'daily', completedAt: '2026-06-02T14:00:00Z' });
+      await press(more().findByProps({ accessibilityLabel: 'Next' }));
+      await core.useTaskStore.getState().updateTask(sample.id, { title: 'Edited after reopening' });
+      await undo();
+      expect(latest()).toMatchObject({ title: 'Edited after reopening', status: 'next' });
+      expect(core.useTaskStore.getState()._allTasks).toHaveLength(1);
+      expect(showToast).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'error' }));
+    });
   });
 
   it('renders the status control as an icon button on single-status lists and still opens the menu', () => {
@@ -1961,7 +2313,9 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(undoToast).toBeDefined();
 
     let pendingUndo!: Promise<void>;
+    hapticsMocks.impactAsync.mockClear();
     renderer.act(() => { pendingUndo = undoToast.onAction(); });
+    expect(hapticsMocks.impactAsync).toHaveBeenCalledOnce();
     expect(pendingUndo).toBeInstanceOf(Promise);
     expect(showToast).not.toHaveBeenCalledWith(expect.objectContaining({ message: 'Could not restore status' }));
     await renderer.act(async () => { rejectUndo(new Error('Could not restore status')); await pendingUndo; });
@@ -1972,14 +2326,15 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     }));
   });
 
-  it('does not expose a task status mutation as a right-swipe action', () => {
+  it.each(['#FFFFFF', '#6750A4'])('reveals legible task actions for dark accent %s without a right-swipe mutation', (accent) => {
     let tree!: renderer.ReactTestRenderer;
+    const theme = customTheme(accent, true);
     renderer.act(() => {
       tree = renderer.create(
         <SwipeableTaskItem
           task={{ id: 'task-1', title: 'Plan release', status: 'next', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' } as any}
-          isDark={false}
-          tc={{ taskItemBg: '#fff', border: '#ddd', text: '#111', secondaryText: '#666', tint: '#2563eb', warning: '#f59e0b' } as any}
+          isDark
+          tc={theme}
           onPress={vi.fn()}
           onStatusChange={vi.fn()}
           onDelete={vi.fn()}
@@ -1988,8 +2343,12 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     });
 
     expect(tree.root.findAll((node) => node.props.accessibilityLabel === 'Done action')).toHaveLength(0);
+    revealActions(tree);
     expect(tree.root.findAllByType(MoeSwipeActionsTrack)).toHaveLength(1);
     const moreAction = tree.root.find((node) => node.props.accessibilityLabel === 'More' && typeof node.props.onPress === 'function');
+    const deleteAction = tree.root.find((node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function');
+    expectSwipeButtonContrast(moreAction, 'MoreHorizontal', theme.onTint);
+    expectSwipeButtonContrast(deleteAction, 'Trash2');
     expect(flattenStyle(moreAction.props.style)).toEqual(expect.objectContaining({
       alignSelf: 'stretch',
       width: 78,
@@ -2015,6 +2374,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     );
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => { tree = renderer.create(renderRow(false)); });
+    revealActions(tree);
     const staleDelete = tree.root.find((node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function').props.onPress;
     renderer.act(() => { tree.update(renderRow(true)); });
     await renderer.act(async () => { staleDelete(); await Promise.resolve(); });
@@ -2032,10 +2392,11 @@ it('can keep the focus star without adding a redundant focus outline', () => {
           tc={{ taskItemBg: '#fff', border: '#ddd', text: '#111', secondaryText: '#666', tint: '#2563eb', warning: '#f59e0b' } as any}
           onPress={vi.fn()}
           onStatusChange={vi.fn()}
-          onDelete={vi.fn().mockResolvedValue({ success: true })}
+          onDelete={() => { storeState._tasksById.set(task.id, { ...task, deletedAt: '2026-06-01T12:00:00Z' }); }}
         />,
       );
     });
+    revealActions(tree);
     const deleteAction = tree.root.find((node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function');
     await renderer.act(async () => { deleteAction.props.onPress(); await Promise.resolve(); await Promise.resolve(); });
 
@@ -2043,6 +2404,93 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       message: 'Buy eggs moved to Trash',
       replaceKey: 'task-undo',
     }));
+  });
+
+  it.each([
+    { lastStep: false, edited: true, reload: false }, { lastStep: true, edited: true, reload: false },
+    { lastStep: false, edited: false, reload: false }, { lastStep: true, edited: false, reload: false },
+    { lastStep: false, edited: true, reload: true }, { lastStep: false, edited: false, reload: true },
+  ])('undoes a recurring completion at 10s of an Android 15s action window (last step $lastStep, edited $edited, reload $reload)', async ({ lastStep, edited, reload }) => {
+    const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    const { useTaskStore: store } = core;
+    const originalState = store.getState();
+    const os = Platform.OS;
+    const started = '2026-10-01T10:00:00.000Z';
+    const parent: import('@mindwtr/core').Task = {
+      id: 'daily-packing', title: 'Pack samples', status: 'next', recurrence: 'daily',
+      checklist: lastStep ? [{ id: 'seal', title: 'Seal box', isCompleted: false }] : [],
+      taskMode: lastStep ? 'list' : 'task', tags: [], contexts: [], createdAt: started, updatedAt: started,
+    };
+    let tree: renderer.ReactTestRenderer | undefined;
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(started));
+    try {
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+      vi.mocked(AccessibilityInfo.getRecommendedTimeoutMillis).mockResolvedValue(15_000);
+      core.setStorageAdapter({
+        getData: async () => ({ tasks: [], projects: [], sections: [], areas: [], settings: {} }),
+        saveData: async () => {},
+      });
+      store.setState({ _allTasks: [parent] });
+      toastMode.realProvider = true;
+      toastMode.readStore = store.getState;
+      undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+      getChecklistProgress.mockImplementation(core.getChecklistProgress);
+      renderer.act(() => {
+        tree = renderer.create(<ToastProvider><SwipeableTaskItem
+          task={parent} isDark={false} tc={customTheme('#2563eb', false)} onPress={vi.fn()}
+          onStatusChange={async status => {
+            const result = await store.getState().moveTask(parent.id, status);
+            if (reload) store.setState({ _allTasks: structuredClone(store.getState()._allTasks) });
+            return result;
+          }} onDelete={vi.fn()}
+        /></ToastProvider>);
+      });
+      const root = tree!.root;
+      if (lastStep) {
+        renderer.act(() => root.find(node => node.props.accessibilityLabel === 'checklist.progress').props.onPress());
+        const step = root.find(node => node.props.accessibilityLabel === 'Seal box');
+        renderer.act(() => step.props.onPress());
+        expect(step.props.accessibilityState.checked).toBe(true);
+        expect(store.getState()._tasksById.get(parent.id)?.status).toBe('next');
+        // Cover the bounded fallback too when the fake display emits no frame.
+        await renderer.act(async () => { await vi.advanceTimersByTimeAsync(48); });
+      } else {
+        await renderer.act(async () => { root.findByType(MoeCheckButton).props.onPress(); });
+      }
+      const successor = store.getState().tasks.find(task => task.id !== parent.id)!;
+      expect(successor).toBeDefined();
+      expect(store.getState()._tasksById.get(parent.id)?.status).toBe('done');
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+      if (edited) {
+        await store.getState().updateTask(successor.id, { title: 'Edited on another device' });
+      }
+      await renderer.act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      const undoButton = root.find(node => node.props.accessibilityRole === 'button' && flattenText(node.props.children) === 'Undo');
+      await renderer.act(async () => { await undoButton.props.onPress(); });
+      expect(undoTaskCompletion).toHaveBeenCalledTimes(1);
+      expect(store.getState()._tasksById.get(parent.id)?.status).toBe('next');
+      if (lastStep) expect(store.getState()._tasksById.get(parent.id)?.checklist).toEqual(parent.checklist);
+      const next = store.getState()._tasksById.get(successor.id)!;
+      if (edited) {
+        expect(next.deletedAt).toBeFalsy();
+        expect(next.title).toBe('Edited on another device');
+        await renderer.act(async () => { await vi.advanceTimersByTimeAsync(200); });
+        expect(JSON.stringify(tree!.toJSON())).toContain('The changed next occurrence was kept.');
+      } else {
+        expect(next.deletedAt).toBeTruthy();
+      }
+    } finally {
+      renderer.act(() => tree?.unmount());
+      toastMode.realProvider = false;
+      toastMode.readStore = undefined;
+      await core.flushPendingSave();
+      core.resetForTests();
+      store.setState(originalState);
+      vi.mocked(AccessibilityInfo.getRecommendedTimeoutMillis).mockImplementation(async ms => ms);
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: os });
+      vi.useRealTimers();
+    }
   });
 
   it('keeps the real completion toast claimed until the real row Undo promise settles', async () => {
@@ -2288,6 +2736,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
 
     expect(updateTask).not.toHaveBeenCalled();
 
+    revealActions(tree);
     const deleteAction = tree.root.find(
       (node) => node.props.accessibilityLabel === 'Delete task' && typeof node.props.onPress === 'function'
     );
@@ -2307,23 +2756,27 @@ it('can keep the focus star without adding a redundant focus outline', () => {
 
   it('uses the body of a list-mode task to expand checklist execution and keeps editing explicit', () => {
     translate.overrides = { 'taskEdit.addItem': 'Add Item' };
+    const expandedRows = new Set(['tag-B/list-task']);
     const onPress = vi.fn();
     const task = {
       id: 'list-task',
       title: 'Pack samples',
       status: 'next',
       taskMode: 'list',
-      checklist: [{ id: 'item-1', title: 'Seal box', isCompleted: false }],
+      checklist: ['Label envelope', 'Count samples', 'Seal box', 'Post', 'File receipt']
+        .map((title, i) => ({ id: String(i), title, isCompleted: i < 2 })),
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     } as any;
     storeState._allTasks = [task];
-    getChecklistProgress.mockReturnValue({ completed: 0, total: 1, percent: 0 });
+    getChecklistProgress.mockReturnValue({ completed: 2, total: 5, percent: 0.4 });
 
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
       tree = renderer.create(<SwipeableTaskItem
         task={task}
+        checklistRowKey="tag-A/list-task"
+        expandedChecklistRows={expandedRows}
         isDark={false}
         tc={{ taskItemBg: '#111', border: '#222', text: '#fff', secondaryText: '#999', tint: '#3b82f6', success: '#16a34a', onTint: '#fff', warning: '#f59e0b' } as any}
         onPress={onPress}
@@ -2337,21 +2790,130 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       && node.props.accessibilityLabel.startsWith('Pack samples')
       && typeof node.props.onPress === 'function'
     ));
-    renderer.act(() => row.props.onPress());
+    expect(row.props.accessibilityState?.expanded).toBe(false);
+    expect(row.props.accessibilityHint).toBe('Double-tap to expand checklist steps.');
+    const actionNames = () => row.props.accessibilityActions.map((action: { name: string }) => action.name);
+    const perform = (name: string) => row.props.onAccessibilityAction({ nativeEvent: { actionName: name } });
+    expect(actionNames()).toContain('expand');
+    expect(actionNames()).not.toContain('collapse');
+    renderer.act(() => { perform('expand'); perform('expand'); });
+    expect([...expandedRows]).toEqual(['tag-B/list-task', 'tag-A/list-task']);
+    expect(row.props.accessibilityState.expanded).toBe(true);
+    expect(tree.root.find(node => node.props.accessibilityLabel === 'Seal box')).toBeTruthy();
+    expect(actionNames()).toContain('collapse');
+    expect(actionNames()).not.toContain('expand');
+    renderer.act(() => { perform('collapse'); perform('collapse'); });
+    expect([...expandedRows]).toEqual(['tag-B/list-task']);
+    expect(row.props.accessibilityState.expanded).toBe(false);
+    expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Seal box')).toHaveLength(0);
+    const progress = tree.root.find(node => node.props.accessibilityLabel === 'checklist.progress');
+    expect(progress.props.accessibilityValue?.text).toBe('2/5');
+    expect(progress.props.unstable_pressDelay).toBe(0);
+    renderer.act(() => progress.props.onPress());
+    expect(progress.props.accessibilityState.expanded).toBe(true);
+    expect(row.props.accessibilityState.expanded).toBe(true);
+    expect(row.props.accessibilityHint).toBe('Double-tap to collapse checklist steps.');
 
     expect(onPress).not.toHaveBeenCalled();
     expect(tree.root.find(node => node.props.accessibilityLabel === 'Seal box')).toBeTruthy();
-    expect(tree.root.find(node => node.props.accessibilityLabel === 'Edit: Checklist')).toBeTruthy();
+    const edit = tree.root.find(node => node.props.accessibilityLabel === 'Edit: Checklist');
+    expect(edit.props.unstable_pressDelay).toBe(0);
+    renderer.act(() => edit.props.onPress());
+    expect(onPress).toHaveBeenCalledExactlyOnceWith('checklist');
     expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Add Item')).toHaveLength(0);
+    renderer.act(() => tree.unmount());
   });
 
-  it('completes the parent when the final historical task-mode checklist item is completed', async () => {
+  it.each(['checklist item', 'task completion'] as const)('replays a preview %s tap against the authoritative task', async (operation) => {
+    const core = await vi.importActual<typeof import('@mindwtr/core')>('@mindwtr/core');
+    const originalState = core.useTaskStore.getState();
+    const originalAdapter = core.getStorageAdapter();
+    const preview: Task = {
+      id: 'startup-checklist', title: 'Restock', status: 'inbox', taskMode: 'task', recurrence: 'daily',
+      contexts: [], tags: [], createdAt: '2026-09-01T09:00:00.000Z', updatedAt: '2026-09-01T09:00:00.000Z',
+      checklist: [{ id: 'x', title: 'First item', isCompleted: false }],
+    };
+    const canonical: Task = { ...preview, status: 'next', isFocusedToday: true, checklist: [
+      { id: 'x', title: 'Renamed on disk', isCompleted: false },
+      { id: 'y', title: 'Disk-only item', isCompleted: false },
+    ] };
+    let release!: () => void;
+    const readGate = new Promise<void>((resolve) => { release = resolve; });
+    const saveData = vi.fn<(data: AppData) => Promise<void>>().mockResolvedValue(undefined);
+    core.setStorageAdapter({
+      getData: async () => {
+        await readGate;
+        return { tasks: [canonical], projects: [], areas: [], sections: [], settings: { deviceId: 'local' } };
+      },
+      saveData,
+    }, { waitForInitialLoad: true });
+    core.useTaskStore.setState({ _allTasks: [preview] });
+    storeState._allTasks = [preview];
+    const unsubscribe = core.useTaskStore.subscribe((state) => { storeState._allTasks = state._allTasks; });
+    updateTask.mockImplementation(core.useTaskStore.getState().updateTask);
+    undoTaskCompletion.mockImplementation(core.undoTaskCompletion);
+    getChecklistProgress.mockReturnValue({ completed: 0, total: 1, percent: 0 });
+    const loaded = core.useTaskStore.getState().fetchData();
+    let tree: renderer.ReactTestRenderer | undefined;
+    try {
+      await renderer.act(async () => {
+        tree = renderer.create(<SwipeableTaskItem task={preview} isDark={false} hideDetails
+          onStatusChange={(status) => core.useTaskStore.getState().moveTask(preview.id, status)}
+          tc={{ taskItemBg: '#fff', border: '#aaa', text: '#111', secondaryText: '#555', tint: '#345', success: '#173', onTint: '#fff' } as any} />);
+      });
+      if (operation === 'checklist item') {
+        const row = tree!.root.find((node) => node.props.accessibilityLabel?.startsWith?.('Restock')
+          && typeof node.props.onPress === 'function');
+        renderer.act(() => row.props.onPress());
+        await renderer.act(async () => {
+          tree!.root.find((node) => node.props.accessibilityLabel === 'First item').props.onPress();
+        });
+      } else {
+        await renderer.act(async () => { tree!.root.findByType(MoeCheckButton).props.onPress(); });
+      }
+      expect(saveData).not.toHaveBeenCalled();
+      await renderer.act(async () => { release(); await loaded; });
+      await core.flushPendingSave();
+      const undo = showToast.mock.calls.find(([toast]) => toast.actionLabel === 'Undo')?.[0];
+      if (operation === 'checklist item') {
+        const tasks = saveData.mock.lastCall![0].tasks;
+        expect(tasks).toHaveLength(1);
+        expect(tasks[0]).toMatchObject({
+          id: preview.id, status: 'next', checklist: [
+            { id: 'x', title: 'Renamed on disk', isCompleted: true },
+            { id: 'y', title: 'Disk-only item', isCompleted: false },
+          ],
+        });
+        expect(undo).toBeUndefined();
+      } else {
+        expect(core.useTaskStore.getState().tasks.map((task) => task.status)).toEqual(['done', 'next']);
+        expect(undo).toBeDefined();
+        await renderer.act(async () => { await undo.onAction(); });
+        await core.flushPendingSave();
+        const active = saveData.mock.lastCall![0].tasks.filter((task) => !task.deletedAt);
+        expect(active).toHaveLength(1);
+        expect(active[0]).toMatchObject({ id: preview.id, status: 'next', isFocusedToday: true, checklist: canonical.checklist });
+      }
+    } finally {
+      release();
+      await loaded;
+      if (tree) await renderer.act(async () => { tree!.unmount(); });
+      unsubscribe();
+      await core.flushPendingSave();
+      core.resetForTests();
+      core.setStorageAdapter(originalAdapter);
+      core.useTaskStore.setState(originalState, true);
+    }
+  });
+
+  it.each([false, true])('completes and offers undo for a historical task-mode final item (recurring: %s)', async (recurring) => {
     const onPress = vi.fn();
     const task = {
       id: 'historical-checklist-task',
       title: 'Restock bathroom',
       status: 'next',
       taskMode: 'task',
+      recurrence: recurring ? 'weekly' : undefined,
       checklist: [
         { id: 'item-1', title: 'Buy face wash', isCompleted: true },
         { id: 'item-2', title: 'Buy toothpaste', isCompleted: true },
@@ -2360,11 +2922,15 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-01T00:00:00.000Z',
     } as any;
+    const receipt = {
+      taskId: task.id, completedAt: '2026-09-17T12:00:00Z',
+      successor: { id: 'restock-next', status: 'next', rev: 1, revBy: 'local', updatedAt: '2026-09-17T12:00:00Z' },
+    };
     storeState._allTasks = [task];
     getChecklistProgress.mockReturnValue({ completed: 2, total: 3, percent: 2 / 3 });
     updateTask.mockImplementation(async (_taskId: string, updates: any) => {
       storeState._allTasks = [{ ...task, ...updates }];
-      return { success: true };
+      return { success: true, recurringCompletion: recurring ? receipt : undefined };
     });
 
     let tree!: renderer.ReactTestRenderer;
@@ -2410,6 +2976,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(completionToast).toBeTruthy();
     await completionToast.onAction();
     expect(undoTaskCompletion).toHaveBeenCalledWith('historical-checklist-task', 'next', false, {
+      ...(recurring ? { recurringCompletion: receipt, onSuccessorPreserved: expect.any(Function) } : {}),
       restoreUpdates: {
         checklist: [
           { id: 'item-1', title: 'Buy face wash', isCompleted: true },
@@ -2426,6 +2993,11 @@ it('can keep the focus star without adding a redundant focus outline', () => {
         ],
       },
     });
+    if (recurring) {
+      undoTaskCompletion.mock.lastCall![3].onSuccessorPreserved();
+      expect(showToast).toHaveBeenLastCalledWith({ tone: 'info', message: 'Completion undone. The changed next occurrence was kept.' });
+    }
+    renderer.act(() => tree.unmount());
   });
 
   it('keeps list progress visible in compact rows while multi-select owns the body press', () => {
@@ -2488,11 +3060,13 @@ it('can keep the focus star without adding a redundant focus outline', () => {
       && node.props.accessibilityLabel.startsWith('Archived release')
       && typeof node.props.onPress === 'function'
     ));
-    renderer.act(() => row.props.onPress());
+    expect(row.props.accessibilityActions.map((action: { name: string }) => action.name)).toEqual(['activate', 'expand']);
+    renderer.act(() => row.props.onAccessibilityAction({ nativeEvent: { actionName: 'expand' } }));
     const item = tree.root.find(node => node.props.accessibilityLabel === 'Build');
     expect(item.props.accessibilityState).toEqual({ checked: true, disabled: true });
     expect(item.props.onPress).toBeUndefined();
     expect(tree.root.findAll(node => node.props.accessibilityLabel === 'Edit: Checklist')).toHaveLength(0);
+    renderer.act(() => tree.unmount());
   });
 
   it('persists the final checklist tick atomically, celebrates the parent, and undoes to the exact prior snapshot', async () => {
@@ -2575,6 +3149,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
         },
       });
     } finally {
+      renderer.act(() => tree.unmount());
       unsubscribe();
     }
   });
@@ -2913,6 +3488,7 @@ it('can keep the focus star without adding a redundant focus outline', () => {
     expect(inspectionButton.props.accessibilityActions).toEqual([{ name: 'activate', label: 'View' }]);
     renderer.act(() => inspectionButton.props.onPress());
     expect(onPress).toHaveBeenCalledTimes(1);
+    renderer.act(() => tree.unmount());
   });
 
   it('starts checklist persistence immediately and blocks later writes after a row becomes read-only', () => {

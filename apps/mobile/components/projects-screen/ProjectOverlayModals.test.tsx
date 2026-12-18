@@ -73,6 +73,11 @@ describe('ProjectImagePreviewModal', () => {
     expect(alertSpy).toHaveBeenCalledWith('Attachments', 'Share unavailable');
     const glassPanel = tree.root.findByType('MoeGlassPanel' as any);
     expect(glassPanel.props.active).toBe(true);
-    expect(glassPanel.parent?.parent?.props.style).toBe(projectsScreenStyles.previewCardFrame);
+    const frame = glassPanel.parent?.parent?.props.style;
+    expect(frame).toContain(projectsScreenStyles.previewCardFrame);
+    expect(frame).toContainEqual(expect.objectContaining({ transform: expect.arrayContaining([
+      expect.objectContaining({ scale: expect.any(Number) }),
+    ]) }));
+    renderer.act(() => tree.unmount());
   });
 });

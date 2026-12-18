@@ -3,7 +3,17 @@ import renderer from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TaskEditViewTab } from './TaskEditViewTab';
+import { MoeChecklistItem } from '@/moe/MoeChecklistItem';
+import { moeHaptic } from '@/moe/haptics';
+import { brandMobileText } from '@/moe/brand-text';
+import { zhHans } from '../../../../packages/core/src/i18n/locales/zh-Hans';
 import { styles as taskEditStyles } from './task-edit-modal.styles';
+
+vi.mock('@/hooks/use-theme-tokens', () => ({ useThemeTokens: () => ({ isMaterial: false }) }));
+
+vi.mock('expo-constants', () => ({ default: { expoConfig: { name: 'Todo Moe Dev' } } }));
+vi.mock('@/moe/haptics', () => ({ moeHaptic: vi.fn() }));
+vi.mock('@/moe/preferences', () => ({ useMoePreferences: () => ({ motion: 'lively' }) }));
 
 function MockTaskStatusBadge(props: any) {
   return React.createElement('TaskStatusBadge', props);
@@ -44,12 +54,12 @@ describe('TaskEditViewTab', () => {
     });
   });
 
-  it('shows the full task title as a wrapping field at the top of the read-only preview', () => {
+  it('preserves the full task title and uses the installed name for the read-only reminder status', () => {
     let tree!: renderer.ReactTestRenderer;
     renderer.act(() => {
       tree = renderer.create(
         <TaskEditViewTab
-          t={(key) => ({ 'taskEdit.titleLabel': 'Title' }[key] ?? key)}
+          t={(key) => brandMobileText(key, zhHans[key] ?? key, 'Todo Moe Dev')}
           tc={{
             text: '#fff',
             secondaryText: '#aaa',
@@ -61,7 +71,9 @@ describe('TaskEditViewTab', () => {
           styles={taskEditStyles as any}
           mergedTask={{
             id: 'task-1',
-            title: 'A very long task title that would otherwise be truncated in the header',
+            title: 'Mindwtr — A very long task title that would otherwise be truncated in the header',
+            dueDate: '2026-04-02T15:00:00.000Z',
+            suppressMindwtrReminders: true,
             status: 'next',
             tags: [],
             contexts: [],
@@ -90,9 +102,10 @@ describe('TaskEditViewTab', () => {
     });
 
     const titleNode = tree.root.findByProps({
-      children: 'A very long task title that would otherwise be truncated in the header',
+      children: 'Mindwtr — A very long task title that would otherwise be truncated in the header',
     });
     expect(titleNode.props.numberOfLines).toBeUndefined();
+    expect(tree.root.findByProps({ children: '已关闭 Todo Moe Dev 提醒' })).toBeTruthy();
   });
 
   it('labels a cancelled read-only task as Cancelled instead of Archived', () => {
@@ -412,6 +425,7 @@ describe('TaskEditViewTab', () => {
           <TaskEditViewTab
             t={(key) => ({ 'taskEdit.addItem': 'Add Item', 'taskEdit.checklist': 'Checklist' }[key] ?? key)}
             tc={{
+              success: '#16a34a',
               text: '#fff',
               secondaryText: '#aaa',
               inputBg: '#111',
@@ -461,6 +475,16 @@ describe('TaskEditViewTab', () => {
 
     // A task with no checklist must not grow a new field.
     expect(findAddInputs(renderPreview([]))).toHaveLength(0);
+
+    const toggle = vi.fn();
+    const formatted = renderPreview([{ id: 'step', title: '**Bread**', isCompleted: false }], toggle);
+    const step = formatted.root.findByType(MoeChecklistItem);
+    expect(step.props.finalStep).toBe(true);
+    expect(step.findByType('MarkdownInlineText' as never).props.markdown).toBe('**Bread**');
+    vi.mocked(moeHaptic).mockClear();
+    renderer.act(() => step.findByProps({ accessibilityRole: 'checkbox' }).props.onPress());
+    expect(toggle).toHaveBeenCalledWith([{ id: 'step', title: '**Bread**', isCompleted: true }]);
+    expect(moeHaptic).toHaveBeenCalledExactlyOnceWith('checklistStepConfirmed');
 
     const tree = renderPreview([{ id: 'item-1', title: 'Bread', isCompleted: false }]);
     expect(findAddInputs(tree)).toHaveLength(1);

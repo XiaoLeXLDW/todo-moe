@@ -10,8 +10,17 @@ import {
   BackgroundSyncInfoCard,
   RecoverySnapshotsCard,
   SyncBackupSection,
+  SyncDiagnosticsCard,
   SyncPreferencesCard,
 } from './sync-settings-sections';
+
+vi.mock('@/components/app-pressable', () => ({ AppPressable: 'AppPressable' }));
+const channel = vi.hoisted(() => ({ development: false }));
+vi.mock('@/lib/app-identity', () => ({ isDevelopmentBuild: () => channel.development }));
+vi.mock('@/lib/sync-encryption-state', () => ({
+  getSyncEncryptionDiagnosticsLines: async () => ['encryption: on'],
+  logSyncEncryptionDiagnosticsBlock: vi.fn(async () => undefined),
+}));
 
 const tc = {
   bg: '#0f172a',
@@ -53,9 +62,29 @@ const renderedText = (tree: renderer.ReactTestRenderer): string[] =>
     .map((node) => node.props.children)
     .filter((child): child is string => typeof child === 'string');
 
+describe('SyncDiagnosticsCard', () => {
+  it.each([false, true])('shows log controls only for Dev, development=%s', async development => {
+    channel.development = development;
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<SyncDiagnosticsCard
+        t={translate} tc={tc} analyticsHeartbeatAvailable={false} analyticsHeartbeatOptedOut
+        loggingEnabled handleClearLog={noop} handleShareLog={noop}
+        toggleAnalyticsHeartbeatOptOut={noop} toggleDebugLogging={noop}
+      />);
+    });
+    const text = renderedText(tree);
+    expect(text).toContain('settings.syncEncryption');
+    for (const key of ['settings.debugLogging', 'settings.shareLog', 'settings.clearLog']) {
+      expect(text.includes(key)).toBe(development);
+    }
+    act(() => tree.unmount());
+  });
+});
+
 describe('SyncBackupSection', () => {
   const actionRows = [
-    ['data-transfer-export', 'settings.exportBackup', 'settings.saveToSyncFolder'],
+    ['data-transfer-export', 'settings.exportBackup', 'settings.exportBackupDesc'],
     ['data-transfer-restore', 'settings.syncMobile.restoreBackup', 'settings.syncMobile.replaceLocalDataFromABackupJsonFile'],
     ['data-transfer-merge', 'settings.mergeBackup', 'settings.mergeBackupDesc'],
     ['add-getting-started-content', 'settings.gettingStartedContentAction', 'settings.gettingStartedContentDesc'],
@@ -243,6 +272,19 @@ describe('SyncBackupSection', () => {
 });
 
 describe('sync settings disclosure accessibility', () => {
+  it('distinguishes failed reads from an empty directory and never offers stale snapshots', () => {
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(<RecoverySnapshotsCard {...baseProps}
+        formatRecoverySnapshotLabel={(name) => name} handleRestoreRecoverySnapshot={noop}
+        isLoadingRecoverySnapshots={false} snapshotLoadFailed recoverySnapshots={['stale']}
+        recoverySnapshotsOpen setRecoverySnapshotsOpen={noop} />);
+    });
+    expect(renderedText(tree)).toContain('mobile.backup.loadFailed');
+    expect(renderedText(tree)).not.toContain('settings.recoverySnapshotsEmpty');
+    expect(tree.root.findAllByProps({ testID: 'recovery-snapshot-stale' })).toHaveLength(0);
+  });
+
   it('shows activity only on the exact recovery snapshot', () => {
     let tree!: renderer.ReactTestRenderer;
     act(() => {
@@ -304,7 +346,7 @@ describe('sync settings disclosure accessibility', () => {
       expect(row.props.accessibilityLabel).toBe(
         `settings.recoverySnapshotsRestoreNamed:${visualMinuteLabel} (${snapshot})`,
       );
-      expect(row.props.accessibilityHint).toBe('settings.recoverySnapshotsConfirm');
+      expect(row.props.accessibilityHint).toBe('mobile.backup.replaces');
       expect(row.props.accessibilityState).toEqual({
         busy: snapshot === secondSnapshot,
         disabled: true,
@@ -340,6 +382,7 @@ describe('sync settings disclosure accessibility', () => {
     });
 
     const disclosure = tree.root.findByProps({ testID: 'recovery-snapshots-disclosure' });
+    expect(renderedText(tree)).toContain('mobile.backup.before');
     expect(disclosure.props.accessibilityRole).toBe('button');
     expect(disclosure.props.accessibilityState).toEqual({ expanded: false });
     const chevron = tree.root.findByProps({ testID: 'recovery-snapshots-chevron' });

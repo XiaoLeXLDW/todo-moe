@@ -1,12 +1,5 @@
 import { WHISPER_MODELS as CORE_WHISPER_MODELS, WHISPER_MODEL_BASE_URL, type WhisperModelDescriptor } from '@mindwtr/core/whisper-models';
-import {
-    getSettingsSearchEntries,
-    getSettingsSearchEntryKeys,
-    LOCALES,
-    resolveSettingsSearchI18nKey,
-    SETTINGS_SEARCH_MOBILE_EXCLUSIONS,
-    type SettingsSearchPageId,
-} from '@mindwtr/core';
+import { canUseJalaliCalendar, LOCALES } from '@mindwtr/core';
 
 import type { Language } from '@/contexts/language-context';
 
@@ -57,182 +50,177 @@ export const SETTINGS_SCREEN_SET: Record<SettingsScreen, true> = {
     about: true,
 };
 
-// Root settings-menu rows the search field filters (see settings.tsx). Each id
-// maps to the i18n keys of the settings its sub-screen(s) render, so the search
-// keywords come from the *translated* setting labels and can't drift when new
-// settings are added. Keep in step with the sub-screens under components/settings.
-export type SettingsMenuRowId =
-    | 'appearance'
-    | 'motion'
-    | 'tasks'
-    | 'general'
-    | 'gtd'
-    | 'manage'
-    | 'notifications'
-    | 'sync'
-    | 'data'
-    | 'advanced'
-    | 'about';
+// Only index controls reachable from these seven rows in the mobile settings menu.
+export type SettingsMenuRowId = 'sync' | 'data' | 'appearance' | 'motion' | 'tasks' | 'general' | 'about';
 
-// Which desktop settings page(s) (see packages/core/src/settings-search-keys.ts)
-// feed each mobile row's derived keywords below. Mobile has 8 rows to
-// desktop's 10 pages: 'ai' folds into 'advanced', and 'integrations' (Obsidian
-// + local calendar-file import) has no mobile row at all — mobile has neither
-// feature, and both keys are on core's SETTINGS_SEARCH_MOBILE_EXCLUSIONS list.
-const DESKTOP_PAGES_FOR_ROW: Record<SettingsMenuRowId, readonly SettingsSearchPageId[]> = {
-    appearance: [], motion: [], tasks: ['gtd', 'manage', 'notifications'],
-    general: ['main', 'ai', 'advanced'],
-    gtd: ['gtd'],
-    manage: ['manage'],
-    notifications: ['notifications'],
-    sync: ['sync'],
-    data: ['data'],
-    advanced: ['ai', 'advanced'],
-    about: ['about'],
+type SearchLabel = string | readonly [chinese: string, english: string];
+type SearchSection = {
+    target?: SettingsScreen;
+    parent?: SearchLabel;
+    section?: SearchLabel;
+    labels: SearchLabel[];
+    aliases?: readonly [string, string];
 };
 
-// Desktop search keys mobile renders under a DIFFERENT i18n key. Mobile
-// namespaces mobile-only labels under settings.mobile.*, settings.gtdMobile.*
-// and settings.syncMobile.* — same English text as the desktop default, a
-// separate key so each platform's translation can diverge. Falls back to
-// core's default resolution (`settings.<key>`) when a key isn't listed here.
-const MOBILE_SEARCH_KEY_OVERRIDES: Partial<Record<string, string>> = {
-    showTaskAge: 'settings.mobile.showTaskAge',
-    defaultScheduleTime: 'settings.gtdMobile.defaultScheduleTime',
-    backgroundSync: 'settings.syncMobile.backgroundSync',
-    restoreBackup: 'settings.syncMobile.restoreBackup',
-    importTodoist: 'settings.syncMobile.importFromTodoist',
-    importTickTick: 'settings.syncMobile.importFromTicktick',
-    importDgt: 'settings.syncMobile.importFromDgtGtd',
-    importOmniFocus: 'settings.syncMobile.importFromOmnifocus',
+export type SettingsSearchAvailability = {
+    development?: boolean;
+    systemLocale?: string;
+    notificationPermission?: { granted: boolean | null } | null;
+    exactAlarms?: boolean;
+    persistentCapture?: boolean;
+    appSearch?: boolean;
 };
 
-function mobileI18nKey(key: string): string {
-    return MOBILE_SEARCH_KEY_OVERRIDES[key] ?? resolveSettingsSearchI18nKey(key);
+// Share these mobile-specific headings between the menu, search breadcrumbs and page headers.
+const subpageTitles = {
+    gtd: ['任务行为', 'Task behavior'],
+    manage: ['文件夹、标签与情境', 'Folders, tags & contexts'],
+    notifications: ['提醒与通知', 'Reminders & notifications'],
+    advanced: ['工具与集成', 'Tools & integrations'],
+} as const;
+
+export function settingsSubpageTitle(id: keyof typeof subpageTitles, language = 'en') {
+    return subpageTitles[id][language.startsWith('zh') ? 0 : 1];
 }
 
-function derivedRowKeys(row: SettingsMenuRowId): string[] {
-    return DESKTOP_PAGES_FOR_ROW[row].flatMap((pageId) =>
-        getSettingsSearchEntryKeys(pageId)
-            .filter((key) => !(key in SETTINGS_SEARCH_MOBILE_EXCLUSIONS))
-            .map(mobileI18nKey),
-    );
-}
+const { gtd: taskBehaviorTitle, advanced: integrationsTitle } = subpageTitles;
 
-// Settings that only exist on mobile, or aren't part of desktop's curated
-// page-search roster at all — layered on top of the derived desktop baseline
-// above. Every key here must be a REAL i18n key that the row's sub-screen
-// actually renders — verified against packages/core/src/i18n/locales/en.ts
-// and the screen source. settings.search.test.ts asserts every key in the
-// combined roster resolves, so a wrong or invented key fails CI rather than
-// silently contributing nothing.
-const MOBILE_ROW_EXTRA_KEYS: Record<SettingsMenuRowId, readonly string[]> = {
-    appearance: ['settings.theme'], motion: [], tasks: [],
-    general: ['settings.theme', 'settings.mobile.appLock', 'settings.privacy', 'settings.appSearchLabel'],
-    gtd: ['settings.gtdMobile.pomodoroSettings', 'settings.dailyReviewConfig'],
-    // manage-settings-screen renders areas/contexts/tags via non-settings keys.
-    // People has no dedicated title key in en.ts, so it is intentionally omitted.
-    manage: ['areas.manage', 'contexts.title', 'tags.title', 'settings.unassignedAreaColor'],
-    notifications: [
-        'settings.dailyDigest', 'settings.weeklyReview',
-        'settings.dueDateNotifications', 'settings.startDateNotifications', 'settings.persistentCaptureLabel',
-    ],
-    // Sync screen (mode === 'sync'): backends + recovery snapshots.
+const mobileSettings: Record<SettingsMenuRowId, SearchSection[]> = {
     sync: [
-        'settings.syncBackend', 'settings.syncBackendWebdav',
-        'settings.cloudProviderDropbox', 'settings.syncHistory', 'settings.recoverySnapshots',
+        { section: 'settings.syncBackend', labels: [
+            'settings.syncBackendWebdav', 'settings.syncFolderLocation', 'settings.webdavUrl', 'settings.webdavUsername',
+            'settings.webdavPassword', 'settings.cloudUrl', 'settings.cloudToken', 'settings.syncEncryption',
+        ] },
+        { labels: ['settings.syncNow', 'settings.syncHistory', 'settings.syncMobile.backgroundSync', 'settings.syncPreferences'] },
     ],
-    // Data screen (mode === 'data'): backup/export, diagnostics (imports/restore are derived above).
-    // No desktop bare key resolves to 'settings.data' itself (the data page's
-    // roster starts at 'dataTransfer'), so it's listed here rather than derived.
-    data: ['settings.data', 'settings.backup', 'settings.exportBackup', 'settings.diagnostics', 'settings.debugLogging'],
-    // Advanced is a two-level menu; index the real AI + Calendar leaf settings
-    // (the row's own title + 'ai' page title are derived above).
-    advanced: [
-        'settings.aiProvider', 'settings.aiModel', 'settings.aiApiKey',
-        'settings.aiProviderOpenAI', 'settings.aiProviderAnthropic', 'settings.aiProviderGemini',
-        // Desktop indexes these on its Integrations page, which has no mobile
-        // row; mobile renders them on the Calendar screen under Advanced.
-        'settings.calendar', 'settings.calendarMobile.icsSubscriptions', 'settings.externalCalendars',
+    data: [
+        { section: 'settings.backup', labels: ['settings.exportBackup', 'settings.exportCsv', 'settings.exportTaskNotes',
+            'settings.syncMobile.restoreBackup', 'settings.mergeBackup'] },
+        { section: 'settings.importData', labels: ['settings.syncMobile.importFromTodoist', 'settings.syncMobile.importFromTicktick',
+            'settings.syncMobile.importFromDgtGtd', 'settings.syncMobile.importFromOmnifocus', 'settings.syncMobile.importFromMindwtrCsv'] },
+        { labels: ['settings.recoverySnapshots', 'settings.gettingStartedContentAction', 'sandbox.open'] },
+        { section: 'settings.diagnostics', labels: ['settings.debugLogging', 'settings.logFile'] },
     ],
-    about: ['settings.changelog', 'settings.checkForUpdates', 'settings.documentation', 'settings.officialWebsite'],
+    appearance: [
+        { section: ['明暗模式', 'Appearance mode'], labels: [['跟随系统', 'System'], ['浅色', 'Light'], ['深色', 'Dark']] },
+        { section: ['配色来源', 'Color source'], labels: [['系统动态色', 'System colors'], ['自定义颜色', 'Custom color']],
+            aliases: ['莫奈 壁纸', 'Monet wallpaper'] },
+        { section: ['自定义颜色', 'Custom color'], labels: [['选择主色', 'Choose an accent'], ['主色 HEX', 'Accent HEX'],
+            ['色相', 'Hue'], ['色阶', 'Tone'], ['配色预览', 'Color preview'], ['应用颜色', 'Apply color']] },
+        { section: ['玻璃效果', 'Glass'], labels: [['关闭', 'Off'], ['柔和', 'Soft'], ['晶体', 'Crystal']],
+            aliases: ['液态玻璃', 'Liquid glass'] },
+    ],
+    motion: [
+        { section: ['动画强度', 'Motion'], labels: [['简洁', 'Reduced'], ['标准', 'Standard'], ['增强', 'Enhanced'], ['夸张', 'Maximal']],
+            aliases: ['减少动态 高刷 刷新率 120Hz 120 Hz', 'animation high refresh rate 120Hz 120 Hz'] },
+        { section: ['触感反馈', 'Haptics'], labels: [['关闭', 'Off'], ['跟随系统', 'System'], ['清脆', 'Crisp'], ['清脆·强', 'Crisp strong']] },
+        { section: ['清单完成庆祝', 'Celebrate completed lists'], labels: [], aliases: ['礼花 彩带 撒花', 'confetti'] },
+        { labels: [['触感试听', 'Haptic audition'],
+            ['清单下一步提示', 'Suggest the next action'], ['动画演示', 'Motion preview']] },
+    ],
+    tasks: [
+        { target: 'gtd', section: taskBehaviorTitle, labels: ['settings.features', 'settings.focusTaskLimit', 'settings.defaultProjectFlowMode',
+            'settings.defaultScheduleTime'], aliases: ['GTD', 'GTD'] },
+        { target: 'gtd-time-estimates', parent: taskBehaviorTitle, labels: ['settings.timeEstimatePresets'] },
+        { target: 'gtd-archive', parent: taskBehaviorTitle, labels: ['settings.autoArchive'] },
+        { target: 'gtd-task-editor', parent: taskBehaviorTitle, section: 'settings.taskEditorLayout', labels: ['taskEdit.checklist'] },
+        { target: 'gtd-pomodoro', parent: taskBehaviorTitle, section: 'settings.gtdMobile.pomodoroSettings', labels: ['settings.featurePomodoro', 'settings.pomodoroCustomPreset',
+            'settings.pomodoroLinkTask', 'settings.pomodoroAutoStartBreaks', 'settings.pomodoroAutoStartFocus', 'settings.pomodoroCompletionAlert'] },
+        { target: 'gtd-capture', parent: taskBehaviorTitle, section: 'settings.captureSettings', labels: ['settings.captureDefault', 'settings.defaultArea', 'settings.captureSaveAudio', 'settings.quickAddAutoClean',
+            'settings.naturalLanguageDates', 'settings.markdownEditorAssist', 'settings.automationCapture'] },
+        { target: 'gtd-inbox', parent: taskBehaviorTitle, section: 'settings.inboxProcessing', labels: ['settings.inboxTwoMinuteEnabled',
+            'settings.inboxProjectFirst', 'settings.inboxContextStepEnabled', 'settings.inboxScheduleEnabled'] },
+        { target: 'gtd-review', parent: taskBehaviorTitle, section: 'settings.reviewSettings', labels: ['settings.weeklyReviewConfig', 'settings.weeklyReviewIncludeContextsStep', 'settings.dailyReviewConfig',
+            'settings.dailyReviewIncludeFocusStep'] },
+        { target: 'manage', section: subpageTitles.manage, labels: ['areas.manage', 'contexts.title', 'tags.title',
+            'people.title', 'viewSections.somedaySections', 'settings.unassignedAreaColor'] },
+        { target: 'notifications', section: subpageTitles.notifications, labels: ['settings.notificationsEnable', 'settings.startDateNotifications',
+            'settings.dueDateNotifications', 'settings.systemNotificationPermission', 'settings.openSystemNotificationSettings',
+            'settings.exactAlarmPermission', 'settings.sendTestNotification', 'settings.persistentCaptureLabel', 'settings.weeklyReview',
+            'settings.weeklyReviewDay', 'settings.weeklyReviewTime', 'settings.dailyDigest', 'settings.dailyDigestMorning', 'settings.dailyDigestEvening'] },
+    ],
+    general: [
+        { target: 'appearance', labels: ['settings.theme'] },
+        { labels: ['settings.language', 'settings.weekStart', 'settings.dateFormat', 'settings.timeFormat',
+            'settings.calendarSystem', 'settings.mobile.showTaskAge', 'settings.mobile.appLock', 'settings.appSearchLabel', 'settings.privacy'] },
+        { target: 'ai', parent: integrationsTitle, section: 'settings.ai', labels: ['settings.aiEnable', 'settings.aiProvider', 'settings.aiMobile.localCustomOpenaiCompatible',
+            'settings.aiModel', 'settings.aiApiKey', 'settings.aiBaseUrl', 'settings.aiCopilotModel', 'settings.aiReasoning',
+            'settings.aiExtraBodyParams', 'settings.aiAdvanced', 'settings.aiRequestTimeout',
+            'settings.speechTitle', 'settings.speechEnable', 'settings.speechProvider', 'settings.aiMobile.localWhisper', 'settings.speechModel',
+            'settings.speechOfflineModel', 'settings.speechLanguage', 'settings.speechMode', 'settings.speechFieldStrategy'] },
+        { target: 'calendar', parent: integrationsTitle, section: 'settings.calendar', labels: ['settings.calendarMobile.icsSubscriptions', 'settings.externalCalendars', 'settings.deviceCalendars',
+            'settings.calendarMobile.pushTasksToCalendar', 'settings.calendarMobile.syncTarget'] },
+        { target: 'advanced', labels: [integrationsTitle] },
+    ],
+    about: [
+        { labels: [['下载与更新', 'Download & updates'], ['使用帮助', 'Help'], ['反馈问题', 'Report a problem'],
+            ['源代码', 'Source code'], ['隐私说明', 'Privacy information'], ['开源许可与致谢', 'Open-source licenses & credits'],
+            ['构建信息', 'Build information']] },
+    ],
 };
 
-export const SETTINGS_MENU_KEYWORD_KEYS: Record<SettingsMenuRowId, readonly string[]> = {
-    appearance: ['settings.theme'], motion: [], tasks: [...derivedRowKeys('tasks'), ...MOBILE_ROW_EXTRA_KEYS.gtd, ...MOBILE_ROW_EXTRA_KEYS.manage, ...MOBILE_ROW_EXTRA_KEYS.notifications],
-    general: [...derivedRowKeys('general'), ...MOBILE_ROW_EXTRA_KEYS.general, ...MOBILE_ROW_EXTRA_KEYS.advanced],
-    gtd: [...derivedRowKeys('gtd'), ...MOBILE_ROW_EXTRA_KEYS.gtd],
-    manage: [...derivedRowKeys('manage'), ...MOBILE_ROW_EXTRA_KEYS.manage],
-    notifications: [...derivedRowKeys('notifications'), ...MOBILE_ROW_EXTRA_KEYS.notifications],
-    sync: [...derivedRowKeys('sync'), ...MOBILE_ROW_EXTRA_KEYS.sync],
-    data: [...derivedRowKeys('data'), ...MOBILE_ROW_EXTRA_KEYS.data],
-    advanced: [...derivedRowKeys('advanced'), ...MOBILE_ROW_EXTRA_KEYS.advanced],
-    about: [...derivedRowKeys('about'), ...MOBILE_ROW_EXTRA_KEYS.about],
-};
+export type SettingsMenuMatch = { title: string; path: string; target?: SettingsScreen };
 
-// Build the searchable haystack for a menu row: its title, description, and the
-// translated labels of the settings its sub-screen renders. `t` returns the key
-// itself when a translation is missing, so those non-labels are dropped.
-export function buildSettingsMenuSearchText(
-    id: SettingsMenuRowId,
-    title: string,
-    description: string | undefined,
-    t: (key: string) => string,
-): string {
-    const keywordLabels = (SETTINGS_MENU_KEYWORD_KEYS[id] ?? [])
-        .map((key) => ({ key, value: t(key) }))
-        // `t` returns the key when a translation is missing; drop those non-labels.
-        .filter(({ key, value }) => value && value !== key)
-        .map(({ value }) => value);
-    const productKeywords = id === 'appearance' ? '玻璃 莫奈 壁纸 配色 色相 自定义 颜色 HEX glass monet wallpaper color hue accent'
-        : id === 'motion' ? '动画 触感 庆祝 预览 减少动态 效果 animation motion haptic celebration preview reduced'
-        : '';
-    return [title, description ?? '', ...keywordLabels, productKeywords].join(' ').toLowerCase();
+function rowEntries(id: SettingsMenuRowId, rowTitle: string, t: (key: string) => string, language: string, availability: SettingsSearchAvailability) {
+    const isVisible = (label: SearchLabel) => {
+        switch (label) {
+            case 'settings.debugLogging':
+            case 'settings.logFile':
+                return availability.development === true;
+            case 'settings.calendarSystem':
+                return canUseJalaliCalendar({ language, systemLocale: availability.systemLocale });
+            case 'settings.systemNotificationPermission':
+                return Boolean(availability.notificationPermission);
+            case 'settings.openSystemNotificationSettings':
+                return Boolean(availability.notificationPermission && availability.notificationPermission.granted !== true);
+            case 'settings.sendTestNotification':
+                return availability.notificationPermission?.granted === true;
+            case 'settings.exactAlarmPermission':
+                return availability.exactAlarms === true;
+            case 'settings.persistentCaptureLabel':
+                return availability.persistentCapture === true;
+            case 'settings.appSearchLabel':
+                return availability.appSearch !== false;
+            default:
+                return true;
+        }
+    };
+    const translate = (label: SearchLabel) => {
+        if (typeof label !== 'string') return label[language.startsWith('zh') ? 0 : 1];
+        const value = t(label);
+        return value !== label ? value : '';
+    };
+    return mobileSettings[id].flatMap(({ target, parent, section, labels, aliases }) => {
+        const heading = section && translate(section);
+        const parentPath = parent ? `${rowTitle} → ${translate(parent)}` : rowTitle;
+        const path = heading ? `${parentPath} → ${heading}` : parentPath;
+        const entries = labels.filter(isVisible).map(translate).filter(Boolean).map(title => ({ title, path, target, aliases: '' }));
+        return heading ? [{ title: heading, path: parentPath, target, aliases: aliases ? translate(aliases) : '' }, ...entries] : entries;
+    });
 }
 
-// Which setting inside a menu row the query actually hit, and where it lives
-// ("GTD → Default capture method"). The row itself still navigates to its
-// sub-screen; this only tells the user why the row matched — the same
-// page/section path desktop shows in its results list.
-export type SettingsMenuMatch = { title: string; path: string };
+export function buildSettingsMenuSearchText(
+    id: SettingsMenuRowId, title: string, description: string | undefined, t: (key: string) => string, language = 'en',
+    availability: SettingsSearchAvailability = {},
+): string {
+    return [title, description ?? '', ...rowEntries(id, title, t, language, availability).flatMap(entry => [entry.title, entry.aliases])].join(' ').toLowerCase();
+}
 
 export function findSettingsMenuMatch(
-    id: SettingsMenuRowId,
-    rowTitle: string,
-    t: (key: string) => string,
-    query: string,
+    id: SettingsMenuRowId, rowTitle: string, t: (key: string) => string, query: string, language = 'en',
+    availability: SettingsSearchAvailability = {},
 ): SettingsMenuMatch | null {
     const q = query.trim().toLowerCase();
     if (!q) return null;
-    // `t` echoes the key back when a translation is missing; those aren't labels.
-    const label = (key: string): string | null => {
-        const value = t(key);
-        return value && value !== key ? value : null;
-    };
-    let fallback: SettingsMenuMatch | null = null;
-    for (const pageId of DESKTOP_PAGES_FOR_ROW[id]) {
-        for (const entry of getSettingsSearchEntries(pageId)) {
-            if (entry.key in SETTINGS_SEARCH_MOBILE_EXCLUSIONS) continue;
-            const title = label(mobileI18nKey(entry.key));
-            if (!title || title === rowTitle) continue;
-            const lower = title.toLowerCase();
-            if (!lower.includes(q)) continue;
-            const sectionTitle = entry.section ? label(mobileI18nKey(entry.section)) : null;
-            const match: SettingsMenuMatch = {
-                title,
-                path: sectionTitle && sectionTitle !== title ? `${rowTitle} → ${sectionTitle}` : rowTitle,
-            };
-            if (lower.startsWith(q)) return match;
-            fallback = fallback ?? match;
-        }
-    }
-    return fallback;
+    const matches = rowEntries(id, rowTitle, t, language, availability).filter(({ title, aliases }) =>
+        title !== rowTitle && (title.toLowerCase().includes(q) || aliases.toLowerCase().includes(q)));
+    const match = matches.find(({ title }) => title.toLowerCase() === q)
+        ?? matches.find(({ title }) => title.toLowerCase().startsWith(q)) ?? matches[0];
+    return match ? { title: match.title, path: match.path, target: match.target } : null;
 }
 
 export function settingsMenuMatchesQuery(searchText: string, query: string): boolean {
-    const trimmed = query.trim().toLowerCase();
-    if (!trimmed) return true;
-    return searchText.includes(trimmed);
+    return searchText.includes(query.trim().toLowerCase());
 }
 
 // 'en' plus every locale in the LOCALES table (@mindwtr/core, from i18n/i18n-locales.ts) —
@@ -270,7 +258,6 @@ export type MobileExtraConfig = {
     feedbackEndpointUrl?: string;
     isFossBuild?: boolean | string;
     dropboxAppKey?: string;
-    promptTestControlsEnabled?: boolean | string;
 };
 
 export type CloudProvider = 'selfhosted' | 'dropbox' | 'cloudkit';

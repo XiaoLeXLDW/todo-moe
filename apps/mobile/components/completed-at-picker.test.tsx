@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { CompletedAtPicker } from './completed-at-picker';
 
+vi.mock('@/contexts/theme-context', () => ({ useTheme: () => ({ isDark: false }) }));
 vi.mock('@react-native-community/datetimepicker', () => ({
     __esModule: true,
     default: (props: any) => React.createElement('DateTimePicker', props),

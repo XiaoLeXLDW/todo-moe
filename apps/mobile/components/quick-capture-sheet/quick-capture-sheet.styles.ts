@@ -16,7 +16,7 @@ export const styles = StyleSheet.create({
   sheetMotion: { flexShrink: 1, width: '100%', maxWidth: MOE_VISUAL.contentMaxWidth, alignSelf: 'center' },
   dragHandleArea: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
   dragHandle: { width: 36, height: 3, borderRadius: 2, opacity: 0.32, alignSelf: 'center', marginBottom: 6 },
-  closeButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  closeButton: { width: 44, height: 44, borderRadius: MOE_VISUAL.pillRadius, alignItems: 'center', justifyContent: 'center' },
   sheet: {
     // The keyboard-constrained viewport (or iOS padding parent) can leave less room
     // than sheetMaxHeight allows; without this the bottom-anchored sheet overflows past
@@ -47,7 +47,7 @@ export const styles = StyleSheet.create({
   input: {
     flex: 1,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
@@ -82,9 +82,9 @@ export const styles = StyleSheet.create({
     flexShrink: 0,
   },
   recordButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
@@ -182,11 +182,11 @@ export const styles = StyleSheet.create({
   noteInput: {
     marginTop: 6,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    minHeight: 64,
+    minHeight: 44,
     // A long note scrolls inside the input instead of pushing the pickers
     // below it out of the scroll area's reachable height.
     maxHeight: 120,
@@ -220,6 +220,9 @@ export const styles = StyleSheet.create({
     textAlign: 'center',
   },
   syntaxHelpToggle: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    paddingHorizontal: 10,
+    marginLeft: -10,
     flexDirection: 'row',
     alignItems: 'center',
     alignSelf: 'flex-start',
@@ -324,7 +327,6 @@ export const styles = StyleSheet.create({
     fontSize: 13,
   },
   saveText: {
-    color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 13,
   },
@@ -342,7 +344,8 @@ export const styles = StyleSheet.create({
   },
   pickerCard: {
     width: '100%',
-    borderRadius: 16,
+    maxHeight: '100%',
+    borderRadius: MOE_VISUAL.panelRadius,
     borderWidth: 1,
     padding: 16,
   },
@@ -353,21 +356,24 @@ export const styles = StyleSheet.create({
   },
   pickerInput: {
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.fieldRadius,
     paddingHorizontal: 10,
     paddingVertical: 8,
     fontSize: 14,
   },
   pickerList: {
+    overflow: 'hidden',
+    flexShrink: 1,
     marginTop: 10,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: MOE_VISUAL.controlRadius,
     maxHeight: 220,
   },
   pickerListContent: {
-    paddingVertical: 6,
+    padding: 4,
   },
   pickerRow: {
+    borderRadius: MOE_VISUAL.controlRadius,
     paddingHorizontal: 12,
     paddingVertical: 10,
     flexDirection: 'row',
@@ -391,11 +397,18 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   bulkConfirmButton: {
+    borderRadius: MOE_VISUAL.pillRadius,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  selectedContextWrap: {
+  selectedContextScroll: {
     marginTop: 8,
+    flexGrow: 0,
+    maxHeight: 84,
+  },
+  selectedContextWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
