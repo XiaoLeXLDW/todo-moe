@@ -6,24 +6,33 @@ import type { AddressInfo } from 'node:net';
 import { basename, join, resolve, sep } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import { parsePublishArgs, publishRelease } from './publish-release.mjs';
+import { renderReleaseNotes } from './release-notes.mjs';
 
 const root = resolve(import.meta.dir, '../../build/moe/publish-fixtures');
 const created: string[] = [];
 const digest = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 const sha = 'a'.repeat(40);
 const packageName = 'io.github.xiaolexldw.todomoe';
-const notesRecord = '# Stable acceptance record\n\nDevice acceptance stays explicit.\n';
+const notesRecord = '# 0.1.0\n\nVersion summary.\n';
 function fixture(payload = 'signed APK fixture', code = 1) {
     mkdirSync(root, { recursive: true });
     const directory = mkdtempSync(join(root, 'release-')); created.push(directory);
     const signed = join(directory, 'signed'); mkdirSync(signed);
     const filename = `todo-moe-0.1.0-stable-vc${code}.apk`;
-    const notes = `# Todo Moe 0.1.0\n\nSource ${sha}\nAPK SHA-256 ${digest(payload)}\n`;
-    const manifest = {
-        sourceSha: sha, dirty: false, channel: 'stable', androidPackage: packageName,
+    const release = {
+        sourceSha: sha, upstreamSha: 'b'.repeat(40), dirty: false, channel: 'stable', androidPackage: packageName,
         version: '0.1.0', versionCode: code, certificateSha256: 'c'.repeat(64), unsignedSha256: 'd'.repeat(64),
         artifacts: [{ file: filename, bytes: Buffer.byteLength(payload), sha256: digest(payload) }],
-        releaseNotes: { file: 'RELEASE-NOTES.md', sha256: digest(notes), versionRecord: 'docs/todo-moe/docs/versions/0.1.0-stable.md', versionRecordSha256: digest(notesRecord) },
+    };
+    const versionRecord = 'docs/todo-moe/docs/versions/0.1.0.md';
+    const versionRecordSha256 = digest(notesRecord);
+    const notes = renderReleaseNotes({
+        schemaVersion: 1, version: release.version, changes: ['新增今日清单。'],
+        versionRecord, versionRecordSha256, versionRecordContent: notesRecord,
+    }, release, release.artifacts[0], release.certificateSha256);
+    const manifest = {
+        ...release,
+        releaseNotes: { file: 'RELEASE-NOTES.md', sha256: digest(notes), versionRecord, versionRecordSha256 },
     };
     writeFileSync(join(signed, filename), payload);
     writeFileSync(join(signed, 'RELEASE-NOTES.md'), notes);
@@ -419,7 +428,21 @@ test('uploads four verified assets as draft and publishes only after the final r
     expect(server.state.writes.at(-1)?.kind).toBe('publish');
     expect(server.state.assets.map((asset) => asset.name).sort()).toEqual([f.filename, 'release-manifest.json', 'SHA256SUMS', 'RELEASE-NOTES.md'].sort());
     expect(server.state.downloads).toBeGreaterThan(0);
-    expect(digest(readFileSync(join(f.signed, 'RELEASE-NOTES.md')))).toBe(f.manifest.releaseNotes.sha256);
+    const notes = readFileSync(join(f.signed, 'RELEASE-NOTES.md'), 'utf8');
+    expect(digest(notes)).toBe(f.manifest.releaseNotes.sha256);
+    expect(notes).not.toContain('todo-moe-publish-intent');
+    expect(notes).not.toContain(notesRecord.trim());
+    expect(server.state.release!.body).toBe(`${notes.trimEnd()}\n\n<!-- todo-moe-publish-intent:v1:${result.intent} -->\n`);
+});
+
+test('rejects a publication marker supplied inside hash-matched release notes', async () => {
+    const f = fixture(); const server = remote();
+    const notes = `# Todo Moe 0.1.0\n\n<!-- todo-moe-publish-intent:v1:${'a'.repeat(64)} -->\n`;
+    writeFileSync(join(f.signed, 'RELEASE-NOTES.md'), notes);
+    f.manifest.releaseNotes.sha256 = digest(notes);
+    writeFileSync(join(f.signed, 'release-manifest.json'), JSON.stringify(f.manifest));
+    await expect(publishRelease(f.options, server.dependencies)).rejects.toThrow('reserved publication marker');
+    expect(server.state.writes).toHaveLength(0);
 });
 
 test('an interrupted upload retains its exact draft and same-artifact retry only fills missing assets', async () => {

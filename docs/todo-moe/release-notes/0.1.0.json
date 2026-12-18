@@ -2,22 +2,8 @@
   "schemaVersion": 1,
   "version": "0.1.0",
   "changes": [
-    "Android日用入口整理为今天、清单和收件箱，保留原任务、文件夹与分组数据模型。",
-    "接入家族猫咪图标、三种主题和完整SukiSU Compose液态底栏，保留原版透镜、着色标签副本、高光与按压拖动。",
-    "完成反馈立即执行原任务操作，支持快速撤销；新增面板保留草稿与焦点，修复折叠导致Activity重建丢失草稿。",
-    "保留独立Dev/Stable身份及现有备份、上游合并和受控发行流程；本轮按用户选择关闭同步。"
+    "提供「今天」「清单」「收件箱」三个入口，加入液态玻璃底栏和主题切换。",
+    "快速记录支持保留草稿，任务完成后可以撤销。"
   ],
-  "knownIssues": [
-    "首版主要在MIX Fold 2 / Android 15验收，其他设备及长期功耗尚未完成全面验证。",
-    "原生液态底栏使用Android API33及以上能力；其他设备保留兼容导航。现有真机证据仅限MIX Fold 2，旧渲染器性能数据不代表新底栏。",
-    "Dev与Stable数据独立，迁移时需先从Dev导出备份，再在Stable恢复并核对。"
-  ],
-  "supportedDevices": [
-    "构建目标为Android arm64-v8a，最低API24；实际设备证据来自Xiaomi MIX Fold 2、Android15/API35的Dev候选，不能外推为所有机型或Stable身份已验。"
-  ],
-  "validation": [
-    "原生模块编译和9项检查、导航桥接22项测试及TypeScript检查通过；vc32已干净构建并同证书覆盖安装。",
-    "vc32实测冷启动、透镜放大与折射、拖动/取消、静止/后台恢复和新增面板隐藏/返回；假数据演示已录制。分版本证据与剩余项见候选记录。"
-  ],
-  "versionRecord": "docs/todo-moe/docs/versions/0.1.0-dev-vc32-2026-09-12.md"
+  "versionRecord": "docs/todo-moe/docs/versions/0.1.0.md"
 }

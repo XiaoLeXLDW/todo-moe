@@ -32,14 +32,15 @@ function runBash(command: string, cwd: string, env: Record<string, string> = {})
     return spawnSync(shell, ['-e', '-c', command], { cwd, env: { ...process.env, TMPDIR: '.', ...env }, encoding: 'utf8' });
 }
 
-test('the standalone APK build gates upload on both native release unit-test suites', () => {
+test('the standalone APK build gates upload on every native release unit-test suite', () => {
     const build = steps('moe-build-android', 'build');
     const buildIndex = build.findIndex(step => step.run?.includes('node scripts/moe/build-android.mjs'));
     const uploadIndex = build.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'));
     expect(buildIndex).toBeGreaterThanOrEqual(0);
     expect(uploadIndex).toBeGreaterThan(buildIndex);
     const beforeUpload = build.slice(buildIndex + 1, uploadIndex);
-    for (const task of [':android-widget:testReleaseUnitTest', ':moe-glass:testReleaseUnitTest']) {
+    for (const module of ['android-widget', 'moe-glass', 'context-automation', 'attachment-file-installer', 'sync-file-lock']) {
+        const task = `:${module}:testReleaseUnitTest`;
         const unitTests = beforeUpload.find(step => step.run?.split(/\s+/).includes(task));
         expect(unitTests, task).toBeDefined();
         expect(unitTests?.['working-directory']).toBe('apps/mobile/android');

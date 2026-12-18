@@ -63,6 +63,7 @@ type SearchSection = {
 };
 
 export type SettingsSearchAvailability = {
+    development?: boolean;
     systemLocale?: string;
     notificationPermission?: { granted: boolean | null } | null;
     exactAlarms?: boolean;
@@ -163,6 +164,9 @@ export type SettingsMenuMatch = { title: string; path: string; target?: Settings
 function rowEntries(id: SettingsMenuRowId, rowTitle: string, t: (key: string) => string, language: string, availability: SettingsSearchAvailability) {
     const isVisible = (label: SearchLabel) => {
         switch (label) {
+            case 'settings.debugLogging':
+            case 'settings.logFile':
+                return availability.development === true;
             case 'settings.calendarSystem':
                 return canUseJalaliCalendar({ language, systemLocale: availability.systemLocale });
             case 'settings.systemNotificationPermission':
@@ -254,7 +258,6 @@ export type MobileExtraConfig = {
     feedbackEndpointUrl?: string;
     isFossBuild?: boolean | string;
     dropboxAppKey?: string;
-    promptTestControlsEnabled?: boolean | string;
 };
 
 export type CloudProvider = 'selfhosted' | 'dropbox' | 'cloudkit';

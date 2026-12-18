@@ -14,6 +14,9 @@ function rewriteTree(root, scheme, packageName) {
             let after = before.replace(/\/\/ Todo Moe retains upstream patch marker: mindwtr:\/\/\/focus\r?\n/g, '')
                 .replace(/(?:mindwtr|todomoe(?:-dev)?):\/\//g, `${scheme}://`)
                 .replace(/android:scheme="(?:mindwtr|todomoe(?:-dev)?)"/g, `android:scheme="${scheme}"`)
+                // Expo appends a launcher scheme on every channel switch. Stable only handles app links.
+                .replace(/android:scheme="exp\+todo-moe(?:-dev)?"/g,
+                    scheme === 'todomoe' ? 'android:scheme="todomoe"' : 'android:scheme="exp+todo-moe-dev"')
                 .replace(/\.scheme\("(?:mindwtr|todomoe(?:-dev)?)"\)/g, `.scheme("${scheme}")`)
                 .replace(/(?:tech\.dongdongbh\.mindwtr|io\.github\.xiaolexldw\.todomoe(?:\.dev)?)\.action\./g, `${packageName}.action.`);
             // Preserve the upstream patch registry's idempotence guard without

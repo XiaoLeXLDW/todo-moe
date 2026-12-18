@@ -1,5 +1,3 @@
-# Todo Moe privacy entry
+# Todo Moe 隐私说明
 
-The canonical privacy information for the Todo Moe mobile build is [the repository privacy notice](../../PRIVACY.md).
-
-This compatibility path remains for mobile metadata and inherited tooling. Build configuration and third-party services can differ, so the root notice is the maintained source.
+[查看 Android 版的隐私说明](../../PRIVACY.md)，了解本机存储、同步、权限和诊断日志。

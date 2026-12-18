@@ -45,10 +45,17 @@ if (process.env.MOE_SIGNING_INTEGRATION !== '1' || process.versions.bun) {
   const sourceApk = join(unsignedDir, sourceArtifact.file);
   const sourceApkDigest = fileDigest(sourceApk);
   assert.equal(sourceApkDigest, sourceArtifact.sha256, 'The original unsigned test APK checksum must match.');
-  assert.equal(sourceManifest.versionCode, 1, 'This explicit fixture verifies the supplied vc1 test APK.');
+  assert.equal(sourceManifest.channel, 'stable');
+  assert.equal(sourceManifest.androidPackage, 'io.github.xiaolexldw.todomoe');
+  assert.match(sourceManifest.version, /^\d+\.\d+\.\d+$/);
+  assert.ok(Number.isSafeInteger(sourceManifest.versionCode) && sourceManifest.versionCode > 0);
   const hasBuildNotes = Object.hasOwn(sourceManifest, 'releaseNotes');
   // New builder output must validate as-is. Only the historical unsigned
   // artifact without a descriptor may use the artificial notes below.
+  if (!hasBuildNotes) {
+    assert.equal(sourceManifest.version, '0.1.0');
+    assert.equal(sourceManifest.versionCode, 1);
+  }
   const sourceNotes = hasBuildNotes ? readArtifactReleaseNotes(unsignedDir, sourceManifest) : null;
   const sourceNotesPath = hasBuildNotes ? join(unsignedDir, 'release-notes-input.json') : null;
   const sourceNotesBytes = sourceNotesPath ? readFileSync(sourceNotesPath) : null;
@@ -121,17 +128,13 @@ if (process.env.MOE_SIGNING_INTEGRATION !== '1' || process.versions.bun) {
     MOE_KEY_PASSWORD: password, MOE_KEY_ALIAS: 'fixture-signer', MOE_CERT_SHA256: certificateSha256,
   };
 
-  const fixtureVersionRecord = '# Host signing fixture\n\nArtificial fixture only. No device acceptance or release claim.\n';
+  const fixtureVersionRecord = '# Host signing fixture\n\nVersion summary.\n';
   const defaultNotes = sourceNotes ?? {
     schemaVersion: 1, version: sourceManifest.version,
     changes: ['Exercise the real Android signing orchestration with an ephemeral TEST certificate.'],
-    knownIssues: [],
-    supportedDevices: ['Host fixture only; no device installation is performed.'],
-    validation: ['Synthetic release-note input for integration assertions, not an acceptance statement.'],
-    versionRecord: 'docs/todo-moe/docs/versions/v0.1.0.md',
+    versionRecord: 'docs/todo-moe/docs/versions/0.1.0.md',
     versionRecordContent: fixtureVersionRecord, versionRecordSha256: digest(Buffer.from(fixtureVersionRecord, 'utf8')),
   };
-  const versionRecordContent = defaultNotes.versionRecordContent;
   t.diagnostic(sourceNotesBytes
     ? `Using the original builder sidecar, SHA-256 ${digest(sourceNotesBytes)}.`
     : 'Historical artifact has no notes sidecar; using artificial host-only notes.');
@@ -190,30 +193,38 @@ if (process.env.MOE_SIGNING_INTEGRATION !== '1' || process.versions.bun) {
     assert.equal(certs[0][1].toLowerCase(), certificateSha256, 'APK must carry the independently exported temporary certificate.');
     assert.equal(fileDigest(signedApk), release.artifacts[0].sha256);
     run(zipalign, ['-c', '-P', '16', '4', signedApk]);
-    assert.match(run(aapt, ['dump', 'badging', signedApk]), /package: name='io\.github\.xiaolexldw\.todomoe' versionCode='1' versionName='0\.1\.0'/);
+    assert.ok(run(aapt, ['dump', 'badging', signedApk]).includes(
+      `package: name='${sourceManifest.androidPackage}' versionCode='${sourceManifest.versionCode}' versionName='${sourceManifest.version}'`));
     assert.equal(release.releaseNotes.file, 'RELEASE-NOTES.md');
     const renderedNotes = readFileSync(join(output, 'RELEASE-NOTES.md'), 'utf8');
     assert.equal(digest(Buffer.from(renderedNotes)), release.releaseNotes.sha256);
     assert.equal(release.releaseNotes.versionRecord, defaultNotes.versionRecord);
     assert.equal(release.releaseNotes.versionRecordSha256, defaultNotes.versionRecordSha256);
-    assert.ok(renderedNotes.includes(versionRecordContent.trim()), 'Version record must be embedded in the rendered notes.');
-    assert.ok(renderedNotes.includes(defaultNotes.changes[0]));
-    assert.ok(renderedNotes.includes(defaultNotes.validation[0]));
+    assert.ok(renderedNotes.startsWith(`# Todo Moe ${sourceManifest.version}\n\n## 更新内容\n\n- ${defaultNotes.changes[0]}`));
+    assert.ok(!renderedNotes.includes('<details>'));
+    assert.ok(renderedNotes.includes(`## 安装说明\n\n下载下方 \`${release.artifacts[0].file}\``));
+    assert.ok(renderedNotes.includes(`- SHA-256：\`${release.artifacts[0].sha256}\``));
+    assert.ok(renderedNotes.includes(`- 签名证书 SHA-256：\`${certificateSha256}\``));
+    for (const [key, heading] of [['knownIssues', '已知问题'], ['supportedDevices', '支持设备'], ['validation', '测试结果']]) {
+      assert.equal(renderedNotes.includes(`## ${heading}\n`), Boolean(defaultNotes[key]?.length));
+    }
     t.diagnostic(`Verified temporary TEST certificate SHA-256 ${certificateSha256}; original unsigned APK SHA-256 ${sourceApkDigest}.`);
   });
 
+  const otherCode = sourceManifest.versionCode === 1 ? 2 : 1;
+  const otherVersion = sourceManifest.version === '0.1.0' ? '0.2.0' : '0.1.0';
   const failures = [
     { name: 'wrong-certificate', env: { MOE_CERT_SHA256: '0'.repeat(64) }, reason: /certificate|fingerprint/i },
     { name: 'wrong-apk-hash', changeManifest: (m) => { m.artifacts[0].sha256 = '0'.repeat(64); }, reason: /hash|checksum/i },
     { name: 'wrong-declared-package', changeManifest: (m) => { m.androidPackage = 'invalid.fixture.package'; }, reason: /identity|package/i },
     { name: 'old-version-code', env: { MOE_VERSION_CODE: '0' }, changeManifest: (m) => { m.versionCode = 0; }, reason: /identity|version|code/i },
-    { name: 'actual-version-code-mismatch', env: { MOE_VERSION_CODE: '2' }, changeManifest: (m) => { m.versionCode = 2; }, reason: /Actual APK package\/version disagrees with the approved manifest\./ },
-    { name: 'actual-version-name-mismatch', changeManifest: (m) => { m.version = '0.2.0'; }, changeNotes: (n) => { n.version = '0.2.0'; }, reason: /Actual APK package\/version disagrees with the approved manifest\./ },
+    { name: 'actual-version-code-mismatch', env: { MOE_VERSION_CODE: String(otherCode) }, changeManifest: (m) => { m.versionCode = otherCode; }, reason: /Actual APK package\/version disagrees with the approved manifest\./ },
+    { name: 'actual-version-name-mismatch', changeManifest: (m) => { m.version = otherVersion; }, changeNotes: (n) => { n.version = otherVersion; }, reason: /Actual APK package\/version disagrees with the approved manifest\./ },
     { name: 'wrong-notes-hash', changeManifest: (m) => { m.releaseNotes.sha256 = '0'.repeat(64); }, reason: /notes|hash|checksum/i },
-    { name: 'wrong-notes-version', changeNotes: (n) => { n.version = '0.0.9'; }, reason: /version|notes/i },
+    { name: 'wrong-notes-version', changeNotes: (n) => { n.version = otherVersion; }, reason: /version|notes/i },
     { name: 'empty-required-changes', changeNotes: (n) => { n.changes = []; }, reason: /changes|notes|required|empty/i },
-    { name: 'empty-required-validation', changeNotes: (n) => { n.validation = []; }, reason: /validation|notes|required|empty/i },
-    { name: 'empty-supported-devices', changeNotes: (n) => { n.supportedDevices = []; }, reason: /devices|notes|required|empty/i },
+    { name: 'invalid-validation', changeNotes: (n) => { n.validation = ['']; }, reason: /validation/i },
+    { name: 'invalid-supported-devices', changeNotes: (n) => { n.supportedDevices = 'Android'; }, reason: /supportedDevices/i },
     { name: 'wrong-version-record-hash', changeNotes: (n) => { n.versionRecordSha256 = '0'.repeat(64); }, reason: /record|hash|checksum/i },
     { name: 'escaping-version-record', changeNotes: (n) => { n.versionRecord = 'docs/todo-moe/docs/versions/../secrets.md'; }, reason: /record|path|notes/i },
     {

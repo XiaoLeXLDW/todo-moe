@@ -175,7 +175,7 @@ test('Dev -> Stable -> Dev with real plugins preserves identities without duplic
     expect(await cycle(f, true)).toEqual(dev);
 });
 
-test('real Expo scheme insertion and channel rewrite deduplicate data while preserving distinct exp schemes', async () => {
+test('repeated Expo prebuilds keep the Dev launcher scheme out of Stable', async () => {
     const f = await fixture();
     await cycle(f, true, true);
     const stable = await cycle(f, false, true);
@@ -186,11 +186,14 @@ test('real Expo scheme insertion and channel rewrite deduplicate data while pres
         }
     };
     assertNoRepeatedData(stable);
+    expect(JSON.stringify(stable)).not.toContain('exp+todo-moe');
+    expect(JSON.stringify(stable)).not.toContain('todomoe-dev');
+    expect(JSON.stringify(stable)).toContain('"android:scheme":"todomoe"');
     expect(await cycle(f, false, true)).toEqual(stable);
     const dev = await cycle(f, true, true); assertNoRepeatedData(dev);
     expect(await cycle(f, true, true)).toEqual(dev);
     const schemes = filters(dev).flatMap((filter: any) => (filter.data ?? []).map((entry: any) => entry.$['android:scheme']));
-    expect(schemes).toContain('exp+todo-moe');
+    expect(schemes).not.toContain('exp+todo-moe');
     expect(schemes).toContain('exp+todo-moe-dev');
 });
 

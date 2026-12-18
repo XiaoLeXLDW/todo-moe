@@ -10,10 +10,17 @@ import {
   BackgroundSyncInfoCard,
   RecoverySnapshotsCard,
   SyncBackupSection,
+  SyncDiagnosticsCard,
   SyncPreferencesCard,
 } from './sync-settings-sections';
 
 vi.mock('@/components/app-pressable', () => ({ AppPressable: 'AppPressable' }));
+const channel = vi.hoisted(() => ({ development: false }));
+vi.mock('@/lib/app-identity', () => ({ isDevelopmentBuild: () => channel.development }));
+vi.mock('@/lib/sync-encryption-state', () => ({
+  getSyncEncryptionDiagnosticsLines: async () => ['encryption: on'],
+  logSyncEncryptionDiagnosticsBlock: vi.fn(async () => undefined),
+}));
 
 const tc = {
   bg: '#0f172a',
@@ -54,6 +61,26 @@ const renderedText = (tree: renderer.ReactTestRenderer): string[] =>
     .findAllByType(Text)
     .map((node) => node.props.children)
     .filter((child): child is string => typeof child === 'string');
+
+describe('SyncDiagnosticsCard', () => {
+  it.each([false, true])('shows log controls only for Dev, development=%s', async development => {
+    channel.development = development;
+    let tree!: renderer.ReactTestRenderer;
+    await act(async () => {
+      tree = renderer.create(<SyncDiagnosticsCard
+        t={translate} tc={tc} analyticsHeartbeatAvailable={false} analyticsHeartbeatOptedOut
+        loggingEnabled handleClearLog={noop} handleShareLog={noop}
+        toggleAnalyticsHeartbeatOptOut={noop} toggleDebugLogging={noop}
+      />);
+    });
+    const text = renderedText(tree);
+    expect(text).toContain('settings.syncEncryption');
+    for (const key of ['settings.debugLogging', 'settings.shareLog', 'settings.clearLog']) {
+      expect(text.includes(key)).toBe(development);
+    }
+    act(() => tree.unmount());
+  });
+});
 
 describe('SyncBackupSection', () => {
   const actionRows = [

@@ -299,6 +299,7 @@ vi.mock('@/lib/task-meta-navigation', () => ({
 }));
 
 vi.mock('../lib/app-log', () => ({
+  isLoggingEnabled: () => false,
   logError: vi.fn(),
   logInfo: vi.fn(),
 }));

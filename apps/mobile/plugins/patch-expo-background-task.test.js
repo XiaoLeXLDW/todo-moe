@@ -110,6 +110,15 @@ describe('patch-expo-background-task plugin', () => {
     expect(applyRunningWorkerGuard(once)).toBe(once);
   });
 
+  it('guards worker traces from earlier prebuilds and keeps failure reports', () => {
+    const debug = 'if (com.facebook.react.common.build.ReactBuildConfig.DEBUG) ';
+    const old = applyRunningWorkerGuard(PRISTINE_SOURCE).replace(debug, '');
+    const guarded = applyRunningWorkerGuard(old + '  Log.d(TAG, "Stopping worker failed with error " + e.message)\n');
+    expect(guarded).toContain(debug + 'Log.d(TAG, "Worker with identifier');
+    expect(guarded).toContain('  Log.w(TAG, "Stopping worker failed with error " + e.message)');
+    expect(applyRunningWorkerGuard(guarded)).toBe(guarded);
+  });
+
   it('still finds both anchors in the vendored expo-background-task source', () => {
     // Fails loudly if an upstream bump moves either anchor, instead of shipping an inert patch.
     const patched = applyRunningWorkerGuard(readVendoredScheduler());
@@ -120,6 +129,8 @@ describe('patch-expo-background-task plugin', () => {
 
   it('writes both edits through patchSchedulerSource and does not rewrite them', () => {
     const { root, target } = makeProjectRoot(PRISTINE_SOURCE);
+    const worker = path.join(path.dirname(target), 'BackgroundTaskWork.kt');
+    fs.writeFileSync(worker, '    Log.i(TAG, "doWork: Running worker")\n');
 
     expect(patchSchedulerSource(root)).toBe(true);
     const afterFirst = fs.readFileSync(target, 'utf8');
@@ -128,6 +139,9 @@ describe('patch-expo-background-task plugin', () => {
 
     expect(patchSchedulerSource(root)).toBe(true);
     expect(fs.readFileSync(target, 'utf8')).toBe(afterFirst);
+    expect(fs.readFileSync(worker, 'utf8')).toBe(
+      '    if (com.facebook.react.common.build.ReactBuildConfig.DEBUG) Log.i(TAG, "doWork: Running worker")\n'
+    );
   });
 
   it('throws when an anchor is gone so an inert patch cannot ship silently', () => {

@@ -3612,7 +3612,7 @@ export const bundledNotices = [
   }
 ] as const;
 export const noticeCoverage = {
-  "scope": "Installed mobile runtime dependency declarations, plus copied glass sources. Native transitive libraries may carry their own embedded notices. This is not an exhaustive binary license audit.",
+  "scope": "Mobile runtime dependencies and bundled glass sources. Packages without a separate notice file are listed below.",
   "missing": [
     "@expo/cli@54.0.20",
     "@expo/devcert@1.2.1",
@@ -3712,7 +3712,7 @@ export const noticeCoverage = {
     "metro-transform-plugins@0.83.3",
     "metro-transform-worker@0.83.3",
     "metro@0.83.3",
-    "mobile@1.3.0",
+    "mobile@0.5.0",
     "ob1@0.83.3",
     "react-devtools-core@6.1.5",
     "react-native-nitro-modules@0.33.2",

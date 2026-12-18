@@ -1,81 +1,19 @@
-# 分版本开发与验收记录
+# Todo Moe 版本记录
 
-最新正式版为 [0.4.2 Stable vc53](0.4.2-release-candidate-vc53-2026-09-19.md)，已由受控工作流从合并后的 `main` 重新检查、构建、签名并公开；当前没有待发布候选。本轮最后两个补丁没有新增真机交互验收，该边界保持不变。[Dev vc12](0.1.0-dev-vc12-2026-09-12.md)及更早记录是历史快照，不代表当前版本。
+[0.5.0 更新内容](0.5.0.md) · [下载最新正式版](https://github.com/XiaoLeXLDW/todo-moe/releases/latest)
 
-此前发布工程记录：[Stable vc1 发布资料链验证](0.1.0-stable-vc1-release-flow-2026-09-12.md)。源码`5fb560d6`的干净无签名构建4m44通过，直接消费builder说明输入的15个真实临时证书签名场景通过（Node含父测试16 pass）；未使用正式私钥、未安装Stable或发布Release。[旧Stable vc1无签名样本](0.1.0-stable-vc1-unsigned-2026-09-12.md)独立保留。手机仍为已测限定路径的vc7；[诊断vc9](0.1.0-diagnostic-vc9-2026-09-12.md)未安装，[临时诊断vc8](0.1.0-diagnostic-vc8-2026-09-12.md)未安装且已替代。证据范围见[收尾记录](../../FOLLOWUP-20260912.md)与[发布流程记录](../../RELEASE-FLOW-20260912.md)。
+| 历史版本 | 主要变化 | 安装包 |
+| --- | --- | --- |
+| [0.4.2](0.4.2.md) | 勾完旧任务的最后一个检查项时，任务也会完成。撤销只恢复最后一步。 | [vc53](https://github.com/XiaoLeXLDW/todo-moe/releases/tag/moe-v0.4.2-vc53) |
+| [0.4.1](0.4.1.md) | 已有检查项的普通任务也能在列表中展开和勾选。 | [vc52](https://github.com/XiaoLeXLDW/todo-moe/releases/tag/moe-v0.4.1-vc52) |
+| [0.4.0](0.4.0.md) | 支持在列表中展开任务，逐项勾选并查看进度。 | [vc51](https://github.com/XiaoLeXLDW/todo-moe/releases/tag/moe-v0.4.0-vc51) |
+| [0.3.1](0.3.1.md) | 统一任务与清单的左滑操作，改进完成和删除后的撤销提示。 | [vc50](https://github.com/XiaoLeXLDW/todo-moe/releases/tag/moe-v0.3.1-vc50) |
+| [0.3.0](0.3.0.md) | 新增更强的完成礼花和多种触感，清单庆祝可覆盖整个窗口。 | [vc45](https://github.com/XiaoLeXLDW/todo-moe/releases/tag/moe-v0.3.0-vc45) |
+| [0.2.0](0.2.0.md) | 重新整理设置页，将同步、备份、外观和触感放在更容易找到的位置。 | [vc37](https://github.com/XiaoLeXLDW/todo-moe/releases/tag/moe-v0.2.0-vc37) |
+| [0.1.0](0.1.0.md) | 提供「今天」「清单」「收件箱」三个入口，加入液态玻璃底栏和主题切换。 | [vc33](https://github.com/XiaoLeXLDW/todo-moe/releases/tag/moe-v0.1.0-vc33) |
 
-> 历史快照（vc7初期）：vc7已覆盖安装并测过文案、About及内屏More；当时e6 CI APK尚在构建。该构建后来已成功并下载核验，实际合并构建SHA为`39e380895067822ca6fd7b0acc6f5c7b4f573abd`，与e6的Git tree相同；见[成功运行](https://github.com/XiaoLeXLDW/todo-moe/actions/runs/34620579432)和[收尾记录](../../FOLLOWUP-20260912.md)。历史排队状态不再代表当前结果。
+## 添加新版本
 
+在本目录写一份 `<版本>.md`，再在 [release-notes](../../release-notes) 添加同名 JSON。填写 `schemaVersion`、`version`、`changes` 和指向摘要的 `versionRecord`，可参考 [0.5.0.json](../../release-notes/0.5.0.json)。
 
-> 历史快照（2026-09-16）：目标手机当时已安装并冷启动 Stable 0.3.1 / vc50。Dev vc49、早期 vc12 与 `5a36c0b1b7b4091cbff6c839676dff1fa26e6a8a` 的结果只作对应版本证据。见[详细回读](../../CI-VALIDATION-20260911.md)。
-
-v0.1.0～v1.0.0 原本用于划分工程与验收里程碑，不能理解为已有五个发行版本。各阶段文档保留历史计划与验收标准；需求来源已提炼为[需求来源摘要](../requirements-origin.md)。当前状态只从[维护入口](../../README.md)和公开 Releases 判断。
-
-## 阶段状态与放行条件
-
-| 阶段 | 文档 | 当前实现 | 尚未取得的必要证据 |
-|---|---|---|---|
-| v0.1.0 | [构建与品牌基线](v0.1.0.md) | 固定 fork SHA、独立身份、真实构建元数据、Windows/CI 入口 | 正式身份/原版实机对比/完整系统能力；云端隔离在后续启用同步时再验 |
-| v0.2.0 | [Android 玻璃验证](v0.2.0.md) | 原创原生模块、RN 接入、实验页与回退逻辑 | 已观察动态背景及vc3限定lab近似预算；旋转/能力降级/完整性能矩阵未齐 |
-| v0.3.0 | [日常清单与动画](v0.3.0.md) | 日用三页、独立新增、原实体映射、主题/触感/完成反馈与庆祝 | vc5常用操作与More顶部/键盘已验；vc6限定品牌UI已验；完整无障碍/体验矩阵未齐 |
-| v0.4.0 | [上游与发布闭环](v0.4.0.md) | 稳定发现、保留历史合并、固定Git发布资料、隔离正式签名与发布恢复入口 | PR/CI、no-update发现、正式签名和真实Release已通过；Obtainium仍未实测 |
-| v1.0.0 | [日用稳定验收](v1.0.0.md) | 保留必要验收矩阵，明确未放行 | 当前范围前置项、正式升级与日用观察；本轮local-only不要求启用同步 |
-
-代码已实现不等于阶段验收完成。远端core3869通过/8跳过、本地历史3867与新增宿主恢复2项分列；vc5的mobile2713项是历史基线。目录选择器生产修复已有274文件/2720项移动回归，发布流程工程套件116 pass/1默认skip；这项重签名测试随后独立通过，不能把skip本身算作通过。9ee08ff的2GiB R8 OOM、50fa606首个4GiB CI APK与e6对应CI APK均保留各自来源，不混用不同提交证据。详细结果见[验证记录](../../VALIDATION.md)。
-
-2026-09-11T18:54:49.881Z的实际上游发现读取稳定tag `v1.2.8`、SHA `9f94211faecc2d1463403b7458069391f5c9d99c`；该提交已在上述HEAD祖先中，结果为`no-update`，没有创建更新分支、PR或自动化。[发现与祖先关系复核记录](../../UPSTREAM-VALIDATION-20260912.md)只证明本次发现分支，不代表真实更新合并或发行闭环完成。
-
-## 实际候选记录
-
-| 候选 | 配置身份 | 源码与工作区 | APK | 验收/发行 |
-|---|---|---|---|---|
-| [0.4.2 Stable vc53 / checklist 完成与删除让位补丁](0.4.2-release-candidate-vc53-2026-09-19.md) | 0.4.2 / stable / vc53 | `9bfbaf03` 公开发布源码 | 42,691,239 字节；SHA-256 `72415927…4e19b` | tag、正式签名和公开 Release 通过；最后两个补丁未新增真机交互验收 |
-| [0.4.1 Stable vc52 / PR #15 兼容补丁](0.4.1-release-candidate-vc52-2026-09-18.md) | 0.4.1 / stable / vc52 | `98a7b270`；构建时干净 | 42,691,239 字节；SHA-256 `2d11c8c3…b286af6` | tag、正式签名和公开 Release 通过；Dev vc52 USB 定向验收通过 |
-| [0.4.0 Stable vc51 正式发布](0.4.0-release-candidate-vc51-2026-09-17.md) | 0.4.0 / stable / vc51 | `e3e4f986`；构建时干净 | 42,691,239 字节；公开资产已发布 | tag、正式签名和公开 Release 通过 |
-| [0.3.1 Stable vc50 正式发布](0.3.1-release-candidate-vc50-2026-09-16.md) | 0.3.1 / stable / vc50 | `b8ac5d62`；构建时干净 | 42,674,855 字节；SHA-256 `df12185e…e1e7de` | tag、正式签名、公开 Release、资产下载回读和 USB 冷启动通过 |
-| [0.3.0 Dev vc49](0.3.0-dev-vc49-2026-09-16.md) | 0.3.0 / development / vc49 | 95b61df5；构建时干净 | 42,528,464 字节；SHA 见独立记录 | USB `zizhan` 覆盖安装；归档菜单关闭/只读、重新激活与 5 项清单状态恢复通过；不发布 Release |
-| [0.3.0 Dev vc48](0.3.0-dev-vc48-2026-09-16.md) | 0.3.0 / development / vc48 | 81096a17；构建时干净 | 42,528,184 字节；SHA 见独立记录 | USB `zizhan` 覆盖安装；Toast/选择器竞态、单向滑动、详情玻璃及完成撤销通过；不发布 Release |
-| [0.3.0 Dev vc47](0.3.0-dev-vc47-2026-09-15.md) | 0.3.0 / development / vc47 | 414976df；构建时干净 | 42,527,056 字节；SHA 见独立记录 | USB `zizhan` 覆盖安装；清单卡片单向手势与统一动作轨通过；不发布 Release |
-| [0.3.0 Dev vc46](0.3.0-dev-vc46-2026-09-15.md) | 0.3.0 / development / vc46 | 5367c455；构建时干净 | 42,526,800 字节；SHA 见独立记录 | USB `zizhan` 覆盖安装；清单手势/撤销/玻璃弹层通过；不发布 Release |
-| [0.3.0 Dev vc45](0.3.0-dev-vc45-2026-09-14.md) | 0.3.0 / development / vc45 | 53ff5f7c；构建时干净 | 42,521,412 字节；SHA 见独立记录 | 已覆盖安装；增强/夸张对比及 4 轮任务＋清单叠加演示通过；未发布 Stable |
-| [0.3.0 Dev vc44](0.3.0-dev-vc44-2026-09-14.md) | 0.3.0 / development / vc44 | 46f0174b；构建时干净 | 42,519,852 字节；SHA 见独立记录 | 已覆盖安装；设置原结构及勾选/取消像素成对验证通过；未发布 Stable |
-| [0.3.0 Dev vc43](0.3.0-dev-vc43-2026-09-14.md) | 0.3.0 / development / vc43 | f63cfe15；构建时干净 | 42,519,692 字节；SHA 见独立记录 | 已覆盖安装；真实清单爆散/撤销和顶层庆祝、设置预览已运行；待用户观感确认 |
-| [0.3.0 Dev vc42](0.3.0-dev-vc42-2026-09-14.md) | 0.3.0 / development / vc42 | 9b842993；构建时干净 | 42,510,872 字节；SHA 见独立记录 | 已覆盖安装；去圈后的真机设置预览通过；主观验收待确认 |
-| [0.3.0 Dev vc41](0.3.0-dev-vc41-2026-09-14.md) | 0.3.0 / development / vc41 | caf9e8fd；构建时干净 | 42,511,884 字节；SHA `a3764b07…7043` | 已覆盖安装并冷启动；主观动效/触感/玻璃验收待用户完成；未发布 Stable |
-| [0.2.0 Dev vc40](0.2.0-dev-vc40-2026-09-14.md) | 0.2.0 / development / vc40 | 9018580b；构建时干净 | 42,496,084 字节；SHA 见独立记录 | 已覆盖安装；R01 修复后同手势通过；未发布 Stable |
-| [0.2.0 定向缺陷修复审计](0.2.0-bugfix-audit-2026-09-14.md) | 0.2.0 / vc40 | d54d8568 起点；实现提交 9018580b | 对应 vc40 | B01–B05 已修；Issues 已启用；R01 复现后修复，R02 由既有保护和定向手势核验 |
-| [vc2历史首交付](0.1.0-dev-2026-09-11.md) | 0.1.0 / development / vc2 | d06452a5ab011a6da450409e9709b135a399ca0d | 已核验；39,600,223字节 | 后续已安装并升级；历史身份不覆盖 |
-| [vc3历史测试包](0.1.0-dev-vc3-2026-09-11.md) | 0.1.0 / development / vc3 | 6d36f0566eb4a945f655fa5a9ca81ff75aa44bcb | 39,603,231字节；完整SHA见独立记录 | 覆盖/限定玻璃通过；首页键盘失败 |
-| [vc4历史测试包](0.1.0-dev-vc4-2026-09-11.md) | 0.1.0 / development / vc4 | 907ce368bb8b1933a973a7a79a1f78b231915bb8 | 39,608,835字节；完整SHA见独立记录 | 键盘底部/Toast通过；More顶部仍遮挡 |
-| [vc5已验候选](0.1.0-dev-vc5-2026-09-11.md) | 0.1.0 / development / vc5 | aacdaedfb754b1354094fe1fd2edbaed9b14b4bb | 已构建安装；完整SHA见设备记录 | 基本/More键盘顶部已验，vc4→5数据字节一致 |
-| [vc6历史候选](0.1.0-dev-vc6-2026-09-11.md) | 0.1.0 / development / vc6 | 70366ddb4973cd7cc4cf39815e178b4cc033513c | 42,005,360字节；SHA-256 8ea2302a824866e248a249c6a360d8bfa2bbc7e53c03702652d57cdb6fbef01b | 已正常覆盖安装，About/启动画面/家族配色已验；升级数据全结构一致但非字节一致；未Release |
-| [vc7历史已安装包](0.1.0-dev-vc7-2026-09-12.md) | 0.1.0 / development / vc7 | e6a797d50df8b9294fe3260585f71e151b69b8dc | 42,005,624字节；完整SHA与源码ZIP见独立记录 | 当时已覆盖安装；文案/About/内屏More限定路径通过，升级全结构一致、非字节一致；未Release |
-| [vc10干净Dev候选](0.1.0-dev-vc10-2026-09-12.md) | 0.1.0 / development / vc10 | 89fcedb9e91b54dc05e0cc24d720a84a5043f86d | 42,007,288字节；完整SHA见独立记录 | 已构建核验，未安装；新导出兼容修复待切屏复测 |
-| [旧Stable无签名样本](0.1.0-stable-vc1-unsigned-2026-09-12.md) | 0.1.0 / stable / vc1 | 89fcedb9e91b54dc05e0cc24d720a84a5043f86d | 41,986,364字节；完整SHA见独立记录 | 历史工程样本，未安装或正式签名 |
-| [Stable发布资料链样本](0.1.0-stable-vc1-release-flow-2026-09-12.md) | 0.1.0 / stable / vc1 | 5fb560d6f2f2bc3a5b0af65a4491f18df5ad27d6 | 41,986,980字节；完整SHA见独立记录 | 干净无签名构建及builder说明→临时证书签名验证通过；未正式发行 |
-
-这里的 `0.1.0-dev` 是候选记录名称，不伪称 APK manifest 已输出带 `-dev` 的 versionName。上游 version 1.3.0、固定 fork main SHA 和自有版本分别记录；固定快照不是稳定 Release tag。
-
-## 版本与渠道规则
-
-| 字段 | 本轮实际策略 |
-|---|---|
-| 自有版本 | `moe/brand/config.json` 的版本独立于上游；当前公开版本从维护入口和 Releases 判断，历史值以对应版本记录为准 |
-| Dev | 包名 io.github.xiaolexldw.todomoe.dev、scheme todomoe-dev；默认渠道；CI 在仓库统一串行构建中以 2026 UTC epoch 秒差分配编号 |
-| Stable | 显式 APP_VARIANT=stable、干净准确 SHA、手动版本代码；必须高于既有 tag/草稿/发行占用值；独立受控签名 |
-| 追溯 | About与APK内manifest使用构建时真实源码SHA/dirty；各Dev及Stable工程样本分别记录，不把其他CI或文档提交冒充APK来源。较早失败和中间包日志保留原身份，不混作最终证据 |
-| 升级与回退 | 每个固定身份继续递增版本代码；不以卸载清数据绕过失败；回退源码不代表数据库可回退 |
-
-完整规则与操作入口见[Android交付说明](../../ANDROID-DELIVERY.md)和[发布流程记录](../../RELEASE-FLOW-20260912.md)。表内旧分支、检查与候选状态只描述相应历史时间点；临时证书宿主验证不等于正式身份签名。
-
-## 如何继续记录
-
-1. 为每个实际候选或补丁使用[版本模板](../templates/版本记录模板.md)，记录需求、代码、命令和未验收项。
-2. 成功构建后填写准确 APK 路径/字节数/SHA-256、实际 manifest、证书指纹和对应实现 commit；不要提前填入成功状态。
-3. 静态检查、自动化测试、构建、模拟器、真机、同步与发布分别判定；被跳过或未运行的检查明确标注。
-4. 更新[当前维护入口](../../README.md)与仓库根 [CHANGELOG](../../../../CHANGELOG.md)，保留失败记录和本地日志未提交的边界。
-5. 只有必要设备、数据、升级和日用证据齐全后，才更新 v1.0.0 放行结论。
-
-新工作不得从本页历史“下一步”继续执行；先核对当前代码、远端状态、维护入口和用户本轮要求。
-
-2026-09-12：vc6品牌/启动画面及内屏新增证据保留；vc7现已构建安装，文案/About/内屏More通过，升级全结构一致但非字节一致。首次展开后的分享导出观察原因未定，不写作vc7已修复。完整切换压力、无障碍/系统入口、7天日用与正式发布仍未放行。
+`knownIssues`、`supportedDevices`、`validation` 均可省略。构建时从提交中读取两份文件，签名时自动补入 APK 文件名、哈希、证书指纹和源码链接。

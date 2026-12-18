@@ -16,6 +16,12 @@ function visibleRows(query: string, lang = 'en', availability: SettingsSearchAva
 }
 
 describe('mobile settings menu search', () => {
+    it('only indexes debug logs in Dev', () => {
+        const query = english('settings.debugLogging');
+        expect(visibleRows(query)).toEqual([]);
+        expect(visibleRows(query, 'en', { development: true })).toEqual(['data']);
+    });
+
     it.each(['视频教程', '支持开发', '官方网站'])('omits the removed About destination %s', query => {
         expect(visibleRows(query, 'zh')).toEqual([]);
     });

@@ -57,7 +57,7 @@ import { PullSyncIndicator } from '@/components/PullSyncIndicator';
 import { useManualPullSync } from '@/hooks/use-manual-pull-sync';
 import { taskMatchesAreaFilterSelection } from '@mindwtr/core';
 import { openContextsScreen, openProjectScreen } from '@/lib/task-meta-navigation';
-import { logError, logInfo } from '../lib/app-log';
+import { logError } from '../lib/app-log';
 import {
   beginMobilePerformanceDiagnostic,
   finishMobilePerformanceDiagnostic,
@@ -592,26 +592,6 @@ function TaskListComponent({
     }
     return sortTasksBy(filteredTasks, sortBy);
   }, [enableProjectReorder, filteredTasks, projectId, sortBy, statusFilter]);
-  // #784 next-round evidence: the visible order at Task-order enter/exit. An
-  // exit digest that differs from what the list later shows — with no Drop
-  // line between — proves the order changed after the write, and the id:order
-  // pairs name the field. Only logs on mode transitions.
-  const previousReorderModeRef = useRef<boolean | null>(null);
-  useEffect(() => {
-    if (!projectId) return;
-    if (previousReorderModeRef.current === projectReorderMode) return;
-    const isFirstObservation = previousReorderModeRef.current === null;
-    previousReorderModeRef.current = projectReorderMode;
-    if (isFirstObservation && !projectReorderMode) return;
-    const digest = orderedTasks
-      .slice(0, 200)
-      .map((task) => `${task.id.slice(0, 8)}:${String(task.order ?? task.orderNum ?? '-')}`)
-      .join(' ');
-    void logInfo(`[Reorder] Task order mode ${projectReorderMode ? 'entered' : 'exited'}`, {
-      scope: 'project',
-      extra: { projectId, taskCount: String(orderedTasks.length), digest },
-    });
-  }, [orderedTasks, projectId, projectReorderMode]);
 
   const { activeTasks: orderedActiveTasks, completedTasks: orderedCompletedTasks } = useMemo(() => {
     if (!shouldGroupCompletedTasks) {
@@ -1035,20 +1015,6 @@ function TaskListComponent({
     // post-drop viewport instead of stale props (#784).
     lastDroppedProjectReorderItemsRef.current = params.data;
     const operation = ++projectReorderOperationRef.current;
-    // #784 next-round evidence: what the drop asked for, so a later mismatch
-    // separates "wrong write" from "write lost afterwards".
-    const movedAt = plan.orderedIds.indexOf(moved.task.id);
-    void logInfo('[Reorder] Drop', {
-      scope: 'project',
-      extra: {
-        taskId: moved.task.id,
-        from: String(params.from),
-        to: String(params.to),
-        sectionId: plan.sectionId ?? '',
-        prevId: plan.orderedIds[movedAt - 1] ?? '',
-        nextId: plan.orderedIds[movedAt + 1] ?? '',
-      },
-    });
     const reportFailure = (error: unknown) => {
       if (operation !== projectReorderOperationRef.current) return;
       lastDroppedProjectReorderItemsRef.current = null;

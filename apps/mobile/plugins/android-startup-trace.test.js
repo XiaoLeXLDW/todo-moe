@@ -1,10 +1,13 @@
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+const testDirectory = path.dirname(fileURLToPath(import.meta.url));
 const plugin = require('./android-startup-trace');
 
 const {
+  buildStartupTraceSource,
   patchMainActivity,
 } = plugin.__testables;
 
@@ -14,7 +17,7 @@ const {
 // module's source directly to keep the 9-fallback deep-link payload parser and
 // the headless task wiring covered now that this plugin no longer builds them.
 const contextAutomationModuleDir = path.join(
-  __dirname,
+  testDirectory,
   '..',
   'modules',
   'context-automation',
@@ -33,6 +36,19 @@ const readModuleFile = (fileName) => (
 );
 
 describe('android-startup-trace', () => {
+  it('runs startup blocks without logging or tracing in Stable and on missing metadata', () => {
+    for (const development of [false, undefined]) {
+      const source = buildStartupTraceSource('io.github.xiaolexldw.todomoe', development);
+      expect(source).toContain('fun startupMark(phase: String, extra: String? = null) = Unit');
+      expect(source).toContain('inline fun <T> startupSection(phase: String, block: () -> T): T = block()');
+      expect(source).not.toMatch(/Log\.|Trace\.|SystemClock|MindwtrStartup/);
+    }
+    const dev = buildStartupTraceSource('io.github.xiaolexldw.todomoe.dev', true);
+    expect(dev).toContain('Log.i(STARTUP_TAG,');
+    expect(dev).toContain('Trace.beginSection(');
+    expect(dev).toContain('Trace.endSection()');
+  });
+
   it('keeps the context automation receiver and headless service in the local Expo module', () => {
     const receiver = readModuleFile('ContextAutomationReceiver.kt');
     const service = readModuleFile('ContextAutomationHeadlessService.kt');
@@ -92,7 +108,7 @@ describe('android-startup-trace', () => {
   });
 
   it('no longer writes the context automation classes into the app package', () => {
-    const source = fs.readFileSync(path.join(__dirname, 'android-startup-trace.js'), 'utf8');
+    const source = fs.readFileSync(path.join(testDirectory, 'android-startup-trace.js'), 'utf8');
     expect(source).not.toContain('buildContextAutomationReceiverSource');
     expect(source).not.toContain('buildContextAutomationHeadlessServiceSource');
   });

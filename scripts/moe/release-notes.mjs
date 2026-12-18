@@ -11,8 +11,9 @@ function requiredText(value, field, maximum = 2000) {
     if (typeof value !== 'string' || !value.trim() || value.length > maximum || /[\u0000-\u0008\u000b-\u001f]/u.test(value)) throw new Error(`Invalid release notes ${field}.`);
     return value.trim();
 }
-function lines(value, field, allowEmpty = false) {
-    if (!Array.isArray(value) || (!allowEmpty && !value.length) || value.length > 20) throw new Error(`Release notes must list ${field}.`);
+function lines(value, field, optional = false) {
+    if (optional && value === undefined) return [];
+    if (!Array.isArray(value) || (!optional && !value.length) || value.length > 20) throw new Error(`Release notes must list ${field}.`);
     return value.map((line, index) => requiredText(line, `${field}[${index}]`));
 }
 function recordPath(value) {
@@ -22,10 +23,13 @@ function recordPath(value) {
 }
 export function validateReleaseNotes(input, version, includeRecord = false) {
     if (!/^\d+\.\d+\.\d+$/u.test(version) || !input || input.schemaVersion !== 1 || input.version !== version) throw new Error('Release notes must match the stable version and schema.');
-    const notes = { schemaVersion: 1, version, changes: lines(input.changes, 'changes'),
+    const notes = {
+        schemaVersion: 1, version, changes: lines(input.changes, 'changes'),
         knownIssues: lines(input.knownIssues, 'knownIssues', true),
-        supportedDevices: lines(input.supportedDevices, 'supportedDevices'),
-        validation: lines(input.validation, 'validation'), versionRecord: recordPath(input.versionRecord) };
+        supportedDevices: lines(input.supportedDevices, 'supportedDevices', true),
+        validation: lines(input.validation, 'validation', true),
+        versionRecord: recordPath(input.versionRecord),
+    };
     if (includeRecord) {
         const content = input.versionRecordContent;
         requiredText(content, 'versionRecordContent', 128 * 1024);
@@ -79,15 +83,21 @@ export function renderReleaseNotes(input, manifest, artifact, certificateSha256)
     if (!Number.isSafeInteger(manifest.versionCode) || manifest.versionCode < 1 || manifest.versionCode > 2100000000) throw new Error('Release notes require a valid versionCode.');
     for (const hash of [manifest.sourceSha, manifest.upstreamSha]) if (!/^[a-f0-9]{40}$/u.test(hash)) throw new Error('Release notes require immutable source commits.');
     for (const hash of [artifact.sha256, certificateSha256]) if (!/^[a-f0-9]{64}$/u.test(hash)) throw new Error('Release notes require artifact and certificate fingerprints.');
-    const source = `https://github.com/XiaoLeXLDW/todo-moe/blob/${manifest.sourceSha}`;
-    const link = `${source}/${notes.versionRecord.split('/').map(encodeURIComponent).join('/')}`;
-    const list = (items) => items.map((item) => `- ${item}`).join('\n');
-    return `# Todo Moe ${manifest.version} (Stable)\n\n` +
-        `## 实际变更\n\n${list(notes.changes)}\n\n` +
-        `## 已知问题与限制\n\n${notes.knownIssues.length ? list(notes.knownIssues) : '本记录未列出已知问题。'}\n\n` +
-        `## 设备支持与验收范围\n\n${list(notes.supportedDevices)}\n\n` +
-        `## 验证记录\n\n${list(notes.validation)}\n\n[对应版本记录](${link})\n\n` +
-        `## 产物身份\n\n- 渠道：Stable\n- versionCode：${manifest.versionCode}\n- APK：${artifact.file}\n- APK SHA-256：${artifact.sha256}\n- 签名证书 SHA-256：${certificateSha256}\n- 源码：https://github.com/XiaoLeXLDW/todo-moe/commit/${manifest.sourceSha}\n- 上游：https://github.com/dongdongbh/Mindwtr/commit/${manifest.upstreamSha}\n\n` +
-        `AGPL-3.0-only；上游和第三方许可随对应源码保留。[构建说明](${source}/docs/todo-moe/ANDROID-DELIVERY.md)。\n\n` +
-        `<details>\n<summary>该源码中的完整版本记录</summary>\n\n${notes.versionRecordContent}\n\n</details>\n`;
+    const body = [`# Todo Moe ${manifest.version}`, ''];
+    function section(title, items) {
+        if (items.length) body.push(`## ${title}`, '', ...items.map((item) => `- ${item}`), '');
+    }
+    section('更新内容', notes.changes);
+    section('已知问题', notes.knownIssues);
+    section('支持设备', notes.supportedDevices);
+    section('测试结果', notes.validation);
+    body.push('## 安装说明', '', `下载下方 \`${artifact.file}\` 直接覆盖安装即可（无需卸载旧版）。`, '');
+    section('校验信息', [
+        `版本：\`${manifest.version}\` (\`vc${manifest.versionCode}\`)`,
+        `APK：\`${artifact.file}\``,
+        `SHA-256：\`${artifact.sha256}\``,
+        `签名证书 SHA-256：\`${certificateSha256}\``,
+        `源码：<https://github.com/XiaoLeXLDW/todo-moe/commit/${manifest.sourceSha}>`,
+    ]);
+    return body.join('\n');
 }

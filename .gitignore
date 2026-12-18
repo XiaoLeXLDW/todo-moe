@@ -132,6 +132,13 @@ evidence/development/
 .worktrees/
 pnpm-workspace.yaml
 
+# Local recordings and upstream store listing assets
+/docs/todo-moe/evidence/
+/docs/todo-moe/images/vc*
+/apps/desktop/screenshots/
+/apps/mobile/screenshots/
+/metadata/*/images/phoneScreenshots/
+
 # Brainstorming/implementation working files (decisions distilled to docs/adr/)
 docs/superpowers/
 

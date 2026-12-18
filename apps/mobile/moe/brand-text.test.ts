@@ -31,6 +31,7 @@ describe('mobile application name boundary', () => {
   it('uses the installed Dev name and a configurable stable fallback', () => {
     expect(getMobileAppName()).toBe(`${brand.name} Dev`);
     expect(resolveMobileAppName(null)).toBe(brand.name);
+    expect(resolveMobileAppName({ name: 'Todo Moe Dev', android: { package: brand.androidPackage } })).toBe(brand.name);
     expect(resolveMobileAppName({ name: 'Mindwtr', android: { package: 'io.github.xiaolexldw.todomoe.dev' } })).toBe(`${brand.name} Dev`);
   });
   it('brands onboarding and application-lock text in the original language', () => {

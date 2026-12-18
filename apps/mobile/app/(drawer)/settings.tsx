@@ -35,6 +35,7 @@ import { isAppSearchSupported } from '@/lib/app-search-preference';
 import { isPersistentCaptureSupported } from '@/lib/persistent-capture-notification';
 import { MenuItem, SettingsTopBar, useSettingsNavigation } from '@/components/settings/settings.shell';
 import { SettingsSearchField } from '@/components/settings/settings-search-field';
+import { isDevelopmentBuild } from '@/lib/app-identity';
 import { styles } from '@/components/settings/settings.styles';
 import {
     findSettingsMenuMatch,
@@ -214,6 +215,7 @@ function PersonalSettingsPage() {
     ];
 
     const availability = {
+        development: isDevelopmentBuild(),
         systemLocale: typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().locale : '',
         notificationPermission: permission,
         exactAlarms: isExactAlarmPermissionRelevant(),

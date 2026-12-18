@@ -12,6 +12,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     process.env.FOSS_BUILD = '1';
     const channel = (process.env.APP_VARIANT?.trim() || 'development') as TodoMoeChannel;
     if (channel !== 'development' && channel !== 'stable') throw new Error('APP_VARIANT must be development or stable.');
+    if (channel === 'stable') {
+        process.env.ANDROID_PROFILEABLE = '0';
+        process.env.EXPO_PUBLIC_STARTUP_PROFILING = '0';
+        process.env.EXPO_PUBLIC_CAPTURE_PROFILING = '0';
+    }
     const identity = getTodoMoeIdentity(channel);
     const sourceSha = git('rev-parse', 'HEAD');
     const dirty = git('status', '--porcelain', '--untracked-files=normal') !== '';
@@ -70,7 +75,6 @@ export default ({ config }: ConfigContext): ExpoConfig => {
             feedbackEndpointUrl: '',
             dropboxAppKey: '',
             donationPromptEnabled: false,
-            promptTestControlsEnabled: false,
             watchEnabled: false,
             todoMoe: { ...todoMoeBrand, ...identity, sourceSha: sourceSha || 'unknown', dirty, versionCode },
         },

@@ -13,7 +13,7 @@ const { createRunOncePlugin, withMainApplication } = require('@expo/config-plugi
 // once and `loadReactNative` already spent that call, so the app applies its
 // flag through `dangerouslyForceOverride` right after it. The returned string
 // lists flags that were read before the override (null on RN 0.81) and is
-// logged so a logcat capture proves the override landed first.
+// logged on Dev so a logcat capture can check the order.
 const IMPORTS = [
   'import com.facebook.react.internal.featureflags.ReactNativeFeatureFlags',
   'import com.facebook.react.internal.featureflags.ReactNativeFeatureFlagsOverrides_RNOSS_Stable_Android',
@@ -22,8 +22,8 @@ const IMPORTS = [
 
 const OVERRIDE_MARKER = 'override fun enableFontScaleChangesUpdatingLayout(): Boolean = true';
 
-const buildOverride = (indent) => [
-  `${indent}val accessedFeatureFlags = ReactNativeFeatureFlags.dangerouslyForceOverride(`,
+const buildOverride = (indent, development) => [
+  `${indent}${development ? 'val accessedFeatureFlags = ' : ''}ReactNativeFeatureFlags.dangerouslyForceOverride(`,
   `${indent}  object : ReactNativeFeatureFlagsProvider by ReactNativeFeatureFlagsOverrides_RNOSS_Stable_Android(`,
   `${indent}    BuildConfig.IS_NEW_ARCHITECTURE_ENABLED,`,
   `${indent}    BuildConfig.IS_NEW_ARCHITECTURE_ENABLED,`,
@@ -32,18 +32,20 @@ const buildOverride = (indent) => [
   `${indent}    ${OVERRIDE_MARKER}`,
   `${indent}  }`,
   `${indent})`,
-  `${indent}android.util.Log.i("Mindwtr", "font-scale layout flag enabled; flags read before override: " + (accessedFeatureFlags ?: "none"))`,
+  ...(development ? [`${indent}android.util.Log.i("Mindwtr", "font-scale layout flag enabled; flags read before override: " + (accessedFeatureFlags ?: "none"))`] : []),
 ].join('\n');
 
-const patchMainApplication = (source) => {
-  if (source.includes(OVERRIDE_MARKER)) {
-    return source;
-  }
+const patchMainApplication = (source, development = false) => {
   const match = source.match(/^([ \t]*)loadReactNative\(this\)[ \t]*\n/m);
   if (!match) {
     return source;
   }
-  let next = source.replace(match[0], `${match[0]}${buildOverride(match[1])}\n`);
+  const override = buildOverride(match[1], development);
+  if (source.includes(OVERRIDE_MARKER)) {
+    // Expo can reuse a MainApplication generated for the other channel.
+    return source.replace(buildOverride(match[1], !development), override);
+  }
+  let next = source.replace(match[0], `${match[0]}${override}\n`);
   const missingImports = IMPORTS.filter((line) => !next.includes(line));
   if (missingImports.length > 0) {
     next = next.replace(
@@ -59,7 +61,7 @@ const withAndroidFontScaleLayout = (config) =>
     if (cfg.modResults.language !== 'kt') {
       return cfg;
     }
-    const patched = patchMainApplication(cfg.modResults.contents);
+    const patched = patchMainApplication(cfg.modResults.contents, cfg.extra?.todoMoe?.channel === 'development');
     if (!patched.includes(OVERRIDE_MARKER)) {
       console.warn('[android-font-scale-layout] unable to patch MainApplication.kt');
     }

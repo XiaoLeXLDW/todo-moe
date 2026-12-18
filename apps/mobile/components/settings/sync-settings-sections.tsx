@@ -7,6 +7,7 @@ import { translateWithFallback } from '@mindwtr/core';
 import type { ThemeColors } from '@/hooks/use-theme-colors';
 import { AppPressable } from '@/components/app-pressable';
 import { CompactText } from '@/components/compact-text';
+import { isDevelopmentBuild } from '@/lib/app-identity';
 import { MOBILE_BACKGROUND_SYNC_INTERVAL_OPTIONS, type BackgroundSyncInterval } from '@/lib/sync-constants';
 import {
   getSyncEncryptionDiagnosticsLines,
@@ -759,9 +760,7 @@ function SyncEncryptionDiagnosticsBlock({ t, tc }: { t: Translate; tc: ThemeColo
     void (async () => {
       const next = await getSyncEncryptionDiagnosticsLines().catch(() => null);
       if (!cancelled) setLines(next);
-      // Also stamp the posture into the log file itself, forced, so a shared log carries it
-      // even if the user shares without scrolling here or had Debug logging off until now.
-      await logSyncEncryptionDiagnosticsBlock().catch(() => undefined);
+      if (isDevelopmentBuild()) await logSyncEncryptionDiagnosticsBlock().catch(() => undefined);
     })();
     return () => {
       cancelled = true;
@@ -769,9 +768,6 @@ function SyncEncryptionDiagnosticsBlock({ t, tc }: { t: Translate; tc: ThemeColo
   }, []);
 
   if (!lines) return null;
-  // Folded by default (same disclosure shape as the Backup card): the block is
-  // reference data for a bug report, not something to read on every visit. The
-  // lines are still loaded, and the log stamped, on mount regardless.
   return (
     <>
       <TouchableOpacity delayPressIn={0}
@@ -824,6 +820,7 @@ export function SyncDiagnosticsCard({
   tc,
   toggleDebugLogging,
 }: SyncDiagnosticsCardProps) {
+  const development = isDevelopmentBuild();
   return (
     <>
       <Text style={[styles.sectionTitle, { color: tc.text, marginTop: 24 }]}>{t('settings.diagnostics')}</Text>
@@ -843,17 +840,16 @@ export function SyncDiagnosticsCard({
           </View>
         )}
         <SyncEncryptionDiagnosticsBlock t={t} tc={tc} />
-        <View style={[
-          styles.settingRow,
-          { borderTopWidth: 1, borderTopColor: tc.border },
-        ]}>
-          <View style={styles.settingInfo}>
-            <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.debugLogging')}</Text>
-            <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.debugLoggingDesc')}</Text>
+        {development && (
+          <View style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]}>
+            <View style={styles.settingInfo}>
+              <Text style={[styles.settingLabel, { color: tc.text }]}>{t('settings.debugLogging')}</Text>
+              <Text style={[styles.settingDescription, { color: tc.secondaryText }]}>{t('settings.debugLoggingDesc')}</Text>
+            </View>
+            <Switch value={loggingEnabled} onValueChange={toggleDebugLogging} trackColor={{ false: '#767577', true: '#3B82F6' }} />
           </View>
-          <Switch value={loggingEnabled} onValueChange={toggleDebugLogging} trackColor={{ false: '#767577', true: '#3B82F6' }} />
-        </View>
-        {loggingEnabled && (
+        )}
+        {development && loggingEnabled && (
           <>
             <TouchableOpacity delayPressIn={0} style={[styles.settingRow, { borderTopWidth: 1, borderTopColor: tc.border }]} onPress={handleShareLog}>
               <View style={styles.settingInfo}>

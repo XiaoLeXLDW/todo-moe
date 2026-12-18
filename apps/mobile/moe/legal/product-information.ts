@@ -1,114 +1,112 @@
 export const productHelp = `快速开始
 
-在底部点「＋」记录一件事。先写标题即可；需要时再选日期、清单或打开更多字段。未整理的任务可在收件箱中处理。
+点底部「＋」，输入标题后保存。日期和清单可以稍后再选。「今天」集中显示需要关注的任务。用文件夹收纳清单，再用分组把清单分成几个阶段。
 
-今天与清单
+整理收件箱
 
-今天聚合需要关注的任务；清单用于按事情组织。文件夹收纳多个清单，清单内可用分组安排不同阶段。你可以在清单页创建和管理它们。
+在收件箱里左滑任务，点「下一步」把它移出收件箱，点「更多」可更改状态或指定清单。要一次整理多条，长按一条任务，再选中其他任务，用底部操作栏批量处理。
 
-完成与撤销
+勾选与撤销
 
-点任务前的圆圈完成，出现提示时点「撤销」恢复。误删任务可到「回收站」恢复。找不到任务时，先查看「已完成」，再检查当前文件夹和筛选条件。
+点任务前的圆圈标记完成。如果任务有检查项，点标题就能展开并逐项勾选。勾完最后一项，整个任务也会完成。
 
-外观与玻璃
+点完成提示里的「撤销」可以恢复任务。如果刚勾完最后一项，撤销会同时取消最后一项的勾选，之前勾好的部分保持不变。误删的任务可以去「回收站」找回。
 
-在「设置 → 外观」选择明暗、配色与玻璃，在「动画与触感」调整强度并即时预览。液态玻璃需要支持的 Android 图形能力；柔和或关闭可减少视觉效果。减少动态效果适合对运动敏感的用户。
+外观与触感
 
-备份与换机
+在「设置 → 外观」调整配色和玻璃效果。在「设置 → 动画与触感」试用不同的触感。想在完成清单时看到礼花，开启「清单完成庆祝」，把动画强度调到「增强」或「夸张」。
 
-设置 → 备份与恢复 → 备份 → 导出备份，选择你能找到的文件夹。备份可能包含任务、笔记和设置，请妥善保管。恢复前先导出当前数据，按恢复界面的确认说明操作。Dev 与正式版是两个独立应用，不会自动搬运数据；正式版可以从空白开始。
+备份与恢复
 
-重新导入相同 CSV 时，已有任务会保留原状态。「从备份恢复」会用 JSON 备份替换本机数据。「恢复快照」可回到操作前，导入前的快照可能为空。
+换手机前，打开「设置 → 备份与恢复 → 备份」，点「导出备份」，把文件复制到新手机。恢复会覆盖本机数据，操作前请先备份要保留的内容。
 
-更新
+• 「从备份恢复」会载入你选择的 JSON 备份。
+• 「恢复快照」可以回到导入等操作之前。导入前没有任务，快照也会是空的。
+• 再次导入同一份 CSV 时，已识别的重复任务会保留原状态。找不到时可以看看「已完成」和「回收站」。
 
-使用本项目 GitHub Releases 中的正式 APK，正常覆盖安装并保留同一签名。不要卸载旧版来更新。Dev 包不是正式包的升级。
+更新与反馈
 
-反馈
+在「帮助与关于 → 下载与更新」打开 GitHub，下载文件名带 stable 的 APK，直接覆盖安装正式版，无需先卸载。
 
-在「反馈问题」中说明当前版本、手机型号、复现步骤、预期和实际结果。截图、备份和日志中可能包含个人信息，分享前先检查。`;
+遇到问题可以点「反馈问题」，说明应用版本、手机型号、操作步骤和遇到的现象。分享截图或日志前，请遮住个人信息。`;
 
-export const productPrivacy = `Todo Moe 隐私说明
+export const productPrivacy = `本机数据
 
-本地使用
+Todo Moe 无需注册。任务、笔记和设置保存在手机上。正式版和测试版各自保存本地数据。如果两者连到同一个同步目录，就会共享其中的数据。
 
-无需登录即可记录任务。任务与应用设置保存在设备中。正式版与 Dev 包使用独立应用身份；不会自动将 Dev 数据导入正式版。当前个人交付选择从空白开始、关闭同步，用户以后仍可自行配置同步。
+卸载应用或清除数据前，请先导出备份。备份可能包含任务、笔记和设置，保存在共享文件夹或云盘时，请检查谁有权查看。
 
-可选联网功能
+同步与联网
 
-配置 WebDAV、文件同步或其他可用同步服务后，相应数据会发送到你选择的位置。启用 AI、语音、远程附件、外部日历等联网功能时，相关内容可能交给你配置的服务处理。使用前请确认服务地址、权限及其隐私政策。
+• 开启同步后，应用会和你选定的 WebDAV 服务器、自托管服务或文件夹交换数据。
+• 使用在线 AI 或语音转写时，所选服务会收到处理所需的任务内容或录音。
+• 订阅在线日历或打开远程附件时，应用会访问对应的服务。
+• 下载更新、查看源码和反馈问题会打开 GitHub。公开提交的问题和附件，其他人也能看到。
 
-更新与外部链接
+权限与系统搜索
 
-下载、更新、源码及反馈入口会打开 GitHub；网站会按自己的政策处理访问请求。应用其他页面读取远程附件或使用可选服务时也可能联网，因此不承诺永不访问网络。
+通知用于任务提醒，麦克风用于录音，日历权限用于读取或写入日程。导入、导出和添加附件时，由你选择文件或文件夹。
 
-统计与反馈
+开启「在系统搜索中显示」后，Android 可以在本机按标题查找任务、清单和文件夹。
 
-本项目 Android 版本关闭上游使用统计、远端反馈服务和后台代码更新。问题反馈由你主动在 GitHub 提交。应用可保留本地诊断日志；导出或分享前请检查内容，不要公开令牌、账户地址或私人任务。
+统计与日志
 
-权限与备份
-
-通知、文件、日历、麦克风等权限用于相应功能，按实际需要授权。导出的备份可能包含任务内容和设置。放到共享或云端文件夹会受到该位置访问权限的影响。卸载或清除应用数据可能移除本地记录；应用外的备份不会随之自动删除。
-
-适用范围
-
-这份说明描述 Todo Moe 自有 Android 构建，不替代 GitHub、同步或 AI 服务的隐私政策。源代码可供核查，第三方修改版的行为可能不同。`;
+Todo Moe 不向 Mindwtr 发送使用统计或问题反馈。只有测试版提供详细日志，日志保存在本机。分享日志或截图前，请移除私人任务、账号、服务地址和访问令牌。`;
 
 const productHelpEn = `Quick start
 
-Tap “+” in the bottom bar to capture something. A title is enough; add a date, list, or more fields when needed. Process unorganized tasks from Inbox.
+Tap + at the bottom, enter a title, and save. You can add a date or choose a list later. Today brings together tasks that need your attention. Group related projects in an area and divide each project into sections.
 
-Today and lists
+Organize your Inbox
 
-Today brings together tasks that need attention. Lists organize work, folders contain lists, and groups divide a list into stages.
+Swipe left on a task and tap Next to move it out of your Inbox. Tap More to change its status or assign a project. To organize several tasks at once, long-press one, select the others, and use the bottom bar.
 
 Complete and undo
 
-Tap the circle beside a task to complete it, then use Undo to restore it. Recover deleted tasks in Trash. If a task is missing, check Done, the selected folder and any active filters.
+Tap the circle beside a task to finish it. If it has a checklist, tap the title to expand it. Checking the last item completes the task.
 
-Appearance and glass
+Tap Undo in the confirmation message to reopen the task. If you just checked the last item, Undo clears that checkmark and keeps the others. You can recover deleted tasks from Trash.
 
-Choose brightness, colors, and glass under Settings → Appearance. Adjust intensity and preview completion feedback under Motion & haptics. Liquid glass requires supported Android graphics; Soft or Off reduces the effect. Reduced motion is available for motion sensitivity.
+Appearance and haptics
 
-Backup and moving devices
+Choose colors and glass effects in Settings → Appearance. Try different haptics in Settings → Motion & haptics. For confetti, turn on Celebrate completed lists and set Motion to Enhanced or Maximal.
 
-Use Settings → Backup & restore → Backup → Export backup, and choose a folder you can find again. A backup can contain tasks, notes, and settings. Export current data before restoring. Dev and Stable are separate apps and do not move data automatically.
+Backup and restore
 
-Importing the same CSV again keeps the status of existing tasks. Restoring a JSON backup replaces local data. Recovery snapshots show the state before an operation, so a pre-import snapshot can be empty.
+Before switching phones, go to Settings → Backup & restore → Backup, tap Export Backup, and copy the file to the new phone. Restoring replaces local data, so back up anything you want to keep first.
 
-Updates
+• Restore Backup loads the JSON file you choose.
+• Recovery snapshots let you go back to a point before an import or another change. If you had no tasks before importing, that snapshot will be empty.
+• Importing the same CSV again keeps the status of recognized duplicates. Check Done and Trash for missing tasks.
 
-Install the Stable APK from this project's GitHub Releases over the existing app so the signing identity and data are retained. Do not uninstall to update. A Dev package does not update Stable.
+Updates and feedback
 
-Feedback
+Open Help & about → Download & updates and get the APK with “stable” in its name from GitHub. Install it over your current Stable version without uninstalling first.
 
-Include the app version, phone model, steps, expected result, and actual result. Screenshots, backups, and logs may contain personal information; inspect them before sharing.`;
+Use Report a problem to share your app version, phone model, steps, and what happened. Remove personal details from screenshots and logs before sharing.`;
 
-const productPrivacyEn = `Todo Moe privacy information
+const productPrivacyEn = `Local data
 
-Local use
+Todo Moe stores your tasks, notes, and settings on your phone. You can use it without an account. Stable and Dev each have their own local data. If both use the same sync folder, they share its contents.
 
-You can record tasks without an account. Tasks and app settings are stored on the device. Stable and Dev use separate app identities and do not import data from one another automatically.
+Export a backup before uninstalling the app or clearing its data. Backups can include tasks, notes, and settings. If you save one to a shared folder or cloud drive, check who can access it.
 
-Optional network features
+Sync and online features
 
-When you configure WebDAV, file sync, or another available sync service, relevant data is sent to the location you choose. AI, voice, remote attachments, external calendars, and similar optional features may send relevant content to the configured service. Review that service's address, permissions, and privacy policy first.
+• When you enable sync, Todo Moe exchanges data with the WebDAV server, self-hosted service, or folder you choose.
+• Online AI and transcription services receive the task content or recordings they need to process your request.
+• Calendar subscriptions and remote attachments connect to their respective services.
+• Downloads, source code, and feedback links open GitHub. Anyone can see public issues and their attachments.
 
-Updates and external links
+Permissions and system search
 
-Download, update, source, and feedback links open GitHub, which handles requests under its own policies. Other screens may also access the network for remote attachments or optional services, so the app does not claim to be permanently offline.
+Todo Moe uses notifications for reminders, the microphone for recordings, and calendar access to read or write events. You choose the files and folders for imports, exports, and attachments.
 
-Diagnostics and feedback
+If you enable system search, Android can find tasks, projects, and areas by title on your device.
 
-This Android build disables upstream usage analytics, remote feedback services, and background code updates. Diagnostic logs may remain on the device. Inspect exports before sharing and never publish tokens, account addresses, or private tasks.
+Analytics and logs
 
-Permissions and backups
-
-Notifications, files, calendars, and microphone permissions support their corresponding features and are optional until needed. Exported backups may contain task content and settings. Uninstalling or clearing app data can remove local records; external backups are not deleted automatically.
-
-Scope
-
-This information describes Todo Moe's own Android builds. It does not replace the policies of GitHub, sync providers, or AI services, and third-party builds may behave differently.`;
+Todo Moe does not send usage analytics or feedback to Mindwtr. Only the Dev build offers detailed logging. Logs stay on your phone. Before sharing logs or screenshots, remove private tasks, account details, server addresses, and access tokens.`;
 
 export const getProductHelp = (language: string) => language.startsWith('zh') ? productHelp : productHelpEn;
 export const getProductPrivacy = (language: string) => language.startsWith('zh') ? productPrivacy : productPrivacyEn;

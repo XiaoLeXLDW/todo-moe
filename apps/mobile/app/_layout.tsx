@@ -1,4 +1,4 @@
-import { getAppIdentity, TODO_MOE_RELEASES_API, TODO_MOE_RELEASES_URL } from '@/lib/app-identity';
+import { TODO_MOE_RELEASES_API, TODO_MOE_RELEASES_URL } from '@/lib/app-identity';
 import { getMobileAppName } from '@/moe/brand-text';
 import { getMobileRecoveryText } from '@/moe/recovery-text';
 import '../polyfills';
@@ -85,8 +85,6 @@ import {
   recordLocalPromptActivity,
   updateLocalUserPromptState,
 } from '@/lib/user-prompt-state';
-import { subscribePromptTest } from '@/lib/prompt-test-controls';
-import { requestStoreReviewForTesting } from '@/lib/store-review-prompt';
 import {
   readMobileOnboardingDismissed,
   shouldOpenMobileFirstRunOnboarding,
@@ -158,7 +156,6 @@ type MobileExtraConfig = {
   analyticsHeartbeatChannel?: string;
   analyticsReleaseVersion?: string;
   donationPromptEnabled?: boolean | string;
-  promptTestControlsEnabled?: boolean | string;
 };
 
 const parseBool = (value: unknown): boolean =>
@@ -181,9 +178,6 @@ const UPDATE_REMINDER_STARTUP_DELAY_MS = 1750;
 const UPDATE_REMINDER_FETCH_TIMEOUT_MS = 15000;
 const UPDATE_REMINDER_RELEASES_API = TODO_MOE_RELEASES_API;
 const UPDATE_REMINDER_RELEASES_URL = TODO_MOE_RELEASES_URL;
-const APP_STORE_APP_ID = '6758597144';
-const APP_STORE_REVIEW_URL = `itms-apps://itunes.apple.com/app/id${APP_STORE_APP_ID}?action=write-review`;
-const APP_STORE_LISTING_URL = `https://apps.apple.com/app/mindwtr/id${APP_STORE_APP_ID}`;
 const UPDATE_NOW_ACTION_LABEL = 'Update now';
 const VIEW_RELEASE_ACTION_LABEL = 'View release';
 
@@ -193,7 +187,6 @@ type MobileUpdateReminderInfo = {
   latestReleasedAt: string | null;
   releaseUrl: string;
   actionLabel?: string;
-  testOnly?: boolean;
 };
 
 type AndroidInstallerSource = 'play-store' | 'sideload' | 'unknown';
@@ -249,67 +242,6 @@ const buildUpdateReminderAnnouncement = (info: MobileUpdateReminderInfo): AppAnn
     url: info.releaseUrl,
   },
 });
-
-const getAndroidPackageName = (): string => (
-  Constants.expoConfig?.android?.package || Application.applicationId || getAppIdentity().packageName
-);
-
-const getGooglePlayListingUrl = (): string => (
-  `https://play.google.com/store/apps/details?id=${getAndroidPackageName()}`
-);
-
-const openMobileStoreReviewDestination = async (): Promise<boolean> => {
-  if (Platform.OS === 'android') {
-    const packageName = getAndroidPackageName();
-    const marketUrl = `market://details?id=${packageName}`;
-    const webUrl = getGooglePlayListingUrl();
-    try {
-      await Linking.openURL(marketUrl);
-      return true;
-    } catch {
-      await Linking.openURL(webUrl);
-      return true;
-    }
-  }
-
-  if (Platform.OS === 'ios') {
-    try {
-      await Linking.openURL(APP_STORE_REVIEW_URL);
-      return true;
-    } catch {
-      await Linking.openURL(APP_STORE_LISTING_URL);
-      return true;
-    }
-  }
-
-  return false;
-};
-
-const getMobileUpdateTestTarget = (options: {
-  androidInstallerSource: AndroidInstallerSource;
-  isFossBuild: boolean;
-}): { label: string; url: string } | null => {
-  if (options.isFossBuild) return null;
-  if (Platform.OS === 'ios') {
-    return { label: UPDATE_NOW_ACTION_LABEL, url: APP_STORE_LISTING_URL };
-  }
-  if (Platform.OS === 'android' && options.androidInstallerSource === 'play-store') {
-    return {
-      label: UPDATE_NOW_ACTION_LABEL,
-      url: getGooglePlayListingUrl(),
-    };
-  }
-  if (Platform.OS === 'android' && options.androidInstallerSource === 'sideload') {
-    return { label: UPDATE_NOW_ACTION_LABEL, url: UPDATE_REMINDER_RELEASES_URL };
-  }
-  return { label: VIEW_RELEASE_ACTION_LABEL, url: UPDATE_REMINDER_RELEASES_URL };
-};
-
-const PROMPT_TEST_ANNOUNCEMENT: AppAnnouncement = {
-  id: 'prompt-test-announcement',
-  title: 'Test announcement',
-  body: 'This is the temporary announcement template test. It uses the same popup surface as a real maintainer announcement.',
-};
 
 const getDeviceLocale = (): string => {
   try {
@@ -461,8 +393,6 @@ function RootLayoutContentInner({ startup, takeDraft }: {
   const extraConfig = Constants.expoConfig?.extra as MobileExtraConfig | undefined;
   const isFossBuild = parseBool(extraConfig?.isFossBuild);
   const donationPromptEnabled = parseBool(extraConfig?.donationPromptEnabled);
-  const promptTestControlsEnabled = process.env.NODE_ENV !== 'test'
-    && (__DEV__ || parseBool(extraConfig?.promptTestControlsEnabled));
   const isExpoGo = Constants.appOwnership === 'expo';
   const appVersion = Constants.expoConfig?.version ?? '0.0.0';
   const settingsLanguage = useTaskStore((state) => state.settings?.language);
@@ -484,11 +414,9 @@ function RootLayoutContentInner({ startup, takeDraft }: {
   const [androidInstallerSource, setAndroidInstallerSource] = useState<AndroidInstallerSource>(
     Platform.OS === 'android' ? 'unknown' : 'play-store'
   );
-  const [testAnnouncement, setTestAnnouncement] = useState<AppAnnouncement | null>(null);
   // Prompt state read once at startup so the descriptors below can answer
   // `isEligible` synchronously; null until it lands (or if the read failed).
   const [promptStateSnapshot, setPromptStateSnapshot] = useState<UserPromptState | null>(null);
-  const activeAnnouncement = testAnnouncement ?? ACTIVE_APP_ANNOUNCEMENT;
 
   const resolveText = useCallback((key: string, fallback: string) => (
     translateWithFallback(t, key, fallback)
@@ -838,7 +766,6 @@ function RootLayoutContentInner({ startup, takeDraft }: {
     openId: startupPromptOpenId,
     dismiss: dismissStartupPrompt,
     forceOpen: forceOpenStartupPrompt,
-    closeAll: closeStartupPrompts,
   } = useStartupPromptQueue({
     enabled: startupPromptsEnabled,
     gateOpen: startupPromptGateOpen,
@@ -928,11 +855,6 @@ function RootLayoutContentInner({ startup, takeDraft }: {
   ]);
 
   const dismissAppAnnouncement = useCallback(() => {
-    if (testAnnouncement) {
-      setTestAnnouncement(null);
-      closeStartupPrompts();
-      return;
-    }
     const announcement = ACTIVE_APP_ANNOUNCEMENT;
     dismissStartupPrompt('announcement');
     if (!announcement) return;
@@ -945,7 +867,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
         extra: { error: error instanceof Error ? error.message : String(error) },
       });
     });
-  }, [closeStartupPrompts, dismissStartupPrompt, testAnnouncement]);
+  }, [dismissStartupPrompt]);
 
   const openAnnouncementUrl = useCallback((url: string) => {
     const nextUrl = url.trim();
@@ -999,7 +921,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
 
   const dismissUpdateReminder = useCallback(() => {
     const latestVersion = updateReminderInfo?.latestVersion;
-    if (latestVersion && updateReminderInfo?.testOnly !== true) {
+    if (latestVersion) {
       updateLocalUserPromptState((state) => recordUpdateReminderDismissed(state, latestVersion))
         .catch((error) => {
           void logWarn('Failed to persist update reminder dismissal', {
@@ -1009,7 +931,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
         });
     }
     dismissStartupPrompt('update-reminder');
-  }, [dismissStartupPrompt, updateReminderInfo?.latestVersion, updateReminderInfo?.testOnly]);
+  }, [dismissStartupPrompt, updateReminderInfo?.latestVersion]);
 
   const handleUpdateReminderAction = useCallback((action: AppAnnouncementAction) => {
     dismissUpdateReminder();
@@ -1019,78 +941,6 @@ function RootLayoutContentInner({ startup, takeDraft }: {
     }
     openAnnouncementUrl(action.url);
   }, [dismissUpdateReminder, openAnnouncementUrl, router]);
-
-  useEffect(() => {
-    if (!promptTestControlsEnabled) return;
-    return subscribePromptTest((kind) => {
-      closeStartupPrompts();
-      setTestAnnouncement(null);
-
-      if (kind === 'announcement') {
-        setTestAnnouncement(PROMPT_TEST_ANNOUNCEMENT);
-        forceOpenStartupPrompt('announcement');
-        return;
-      }
-      if (kind === 'donation') {
-        forceOpenStartupPrompt('donation');
-        return;
-      }
-      if (kind === 'update') {
-        const updateTarget = getMobileUpdateTestTarget({ androidInstallerSource, isFossBuild });
-        if (!updateTarget) {
-          showToast({
-            message: 'Updates are managed by this build channel.',
-            tone: 'info',
-          });
-          return;
-        }
-        setUpdateReminderInfo({
-          currentVersion: appVersion,
-          latestVersion: '99.99.99',
-          latestReleasedAt: new Date().toISOString(),
-          releaseUrl: updateTarget.url,
-          actionLabel: updateTarget.label,
-          testOnly: true,
-        });
-        forceOpenStartupPrompt('update-reminder');
-        return;
-      }
-      if (isExpoGo) {
-        showToast({
-          message: 'Native review prompt is unavailable in Expo Go.',
-          tone: 'info',
-        });
-        return;
-      }
-      requestStoreReviewForTesting()
-        .then((shown) => {
-          if (shown) return;
-          return openMobileStoreReviewDestination()
-            .then((opened) => {
-              if (opened) return;
-              showToast({
-                message: 'Native review prompt is unavailable in this build.',
-                tone: 'info',
-              });
-            });
-        })
-        .catch((error) => {
-          void logWarn('Failed to request review prompt test', {
-            scope: 'store-review',
-            extra: { error: error instanceof Error ? error.message : String(error) },
-          });
-        });
-    });
-  }, [
-    androidInstallerSource,
-    appVersion,
-    closeStartupPrompts,
-    forceOpenStartupPrompt,
-    isExpoGo,
-    isFossBuild,
-    promptTestControlsEnabled,
-    showToast,
-  ]);
 
   useEffect(() => {
     if (sandboxMode || !isFirstPaintReady) return undefined;
@@ -1253,7 +1103,7 @@ function RootLayoutContentInner({ startup, takeDraft }: {
             onStartFresh={startFreshOnboarding}
           />
           <AppAnnouncementModal
-            announcement={activeAnnouncement}
+            announcement={ACTIVE_APP_ANNOUNCEMENT}
             visible={startupPromptOpenId === 'announcement'}
             onAction={handleAppAnnouncementAction}
             onDismiss={dismissAppAnnouncement}

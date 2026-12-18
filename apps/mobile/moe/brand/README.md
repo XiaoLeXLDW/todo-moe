@@ -31,4 +31,4 @@ node scripts/moe/brand-assets.mjs
 
 ## 历史素材
 
-family-mascot-v1-source.png 至 family-mascot-v6-reference.png 完整保留。generation-prompts.md、skin-edit-prompt.md 与 references/ 记录历史生成过程、参考快照及许可。历史校色辅助脚本继续服务于对应版本。
+旧版角色图从 `family-mascot-v1-source.png` 到 `family-mascot-v6-reference.png`，校验值见 [asset-manifest.json](asset-manifest.json)。[references](references) 收录 NAT Moe 和 VBAN Receiver 的参考图与许可。

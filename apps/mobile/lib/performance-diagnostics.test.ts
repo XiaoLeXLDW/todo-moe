@@ -36,6 +36,7 @@ vi.mock('@mindwtr/core', async () => {
 });
 
 vi.mock('./app-log', () => ({
+  isLoggingEnabled: () => storeState.settings.diagnostics.loggingEnabled,
   logInfo: vi.fn(async () => 'file://test.log'),
 }));
 

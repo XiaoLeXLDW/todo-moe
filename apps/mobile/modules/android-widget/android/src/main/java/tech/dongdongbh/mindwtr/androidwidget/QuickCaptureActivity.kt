@@ -174,7 +174,7 @@ class QuickCaptureActivity : AppCompatActivity() {
               CAPTURE_IO.execute {
                 val saved = try {
                   PendingCaptureWriter.publishAudio(captureFilesDir, draft, typedTitle)
-                  Log.i(TAG, "Native quick capture audio queued")
+                  if (appContext.packageName.endsWith(".dev")) Log.i(TAG, "Native quick capture audio queued")
                   true
                 } catch (_: Exception) {
                   Log.w(TAG, "Native quick capture audio queue write failed")
@@ -284,7 +284,7 @@ class QuickCaptureActivity : AppCompatActivity() {
     val written = try {
       PendingCaptureWriter.write(filesDir, title)
     } catch (error: IOException) {
-      Log.w(TAG, "quick capture write failed: ${error.message}")
+      Log.w(TAG, "quick capture write failed")
       Toast.makeText(this, error.message ?: "Could not save", Toast.LENGTH_SHORT).show()
       return
     }
@@ -293,7 +293,7 @@ class QuickCaptureActivity : AppCompatActivity() {
       return
     }
     audioSession.completeTextCapture()
-    Log.i(TAG, "quick capture queued ${written.name}")
+    if (packageName.endsWith(".dev")) Log.i(TAG, "quick capture queued")
     Toast.makeText(this, labels.added, Toast.LENGTH_SHORT).show()
     WidgetPayloadStore.incrementInboxCount(this)
     WidgetRenderer.refreshAll(this)

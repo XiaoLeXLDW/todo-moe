@@ -27,7 +27,7 @@ const wrappedTemplate = template.replace(
 
 describe('android-font-scale-layout', () => {
   it('forces the font-scale layout flag right after loadReactNative and adds the imports', () => {
-    const patched = patchMainApplication(template);
+    const patched = patchMainApplication(template, true);
     const lines = patched.split('\n');
     const loadIndex = lines.findIndex((line) => line.trim() === 'loadReactNative(this)');
     expect(loadIndex).toBeGreaterThan(0);
@@ -44,8 +44,17 @@ describe('android-font-scale-layout', () => {
 
   it('keeps the indentation of a loadReactNative call wrapped by the startup trace', () => {
     const patched = patchMainApplication(wrappedTemplate);
-    expect(patched).toContain('      loadReactNative(this)\n      val accessedFeatureFlags = ReactNativeFeatureFlags.dangerouslyForceOverride(');
+    expect(patched).toContain('      loadReactNative(this)\n      ReactNativeFeatureFlags.dangerouslyForceOverride(');
     expect(patched).toContain('        override fun enableFontScaleChangesUpdatingLayout(): Boolean = true');
+  });
+
+  it('removes Dev logging from a reused MainApplication and restores it when switching back', () => {
+    const dev = patchMainApplication(wrappedTemplate, true);
+    const stable = patchMainApplication(dev, false);
+    expect(stable).toBe(patchMainApplication(wrappedTemplate));
+    expect(stable).not.toMatch(/accessedFeatureFlags|Log\.i/);
+    expect(stable.match(/dangerouslyForceOverride/g)).toHaveLength(1);
+    expect(patchMainApplication(stable, true)).toBe(dev);
   });
 
   it('is idempotent', () => {

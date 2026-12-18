@@ -14,8 +14,8 @@ export function platformGlassCapabilities(platform: string, version: number, nat
     return {
         soft: version >= 31,
         liquid: version >= 33,
-        reason: version >= 33 ? '原生模糊与实验液态折射；实际效果需设备验证'
-            : version >= 31 ? '支持原生模糊；液态自动降为柔和'
+        reason: version >= 33 ? '支持原生模糊和液态折射'
+            : version >= 31 ? '支持原生模糊，液态效果自动切换为柔和'
                 : '当前 Android 使用清晰实底',
     };
 }

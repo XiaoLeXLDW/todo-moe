@@ -1,15 +1,7 @@
 # Todo Moe maintenance
 
-Read `CONTEXT.md` before changing task placement, capture, completion or sync. It is the preserved upstream domain guide. The mobile words 文件夹/清单/分组 map to Area/Project/Section; use the original entities and store operations.
-
-For current Todo Moe scope and maintenance status, read `docs/todo-moe/README.md`. Read a record under `docs/todo-moe/docs/versions/` only when a task concerns that historical build or release. Keep code, automated checks, APK verification, device observations and publication status distinct. A successful build is evidence of compilation; runtime acceptance requires the corresponding device or backend record.
-
-Keep mobile presentation in `apps/mobile/moe` and the Android glass module in `apps/mobile/modules/moe-glass`. Start business operations immediately through the upstream store; visual completion callbacks manage presentation only. Validate failure, undo, recurrence and concurrent actions when changing task feedback. Theme preferences are local presentation settings, separate from synced task data.
-
-For Android builds or Windows tooling failures, follow `docs/todo-moe/WINDOWS-BUILD.md` and `docs/todo-moe/ANDROID-DELIVERY.md`. Preserve generated/native work until its ownership is known. Use the project-local `.tools` runtime and caches; keep them excluded from Metro and Git. Date-sensitive test fixtures run with `TZ=UTC` in the test process. Run full mobile regression without a simultaneous native compile when checking timeout failures.
-
-For brand, deep links or sync settings, read `docs/todo-moe/IDENTITY-AUDIT.md`. Dev and Stable have independent identities; remote data isolation additionally needs an independent target. Change self-references through the mobile brand adapter, keeping upstream attribution, compatible backup/provider names and existing task text intact.
-
-For upstream updates, signing or releases, use `scripts/moe` and the owned `moe-*` workflows. Preserve merge ancestry, exact source SHA, channel, monotonic versionCode and verified APK/certificate hashes. Keep signing material and real sync credentials outside source and logs. Record failed or unperformed checks explicitly; continue to follow the user's current authorization for any external operation.
-
-Source: the user's 2026-09-11 fork-development request and the project requirements. User instructions for the current task take precedence over this guide.
+- Read [CONTEXT.md](CONTEXT.md) for task placement, capture, completion and sync. 文件夹, 清单 and 分组 map to Area, Project and Section. Use the existing store operations.
+- Keep presentation in `apps/mobile/moe` and native Android effects in `apps/mobile/modules/moe-glass`. Start writes immediately and keep animation callbacks visual. Test failure, undo, recurrence and concurrent changes. Keep theme preferences local.
+- Use the [brand adapter](docs/todo-moe/IDENTITY-AUDIT.md) for app identity and deep links. Keep upstream attribution, backup formats, provider names and user content intact.
+- Follow the [Android build guide](docs/todo-moe/ANDROID-DELIVERY.md) and [Windows setup](docs/todo-moe/WINDOWS-BUILD.md). Use project-local tools, run date-sensitive tests with `TZ=UTC` and run the mobile suite separately from native compilation.
+- Use `scripts/moe` and the `moe-*` workflows for upstream merges and releases. Preserve merge ancestry, source SHA, channel, increasing version codes and artifact hashes. Keep signing keys and sync credentials out of the repo and logs.

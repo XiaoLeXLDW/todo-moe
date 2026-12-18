@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import config from '../../apps/mobile/app.config';
 import app from '../../apps/mobile/app.json';
+import mobile from '../../apps/mobile/package.json';
 import { getTodoMoeIdentity, todoMoeBrand } from '../../apps/mobile/moe/brand/config.cjs';
 
 const keys=['APP_VARIANT','MOE_VERSION_CODE','MOE_SOURCE_SHA','ANALYTICS_HEARTBEAT_URL','DROPBOX_APP_KEY'] as const;
@@ -11,6 +12,13 @@ const saved=Object.fromEntries(keys.map((key)=>[key,process.env[key]]));
 afterEach(()=>{for(const key of keys){if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];}});
 const build=()=>config({config:app.expo} as Parameters<typeof config>[0]);
 describe('Todo Moe Expo identity',()=>{
+    test('mobile and Expo versions match the Todo Moe release', () => {
+        delete process.env.APP_VARIANT; delete process.env.MOE_SOURCE_SHA; delete process.env.MOE_VERSION_CODE;
+        const config = build();
+        for (const version of [mobile.version, app.expo.version, config.version, config.extra?.todoMoe.version]) {
+            expect(version).toBe(todoMoeBrand.version);
+        }
+    });
     test('the 168dp splash uses the transparent V2 foreground in both appearances', async () => {
         delete process.env.APP_VARIANT; delete process.env.MOE_SOURCE_SHA; delete process.env.MOE_VERSION_CODE;
         const image = './moe/brand/splash-icon.png';

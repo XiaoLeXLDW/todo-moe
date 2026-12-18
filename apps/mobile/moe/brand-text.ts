@@ -1,13 +1,12 @@
 import Constants from 'expo-constants';
+import { resolveAppIdentity } from '../lib/app-identity';
 import brand from './brand/config.json';
 
-type BrandConfig = { name?: string; android?: { package?: string }; extra?: { todoMoe?: { channel?: string } } };
+type BrandConfig = { name?: string; android?: { package?: string }; extra?: { todoMoe?: { channel?: string; packageName?: string } } };
 
 export function resolveMobileAppName(config?: BrandConfig | null): string {
-  const dev = config?.extra?.todoMoe?.channel === 'development' || config?.android?.package?.endsWith('.dev');
-  const expected = dev ? `${brand.name} Dev` : brand.name;
-  // Ignore a stale upstream Expo config while keeping the actual fork variant.
-  return config?.name === brand.name || config?.name === `${brand.name} Dev` ? config.name : expected;
+  if (!config?.android?.package && !config?.extra?.todoMoe && config?.name === `${brand.name} Dev`) return config.name;
+  return resolveAppIdentity(config).channel === 'development' ? `${brand.name} Dev` : brand.name;
 }
 export const getMobileAppName = () => resolveMobileAppName(Constants.expoConfig);
 

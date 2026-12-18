@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 const plugin = require('./android-manifest-fixes');
 
@@ -15,6 +15,24 @@ const {
 } = plugin.__testables;
 
 describe('android-manifest-fixes', () => {
+  it('removes a previous Dev profileable setting in Stable even with the environment flag set', async () => {
+    vi.stubEnv('ANDROID_PROFILEABLE', '1');
+    try {
+      const application = { activity: [] };
+      for (const channel of ['development', 'stable']) {
+        const config = plugin({ name: 'Todo Moe', slug: 'todo-moe', extra: { todoMoe: { channel } } });
+        await config.mods.android.manifest({
+          ...config,
+          modResults: { manifest: { application: [application] } },
+          modRequest: { platform: 'android', modName: 'manifest' },
+        });
+        expect(Boolean(application.profileable)).toBe(channel === 'development');
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('handles fold size changes in MainActivity without replacing existing config flags or other activities', async () => {
     const existingFlags = 'keyboard|keyboardHidden|orientation|screenSize|screenLayout|uiMode|density';
     const otherActivity = {

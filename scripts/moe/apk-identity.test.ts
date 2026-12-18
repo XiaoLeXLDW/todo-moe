@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createRequire } from 'node:module';
-import { verifyEmbeddedAppConfig } from './apk-identity.mjs';
+import { verifyEmbeddedAppConfig, verifyStablePayload } from './apk-identity.mjs';
 import { inspectSplashTable } from './apk-splash.mjs';
 const { strToU8, zipSync } = createRequire(new URL('../../packages/core/package.json', import.meta.url))('fflate');
 
@@ -14,6 +14,25 @@ const archive = (value: unknown) => zipSync({ 'assets/app.config': strToU8(JSON.
 
 test('reads the real compressed Expo asset from an APK archive', () => {
     expect(verifyEmbeddedAppConfig(archive(config()), expected)).toEqual(expected);
+});
+test('rejects development routes and stale native resources in a Stable APK', () => {
+    const stable = {
+        'AndroidManifest.xml': strToU8('todomoe'),
+        'classes.dex': strToU8('io.github.xiaolexldw.todomoe'),
+        'resources.arsc': strToU8('Todo Moe'),
+        'assets/index.android.bundle': strToU8('focus'),
+    };
+    verifyStablePayload(zipSync(stable));
+    for (const [file, value] of Object.entries({
+        'AndroidManifest.xml': Buffer.from('todomoe-dev', 'utf16le'),
+        'classes2.dex': strToU8('todomoe-dev://capture'),
+        'resources.arsc': strToU8('Todo Moe Dev'),
+        'assets/index.android.bundle': strToU8('./moe-glass-lab.tsx'),
+        'res/a.xml': Buffer.from('io.github.xiaolexldw.todomoe.dev', 'utf16le'),
+    })) {
+        expect(() => verifyStablePayload(zipSync({ ...stable, [file]: value }))).toThrow('Development marker');
+    }
+    expect(() => verifyStablePayload(archive(config()))).toThrow('Missing Stable payload');
 });
 test('rejects a cached previous source, channel, artwork or version', () => {
     for (const [key, value] of Object.entries({ sourceSha: 'b'.repeat(40), dirty: true, versionCode: 41,

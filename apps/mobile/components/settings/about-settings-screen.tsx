@@ -69,7 +69,7 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
                         </View>
                         <Text style={[styles.aboutAppName, { color: tc.text }]}>Todo Moe{identity.channel === 'development' ? ' Dev' : ''}</Text>
                         <Text selectable style={[styles.aboutAppVersion, { color: tc.secondaryText }]}>{label('版本', 'Version')} {version} · {versionCode}</Text>
-                        <Text style={{ color: tc.secondaryText, marginTop: 8 }}>{label('轻巧、顺手的待办清单', 'A lightweight, comfortable task list')}</Text>
+                        <Text style={{ color: tc.secondaryText, marginTop: 8 }}>{label('本地优先的待办清单', 'A local-first task manager')}</Text>
                     </View>
                     {row(label('下载与更新', 'Download & updates'), label('GitHub Releases · 正式 APK', 'GitHub Releases · Stable APK'), () => void openLink(TODO_MOE_RELEASES_URL), true)}
                     {row(label('使用帮助', 'Help'), label('记录、整理、撤销和备份', 'Capture, organize, undo, and back up'), () => setDocument({ title: label('使用帮助', 'Help'), text: getProductHelp(language) }))}
@@ -90,7 +90,7 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
                         <Text style={{ color: tc.text, fontSize: 18 }}>‹ {document?.title || label('开源许可与致谢', 'Open-source licenses & credits')}</Text>
                     </TouchableOpacity>
                     {document ? <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 40 }}><Text selectable style={{ color: tc.text, fontSize: 15, lineHeight: 24 }}>{document.text}</Text></ScrollView> : <>
-                        <Text style={{ color: tc.secondaryText, paddingHorizontal: 20, lineHeight: 22 }}>{label('完整许可随应用提供，无需联网。依赖清单来自已安装的移动端运行依赖声明，不等同于完整 APK 二进制审计。', 'Full license texts are bundled for offline reading. The dependency list comes from declared mobile runtime dependencies and is not a complete APK binary audit.')}</Text>
+                        <Text style={{ color: tc.secondaryText, paddingHorizontal: 20, lineHeight: 22 }}>{label('点选组件即可离线阅读许可和致谢。', 'Select a component to read its license and credits offline.')}</Text>
                         <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
                             <SettingsSearchField accessibilityLabel={label('搜索开源组件', 'Search open-source components')}
                                 placeholder={label('搜索组件或许可证', 'Search components or licenses')} value={query} onChangeText={setQuery} />
@@ -100,7 +100,7 @@ export function AboutSettingsScreen({ onUpdateBadgeChange }: { onUpdateBadgeChan
                             keyExtractor={item => item.source}
                             renderItem={({ item }) => row(item.title, label('查看完整文本', 'View full text'), () => setDocument(item))}
                             ListEmptyComponent={<Text style={{ padding: 16, color: tc.secondaryText }}>{t('common.noMatches')}</Text>}
-                            ListFooterComponent={!filter ? row(label('清单覆盖范围', 'Notice coverage'), label('部分组件未附独立根目录许可文件', 'Some components do not include a separate root license file'), () => setDocument({ title: label('清单覆盖范围', 'Notice coverage'), text: `${noticeCoverage.scope}\n\n${noticeCoverage.missing.join('\n')}` })) : null}
+                            ListFooterComponent={!filter ? row(label('其他依赖', 'Other dependencies'), label('查看未找到独立许可文件的组件', 'View components without a separate license file'), () => setDocument({ title: label('其他依赖', 'Other dependencies'), text: `${label('以下依赖的安装目录中未找到独立的许可或声明文件。', noticeCoverage.scope)}\n\n${noticeCoverage.missing.join('\n')}` })) : null}
                         />
                     </>}
                 </SafeAreaView>

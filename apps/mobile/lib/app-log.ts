@@ -1,5 +1,6 @@
 import { getBreadcrumbs, sanitizeForLog, sanitizeLogContext, sanitizeUrl, useTaskStore } from '@mindwtr/core';
 import * as ExpoLegacyFileSystem from 'expo-file-system/legacy';
+import { isDevelopmentBuild } from './app-identity';
 
 type ExpoDirectory = {
   exists: boolean;
@@ -255,7 +256,7 @@ async function ensureLegacyLogFilePath(): Promise<string | null> {
 export function isLoggingEnabled(): boolean {
   // settings can be briefly undefined (store still hydrating, partial test
   // stores); a log call must never throw over it.
-  return useTaskStore.getState().settings?.diagnostics?.loggingEnabled === true;
+  return isDevelopmentBuild() && useTaskStore.getState().settings?.diagnostics?.loggingEnabled === true;
 }
 
 function getFileSize(file: ExpoFile | null): number {
@@ -296,6 +297,8 @@ function appendWithFileHandle(line: string): boolean {
 }
 
 async function appendLogLine(entry: LogEntry, options?: { force?: boolean }): Promise<string | null> {
+  // Imported settings and forced startup traces must not enable a Stable log.
+  if (!isDevelopmentBuild()) return null;
   // Dev builds mirror every entry to the Metro console, gate or not: an Expo Go
   // tester has no way to hand over the log file, but can paste the terminal.
   logEntryToDevConsole(entry);

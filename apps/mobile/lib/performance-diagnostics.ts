@@ -11,7 +11,7 @@ import {
   type PerformanceRoute,
 } from '@mindwtr/core';
 
-import { logInfo } from './app-log';
+import { isLoggingEnabled, logInfo } from './app-log';
 
 type StoreCounts = {
   taskCount?: number;
@@ -46,11 +46,6 @@ function getStoreCounts(): StoreCounts {
   };
 }
 
-function diagnosticsLoggingEnabled(): boolean {
-  const state = useTaskStore.getState() as { settings?: { diagnostics?: { loggingEnabled?: boolean } } };
-  return state.settings?.diagnostics?.loggingEnabled === true;
-}
-
 function mobilePlatform(): 'android' | 'ios' {
   return Platform.OS === 'ios' ? 'ios' : 'android';
 }
@@ -69,7 +64,7 @@ export function resolveMobilePerformanceRoute({
 }
 
 export function beginMobilePerformanceDiagnostic(input: MobilePerformanceInput): MobilePerformanceMeasurement {
-  if (!diagnosticsLoggingEnabled()) return null;
+  if (!isLoggingEnabled()) return null;
   const counts = getStoreCounts();
   const measurementInput: PerformanceLogMeasurementInput = {
     ...input,
@@ -84,7 +79,7 @@ export function beginMobilePerformanceDiagnostic(input: MobilePerformanceInput):
 export async function logMobilePerformanceDiagnostic(
   input: MobilePerformanceInput & { elapsedMs: number },
 ): Promise<string | null> {
-  if (!diagnosticsLoggingEnabled()) return null;
+  if (!isLoggingEnabled()) return null;
   const context = buildPerformanceLogContext({
     ...input,
     ...getStoreCounts(),
@@ -110,7 +105,7 @@ export async function finishMobilePerformanceDiagnostic(
   // of the departing card's animation. Never hold up the store or Undo.
   if (context.operation === 'task_done_to_list') {
     await new Promise<void>(resolve => setTimeout(resolve, 200));
-    if (!diagnosticsLoggingEnabled()) return null;
+    if (!isLoggingEnabled()) return null;
   }
   try {
     return await logInfo(PERFORMANCE_LOG_MESSAGE, {
