@@ -3712,7 +3712,7 @@ export const noticeCoverage = {
     "metro-transform-plugins@0.83.3",
     "metro-transform-worker@0.83.3",
     "metro@0.83.3",
-    "mobile@0.5.0",
+    "mobile@1.0.0",
     "ob1@0.83.3",
     "react-devtools-core@6.1.5",
     "react-native-nitro-modules@0.33.2",
